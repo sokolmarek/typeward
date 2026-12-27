@@ -1597,7 +1597,7 @@ async fn run_tectonic(
             .args(tectonic_args.clone())
             .current_dir(root)
             .env(no_cwd, on)
-            .set_process_group(true)
+            .set_process_group(crate::child_guard::OWN_GROUP)
             .spawn()
         {
             Ok((mut rx, child)) => {
