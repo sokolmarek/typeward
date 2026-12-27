@@ -68,6 +68,12 @@ describe("where the package line goes", () => {
     );
   });
 
+  it("names the encoding, without which fontenc changes nothing", () => {
+    expect(add("\\documentclass{book}\n", "fontenc")).toBe(
+      "\\documentclass{book}\n\\usepackage[T1]{fontenc}\n",
+    );
+  });
+
   it("is nowhere in a file without a class", () => {
     expect(add("\\input{setup}\n\\begin{document}\n")).toBeNull();
   });
@@ -89,6 +95,16 @@ describe("whether the document has a package", () => {
     resetTabs();
     memoryFs.put("/A/uni-thesis.cls", "\\LoadClass{book}\n\\RequirePackage{graphicx}\n");
     expect(await has("\\documentclass{uni-thesis}\n")).toBe(true);
+  });
+
+  it("needs no encoding for an engine that has every letter", async () => {
+    const main = "\\documentclass{article}\n";
+    const build = (engine: "pdflatex" | "xelatex") =>
+      setProject({ rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A", build: { engine } });
+    build("pdflatex");
+    expect(await has(main, "fontenc")).toBe(false);
+    build("xelatex");
+    expect(await has(main, "fontenc")).toBe(true);
   });
 
   it("believes the log of the last build", async () => {

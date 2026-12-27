@@ -1,3 +1,4 @@
+import { effectiveBuild } from "~/adapters/latex/build-config";
 import { saveOpenFile } from "~/commands/actions";
 import { readProjectTextFile } from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
@@ -30,7 +31,13 @@ const BROUGHT_BY: Record<string, string[]> = {
     "newtxmath.sty", "newpxmath.sty", "unicode-math.sty",
   ],
   amssymb: ["beamer.cls", "newtxmath.sty", "newpxmath.sty", "unicode-math.sty"],
+  mathtools: ["newpxmath.sty", "unicode-math.sty"],
+  stmaryrd: ["newtxmath.sty", "newpxmath.sty"],
 };
+
+/** Without these a package does nothing for what it is asked for here. */
+const OPTIONS: Record<string, string> = { fontenc: "[T1]" };
+const loading = (name: string): string => `\\usepackage${OPTIONS[name] ?? ""}{${name}}`;
 
 /**
  * Whether the document loads the LaTeX package `name`, itself or through
@@ -38,6 +45,11 @@ const BROUGHT_BY: Record<string, string[]> = {
  * read, which settles the packages nobody could list.
  */
 export async function documentHas(name: string): Promise<boolean> {
+  const p = project();
+  // XeTeX and LuaTeX have every letter without choosing an encoding.
+  if (name === "fontenc" && p && !/^(?:pdflatex|texlive-wasm)$/.test(effectiveBuild(p).engine)) {
+    return true;
+  }
   if (await projectUses(name)) return true;
   if (await projectTakesIn(BROUGHT_BY[name] ?? [])) return true;
   // The log breaks its lines anywhere.
@@ -64,7 +76,7 @@ export function loadPackages(
   const preamble = body < 0 ? text : text.slice(0, body);
   const last = [...preamble.matchAll(LOAD_RE)].pop() ?? documentClass;
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  const line = names.map((name) => `\\usepackage{${name}}`).join(newline);
+  const line = names.map(loading).join(newline);
   const end = text.indexOf("\n", last.index + last[0].length);
   return end < 0
     ? { from: text.length, insert: newline + line }
@@ -89,7 +101,7 @@ export async function addPackages(names: readonly string[]): Promise<void> {
     if (!change) {
       notifyError(
         `Couldn't add ${what}`,
-        `${relPath} has no \\documentclass line. Add \\usepackage{${names.join(",")}} where the document loads its packages.`,
+        `${relPath} has no \\documentclass line. Add ${names.map(loading).join(" ")} where the document loads its packages.`,
       );
       return;
     }

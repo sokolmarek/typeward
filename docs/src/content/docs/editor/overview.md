@@ -51,7 +51,7 @@ When the active file takes prose formatting (`.tex`, `.sty`, `.cls`, `.typ`, `.m
 
 The source pane is the text editor itself. Each part of it has its own guide:
 
-- [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): completion from the built-in project index and from the optional language servers, your own snippets, and the insert commands behind the format toolbar.
+- [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): completion from the built-in project index and from the optional language servers, your own snippets, the symbol palette, and the insert commands behind the format toolbar.
 - [Labels, references, and navigation](/editor/latex-navigation/): `Ctrl+click` (`Cmd+click` on macOS) or `F12` jumps from a `\ref` or `\cite` to its definition, plus hover previews, warnings for undefined and duplicate labels, and a project-wide label rename.
 - [Search, replace, and navigation](/editor/search-and-navigation/): find and replace with `Ctrl+F` (`Cmd+F` on macOS), go to file with `Ctrl+P` (`Cmd+P` on macOS), the command palette with `Ctrl+K` (`Cmd+K` on macOS), and the **Outline**.
 - [Spelling and grammar](/editor/grammar-checking/): a check on your own machine in the language of your document, off until you turn it on.

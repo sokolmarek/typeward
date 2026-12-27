@@ -46,6 +46,7 @@ These shortcuts, and those in the three sections that follow, apply while the so
 | Bold | `Ctrl+B` | `Cmd+B` |
 | Italic | `Ctrl+I` | `Cmd+I` |
 | Underline | `Ctrl+U` | `Cmd+U` |
+| Insert symbol | `Ctrl+Shift+S` | `Cmd+Shift+S` |
 | Request completions | `Ctrl+Space` | `Ctrl+Space` |
 | Toggle line comment | `Ctrl+/` | `Cmd+/` |
 | Toggle block comment | `Shift+Alt+A` | `Shift+Alt+A` |
@@ -62,6 +63,7 @@ Some rows depend on the file type, the platform, or how the source pane treats a
 
 - On Linux, `Ctrl+Shift+Z` is a second shortcut for **Redo**.
 - **Bold**, **Italic**, and **Underline** follow the active file, not the project. They work in files that take prose formatting (LaTeX, Typst, and Markdown) and disappear in `.bib` and plain-text files. Markdown has no underline construct, so `Ctrl+U` does nothing in a `.md` file. A `README.md` inside a LaTeX project gets Markdown syntax.
+- **Insert symbol** opens the [symbol palette](/editor/autocomplete-and-snippets/#symbols), in the same files as **Bold**.
 - **Toggle line comment** inserts `%` in LaTeX and `//` in Typst.
 - `Tab` never indents. It accepts the highlighted completion, expands the trigger of a [snippet](/editor/autocomplete-and-snippets/#snippets), and moves through the places of the snippet that you inserted. Otherwise it moves keyboard focus out of the source pane, which keeps the app navigable without a mouse. `Ctrl+[` and `Ctrl+]` indent instead. **Toggle tab-focus mode** forces `Tab` to move focus even where the source pane would otherwise capture it.
 - macOS also honors the Emacs-style `Ctrl` shortcuts (`Ctrl+A`, `Ctrl+E`, `Ctrl+K`, and the rest) that come with the platform keymap.

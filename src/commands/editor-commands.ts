@@ -1,5 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { activeFormattingLanguage } from "~/commands/format-actions";
+import { setSymbolsOpen } from "~/commands/palette-store";
 import { lspLanguageForFile } from "~/adapters/languages";
 import type { EditorCommand } from "~/adapters/types";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -78,6 +79,14 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     "Turn cells copied from a spreadsheet into a table",
     undefined,
     async () => (await import("~/lib/editing/paste")).pasteAsTable,
+    () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
+  ),
+  command(
+    "insertSymbol",
+    "Insert symbol",
+    "Find a Greek letter, an arrow, an operator or another character by its name",
+    "Mod+Shift+S",
+    async () => () => setSymbolsOpen(true),
     () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
   ),
   {

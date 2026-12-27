@@ -8,6 +8,7 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  Omega,
   Pi,
   Quote,
   Sigma,
@@ -24,6 +25,7 @@ import {
   type FormattingLanguage,
 } from "~/commands/format-actions";
 import { isVisualEligibleFile } from "~/adapters/languages";
+import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
 import { shortcutOf, withShortcut } from "~/commands/registry";
 import { IconButton } from "~/components/primitives/IconButton";
 import { activeFile } from "~/stores/editor-store";
@@ -91,6 +93,17 @@ export const FormatToolbar: Component = () => {
               actions wrap or convert the selection, so their bare names are the
               accurate tooltip copy. */}
           <ToolGroup buttons={INSERT_GROUP} lang={lang()} labelPrefix="Insert " />
+          <IconButton
+            label="Insert symbol"
+            shortcut={shortcutOf("editor.insertSymbol")}
+            touchTarget
+            aria-expanded={symbolsOpen()}
+            aria-haspopup="dialog"
+            data-symbol-button
+            onClick={() => setSymbolsOpen(!symbolsOpen())}
+          >
+            <Omega size={touchAffordances() ? 16 : 13} />
+          </IconButton>
           <VisualModeToggle />
         </div>
       )}

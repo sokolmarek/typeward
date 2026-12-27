@@ -1,6 +1,6 @@
 ---
 title: Autocomplete, snippets, and formatting
-description: What Typeward completes on its own, what texlab or tinymist adds, your own snippets, and the formatting commands for LaTeX, Typst, and Markdown.
+description: What Typeward completes on its own, what texlab or tinymist adds, your own snippets, the symbol palette, and formatting for LaTeX, Typst, and Markdown.
 ---
 
 This page explains what Typeward completes as you type, what an optional language server adds on top, how to write your own snippets, and what the format toolbar inserts. For the built-in jumps and hover previews of LaTeX labels and citations, **Rename label**, and **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
@@ -148,6 +148,26 @@ A snippet of yours takes the place of a built-in one with the same trigger. To g
 
 **Export** saves your snippets as one JSON file, and **Import** adds the snippets from such a file to yours, leaving out the ones you have already.
 
+## Symbols
+
+The symbol palette finds a Greek letter, an operator, an arrow, or another character by its name and writes it in the format of the open file. Open it with `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS), with **Insert symbol** in the format toolbar, or with the command of that name in the command palette.
+
+Type any of these into the search field:
+
+- What people call the symbol, such as `less than or equal` or `arrow`.
+- The LaTeX command, with or without its backslash, or the Typst name.
+- The character itself, such as `≤`, or the way you would type it, such as `<=`.
+
+The arrow keys move through the symbols, `Enter` inserts the highlighted one, and `Esc` closes the palette. Its name and what will be inserted stand at the bottom. With an empty search field, the symbols that you used last come first, and the row of buttons below the field jumps to a group.
+
+- **LaTeX files** get the command, such as `\leq`. When it comes from a package, the palette names the package. If the document does not load it, a message offers to add it to the main file.
+- **Typst files** get the name, such as `lt.eq`, and the character itself in running text. The names are those of the Typst version that is built into Typeward. An older `typst` program that you installed may not know all of them.
+- **Markdown files** get the LaTeX command for math and the character itself for text.
+
+Outside of a formula, a mathematical symbol brings its own dollar signs. Right next to a formula, it becomes part of that formula. Accents and letter styles, such as `\hat{}`, go around the text that you selected.
+
+Turn on **Keep open** to insert several symbols in a row. The palette then stays until you close it, and you can go on typing in the text next to it.
+
 ## Insert commands
 
 The buttons of the format toolbar and the command palette's **Format** group insert the constructs you need most. The dialect follows the active file, not the project, so a `README.md` inside a LaTeX project gets Markdown syntax:
@@ -190,11 +210,11 @@ The toolbar sits under the file tabs whenever the active file takes prose format
 
 - Text style: **Bold**, **Italic**, **Underline**, **Inline code**.
 - Structure: **Heading**, **Bulleted list**, **Numbered list**, **Block quote**.
-- Insert: **Insert Inline math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, **Insert Citation**.
+- Insert: **Insert Inline math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, **Insert Citation**, **Insert symbol**.
 
 Typeward hides the buttons a dialect lacks rather than graying them out. For `.tex` files the toolbar also carries the **Source** and **Visual** switch. See [Visual editing for LaTeX](/editor/visual-editing/).
 
-Every toolbar action is also a command in the command palette, under the **Format** group. The palette titles them **Inline Code**, **Heading**, **Bulleted List**, **Numbered List**, **Block Quote**, **Insert Inline Math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, and **Insert Citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
+Every toolbar action is also a command in the command palette. **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline Code**, **Heading**, **Bulleted List**, **Numbered List**, **Block Quote**, **Insert Inline Math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, and **Insert Citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
 
 Focus mode hides the toolbar with the rest of the editor chrome, and `Ctrl+B`, `Ctrl+I`, and `Ctrl+U` keep working. See [Focus mode and keybindings](/editor/focus-and-vim/).
 
