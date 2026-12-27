@@ -35,6 +35,8 @@ interface ConflictResolverDialogProps {
 export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (props) => {
   const [actionError, setActionError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // A failed attempt often means that the files are not what was shown.
+  const [failures, setFailures] = createSignal(0);
 
   const conflicts = createMemo(() => [...allSyncStatuses().values()].flatMap((s) => s.conflicts));
 
@@ -48,15 +50,16 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
       setActionError(
         `Couldn't resolve the conflict in "${conflict.relPath}": ${describeIpcError(e)}`,
       );
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
 
-  const choose = (conflict: SyncConflict, choice: ConflictChoice) =>
+  const choose = (conflict: SyncConflict, choice: ConflictChoice, shownHash: string | null) =>
     run(conflict, async () => {
       if (choice.confirm && !(await confirmChoice(choice.label, choice.confirm))) return;
-      await resolveCloudConflict(conflict, choice.keep);
+      await resolveCloudConflict(conflict, choice.keep, shownHash);
     });
 
   const openBoth = (conflict: SyncConflict) =>
@@ -114,7 +117,8 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
               <ConflictRow
                 conflict={conflict}
                 busy={busy()}
-                onChoose={(choice) => void choose(conflict, choice)}
+                failures={failures()}
+                onChoose={(choice, shownHash) => void choose(conflict, choice, shownHash)}
                 onOpenBoth={() => void openBoth(conflict)}
               />
             )}
@@ -128,14 +132,17 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
 interface ConflictRowProps {
   conflict: SyncConflict;
   busy: boolean;
-  onChoose: (choice: ConflictChoice) => void;
+  /** Reads both versions again whenever this changes. */
+  failures: number;
+  onChoose: (choice: ConflictChoice, shownHash: string | null) => void;
   onOpenBoth: () => void;
 }
 
 const ConflictRow: Component<ConflictRowProps> = (props) => {
   // A file held by another program cannot be judged, and guessing would offer
   // to delete the wrong version: show no choices until it can be read.
-  const [state, { refetch }] = createResource<ConflictState | "loading" | "unreadable">(
+  const [state, { refetch }] = createResource<ConflictState | "loading" | "unreadable", number>(
+    () => props.failures,
     () =>
       loadState(props.conflict).catch((e) => {
         recordError("cloud-conflict", `reading ${props.conflict.relPath} failed`, e);
@@ -176,7 +183,7 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
               variant="ghost"
               size="sm"
               disabled={props.busy}
-              onClick={() => props.onChoose(choice)}
+              onClick={() => props.onChoose(choice, loaded()!.originalHash)}
             >
               {choice.label}
             </Button>

@@ -225,11 +225,13 @@ function notifyPulled(rootPath: string, relPaths: string[]): void {
 /**
  * Settle a conflict of the open project: keep the file as it is, or replace it
  * with the conflict copy. Open tabs follow the disk, or the next save would
- * bring the discarded version back.
+ * bring the discarded version back. `shownHash` is the hash of the file the
+ * choice was made about, null when there was none.
  */
 export async function resolveCloudConflict(
   conflict: SyncConflict,
   keep: "original" | "copy",
+  shownHash: string | null,
 ): Promise<void> {
   const current = active;
   if (!current) throw new Error("Sync is not running for this project.");
@@ -241,7 +243,7 @@ export async function resolveCloudConflict(
     throw new Error(`"${unsaved.relPath}" has unsaved changes. Save or close it, then try again.`);
   }
 
-  await current.engine.resolveConflict(conflict.sidecarRelPath, keep);
+  await current.engine.resolveConflict(conflict.sidecarRelPath, keep, shownHash);
 
   closeFileByRelPath(conflict.sidecarRelPath);
   const tab = openFiles().find((f) => f.relPath === conflict.relPath);

@@ -564,6 +564,26 @@ describe("conflicts", () => {
     expect(local.copies()).toEqual([]);
   });
 
+  it("stops calling the file yours once a later conflict put the server's version there", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    local.put("main.tex", "mine 1", NEWER);
+    remote.put("main.tex", "theirs 1", OLDER);
+    await engine.pullNow();
+    await settle(engine);
+    expect(status().conflicts).toMatchObject([{ sidecarHolds: "remote" }]);
+
+    local.put("main.tex", "mine 2", OLDER);
+    remote.put("main.tex", "theirs 2", NEWER);
+    await engine.pullNow();
+
+    expect(local.text("main.tex")).toBe("theirs 2");
+    const holds = status().conflicts.map((c) => [local.text(c.sidecarRelPath), c.sidecarHolds]);
+    expect(holds).toEqual([
+      ["theirs 1", "unknown"],
+      ["mine 2", "local"],
+    ]);
+  });
+
   it("shows unresolved conflicts again after the project is reopened", async () => {
     const engine = await synced({ "fig.png": PNG });
     local.put("fig.png", PNG_2, OLDER);

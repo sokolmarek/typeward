@@ -225,6 +225,47 @@ describe("ConflictResolverDialog", () => {
     expect(openFiles()[0].content).toBe("typing");
   });
 
+  it("does not discard a version that arrived while it was asking", async () => {
+    const { rel } = await conflictOn("text", "local");
+    const { press, says } = showDialog();
+    // The question stays on screen for as long as the user likes; sync goes on.
+    spies.ask.mockImplementationOnce(async () => {
+      remote.put(rel, "their newest", Date.UTC(2031, 0, 1));
+      await until(() => local.text(rel) === "their newest", "the newest version was pulled");
+      return true;
+    });
+
+    await press("Keep mine");
+    await says("changed in the meantime");
+
+    expect(local.text(rel)).toBe("their newest");
+    expect(remote.text(rel)).toBe("their newest");
+    expect(status().conflicts).toHaveLength(1);
+
+    // Asked again about the version that is there now, it does as told.
+    await press("Keep mine");
+    await settled();
+    await until(() => remote.text(rel) === "mine", "the server has the chosen version");
+  });
+
+  it("describes the other conflicts of a file anew after one was resolved", async () => {
+    const { rel } = await conflictOn("text", "remote");
+    await until(() => remote.text(rel) === "mine", "the first winner was uploaded");
+    local.put(rel, "mine 2", Date.UTC(2031, 0, 1));
+    remote.put(rel, "theirs 2", OLDER);
+    await until(() => status().conflicts.length === 2, "the second conflict was found");
+    const { press, says } = showDialog();
+    await says("Your version is in place");
+
+    // The first row's copy holds the older server version.
+    await press("Keep theirs");
+    await until(() => status().conflicts.length === 1, "one conflict was resolved");
+
+    expect(local.text(rel)).toBe("theirs");
+    await says("cannot tell which version came from the server");
+    expect(document.body.textContent).not.toContain("Your version is in place");
+  });
+
   it("lets you dismiss a conflict whose copy is gone", async () => {
     await conflictOn("text", "local");
     local.delete(local.copies()[0]);

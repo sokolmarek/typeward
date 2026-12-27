@@ -526,17 +526,30 @@ export class SyncEngine {
    * Settle one conflict: keep the file as it is, or replace it with the
    * conflict copy. Works on bytes, and deletes the copy only after the file is
    * known to hold them. The result is queued for upload.
+   *
+   * `shownHash` is the hash of the file the user was asked about, null when there
+   * was none. Sync goes on while the question is on screen, and a version that
+   * arrived meanwhile must not be discarded by an answer about the one before.
    */
-  async resolveConflict(sidecarRelPath: string, keep: "original" | "copy"): Promise<void> {
+  async resolveConflict(
+    sidecarRelPath: string,
+    keep: "original" | "copy",
+    shownHash: string | null,
+  ): Promise<void> {
     await this.runExclusive(async () => {
       await this.ensureSyncStateLoaded();
       const conflict = this.syncState!.conflicts?.[sidecarRelPath];
       if (!conflict) return;
+      const original = await readLocalFile(this.abs(conflict.relPath));
+      if ((original?.hash ?? null) !== shownHash) {
+        throw new Error("The file changed in the meantime. Look at both versions, then choose again.");
+      }
       const copyAbs = this.abs(conflict.sidecarRelPath);
       const copy = await readLocalFile(copyAbs);
       if (keep === "copy") {
         if (!copy) throw new Error(`"${sidecarRelPath}" is no longer in the project folder.`);
         await writeVerified(this.abs(conflict.relPath), copy, this.stagingPath());
+        this.noteResolvedWith(conflict);
       }
       if (copy) await remove(copyAbs);
       delete this.syncState!.conflicts![sidecarRelPath];
@@ -1071,7 +1084,7 @@ export class SyncEngine {
         }
         if (!mine || mine.hash === known?.hash) {
           await this.install(incoming, rel, touched);
-          this.noteNewerRemote(rel, mine?.hash, theirs.hash);
+          this.noteServerVersion(rel, mine?.hash, theirs.hash);
           await this.recordSynced(rel, file, theirs);
           return undefined;
         }
@@ -1107,6 +1120,7 @@ export class SyncEngine {
           if (copy.created) await remove(this.abs(copy.relPath)).catch(() => {});
           throw err;
         }
+        this.noteServerVersion(rel, mine.hash, theirs.hash);
         const conflict = this.noteConflict({
           relPath: rel,
           sidecarRelPath: copy.relPath,
@@ -1170,7 +1184,7 @@ export class SyncEngine {
    * file is still open. Keep its record truthful: a file that already was the
    * server's version still is, and one that was ours no longer is.
    */
-  private noteNewerRemote(rel: string, before: string | undefined, after: string): void {
+  private noteServerVersion(rel: string, before: string | undefined, after: string): void {
     for (const conflict of Object.values(this.syncState!.conflicts ?? {})) {
       if (conflict.relPath !== rel) continue;
       if (conflict.sidecarHolds === "remote") {
@@ -1178,6 +1192,23 @@ export class SyncEngine {
       } else if (conflict.sidecarHolds === "local" && conflict.originalHash === before) {
         this.noteConflict({ ...conflict, originalMissing: false, originalHash: after });
       }
+    }
+  }
+
+  /**
+   * The copy of `resolved` just became the file. Its other open conflicts get new
+   * records, so that they are described anew: "your version is in place" no
+   * longer holds unless this copy was yours.
+   */
+  private noteResolvedWith(resolved: SyncConflict): void {
+    for (const conflict of Object.values(this.syncState!.conflicts ?? {})) {
+      if (conflict === resolved || conflict.relPath !== resolved.relPath) continue;
+      const stillOurs = conflict.sidecarHolds !== "remote" || resolved.sidecarHolds === "local";
+      this.noteConflict({
+        ...conflict,
+        sidecarHolds: stillOurs ? conflict.sidecarHolds : "unknown",
+        originalMissing: false,
+      });
     }
   }
 
