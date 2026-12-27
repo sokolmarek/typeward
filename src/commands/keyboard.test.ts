@@ -183,6 +183,16 @@ describe("handleKeydown — Mod+Enter (compile) gating", () => {
     expect(evt.defaultPrevented).toBe(true);
   });
 
+  it("does not compile when a field in the editor took the key for itself", () => {
+    // The chat and the comment fields send with it.
+    const field = childOf(el("div", { "data-editor-shell": "" }), "textarea");
+    const cmd = makeCmd({ id: "core.compile", shortcut: "Mod+Enter", scope: "editor" });
+    const evt = keyEvent({ key: "Enter", ctrlKey: true }, field);
+    evt.preventDefault();
+    handleKeydown(evt, [cmd]);
+    expect(cmd.run).not.toHaveBeenCalled();
+  });
+
   it("compiles when the editor surface has focus", () => {
     const run = vi.fn();
     const cmd = makeCmd({ shortcut: "Mod+Enter", scope: "editor", run });
