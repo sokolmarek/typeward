@@ -22,7 +22,14 @@ import {
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
+import {
+  EditorView,
+  drawSelection,
+  highlightActiveLine,
+  keymap,
+  lineNumbers,
+  tooltips,
+} from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
@@ -381,6 +388,8 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         lineNumbersCompartment.of(toggle(props.lineNumbers ?? true, lineNumbers)),
         history(),
         drawSelection(),
+        // The preview next to the editor would cover what hangs over the edge.
+        tooltips({ tooltipSpace: (v) => v.dom.getBoundingClientRect() }),
         activeLineCompartment.of(
           toggle(props.highlightActiveLine ?? true, highlightActiveLine),
         ),
