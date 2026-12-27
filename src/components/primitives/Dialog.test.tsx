@@ -50,3 +50,13 @@ describe("where a dialog starts", () => {
     await waitFor(() => expect(document.activeElement).toBe(close));
   });
 });
+
+describe("where a dialog leaves the keyboard", () => {
+  it("goes back to the control that opened it", async () => {
+    open(() => <input type="text" aria-label="Name" />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Open")));
+  });
+});

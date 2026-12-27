@@ -42,8 +42,14 @@ export const Dialog: Component<DialogProps> = (props) => {
   // dismissal is blocked. Escape and the X button still close (explicit
   // intent), and the flag resets on every open cycle.
   let dirty = false;
+  // Kobalte gives the focus back to its own trigger, and these dialogs have
+  // none: a list row or a menu entry opened them. Without this the keyboard
+  // starts over at the top of the window.
+  let openedFrom: Element | null = null;
   createEffect(() => {
-    if (props.open) dirty = false;
+    if (!props.open) return;
+    dirty = false;
+    openedFrom = document.activeElement;
   });
   return (
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -66,6 +72,11 @@ export const Dialog: Component<DialogProps> = (props) => {
               dirty = true;
             }}
             onOpenAutoFocus={focusFirstField}
+            onCloseAutoFocus={(e) => {
+              if (!(openedFrom instanceof HTMLElement) || !openedFrom.isConnected) return;
+              e.preventDefault();
+              openedFrom.focus({ preventScroll: true });
+            }}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}
