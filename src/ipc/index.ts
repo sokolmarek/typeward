@@ -757,6 +757,10 @@ export const exportFile = (
   name: string,
 ): Promise<boolean> => invoke("export_file", { projectRoot, relPath, name });
 
+/** The same for text that no file holds, such as the log of a compile. */
+export const exportText = (text: string, name: string): Promise<boolean> =>
+  invoke("export_text", { text, name });
+
 /** Open the share sheet with a copy of a compiled PDF. */
 export const sharePdf = (
   projectRoot: string,

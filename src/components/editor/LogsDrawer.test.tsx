@@ -2,10 +2,20 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CompileResult, Diagnostic } from "~/adapters/types";
 
-const out = vi.hoisted(() => ({ copied: [] as string[], saved: [] as [string, string][] }));
+const out = vi.hoisted(() => ({
+  copied: [] as string[],
+  saved: [] as [string, string][],
+  exported: [] as [string, string][],
+}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
-  return ipcMock({ saveSettings: async () => {} });
+  return ipcMock({
+    saveSettings: async () => {},
+    exportText: async (text, name) => {
+      out.exported.push([name, text]);
+      return true;
+    },
+  });
 });
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: async (text: string) => void out.copied.push(text),
@@ -46,6 +56,7 @@ const finish = (state: "ok" | "error", over: Partial<CompileResult>) => {
 beforeEach(() => {
   out.copied = [];
   out.saved = [];
+  out.exported = [];
   resetCompileState();
   setProject({ rootPath: "/A", rootFile: "main.tex", format: "latex", name: "Thesis" });
   // jsdom has no layout.
@@ -84,5 +95,17 @@ describe("the logs panel", () => {
     await waitFor(() => expect(out.copied).toEqual([log]));
     fireEvent.click(getByText("Save log…"));
     await waitFor(() => expect(out.saved).toEqual([["/out/Thesis-build.log", log]]));
+  });
+
+  it("saves the log through the backend on Android, where a picked place has no path", async () => {
+    const agent = vi.spyOn(globalThis.navigator, "userAgent", "get");
+    agent.mockReturnValue("Mozilla/5.0 (Linux; Android 15)");
+    finish("ok", { log: "all of it" });
+    const { getByText } = render(() => <LogsDrawer embedded />);
+    requestLogsTab("all");
+    fireEvent.click(getByText("Save log…"));
+    await waitFor(() => expect(out.exported).toEqual([["Thesis-build.log", "all of it"]]));
+    expect(out.saved).toEqual([]);
+    agent.mockRestore();
   });
 });

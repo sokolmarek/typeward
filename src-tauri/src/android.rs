@@ -246,8 +246,41 @@ mod device {
         Ok(file)
     }
 
-    /// Ask where to save a copy of a project file and write it there. `false`
-    /// means that the user picked no place, or that a picker was already open.
+    /// Ask where to save a copy of `source` and write it there. `false` means
+    /// that the user picked no place, or that a picker was already open.
+    fn save_as(app: &AppHandle, source: &Path, name: &str) -> Result<bool, String> {
+        #[derive(Serialize)]
+        struct Args<'a> {
+            source: &'a Path,
+            uri: &'a str,
+        }
+        let Some(picker) = only_picker() else {
+            return Ok(false);
+        };
+        let name = received_name(name);
+        // Android numbers a second copy before the extension only when it knows
+        // the type. Otherwise the user gets a "thesis.pdf (1)".
+        let extension = Path::new(&name).extension().unwrap_or_default();
+        let extension = extension.to_string_lossy();
+        let dest = app
+            .dialog()
+            .file()
+            .add_filter(&*extension, &[&*extension])
+            .set_file_name(&name)
+            .blocking_save_file();
+        drop(picker);
+        let Some(FilePath::Url(uri)) = dest else {
+            return Ok(false);
+        };
+        let uri = uri.as_str();
+        app.state::<DeviceFiles>()
+            .0
+            .run_mobile_plugin::<()>("deliver", Args { source, uri })
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Save a copy of a project file where the user wants it.
     #[tauri::command]
     pub async fn export_file(
         app: AppHandle,
@@ -255,42 +288,25 @@ mod device {
         rel_path: String,
         name: String,
     ) -> Result<bool, String> {
-        #[derive(Serialize)]
-        struct Args<'a> {
-            source: &'a Path,
-            uri: &'a str,
-        }
         tokio::task::spawn_blocking(move || {
-            let source = outgoing(&project_root, &rel_path)?;
-            let Some(picker) = only_picker() else {
-                return Ok(false);
-            };
-            let name = received_name(&name);
-            // Android numbers a second copy before the extension only when it
-            // knows the type. Otherwise the user gets a "thesis.pdf (1)".
-            let extension = Path::new(&name).extension().unwrap_or_default();
-            let extension = extension.to_string_lossy();
-            let dest = app
-                .dialog()
-                .file()
-                .add_filter(&*extension, &[&*extension])
-                .set_file_name(&name)
-                .blocking_save_file();
-            drop(picker);
-            let Some(FilePath::Url(uri)) = dest else {
-                return Ok(false);
-            };
-            app.state::<DeviceFiles>()
-                .0
-                .run_mobile_plugin::<()>(
-                    "deliver",
-                    Args {
-                        source: &source,
-                        uri: uri.as_str(),
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-            Ok(true)
+            save_as(&app, &outgoing(&project_root, &rel_path)?, &name)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    /// The same for text that no file holds, such as the log of a compile.
+    #[tauri::command]
+    pub async fn export_text(app: AppHandle, text: String, name: String) -> Result<bool, String> {
+        tokio::task::spawn_blocking(move || {
+            let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+            let dir = fresh_dir(&cache.join("outgoing")).map_err(|e| e.to_string())?;
+            let source = dir.join("text");
+            let saved = std::fs::write(&source, text)
+                .map_err(|e| e.to_string())
+                .and_then(|()| save_as(&app, &source, &name));
+            let _ = std::fs::remove_dir_all(&dir);
+            saved
         })
         .await
         .map_err(|e| e.to_string())?

@@ -360,6 +360,8 @@ pub fn run() {
         #[cfg(target_os = "android")]
         android::export_file,
         #[cfg(target_os = "android")]
+        android::export_text,
+        #[cfg(target_os = "android")]
         android::share_pdf,
         #[cfg(target_os = "android")]
         android::import_file_as_project,
