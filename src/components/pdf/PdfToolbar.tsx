@@ -133,10 +133,11 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
   });
   const refit = () => {
     if (!bar || !rightGroup) return;
-    const limit =
-      bar.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(bar).paddingRight);
     for (let s = 0; s <= LAST_STEP; s++) {
       setStep(s);
+      // Read at every step, because the last one also narrows the padding.
+      const limit =
+        bar.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(bar).paddingRight);
       if (rightGroup.getBoundingClientRect().right <= limit + 0.5) return;
     }
   };
@@ -214,8 +215,10 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       ref={bar}
       role="toolbar"
       aria-label="PDF preview"
-      class="@container relative z-10 flex flex-shrink-0 items-center gap-1 border-b border-glass-stroke px-2.5"
+      class="@container relative z-10 flex flex-shrink-0 items-center border-b border-glass-stroke"
       classList={{
+        "gap-1 px-2.5": step() < STEP.tight,
+        "gap-0.5 px-1": step() >= STEP.tight,
         "h-14": touchAffordances(),
         "h-[44px]": !touchAffordances(),
       }}
@@ -345,7 +348,11 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
         </span>
       </Show>
 
-      <div ref={rightGroup} class="ml-auto flex flex-shrink-0 items-center gap-1">
+      <div
+        ref={rightGroup}
+        class="ml-auto flex flex-shrink-0 items-center"
+        classList={{ "gap-1": step() < STEP.tight, "gap-0.5": step() >= STEP.tight }}
+      >
         <Show when={pdfMode()}>
           <Show when={props.canGoBack}>
             <div style={hiddenFrom(STEP.tight)}>
@@ -405,7 +412,8 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
               class="mono flex items-center gap-1 text-xs"
               classList={{
                 "px-3": touchAffordances(),
-                "px-2": !touchAffordances(),
+                "px-2": !touchAffordances() && step() < STEP.tight,
+                "px-1": !touchAffordances() && step() >= STEP.tight,
               }}
             >
               <Show
@@ -461,8 +469,10 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
               aria-haspopup="listbox"
               aria-expanded={zoomOpen()}
               aria-label={`Zoom, ${Math.round(props.scale * 100)}%`}
-              class="lift glass-soft flex items-center gap-1.5 rounded-md px-2.5 text-sm"
+              class="lift glass-soft flex items-center gap-1.5 rounded-md text-sm"
               classList={{
+                "px-2.5": step() < STEP.tight,
+                "px-2": step() >= STEP.tight,
                 "h-11": touchAffordances(),
                 "h-8": !touchAffordances(),
               }}

@@ -153,6 +153,9 @@ const DOUBLE_CLICK_MS = 250;
 /** Room left above a place the view jumps to, in CSS px. */
 const JUMP_MARGIN_PX = 60;
 
+/** The search bar covers this much at the top when it takes two rows. */
+const FIND_BAR_PX = 84;
+
 /** Places the Back control remembers. */
 const MAX_BACK = 50;
 
@@ -799,9 +802,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     const last = rects[rects.length - 1] ?? first;
     const top = layout.tops[page - 1] + first.top * s;
     const bottom = layout.tops[page - 1] + (last.top + last.height) * s;
-    // The top margin is where the find bar floats.
     if (
-      top < scrollEl.scrollTop + JUMP_MARGIN_PX ||
+      top < scrollEl.scrollTop + FIND_BAR_PX ||
       bottom > scrollEl.scrollTop + scrollEl.clientHeight - 16
     ) {
       scrollEl.scrollTop = Math.max(0, top - scrollEl.clientHeight / 3);

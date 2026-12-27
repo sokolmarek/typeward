@@ -33,7 +33,7 @@ export const PdfFindBar: Component<{
     <div
       role="search"
       aria-label="Find in PDF"
-      class="glass absolute right-3 top-2 z-30 flex max-w-[calc(100%-24px)] items-center gap-1 rounded-lg p-1 pl-2.5 shadow-lg"
+      class="glass absolute right-3 top-2 z-30 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded-lg p-1 pl-2.5 shadow-lg @[24rem]:flex-nowrap"
       style={{ background: "var(--color-popover-bg)" }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.isComposing) return;
@@ -42,30 +42,33 @@ export const PdfFindBar: Component<{
         props.onClose();
       }}
     >
-      <input
-        ref={input}
-        type="text"
-        value={props.search.query()}
-        placeholder="Find in PDF"
-        aria-label="Find in PDF"
-        spellcheck={false}
-        autocomplete="off"
-        onInput={(e) => props.search.setQuery(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.isComposing) return;
-          e.preventDefault();
-          props.search.step(e.shiftKey ? -1 : 1);
-        }}
-        class="h-7 w-44 min-w-0 flex-shrink bg-transparent text-sm text-fg-1 outline-none placeholder:text-fg-3"
-      />
-      <span
-        role="status"
-        class="mono flex-shrink-0 whitespace-nowrap px-1 text-xs tabular-nums"
-        classList={{ "text-fg-3": !none() }}
-        style={{ color: none() ? "var(--color-err)" : undefined }}
-      >
-        {status()}
-      </span>
+      {/* A row of its own in a narrow pane, or the buttons leave it no room. */}
+      <div class="flex min-w-0 flex-shrink basis-full items-center gap-1 @[24rem]:basis-auto">
+        <input
+          ref={input}
+          type="text"
+          value={props.search.query()}
+          placeholder="Find in PDF"
+          aria-label="Find in PDF"
+          spellcheck={false}
+          autocomplete="off"
+          onInput={(e) => props.search.setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.isComposing) return;
+            e.preventDefault();
+            props.search.step(e.shiftKey ? -1 : 1);
+          }}
+          class="h-7 w-44 min-w-0 flex-shrink flex-grow bg-transparent text-sm text-fg-1 outline-none placeholder:text-fg-3"
+        />
+        <span
+          role="status"
+          class="mono flex-shrink-0 whitespace-nowrap px-1 text-xs tabular-nums"
+          classList={{ "text-fg-3": !none() }}
+          style={{ color: none() ? "var(--color-err)" : undefined }}
+        >
+          {status()}
+        </span>
+      </div>
       <IconButton
         label="Match case"
         size="sm"
