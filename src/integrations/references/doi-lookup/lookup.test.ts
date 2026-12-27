@@ -32,6 +32,14 @@ describe("classifyLookupInput", () => {
     });
   });
 
+  it("accepts an id with its name in front, as papers print it", () => {
+    expect(classifyLookupInput("arXiv:2403.04132v2").id).toBe("2403.04132v2");
+    expect(classifyLookupInput("doi: 10.1038/nature12373")).toEqual({
+      kind: "doi",
+      id: "10.1038/nature12373",
+    });
+  });
+
   it("recognizes pre-2007 arXiv ids", () => {
     expect(classifyLookupInput("cs.LG/0507007")).toEqual({
       kind: "arxiv",

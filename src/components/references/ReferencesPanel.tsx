@@ -20,6 +20,7 @@ import {
 import { Dynamic } from "solid-js/web";
 
 import { citationSnippet } from "~/adapters/format-tables";
+import { setRequestDoiLookup } from "~/commands/palette-store";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
 import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
@@ -34,8 +35,6 @@ import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { insertAtCursor } from "~/stores/editor-view-store";
 import { project } from "~/stores/editor-store";
-
-import { DoiLookupDialog } from "./DoiLookupDialog";
 
 /**
  * Sidebar tab listing references. Two selectors: the reference **manager**
@@ -138,7 +137,6 @@ export const ReferencesPanel: Component = () => {
     queryTimer = setTimeout(() => setDebouncedQuery(value), QUERY_DEBOUNCE_MS);
   };
   onCleanup(() => clearTimeout(queryTimer));
-  const [doiOpen, setDoiOpen] = createSignal(false);
   const [refreshTick, setRefreshTick] = createSignal(0);
   const [searchError, setSearchError] = createSignal(false);
 
@@ -499,18 +497,12 @@ export const ReferencesPanel: Component = () => {
             size="sm"
             class="w-full"
             leadingIcon={<Plus class="ui-icon-sm" />}
-            onClick={() => setDoiOpen(true)}
+            onClick={() => setRequestDoiLookup(true)}
           >
             Add from DOI
           </Button>
         </div>
       </Show>
-
-      <DoiLookupDialog
-        open={doiOpen()}
-        onOpenChange={setDoiOpen}
-        onAdded={() => setRefreshTick((t) => t + 1)}
-      />
     </div>
   );
 };

@@ -22,6 +22,7 @@ import { refreshLibraryBib, refreshProblem } from "~/integrations/references/agg
 import { activeFile, project } from "~/stores/editor-store";
 import {
   paletteOpen_,
+  setRequestDoiLookup,
   setRequestHistoryPanel,
   setRequestSaveTemplate,
 } from "./palette-store";
@@ -164,6 +165,15 @@ const CORE_COMMANDS: EditorCommand[] = [
     run: () => {
       void initializeRepository();
     },
+  },
+  {
+    id: "references.addFromDoi",
+    title: "Add citation from DOI or arXiv",
+    subtitle: "Look up a paper and add it to the bibliography of this project",
+    group: "References",
+    scope: "global",
+    when: () => project() !== null,
+    run: () => setRequestDoiLookup(true),
   },
   {
     id: "references.refreshLibrary",

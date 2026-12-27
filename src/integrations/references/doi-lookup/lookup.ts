@@ -26,7 +26,8 @@ export interface ClassifiedInput {
 }
 
 export function classifyLookupInput(raw: string): ClassifiedInput {
-  const trimmed = raw.trim();
+  // arXiv and many publishers print the id with its name in front.
+  const trimmed = raw.trim().replace(/^(?:doi|arxiv):\s*/i, "");
   const doi = trimmed.match(DOI_URL_RE);
   if (doi) return { kind: "doi", id: doi[1] };
   const arxiv = trimmed.match(ARXIV_URL_RE);

@@ -27,6 +27,7 @@ import {
 } from "~/commands/keyboard";
 import {
   requestAiAction_,
+  requestDoiLookup_,
   requestFindReferences_,
   requestRenameLabel_,
   requestSaveTemplate_,
@@ -58,6 +59,11 @@ const SettingsScreen = lazy(() => import("~/screens/settings/SettingsScreen"));
 const SaveTemplateDialog = lazy(() =>
   import("~/components/templates/SaveTemplateDialog").then((m) => ({
     default: m.SaveTemplateDialog,
+  })),
+);
+const DoiLookupDialog = lazy(() =>
+  import("~/components/references/DoiLookupDialog").then((m) => ({
+    default: m.DoiLookupDialog,
   })),
 );
 const RenameLabelDialog = lazy(() =>
@@ -293,6 +299,10 @@ const AppShell: Component<{ children?: any }> = (props) => {
   createEffect(() => {
     if (requestAiAction_()) setAiActionTouched(true);
   });
+  const [doiLookupTouched, setDoiLookupTouched] = createSignal(false);
+  createEffect(() => {
+    if (requestDoiLookup_()) setDoiLookupTouched(true);
+  });
   const [renameLabelTouched, setRenameLabelTouched] = createSignal(false);
   createEffect(() => {
     if (requestRenameLabel_()) setRenameLabelTouched(true);
@@ -327,6 +337,11 @@ const AppShell: Component<{ children?: any }> = (props) => {
       <Show when={saveTemplateTouched()}>
         <Suspense>
           <SaveTemplateDialog />
+        </Suspense>
+      </Show>
+      <Show when={doiLookupTouched()}>
+        <Suspense>
+          <DoiLookupDialog />
         </Suspense>
       </Show>
       <Show when={renameLabelTouched()}>
