@@ -30,8 +30,13 @@ import {
 const ENGINES = ["pdflatex", "bibtexu", "makeindex", "biber"];
 
 async function download(name) {
-  const { bytes, size } = DOWNLOADS[name];
+  const { bytes, size, url: direct } = DOWNLOADS[name];
   console.log(`Downloading ${name} (${(size / 1e6).toFixed(1)} MB)`);
+  if (direct) {
+    const response = await fetch(direct, { redirect: "error" });
+    if (!response.ok) throw new Error(`HTTP ${response.status} for ${name}`);
+    return verifyDownload(name, Buffer.from(await response.arrayBuffer()));
+  }
   let url = assertAllowedUrl(`${RELEASE_URL}/${name}`);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetch(url, {
@@ -56,7 +61,7 @@ function save(name, bytes) {
 }
 
 /** The EC and TC fonts under their own names, and the font map that knows them. */
-function fontsArchive(coreEntries) {
+function standInEntries(coreEntries) {
   const MAP = "texmf/fonts/map/pdftex/updmap/pdftex.map";
   const core = new Map(coreEntries.map((e) => [e.name, e.body]));
   const map = core.get(MAP).toString("latin1");
@@ -71,7 +76,7 @@ function fontsArchive(coreEntries) {
     added.push(name + line.slice(source.length));
   }
   entries.unshift(tarEntry(MAP, Buffer.from(`${map.trimEnd()}\n${added.join("\n")}\n`, "latin1")));
-  return Buffer.concat([...entries, Buffer.alloc(1024)]);
+  return entries;
 }
 
 async function main() {
@@ -110,10 +115,13 @@ async function main() {
   const tools = [
     ...coreEntries.filter((e) => e.name === "texmf/web2c/texmf.cnf"),
     ...[...tarEntries(start)].filter((e) => e.name.startsWith("texmf/bibtex/bst/base/")),
-  ];
-  save("texmf-tools.tar", Buffer.concat([...tools.map((e) => e.blocks), Buffer.alloc(1024)]));
+  ].map((e) => e.blocks);
+  tools.push(tarEntry("texmf/bibtex/bst/ieeetran/IEEEtran.bst", await download("IEEEtran.bst")));
+  save("texmf-tools.tar", Buffer.concat([...tools, Buffer.alloc(1024)]));
 
-  save("texmf-fonts.tar", fontsArchive(coreEntries));
+  const extra = standInEntries(coreEntries);
+  extra.push(tarEntry("texmf/tex/latex/ieeetran/IEEEtran.cls", await download("IEEEtran.cls")));
+  save("texmf-extra.tar", Buffer.concat([...extra, Buffer.alloc(1024)]));
 
   const wrong = missingFiles();
   if (wrong.length > 0) {

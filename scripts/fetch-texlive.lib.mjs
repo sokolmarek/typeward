@@ -47,6 +47,18 @@ export const DOWNLOADS = {
     size: 9684582,
     sha256: "f63534648f480b082d9c4a1d50e1cc05377178f94e685a0c6c0efd8c2f7c7ef1",
   },
+  // The archive with every package lacks this class, and the app has a template
+  // for it.
+  "IEEEtran.cls": {
+    url: "https://tug.ctan.org/macros/latex/contrib/IEEEtran/IEEEtran.cls",
+    size: 281957,
+    sha256: "da751920a317ed318b7b5cd7fa585a6cc7d28502d457856382e9be24b10a3bd7",
+  },
+  "IEEEtran.bst": {
+    url: "https://tug.ctan.org/macros/latex/contrib/IEEEtran/bibtex/IEEEtran.bst",
+    size: 57748,
+    sha256: "314f0ece704568faf827011bac498650691b2b5ee06320720830e782416d5a5f",
+  },
   "texmf.tar.gz": {
     bytes: 192 * 1024,
     size: 192 * 1024,
@@ -90,10 +102,10 @@ export const FILES = {
     "2c368a879cef411da7bee9f428a6a6314a7209fc4e23f7e4d62d311f5e118b50",
   "texmf-core-pdflatex.tar.gz":
     "b4f1236b97eee201ea1a60df4fb6213d188c6bfa8783465ccc84403b3cb54c64",
-  "texmf-fonts.tar":
-    "1dc9a222df479b5aef835b319dfc75fee67eaf1f4d8ee9c9de6ed7b1001c09c5",
+  "texmf-extra.tar":
+    "83cf9e7ac5d9dc7bd26093bf9a471a1fd92b2d98f16f711cf49c8b58b620c555",
   "texmf-tools.tar":
-    "2aba22c67699b6d835131e9bc373d847efac7bd620df248715dbf0db0ce1dedc",
+    "8800d4071534216e0ff25f7f06bfeb1b9ebf49c136db6fb6af144a93978fc23d",
 };
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
