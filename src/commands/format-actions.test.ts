@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
@@ -10,6 +11,9 @@ import {
 
 // project() and activeFile() are null in tests unless a case sets them, so
 // applyFormat resolves the LaTeX snippet set by default.
+
+// jsdom has no layout, and scrolling to the cursor asks for some.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 let view: EditorView | null = null;
 
@@ -52,6 +56,23 @@ describe("applyFormat: selection wrap", () => {
     expect(v.state.doc.toString()).toBe("hello \\textbf{world}");
     const sel = v.state.selection.main;
     expect(v.state.sliceDoc(sel.from, sel.to)).toBe("world");
+  });
+
+  it("does so at every cursor", () => {
+    const v = makeView("");
+    v.dispatch({ effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)) });
+    v.dispatch({ changes: { from: 0, insert: "one two three" } });
+    v.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.range(0, 3),
+        EditorSelection.cursor(4),
+        EditorSelection.range(8, 13),
+      ]),
+    });
+    applyFormat("bold");
+    expect(v.state.doc.toString()).toBe("\\textbf{one} \\textbf{}two \\textbf{three}");
+    v.dispatch(v.state.replaceSelection("x"));
+    expect(v.state.doc.toString()).toBe("\\textbf{x} \\textbf{x}two \\textbf{x}");
   });
 
   it("compounds styles on the kept selection", () => {

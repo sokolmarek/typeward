@@ -1,4 +1,5 @@
 import { selectAll, toggleComment } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ClipboardPaste,
@@ -36,27 +37,31 @@ import {
  * splice stale ranges. `ctx` fields feed the `when()`/`enabled()` predicates.
  */
 
+/** What is selected, a line for each cursor that has something. */
+const selectedText = ({ state }: EditorView): string =>
+  state.selection.ranges
+    .filter((range) => !range.empty)
+    .map(({ from, to }) => state.sliceDoc(from, to))
+    .join("\n");
+
 const cut = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
     notifyError("Couldn't cut", describeIpcError(e));
     return;
   }
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: "" },
-    selection: { anchor: sel.from },
-  });
+  view.dispatch(view.state.replaceSelection(""));
   view.focus();
 };
 
 const copy = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
     notifyError("Couldn't copy", describeIpcError(e));
   }
@@ -72,13 +77,7 @@ const paste = async ({ view }: EditorMenuContext) => {
   }
   if (!text) return;
   // The document counts a Windows line ending as one character.
-  text = toLF(text);
-  const sel = view.state.selection.main;
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: text },
-    selection: { anchor: sel.from + text.length },
-    scrollIntoView: true,
-  });
+  view.dispatch(view.state.replaceSelection(toLF(text)), { scrollIntoView: true });
   view.focus();
 };
 
