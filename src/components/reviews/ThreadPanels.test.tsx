@@ -184,6 +184,7 @@ describe.each([
     await loadThreads();
     render(panel);
     expect(screen.getByRole("alert").textContent).toContain(".typeward/reviews/meId.json");
+    expect(screen.queryByText(/^No (review threads|TODOs found)$/)).toBeNull();
     add(8, 13, "three");
     fireEvent.click(toggle());
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").disabled).toBe(true);

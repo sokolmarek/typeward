@@ -5,7 +5,12 @@ import type { CommentThread } from "~/lib/reviews/types";
 import { ReviewsReadOnlyNotice, ThreadList } from "~/components/reviews/ThreadList";
 import { requestGotoSource } from "~/stores/editor-store";
 import { scannedTodos } from "~/stores/todo-store";
-import { allThreads, clearFocusedThread, focusedThreadId } from "~/stores/review-store";
+import {
+  allThreads,
+  clearFocusedThread,
+  focusedThreadId,
+  reviewsReadOnly,
+} from "~/stores/review-store";
 
 const KIND_STYLE: Record<string, { label: string; color: string }> = {
   todo: { label: "TODO", color: "var(--color-warn)" },
@@ -86,15 +91,18 @@ export const TodoPanel: Component = () => {
       <Show
         when={todoThreads().length + scannedTodos().length > 0}
         fallback={
-          <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-            <div class="text-base font-semibold text-fg-1">No TODOs found</div>
-            <div class="text-xs leading-relaxed text-fg-3">
-              Markers like <span class="mono">% TODO</span>,{" "}
-              <span class="mono">// FIXME</span>, and{" "}
-              <span class="mono">NOTE</span> in your sources, plus TODOs you add from
-              the editor or PDF, show up here.
+          // Without the file that holds them, nobody knows that there are none.
+          <Show when={reviewsReadOnly() === null}>
+            <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+              <div class="text-base font-semibold text-fg-1">No TODOs found</div>
+              <div class="text-xs leading-relaxed text-fg-3">
+                Markers like <span class="mono">% TODO</span>,{" "}
+                <span class="mono">// FIXME</span>, and{" "}
+                <span class="mono">NOTE</span> in your sources, plus TODOs you add from
+                the editor or PDF, show up here.
+              </div>
             </div>
-          </div>
+          </Show>
         }
       >
         <Show when={todoThreads().some((t) => t.status === "resolved")}>

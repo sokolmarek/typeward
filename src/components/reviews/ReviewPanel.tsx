@@ -8,6 +8,7 @@ import {
   allThreads,
   clearFocusedThread,
   focusedThreadId,
+  reviewsReadOnly,
   setShowResolved,
   showResolved,
 } from "~/stores/review-store";
@@ -92,18 +93,22 @@ export const ReviewPanel: Component = () => {
         <Show
           when={threads().length > 0}
           fallback={
-            <div class="flex h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-              <div
-                class="flex h-10 w-10 items-center justify-center rounded-full"
-                style={{ background: "var(--color-control-fill)" }}
-              >
-                <Inbox size={20} />
+            // Without the file that holds them, nobody knows that there are none.
+            <Show when={reviewsReadOnly() === null}>
+              <div class="flex h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+                <div
+                  class="flex h-10 w-10 items-center justify-center rounded-full"
+                  style={{ background: "var(--color-control-fill)" }}
+                >
+                  <Inbox size={20} />
+                </div>
+                <div class="text-base font-semibold text-fg-1">No review threads</div>
+                <div class="text-xs leading-relaxed text-fg-3">
+                  Select text and press {formatShortcutForDisplay("Mod+Shift+M")} to start a review
+                  thread.
+                </div>
               </div>
-              <div class="text-base font-semibold text-fg-1">No review threads</div>
-              <div class="text-xs leading-relaxed text-fg-3">
-                Select text and press {formatShortcutForDisplay("Mod+Shift+M")} to start a review thread.
-              </div>
-            </div>
+            </Show>
           }
         >
           <ThreadList
