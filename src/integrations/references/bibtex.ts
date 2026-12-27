@@ -79,6 +79,17 @@ export function withKey(entrySource: string, key: string): string {
   return entrySource.replace(/^(@\w+\s*\{\s*)[^,}\s]+/, (_, start: string) => start + key);
 }
 
+const BARE_MONTH =
+  /(,\s*month\s*=\s*)(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?=\s*[,}])/gi;
+
+/**
+ * BibTeX has names for the months, and they have three letters. Crossref writes
+ * June, July and Sept, for which Typst refuses the whole file and BibTeX leaves
+ * the month out.
+ */
+const withKnownMonth = (entrySource: string): string =>
+  entrySource.replace(BARE_MONTH, (_, start: string, month: string) => start + month.toLowerCase());
+
 interface Scan {
   value: string;
   end: number;
@@ -156,7 +167,7 @@ export function dedupeBibTex(
         continue;
       }
       seen.add(entry.key);
-      kept.push(entry.source);
+      kept.push(withKnownMonth(entry.source));
     }
     if (kept.length > 0) blocks.push(sourceMark(src.providerId), ...kept);
   }

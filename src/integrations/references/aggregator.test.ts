@@ -233,6 +233,32 @@ describe("refreshLibraryBib", () => {
 });
 
 describe("appendLocalAddition", () => {
+  it("writes the months of Crossref as the names that BibTeX knows", async () => {
+    // Typst refuses the whole library over one unknown name.
+    for (const month of ["June", "July", "Sept", "Mar"]) {
+      await appendLocalAddition(
+        project,
+        `@article{k${month}, title={In month=July, a study}, year={2013}, month=${month}, pages={1} }`,
+      );
+    }
+    await appendLocalAddition(project, "@article{last, title={L}, month=Sept }");
+    await refreshLibraryBib(project);
+    const library = disk.get(LIBRARY_REL_PATH) ?? "";
+    expect(library.match(/ month=\w+(?=, pages| })/g)).toEqual([
+      " month=jun",
+      " month=jul",
+      " month=sep",
+      " month=mar",
+      " month=sep",
+    ]);
+  });
+
+  it("repairs the months of an earlier lookup", async () => {
+    disk.set(LOCAL_REL_PATH, "@article{old, title={O}, month=July, pages={1}}");
+    await refreshLibraryBib(project);
+    expect(disk.get(LIBRARY_REL_PATH)).toContain("month=jul,");
+  });
+
   it("does not replace the earlier lookups when it cannot read them", async () => {
     disk.set(LOCAL_REL_PATH, "@article{old, title = {Old}}");
     locked = LOCAL_REL_PATH;
