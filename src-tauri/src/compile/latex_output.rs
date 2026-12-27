@@ -3,6 +3,7 @@
 //! ones an earlier pass had and a later one solved. Everything else that can go
 //! wrong is only in the captured output or in the bibliography program's log.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -226,6 +227,9 @@ fn read_bibliography_log(
     };
     let written = std::fs::metadata(build.root.join(blg)).and_then(|m| m.modified());
     let blg_text = String::from_utf8_lossy(&blg_text);
+    // Each file with whether it was edited since. The message may then be about
+    // text that is gone.
+    let mut files: HashMap<&str, Option<(String, bool)>> = HashMap::new();
     let mut before = "";
     let mut biber_source = "";
     for line in blg_text.lines() {
@@ -254,22 +258,25 @@ fn read_bibliography_log(
         let Some((message, file, number)) = place else {
             continue;
         };
-        let bib = Some(file)
-            .filter(|f| f.ends_with(".bib"))
-            .and_then(|f| sources.project_file(f));
-        let Some(bib) = bib else {
+        let known = files.entry(file).or_insert_with(|| {
+            let bib = Some(file).filter(|f| f.ends_with(".bib"))?;
+            let bib = sources.project_file(bib)?;
+            let changed = std::fs::metadata(build.root.join(&bib)).and_then(|m| m.modified());
+            let edited =
+                matches!((&changed, &written), (Ok(changed), Ok(written)) if changed > written);
+            Some((bib, edited))
+        });
+        let Some((bib, edited)) = known else {
             found.add(Diagnostic::for_entry("error", message, build.root_file));
             continue;
         };
-        let changed = std::fs::metadata(build.root.join(&bib)).and_then(|m| m.modified());
-        if matches!((&changed, &written), (Ok(changed), Ok(written)) if changed > written) {
-            // Edited since, so the message may be about text that is gone.
+        if *edited {
             continue;
         }
         found.add(Diagnostic {
             severity: "error".into(),
             message: message.into(),
-            file: bib,
+            file: bib.clone(),
             line: number,
             source: "compile".into(),
             scope: "project".into(),

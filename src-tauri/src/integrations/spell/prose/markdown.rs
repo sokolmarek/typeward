@@ -4,14 +4,34 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::{BREAK, Glyph, OBJECT, PARAGRAPH, glyph};
 
+/// How many bytes of `text` are front matter: settings between a line of dashes
+/// at the very top and the next. The parser can leave them out as well, but it
+/// looks for the end of such a block at every rule in the document.
+fn front_matter(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let opens = lines.next().filter(|l| l.trim_end() == "---");
+    let Some(mut length) = opens.map(str::len) else {
+        return 0;
+    };
+    for (index, line) in lines.enumerate() {
+        length += line.len();
+        match line.trim_end() {
+            "---" | "..." => return length,
+            "" if index == 0 => break,
+            _ => {}
+        }
+    }
+    0
+}
+
 pub(super) fn scan(source: &[char]) -> Vec<Glyph> {
     let text: String = source.iter().collect();
+    let body = front_matter(&text);
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_MATH
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+        | Options::ENABLE_MATH;
 
     // The parser counts bytes. Its events come in source order, so one walk
     // over the characters is enough to translate them.
@@ -26,10 +46,11 @@ pub(super) fn scan(source: &[char]) -> Vec<Glyph> {
 
     let mut out = Vec::with_capacity(source.len());
     let mut in_code = false;
-    for (event, range) in Parser::new_ext(&text, options).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&text[body..], options).into_offset_iter() {
+        let range = body + range.start..body + range.end;
         match event {
-            Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => in_code = true,
-            Event::End(TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) => in_code = false,
+            Event::Start(Tag::CodeBlock(_)) => in_code = true,
+            Event::End(TagEnd::CodeBlock) => in_code = false,
             Event::Text(content) if !in_code => {
                 let start = position(range.start);
                 if text[range.clone()] == *content {
@@ -77,6 +98,32 @@ pub(super) fn scan(source: &[char]) -> Vec<Glyph> {
 mod tests {
     use super::super::Syntax;
     use super::super::tests::{sources_of, words_in};
+
+    #[test]
+    fn leaves_out_the_front_matter() {
+        let words = |source| {
+            let words = words_in(source, Syntax::Markdown, &["cs"]);
+            assert_eq!(sources_of(source, Syntax::Markdown, &["cs"]), words);
+            words
+        };
+        assert_eq!(words("---\ntitle: Nadpis\n---\n\nVěta.\n"), ["Věta"]);
+        assert_eq!(words("---\r\ntitle: Nadpis\r\n...\r\nVěta.\r\n"), ["Věta"]);
+        // Rules between paragraphs, and a block that never ends.
+        assert_eq!(
+            words("---\n\nPrvní.\n\n---\n\nDruhá.\n"),
+            ["První", "Druhá"]
+        );
+        assert_eq!(words("---\nVěta.\n"), ["Věta"]);
+    }
+
+    #[test]
+    fn many_rules_in_quotes_stay_cheap() {
+        let source = ">---\n\t".repeat(60_000);
+        let started = std::time::Instant::now();
+        words_in(&source, Syntax::Markdown, &["cs"]);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 10, "took {took:?}");
+    }
 
     #[test]
     fn reads_text_and_leaves_out_code_math_and_links() {

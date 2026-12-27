@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 
 use self::config::{Ignored, grammar_dir};
-use self::rules::Rules;
+use self::rules::{Rules, pieces};
 use super::spell::dictionaries;
 use super::spell::languages;
 use super::spell::prose::{self, Context, Syntax, Word};
@@ -367,7 +367,7 @@ impl Checker {
         if let Some(dialect) = dialect {
             let only_english = tags.iter().all(|t| languages::base(t) == "en");
             if let Some(rules) = &mut self.rules {
-                rules.make_room_for(paragraphs.len());
+                rules.make_room_for(paragraphs.iter().map(|p| pieces(&p.text).len()).sum());
             }
             let started = Instant::now();
             for (paragraph, tally) in paragraphs.iter().zip(&tallies) {
@@ -379,37 +379,39 @@ impl Checker {
                     Some(rules) if rules.dialect() == dialect => rules,
                     slot => slot.insert(Rules::new(dialect)),
                 };
-                let findings = match rules.remembered(&paragraph.text) {
-                    Some(findings) => findings,
-                    None if report.complete => {
-                        let findings = rules.check(&paragraph.text);
-                        report.complete = started.elapsed() < request.budget;
-                        findings
-                    }
-                    None => continue,
-                };
-                for finding in findings.iter() {
-                    let (start, end) = (finding.start, finding.end);
-                    let Some(range) = paragraph.locate(start, end) else {
-                        continue;
+                for (at, piece) in pieces(&paragraph.text) {
+                    let findings = match rules.remembered(piece) {
+                        Some(findings) => findings,
+                        None if report.complete => {
+                            let findings = rules.check(piece);
+                            report.complete = started.elapsed() < request.budget;
+                            findings
+                        }
+                        None => continue,
                     };
-                    let flagged: String = paragraph.text[start..end].iter().collect();
-                    if request.words.contains(&flagged) {
-                        continue;
+                    for finding in findings.iter() {
+                        let (start, end) = (at + finding.start, at + finding.end);
+                        let Some(range) = paragraph.locate(start, end) else {
+                            continue;
+                        };
+                        let flagged: String = paragraph.text[start..end].iter().collect();
+                        if request.words.contains(&flagged) {
+                            continue;
+                        }
+                        let replacements = if paragraph.is_verbatim(start, end, &source) {
+                            finding.replacements.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        add(
+                            range,
+                            finding.kind,
+                            finding.message.clone(),
+                            replacements,
+                            None,
+                            finding.context_hash,
+                        );
                     }
-                    let replacements = if paragraph.is_verbatim(start, end, &source) {
-                        finding.replacements.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    add(
-                        range,
-                        finding.kind,
-                        finding.message.clone(),
-                        replacements,
-                        None,
-                        finding.context_hash,
-                    );
                 }
             }
         }
@@ -1018,6 +1020,40 @@ mod tests {
                 .replacements
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_very_long_paragraph_is_read_in_pieces() {
+        let filler = "The weather was nice on that day, e.g. in the south. ".repeat(200);
+        let text = format!("{filler}We saw the the end. {filler}It was was late.");
+        let words = HashSet::new();
+        let ignored = Ignored::default();
+        let request = Request {
+            text: &text,
+            file: "test.txt",
+            syntax: Syntax::Plain,
+            languages: languages_of(None, "test.txt", &text),
+            dialect: None,
+            words: &words,
+            ignored: &ignored,
+            budget: Duration::ZERO,
+        };
+        let mut checker = Checker::default();
+        let mut report = GrammarReport::default();
+        let mut passes = 0;
+        while !report.complete {
+            // With no time at all, each pass gets one piece further.
+            report = checker.check(Path::new("none"), &request).unwrap();
+            passes += 1;
+        }
+        // The whole paragraph at once takes two. Equal pieces are read once.
+        assert!(passes > 2, "{passes}");
+        let flagged: Vec<&str> = report
+            .diagnostics
+            .iter()
+            .map(|d| &text[d.col as usize - 1..d.end_col as usize - 1])
+            .collect();
+        assert_eq!(flagged, ["the the", "was was"]);
     }
 
     #[test]

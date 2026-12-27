@@ -230,6 +230,10 @@ const CLOUD_CACHE_DIR: &str = ".remote-cache";
 /// Folder entries looked at for cloud projects. The library waits for the
 /// listing, so a cache another program filled must not hold it up.
 const MAX_CLOUD_ENTRIES: usize = 10_000;
+/// Those looked at in one copy that is no project itself. The project in it has
+/// no more than the state of its first sync beside it, while an unfinished
+/// download can hold any number of files.
+const MAX_ENTRIES_PER_COPY: usize = 100;
 
 pub fn sidecar_dir(root: &Path) -> PathBuf {
     root.join(SIDECAR_DIR)
@@ -417,12 +421,12 @@ fn cloud_project_folders(root: &Path) -> Vec<PathBuf> {
     let mut left = MAX_CLOUD_ENTRIES;
     // A link is left out at every level. It could lead anywhere on the disk, and
     // listing a project is what allows the app to work in its folder.
-    let mut folders_in = |dir: &Path| -> Vec<PathBuf> {
+    let mut folders_in = |dir: &Path, limit: usize| -> Vec<PathBuf> {
         if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
             return Vec::new();
         }
-        let entries = fs::read_dir(dir).into_iter().flatten().flatten().take(left);
-        let entries: Vec<_> = entries.collect();
+        let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+        let entries: Vec<_> = entries.take(left.min(limit)).collect();
         left -= entries.len();
         entries
             .into_iter()
@@ -432,12 +436,13 @@ fn cloud_project_folders(root: &Path) -> Vec<PathBuf> {
     };
     let is_project = |dir: &PathBuf| project_json_path(dir).exists();
     let mut found = Vec::new();
-    for provider in folders_in(&root.join(CLOUD_CACHE_DIR)) {
-        for copy in folders_in(&provider) {
+    for provider in folders_in(&root.join(CLOUD_CACHE_DIR), MAX_CLOUD_ENTRIES) {
+        for copy in folders_in(&provider, MAX_CLOUD_ENTRIES) {
             if is_project(&copy) {
                 found.push(copy);
             } else {
-                found.extend(folders_in(&copy).into_iter().filter(is_project));
+                let inside = folders_in(&copy, MAX_ENTRIES_PER_COPY);
+                found.extend(inside.into_iter().filter(is_project));
             }
         }
     }
@@ -757,7 +762,8 @@ fn remove_leftover_cloud_folder(project_root: &Path) {
     let Ok(mut entries) = fs::read_dir(folder) else {
         return;
     };
-    if in_cache && entries.all(|e| e.is_ok_and(|e| e.file_name() == SIDECAR_DIR)) {
+    let is_project = project_json_path(folder).exists();
+    if in_cache && !is_project && entries.all(|e| e.is_ok_and(|e| e.file_name() == SIDECAR_DIR)) {
         let _ = fs::remove_dir_all(folder);
     }
 }
@@ -1546,6 +1552,19 @@ mod tests {
     }
 
     #[test]
+    fn a_large_unfinished_copy_hides_no_other_project() {
+        let dir = temp_dir();
+        let copy = dir.join(".remote-cache/webdav/a-large");
+        fs::create_dir_all(&copy).unwrap();
+        for i in 0..MAX_CLOUD_ENTRIES {
+            fs::write(copy.join(format!("{i}.txt")), "").unwrap();
+        }
+        cloud_project(&dir, "paper-1", "Paper");
+        cloud_project(&dir, "paper-2/Thesis", "Thesis");
+        assert_eq!(list_projects(&dir).unwrap().len(), 2);
+    }
+
+    #[test]
     fn listing_cloud_projects_follows_no_link() {
         let outside = temp_dir();
         cloud_project(&outside, "real-1", "Elsewhere");
@@ -1619,6 +1638,12 @@ mod tests {
         assert!(folder.join("notes.txt").exists());
 
         fs::remove_file(folder.join("notes.txt")).unwrap();
+        let settings = project_json_path(&folder);
+        fs::write(&settings, "{}").unwrap();
+        remove_leftover_cloud_folder(&project);
+        assert!(settings.exists(), "the folder is a project itself");
+
+        fs::remove_file(settings).unwrap();
         remove_leftover_cloud_folder(&project);
         assert!(!folder.exists());
 

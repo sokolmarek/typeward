@@ -180,22 +180,22 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern")
 }
 
-// Options stop at a backslash. Otherwise every unclosed bracket is followed to
-// the end of the file, once for each command behind it.
+// Options stop at another opening bracket. Otherwise every unclosed one is
+// followed to the end of the file, once for each command behind it.
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| regex(r"(?m)(^|[^\\])%.*$"));
 static CLASS: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\\(?:documentclass|LoadClass)\s*\[([^\]\\]*)\]"));
+    LazyLock::new(|| regex(r"\\(?:documentclass|LoadClass)\s*\[([^\[\]]*)\]"));
 static BABEL: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"\\(?:usepackage|RequirePackage)\s*\[([^\]\\]*)\]\s*\{[^}]*\bbabel\b[^}]*\}")
+    regex(r"\\(?:usepackage|RequirePackage)\s*\[([^\[\]]*)\]\s*\{[^}]*\bbabel\b[^}]*\}")
 });
 static BABEL_PROVIDE: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\\babelprovide\s*(?:\[([^\]\\]*)\])?\s*\{([^}]*)\}"));
+    LazyLock::new(|| regex(r"\\babelprovide\s*(?:\[([^\[\]]*)\])?\s*\{([^}]*)\}"));
 static POLYGLOSSIA: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"\\set(default|main|other)languages?\s*(?:\[([^\]\\]*)\])?\s*\{([^}]*)\}")
+    regex(r"\\set(default|main|other)languages?\s*(?:\[([^\[\]]*)\])?\s*\{([^}]*)\}")
 });
 static LATEX_FILES: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"\\(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]\\]*\])?\s*\{([^}]*)\}",
+        r"\\(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\[\]]*\])?\s*\{([^}]*)\}",
     )
 });
 
@@ -260,24 +260,24 @@ fn latex_languages(source: &str) -> Vec<String> {
         }
     }
     for set in POLYGLOSSIA.captures_iter(&source) {
-        let variant = set.get(2).map_or("", |m| m.as_str());
+        let options = options(set.get(2).map_or("", |m| m.as_str()));
+        let mut variants = vec![
+            ("british", "en-GB"),
+            ("american", "en-US"),
+            ("us", "en-US"),
+            ("uk", "en-GB"),
+            ("brazilian", "pt-BR"),
+        ];
+        variants.retain(|(variant, _)| {
+            options
+                .iter()
+                .any(|o| o.trim_start_matches("variant").trim_matches([' ', '=']) == *variant)
+        });
         for name in set[3].split(',') {
-            let tag = [
-                ("british", "en-GB"),
-                ("american", "en-US"),
-                ("us", "en-US"),
-                ("uk", "en-GB"),
-                ("brazilian", "pt-BR"),
-            ]
-            .iter()
-            .find(|(v, tag)| {
-                from_babel(name.trim()).is_some_and(|t| base(t) == base(tag))
-                    && options(variant)
-                        .iter()
-                        .any(|o| o.trim_start_matches("variant").trim_matches([' ', '=']) == *v)
-            })
-            .map(|(_, tag)| *tag)
-            .or_else(|| from_babel(name.trim()));
+            let tag = from_babel(name.trim()).map(|tag| {
+                let variant = variants.iter().find(|(_, v)| base(v) == base(tag));
+                variant.map_or(tag, |(_, variant)| variant)
+            });
             if let Some(tag) = tag {
                 found.add(tag, &set[1] != "other");
             }
@@ -464,6 +464,31 @@ mod tests {
         assert!(LATEX_FILES.captures_iter(&source).count() >= 20_000);
         let took = started.elapsed();
         assert!(took.as_secs() < 10, "took {took:?}");
+    }
+
+    #[test]
+    fn many_languages_with_many_options_stay_cheap() {
+        let source = format!(
+            r"\setmainlanguages[{}]{{{}}}",
+            "a,".repeat(20_000),
+            "english,".repeat(5_000)
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(latex_languages(&source), ["en"]);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 10, "took {took:?}");
+    }
+
+    #[test]
+    fn a_command_among_the_options_does_not_hide_the_language() {
+        assert_eq!(
+            latex_languages(r"\documentclass[ngerman,BCOR=\mybcor]{scrbook}"),
+            ["de"]
+        );
+        assert_eq!(
+            latex_languages(r"\usepackage[main=czech,\other]{babel}"),
+            ["cs"]
+        );
     }
 
     #[test]

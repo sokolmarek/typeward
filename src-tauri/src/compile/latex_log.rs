@@ -1,6 +1,7 @@
 //! Reads the log a TeX engine writes: errors, warnings and box notices, each
 //! attributed to the source file and line it came from.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -20,6 +21,10 @@ const MAX_STACK: usize = 512;
 /// How far below an error its `l.<n>` line may be. Macros put their own lines
 /// in between.
 const MAX_ERROR_LINES: usize = 40;
+
+/// Names looked up on disk for one build. On a network share each takes a
+/// moment, and a document can print any number of them.
+const MAX_LOOKUPS: usize = 2_000;
 
 const MAX_NAME: usize = 1024;
 const MAX_MESSAGE_CHARS: usize = 1000;
@@ -101,12 +106,19 @@ pub(super) struct Sources<'a> {
     /// The project folder that relative names start from. TeX distributions run
     /// in the project root, Tectonic works from the folder of the main file.
     base: &'a str,
+    /// The names looked up so far.
+    known: RefCell<HashMap<String, Option<String>>>,
 }
 
 impl<'a> Sources<'a> {
     pub(super) fn new(entry: &'a str, root: Option<&'a Path>, base: &'a str) -> Self {
         let root = root.map(|r| r.canonicalize().unwrap_or_else(|_| r.to_path_buf()));
-        Self { entry, root, base }
+        Self {
+            entry,
+            root,
+            base,
+            known: RefCell::default(),
+        }
     }
 
     fn fallback(&self) -> Place {
@@ -116,11 +128,26 @@ impl<'a> Sources<'a> {
     /// The project file a relative name stands for. TeX leaves out the `.tex`
     /// that the document left out.
     pub(super) fn project_file(&self, name: &str) -> Option<String> {
+        self.look_up(name, |root| {
+            let path = Path::new(self.base).join(name);
+            let path = path.to_string_lossy();
+            super::project_file(root, &path)
+                .or_else(|| super::project_file(root, &format!("{path}.tex")))
+        })
+    }
+
+    fn look_up(&self, name: &str, find: impl Fn(&Path) -> Option<String>) -> Option<String> {
         let root = self.root.as_ref()?;
-        let path = Path::new(self.base).join(name);
-        let path = path.to_string_lossy();
-        super::project_file(root, &path)
-            .or_else(|| super::project_file(root, &format!("{path}.tex")))
+        let mut known = self.known.borrow_mut();
+        if let Some(found) = known.get(name) {
+            return found.clone();
+        }
+        if known.len() >= MAX_LOOKUPS {
+            return None;
+        }
+        let found = find(root);
+        known.insert(name.to_string(), found.clone());
+        found
     }
 
     /// The `(file, scope)` pair for an open file (see [`Diagnostic::scope`]).
@@ -135,8 +162,7 @@ impl<'a> Sources<'a> {
 
         let name = open.spaced.as_deref().unwrap_or(&open.name);
         if name.starts_with('/') || name.as_bytes().get(1) == Some(&b':') {
-            let root = self.root.as_ref();
-            let inside = root.and_then(|root| super::project_file(root, name));
+            let inside = self.look_up(name, |root| super::project_file(root, name));
             return Some(inside.map_or_else(|| external(name), project));
         }
         if self.root.is_none() {
@@ -173,23 +199,26 @@ impl<'a> Sources<'a> {
 /// What followed a `(`, which opens a file or only groups text. TeX prints
 /// names with spaces without quotes (LuaTeX adds them), so the name may be only
 /// the first word or go on up to `spaced`.
-#[derive(Clone, PartialEq, Eq, Hash)]
 struct OpenFile {
     name: String,
     spaced: Option<String>,
+}
+
+/// Something a `(` opened.
+struct Level {
+    file: Option<OpenFile>,
+    /// Where a report at this level belongs, once one was made there or deeper:
+    /// this file, or the nearest one around it.
+    place: Option<Place>,
 }
 
 /// TeX's `(file` push and `)` pop stream. Every `(` pushes, so message-level
 /// pairs like `(Font)` balance out.
 struct FileStack<'a> {
     sources: &'a Sources<'a>,
-    open: Vec<Option<OpenFile>>,
+    open: Vec<Level>,
     /// Openings beyond [`MAX_STACK`], counted so that closings stay in step.
     overflow: usize,
-    located: HashMap<OpenFile, Option<Place>>,
-    /// The answer of [`Self::current`] until the next opening or closing. A log
-    /// can hold a hundred thousand reports about the same place.
-    innermost: Option<Place>,
 }
 
 impl<'a> FileStack<'a> {
@@ -198,15 +227,12 @@ impl<'a> FileStack<'a> {
             sources,
             open: Vec::new(),
             overflow: 0,
-            located: HashMap::new(),
-            innermost: None,
         }
     }
 
     fn clear(&mut self) {
         self.open.clear();
         self.overflow = 0;
-        self.innermost = None;
     }
 
     /// The innermost open file, or the main file when none is known. Not
@@ -215,18 +241,19 @@ impl<'a> FileStack<'a> {
         if found.is_full(severity) {
             return self.sources.fallback();
         }
-        if let Some(place) = &self.innermost {
-            return place.clone();
+        // Only levels opened since the last report are new. A log can hold a
+        // hundred thousand reports, each below hundreds of open parentheses.
+        let known = self.open.iter().rposition(|level| level.place.is_some());
+        let mut place = known
+            .and_then(|at| self.open[at].place.clone())
+            .unwrap_or_else(|| self.sources.fallback());
+        for level in &mut self.open[known.map_or(0, |at| at + 1)..] {
+            if let Some(own) = level.file.as_ref().and_then(|f| self.sources.locate(f)) {
+                place = own;
+            }
+            level.place = Some(place.clone());
         }
-        let (sources, located) = (self.sources, &mut self.located);
-        let place = self.open.iter().rev().flatten().find_map(|open| {
-            located
-                .entry(open.clone())
-                .or_insert_with(|| sources.locate(open))
-                .clone()
-        });
-        let place = place.unwrap_or_else(|| sources.fallback());
-        self.innermost.insert(place).clone()
+        place
     }
 
     /// Feeds one line through the stack. File names that contain parentheses
@@ -235,7 +262,6 @@ impl<'a> FileStack<'a> {
         let mut rest = line;
         while let Some(at) = rest.find(['(', ')']) {
             let closing = rest.as_bytes()[at] == b')';
-            self.innermost = None;
             rest = &rest[at + 1..];
             if closing {
                 if self.overflow > 0 {
@@ -248,7 +274,7 @@ impl<'a> FileStack<'a> {
             let (file, after) = open_file(rest);
             rest = after;
             if self.open.len() < MAX_STACK {
-                self.open.push(file);
+                self.open.push(Level { file, place: None });
             } else {
                 self.overflow += 1;
             }
@@ -659,14 +685,19 @@ mod tests {
 
     #[test]
     fn a_report_repeated_all_through_a_log_stays_cheap() {
-        let mut log = String::from("(main.tex\n");
-        log.push_str(&"(a word\n".repeat(500));
-        log.push_str(&"LaTeX Warning: Citation `a' undefined on input line 3.\n".repeat(200_000));
         let root = std::env::temp_dir();
-        let started = std::time::Instant::now();
-        assert_eq!(parse_latex_log(&log, "main.tex", Some(&root)).len(), 1);
-        let took = started.elapsed();
-        assert!(took.as_secs() < 10, "took {took:?}");
+        for report in [
+            "LaTeX Warning: Citation `a' undefined on input line 3.\n",
+            "Warning:()\n",
+        ] {
+            let mut log = String::from("(main.tex\n");
+            log.push_str(&"(a word\n".repeat(500));
+            log.push_str(&report.repeat(200_000));
+            let started = std::time::Instant::now();
+            assert_eq!(parse_latex_log(&log, "main.tex", Some(&root)).len(), 1);
+            let took = started.elapsed();
+            assert!(took.as_secs() < 10, "took {took:?}");
+        }
     }
 
     #[test]

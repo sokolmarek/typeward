@@ -17,6 +17,10 @@ use harper_core::{Dialect, Document, LintContext};
 /// Paragraphs of all open files together. Far more than a book has.
 const MAX_REMEMBERED: usize = 20_000;
 
+/// In characters. The time for a paragraph grows faster than its length, and
+/// nothing can interrupt it.
+const MAX_PIECE: usize = 4_000;
+
 #[derive(Debug, Clone)]
 pub struct Finding {
     /// Range of characters in the paragraph.
@@ -50,6 +54,31 @@ fn key(paragraph: &[char]) -> u64 {
     hasher.finish()
 }
 
+/// The parts of a paragraph to check one by one, with the place where each
+/// starts. That is the whole paragraph, unless it is very long. Then it is cut
+/// between sentences, and a "sentence" that is too long itself is left out,
+/// because it is data and not prose.
+pub fn pieces(paragraph: &[char]) -> Vec<(usize, &[char])> {
+    let is_between = |w: &[char]| {
+        matches!(w[0], '.' | '!' | '?') && w[1].is_whitespace() && !w[2].is_lowercase()
+    };
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while paragraph.len() - start > MAX_PIECE {
+        let rest = &paragraph[start..];
+        if let Some(end) = rest[..MAX_PIECE].windows(3).rposition(is_between) {
+            pieces.push((start, &rest[..end + 2]));
+            start += end + 2;
+        } else if let Some(end) = rest.windows(3).position(is_between) {
+            start += end + 2;
+        } else {
+            return pieces;
+        }
+    }
+    pieces.push((start, &paragraph[start..]));
+    pieces
+}
+
 impl Rules {
     pub fn new(dialect: Dialect) -> Self {
         let dictionary = FstDictionary::curated();
@@ -69,8 +98,8 @@ impl Rules {
     /// Forget what was found so far once it is far more than this file needs. A
     /// smaller limit would let a check that has to be continued lose its own
     /// results on the way, and so never end.
-    pub fn make_room_for(&mut self, paragraphs: usize) {
-        if self.remembered.len() > self.limit.max(2 * paragraphs) {
+    pub fn make_room_for(&mut self, pieces: usize) {
+        if self.remembered.len() > self.limit.max(2 * pieces) {
             self.remembered.clear();
         }
     }

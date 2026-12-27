@@ -5,6 +5,9 @@ use std::path::Path;
 
 use super::Diagnostic;
 
+/// A file full of brackets is as many errors.
+const MAX_DIAGNOSTICS: usize = 500;
+
 /// Split a codespan location tail (`path:line:col` or `path:line`) into its
 /// path, line and column. Peeled from the right so a Windows drive letter in the
 /// path (`C:\work\main.typ:12:5`) doesn't get mistaken for the line number.
@@ -44,6 +47,11 @@ pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagno
     let mut unplaced = false;
     for line in log.lines() {
         if let Some((severity @ ("error" | "warning"), message)) = line.split_once(':') {
+            if out.len() == MAX_DIAGNOSTICS {
+                let message = format!("Only the first {MAX_DIAGNOSTICS} problems are listed.");
+                out.push(Diagnostic::for_entry("error", message, entry));
+                break;
+            }
             out.push(Diagnostic {
                 source: "typst".into(),
                 ..Diagnostic::for_entry(severity, message.trim(), entry)
@@ -194,6 +202,17 @@ error: cannot add integer and string
             project,
             Path::new(r"\\other\work\thesis\a.typ")
         ));
+    }
+
+    #[test]
+    fn lists_only_the_first_of_very_many_problems() {
+        let log = "error: unexpected end\n".repeat(MAX_DIAGNOSTICS + 100);
+        let found = parse_typst_log(&log, "main.typ", &project());
+        assert_eq!(found.len(), MAX_DIAGNOSTICS + 1);
+        assert_eq!(
+            found.last().unwrap().message,
+            "Only the first 500 problems are listed."
+        );
     }
 
     #[test]

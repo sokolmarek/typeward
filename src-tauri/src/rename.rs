@@ -137,64 +137,80 @@ pub struct Reference {
 /// In characters, never bytes: cutting a string inside a character panics.
 const MAX_CONTEXT: usize = 160;
 
-fn line_and_context(content: &str, byte_offset: usize) -> (u32, String) {
-    let start = content[..byte_offset]
-        .rfind('\n')
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    let end = content[byte_offset..]
-        .find('\n')
-        .map(|i| byte_offset + i)
-        .unwrap_or(content.len());
-    let line = content[..byte_offset]
-        .bytes()
-        .filter(|&b| b == b'\n')
-        .count() as u32
-        + 1;
-    let ctx: String = content[start..end]
-        .trim()
-        .chars()
-        .take(MAX_CONTEXT)
-        .collect();
-    (line, ctx)
+/// Finds the lines of matches that come in order, so that a file full of them is
+/// read once and not once for each.
+struct Lines<'a> {
+    content: &'a str,
+    at: usize,
+    line: u32,
+    line_start: usize,
+    context: Option<String>,
 }
 
-/// Every occurrence of `key` in a `\label`/`\ref`-family command in `content`.
-pub fn find_uses_in_content(content: &str, key: &str, rel: &str, out: &mut Vec<Reference>) {
-    let single = single_re().captures_iter(content);
-    for caps in single.chain(hyperref_re().captures_iter(content)) {
-        if !arg_contains_key(&caps[2], key) {
-            continue;
+impl<'a> Lines<'a> {
+    fn new(content: &'a str) -> Self {
+        Self {
+            content,
+            at: 0,
+            line: 1,
+            line_start: 0,
+            context: None,
         }
-        let whole = caps.get(0).unwrap();
-        let (line, context) = line_and_context(content, whole.start());
+    }
+
+    /// The line number and the text to show for the match at `offset`.
+    fn find(&mut self, offset: usize) -> (u32, String) {
+        let passed = &self.content[self.at..offset];
+        if let Some(last) = passed.rfind('\n') {
+            self.line += passed.matches('\n').count() as u32;
+            self.line_start = self.at + last + 1;
+            self.context = None;
+        }
+        self.at = offset;
+        let context = self.context.get_or_insert_with(|| {
+            let line = self.content[self.line_start..].lines().next();
+            line.unwrap_or_default()
+                .trim()
+                .chars()
+                .take(MAX_CONTEXT)
+                .collect()
+        });
+        (self.line, context.clone())
+    }
+}
+
+/// The occurrences of `key` in a `\label`/`\ref`-family command in `content`,
+/// until `out` holds [`MAX_REFERENCES`].
+pub fn find_uses_in_content(content: &str, key: &str, rel: &str, out: &mut Vec<Reference>) {
+    let mut add = |lines: &mut Lines, offset: usize, kind: &str| {
+        let (line, context) = lines.find(offset);
         out.push(Reference {
             file: rel.to_string(),
             line,
-            kind: if is_label_def(&caps[1]) {
+            kind: kind.to_string(),
+            context,
+        });
+        out.len() < MAX_REFERENCES
+    };
+    for re in [single_re(), hyperref_re()] {
+        let mut lines = Lines::new(content);
+        for caps in re.captures_iter(content) {
+            let kind = if is_label_def(&caps[1]) {
                 "label"
             } else {
                 "ref"
+            };
+            if arg_contains_key(&caps[2], key) && !add(&mut lines, caps.get_match().start(), kind) {
+                return;
             }
-            .to_string(),
-            context,
-        });
-    }
-    for caps in range_re().captures_iter(content) {
-        let a = &caps[2];
-        let b = &caps[3];
-        if !arg_contains_key(&a[1..a.len() - 1], key) && !arg_contains_key(&b[1..b.len() - 1], key)
-        {
-            continue;
         }
-        let whole = caps.get(0).unwrap();
-        let (line, context) = line_and_context(content, whole.start());
-        out.push(Reference {
-            file: rel.to_string(),
-            line,
-            kind: "ref".to_string(),
-            context,
-        });
+    }
+    let mut lines = Lines::new(content);
+    for caps in range_re().captures_iter(content) {
+        let uses = |arg: &str| arg_contains_key(&arg[1..arg.len() - 1], key);
+        if (uses(&caps[2]) || uses(&caps[3])) && !add(&mut lines, caps.get_match().start(), "ref") {
+            return;
+        }
     }
 }
 
@@ -375,6 +391,38 @@ mod tests {
         assert_eq!(rn(&source, "k", "m").1, 40_000);
         let took = started.elapsed();
         assert!(took.as_secs() < 20, "took {took:?}");
+    }
+
+    #[test]
+    fn a_label_used_all_over_a_file_is_found_fast() {
+        for source in [r"\ref{k}".repeat(200_000), "\\ref{k}\n".repeat(200_000)] {
+            let started = std::time::Instant::now();
+            let mut out = Vec::new();
+            find_uses_in_content(&source, "k", "a.tex", &mut out);
+            assert_eq!(out.len(), MAX_REFERENCES);
+            let took = started.elapsed();
+            assert!(took.as_secs() < 10, "took {took:?}");
+        }
+    }
+
+    #[test]
+    fn every_kind_of_use_knows_its_line() {
+        let source =
+            "\\hyperref[k]{a}\n\n  \\ref{k} and \\crefrange{a}{k}\n\\hyperref[k]{b} \\ref{k}";
+        let mut out = Vec::new();
+        find_uses_in_content(source, "k", "a.tex", &mut out);
+        let found: Vec<_> = out.iter().map(|r| (r.line, r.context.as_str())).collect();
+        let (third, fourth) = (r"\ref{k} and \crefrange{a}{k}", r"\hyperref[k]{b} \ref{k}");
+        assert_eq!(
+            found,
+            [
+                (3, third),
+                (4, fourth),
+                (1, r"\hyperref[k]{a}"),
+                (4, fourth),
+                (3, third)
+            ]
+        );
     }
 
     #[test]
