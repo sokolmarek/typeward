@@ -40,7 +40,7 @@ pub struct GrammarDiagnostic {
     pub end_col: u32,
     pub source: &'static str,
     /// Suggested replacements as plain strings. The CM6 quick-fix surface
-    /// renders each as a one-click apply.
+    /// renders each as a one-click apply. An empty one removes the text.
     pub replacements: Vec<String>,
     /// Harper `LintKind` key (e.g. `Spelling`, `WordChoice`) — drives per-kind
     /// underline styling and the "Add to dictionary" gate on the frontend.
@@ -194,15 +194,14 @@ fn run_with_linter(
     let mut lints = linter.lint(&document);
     ignored.remove_ignored(&mut lints, &document);
 
-    // Harper spans index `char` positions; pre-compute line starts so each
-    // per-lint (line, col) lookup is a single binary search.
-    let line_starts = compute_line_starts(text);
+    let positions = Positions::new(document.get_source());
 
     lints
         .iter()
         .map(|lint| {
-            let (start_line, start_col) = locate(&line_starts, lint.span.start);
-            let (end_line, end_col) = locate(&line_starts, lint.span.end);
+            let (start_line, start_col) = positions.locate(lint.span.start);
+            let (end_line, end_col) = positions.locate(lint.span.end);
+            let flagged = document.get_span_content(&lint.span);
             GrammarDiagnostic {
                 severity: severity_for(lint.lint_kind),
                 message: lint.message.clone(),
@@ -212,7 +211,11 @@ fn run_with_linter(
                 end_line,
                 end_col,
                 source: "harper",
-                replacements: lint.suggestions.iter().map(suggestion_text).collect(),
+                replacements: lint
+                    .suggestions
+                    .iter()
+                    .map(|s| suggestion_text(s, flagged))
+                    .collect(),
                 kind: lint.lint_kind.to_string_key(),
                 context_hash: LintContext::from_lint(lint, &document)
                     .default_hash()
@@ -308,34 +311,48 @@ pub async fn grammar_clear_ignored(
         .map_err(|e| e.to_string())?
 }
 
-fn suggestion_text(suggestion: &Suggestion) -> String {
+/// What the flagged text becomes. The editor always replaces all of it, so an
+/// insertion has to bring the original text along.
+fn suggestion_text(suggestion: &Suggestion, flagged: &[char]) -> String {
     match suggestion {
         Suggestion::ReplaceWith(chars) => chars.iter().collect(),
-        Suggestion::InsertAfter(chars) => chars.iter().collect(),
+        Suggestion::InsertAfter(chars) => flagged.iter().chain(chars).collect(),
         Suggestion::Remove => String::new(),
     }
 }
 
-/// Pre-compute the char offset of every line start so lint→(line, col) is one
-/// binary search per span endpoint. Element `i` is the char-offset of line
-/// `i`'s first character (0-based index).
-fn compute_line_starts(text: &str) -> Vec<usize> {
-    let mut starts = vec![0usize];
-    for (i, ch) in text.chars().enumerate() {
-        if ch == '\n' {
-            starts.push(i + 1);
-        }
-    }
-    starts
+/// Turns Harper's `char` offsets into the line and column the editor means. It
+/// counts UTF-16 units, so one emoji shifts everything behind it on the line.
+struct Positions {
+    /// UTF-16 offset of every `char`, and of the end.
+    units: Vec<u32>,
+    /// `char` offset of the first character of every line.
+    line_starts: Vec<usize>,
 }
 
-fn locate(line_starts: &[usize], char_offset: usize) -> (u32, u32) {
-    let line_idx = match line_starts.binary_search(&char_offset) {
-        Ok(i) => i,
-        Err(i) => i.saturating_sub(1),
-    };
-    let col = char_offset.saturating_sub(line_starts[line_idx]);
-    ((line_idx as u32) + 1, (col as u32) + 1)
+impl Positions {
+    fn new(source: &[char]) -> Self {
+        let mut units = Vec::with_capacity(source.len() + 1);
+        let mut line_starts = vec![0];
+        let mut unit = 0;
+        for (i, ch) in source.iter().enumerate() {
+            units.push(unit);
+            unit += ch.len_utf16() as u32;
+            if *ch == '\n' {
+                line_starts.push(i + 1);
+            }
+        }
+        units.push(unit);
+        Self { units, line_starts }
+    }
+
+    /// Line and column, both counted from 1.
+    fn locate(&self, char_offset: usize) -> (u32, u32) {
+        let offset = char_offset.min(self.units.len() - 1);
+        let line = self.line_starts.partition_point(|start| *start <= offset) - 1;
+        let col = self.units[offset] - self.units[self.line_starts[line]];
+        (line as u32 + 1, col + 1)
+    }
 }
 
 #[cfg(test)]
@@ -354,17 +371,61 @@ mod tests {
     }
 
     #[test]
-    fn compute_line_starts_handles_unix_and_mixed_endings() {
-        assert_eq!(compute_line_starts("a\nb\nc"), vec![0, 2, 4]);
+    fn locate_counts_lines_and_columns_from_one() {
+        let source: Vec<char> = "abc\ndef\nghi".chars().collect();
+        let positions = Positions::new(&source);
+        assert_eq!(positions.locate(0), (1, 1));
+        assert_eq!(positions.locate(4), (2, 1));
+        assert_eq!(positions.locate(5), (2, 2));
+        assert_eq!(positions.locate(8), (3, 1));
+        assert_eq!(positions.locate(11), (3, 4));
+    }
+
+    /// What the editor does with a one-click fix.
+    fn apply(text: &str, diag: &GrammarDiagnostic, replacement: &str) -> String {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let offset = |line: u32, col: u32| {
+            let start = units
+                .split_inclusive(|u| *u == u16::from(b'\n'))
+                .take(line as usize - 1)
+                .map(<[u16]>::len)
+                .sum::<usize>();
+            start + col as usize - 1
+        };
+        let mut fixed = units[..offset(diag.line, diag.col)].to_vec();
+        fixed.extend(replacement.encode_utf16());
+        fixed.extend(&units[offset(diag.end_line, diag.end_col)..]);
+        String::from_utf16_lossy(&fixed)
     }
 
     #[test]
-    fn locate_returns_1_based_line_and_col() {
-        let starts = compute_line_starts("abc\ndef\nghi");
-        assert_eq!(locate(&starts, 0), (1, 1));
-        assert_eq!(locate(&starts, 4), (2, 1));
-        assert_eq!(locate(&starts, 5), (2, 2));
-        assert_eq!(locate(&starts, 8), (3, 1));
+    fn an_inserting_fix_keeps_the_word_it_inserts_after() {
+        let text = "I like apples, bananas and pears.";
+        let diags = run(text, GrammarSyntax::Plain, &[]);
+        let comma = diags
+            .iter()
+            .find(|d| d.message.contains("Oxford comma"))
+            .expect("the missing comma is reported");
+        assert_eq!(
+            apply(text, comma, &comma.replacements[0]),
+            "I like apples, bananas, and pears."
+        );
+    }
+
+    #[test]
+    fn columns_count_the_way_the_editor_does() {
+        // The editor counts UTF-16 units, where an emoji or a mathematical
+        // letter takes two.
+        let text = "First line.\nA \u{1D4D0} and \u{1F600} then an flarnquix here.";
+        let diags = run(text, GrammarSyntax::Plain, &[]);
+        let word = diags
+            .iter()
+            .find(|d| d.kind == "Spelling")
+            .expect("the nonsense word is reported");
+        assert_eq!(
+            apply(text, word, "word"),
+            "First line.\nA \u{1D4D0} and \u{1F600} then an word here."
+        );
     }
 
     #[test]
