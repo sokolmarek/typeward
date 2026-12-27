@@ -79,14 +79,14 @@ describe("the assistant card", () => {
   it("uses Ollama as soon as the assistant is switched on", async () => {
     h.daemons[DEFAULT] = ["gemma3"];
     show();
-    await fireEvent.click(screen.getByRole("switch"));
+    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await waitFor(() => expect(ai().activeProvider).toBe("ollama"));
   });
 
   it("respects a provider that was switched off", async () => {
     h.daemons[DEFAULT] = ["gemma3"];
     show();
-    await fireEvent.click(screen.getByRole("switch"));
+    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await fireEvent.click(await button("Active"));
     expect(ai().activeProvider).toBeUndefined();
     await fireEvent.click(await button("Re-check"));
@@ -100,7 +100,7 @@ describe("the assistant card", () => {
 
   it("uses Ollama once it is started and has a model", async () => {
     show();
-    await fireEvent.click(screen.getByRole("switch"));
+    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await screen.findByText(/Ollama is not running/);
     h.daemons[DEFAULT] = [];
     await fireEvent.click(await button("Re-check"));
@@ -114,7 +114,7 @@ describe("the assistant card", () => {
   it("lets the address be changed and cleared while Ollama answers", async () => {
     h.daemons = { [DEFAULT]: ["gemma3"], "http://localhost:9999": ["qwen3", "phi4"] };
     show();
-    await fireEvent.click(screen.getByRole("switch"));
+    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await screen.findByText("1 model");
     await type("Address", "localhost:9999");
     await screen.findByText("2 models");
@@ -126,7 +126,7 @@ describe("the assistant card", () => {
 
   it("says why an address on another computer does not work", async () => {
     show();
-    await fireEvent.click(screen.getByRole("switch"));
+    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await type("Address", "http://192.168.1.9:11434");
     expect(await screen.findByText(/on this computer only/)).toBeTruthy();
     expect(ai().ollamaBaseUrl).toBeUndefined();

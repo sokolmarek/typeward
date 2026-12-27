@@ -97,7 +97,9 @@ const ReferencesCard: Component = () => {
   return (
     <Card
       title="References"
-      subtitle="Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
+      subtitle={
+        "Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
+      }
     >
       {/* It asks the Zotero program on the same machine. */}
       <Show when={ipc.isDesktop()}>
@@ -173,6 +175,7 @@ const BetterBibTexRow: Component = () => {
             </Button>
           </Show>
           <Switch
+            aria-label="Zotero (local)"
             checked={settings().enabled}
             onChange={(checked) => toggle(checked)}
             disabled={!settings().enabled && !probe()?.reachable}
@@ -454,7 +457,7 @@ const MendeleyRow: Component = () => {
             Register your own at dev.mendeley.com, then enter its ID and secret here. The
             redirect URL must match the one in your app{" "}
             <strong>character for character</strong> (host, port, path, and any trailing
-            slash).
+            slash). The secret goes to your system keyring.
           </div>
           <Show when={missing()}>
             <div role="status" class="text-sm text-fg-2">
@@ -500,7 +503,7 @@ const MendeleyRow: Component = () => {
                 size="sm"
                 mono
                 type="password"
-                placeholder={secretSaved() ? "Saved (paste to replace)" : "Stored in the system keyring"}
+                placeholder={secretSaved() ? "Saved (paste to replace)" : ""}
                 value={secretInput()}
                 onInput={(e) => setSecretInput(e.currentTarget.value)}
               />
@@ -795,7 +798,9 @@ const AiCard: Component = () => {
         name="AI assistant"
         hint="Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below."
         status={ai().enabled ? "ready" : "unconfigured"}
-        controls={<Switch checked={ai().enabled} onChange={setEnabled} />}
+        controls={
+          <Switch aria-label="AI assistant" checked={ai().enabled} onChange={setEnabled} />
+        }
       />
       <Show when={ai().enabled}>
         <For each={AI_PROVIDER_LIST}>
@@ -1076,7 +1081,7 @@ const AiProviderRow: Component<{
                   description="Leave this empty unless you start Ollama on another port."
                   onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
                   onChange={(e) => persistOllamaBaseUrl(e.currentTarget.value)}
-                  placeholder="http://localhost:11434"
+                  placeholder="e.g. http://localhost:9999"
                 />
               </div>
               <Show when={baseUrlInput()}>

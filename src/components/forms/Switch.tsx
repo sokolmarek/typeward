@@ -5,6 +5,8 @@ interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  /** The name for a screen reader when the visible label is somewhere else. */
+  "aria-label"?: string;
   description?: string;
   disabled?: boolean;
   id?: string;
@@ -38,7 +40,7 @@ export const Switch: Component<SwitchProps> = (props) => {
       disabled={props.disabled}
       class="flex items-center gap-3"
     >
-      <KSwitch.Input class="peer sr-only" />
+      <KSwitch.Input class="peer sr-only" aria-label={props["aria-label"]} />
       <div class="flex flex-1 flex-col">
         {props.label ? (
           <KSwitch.Label class="text-sm font-medium text-fg-1">
