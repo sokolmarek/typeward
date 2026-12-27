@@ -69,8 +69,11 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(ReceiveArgs::class.java)
     inBackground(invoke) {
       val uri = Uri.parse(args.uri)
+      // Android reads "10@name" as the provider of another user and finds the
+      // same one for "0@name", so the name counts without that part.
+      val authority = uri.authority.orEmpty().substringAfterLast('@')
       val result = JSObject()
-      if (uri.authority == ProjectsProvider.authority(activity)) {
+      if (authority == ProjectsProvider.authority(activity)) {
         val file = ProjectsProvider.fileFor(activity, DocumentsContract.getDocumentId(uri))
         result.put("name", file.name)
         result.put("path", file.path)
@@ -78,7 +81,7 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
       }
       // Our own files are not an "other app". An intent could otherwise have us
       // read them with our rights and treat them as handed over.
-      if (uri.scheme != "content" || uri.authority.orEmpty().startsWith(activity.packageName)) {
+      if (uri.scheme != "content" || authority.startsWith(activity.packageName)) {
         throw IOException("This is not a file from another app.")
       }
       val dest = File(args.dest)
@@ -101,8 +104,8 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
     inBackground(invoke) {
       val uri = Uri.parse(args.uri)
       // The picker has already made an empty document. A file that the user chose
-      // to replace has a size, and must survive a failure to open it.
-      val isNew = (query(uri, OpenableColumns.SIZE) ?: "0") == "0"
+      // to replace must survive a failure to open it, so one of unknown size stays.
+      val isNew = query(uri, OpenableColumns.SIZE) == "0"
       try {
         FileInputStream(args.source).use { from ->
           openForWriting(uri).use { copy(from, it, Long.MAX_VALUE) }

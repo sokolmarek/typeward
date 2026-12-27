@@ -175,10 +175,14 @@ class ProjectsProvider : DocumentsProvider() {
     mode: String,
     signal: CancellationSignal?
   ): ParcelFileDescriptor {
+    // The write modes would make a missing file, past the name check that
+    // createDocument does.
+    val file = file(documentId)
+    if (!file.isFile) throw FileNotFoundException("No such document")
     // Most apps save with a plain "w", which leaves the end of a longer old file
     // in place since Android 10.
     val opened = ParcelFileDescriptor.parseMode(if (mode == "w") "wt" else mode)
-    return ParcelFileDescriptor.open(file(documentId), opened)
+    return ParcelFileDescriptor.open(file, opened)
   }
 
   override fun createDocument(
