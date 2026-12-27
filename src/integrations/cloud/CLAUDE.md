@@ -18,7 +18,7 @@ Rules for the engine (`core/engine.ts`), the providers, and everything that touc
 - After `stop()` nothing may write state or status (`dead`), and a pass ends between two files, so closing a project never waits for a whole queue.
 - A failed pull does not advance the cursor. After three attempts at the same page the entries that work are applied, and the others become `pendingRetries`, retried against the server's current state and not against the change that failed.
 - A failed upload never blocks the rest of the queue.
-- The resting phase is decided in `settlePhaseAfterPass` only. A failed pull is remembered until a pull succeeds, and the same for pushes, so success in one direction cannot hide a failure in the other.
+- The resting phase is decided in `settlePhaseAfterPass` only. A failed pull is remembered until a pull succeeds, and the same for pushes, so success in one direction cannot hide a failure in the other. Changes that still have to be sent count as "pushing", not as synced.
 - Everything a server answers is untrusted. Listings are walked with a visited set and a limit, or a cycle would block every later pass and `stop()`.
 
 ## The baseline
@@ -38,7 +38,8 @@ Rules for the engine (`core/engine.ts`), the providers, and everything that touc
 ## Changes on this device
 
 - Three ways in: `notifyLocalSave` after a save, `notifyLocalPathsChanged` after every file operation in the app (a rename is `removed` plus `changed`, a folder stands for its files), and `notifyDiskChange` from the file watcher for everything else.
-- The watcher also reports our own writes and half-written files. It only makes the engine look: a file is sent once it differs from its baseline and stayed the same for several looks.
+- The watcher also reports our own writes, half-written files, and links together with what is behind them. It only makes the engine look: a file is sent once it is in the project's own listing, differs from its baseline and stayed the same for several looks.
+- One file that cannot be looked at must not end a look. The others found in it would be dropped, and nothing reports them a second time.
 - A deletion that nobody asked for in the app may only be queued through `deletionsToSend`. It deletes nothing on an incomplete listing or when the project's own metadata is gone, and it asks when many files or all of them are missing.
 - What is never uploaded lives in `core/ignore.ts`. The PDFs a compile writes are not uploaded, and one that the server has anyway is compared only at project open and on Sync now.
 

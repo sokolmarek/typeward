@@ -273,6 +273,8 @@ export class SyncEngine {
   /** Files another program touched, with how they looked and for how long. */
   private readonly noticed = new Map<NormalizedRelPath, { stamp: string; looks: number }>();
   private lookTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Some of them differ from the server, and wait until they stop changing. */
+  private changesWait = false;
   /** The watcher lost track, so every file has to be looked at. */
   private lookAtAll = false;
   /** A `.conflict-*` file changed outside, so the list may no longer be right. */
@@ -665,6 +667,9 @@ export class SyncEngine {
     this.enqueue(uploads);
     this.enqueueFound(uploads, await this.settledDeletions(missing, uploads));
     await this.refreshHeld();
+    const wasWaiting = this.changesWait;
+    this.changesWait = this.noticed.size > 0;
+    if (wasWaiting || this.changesWait) this.settlePhaseAfterPass();
   }
 
   /**
@@ -1435,8 +1440,8 @@ export class SyncEngine {
   /**
    * Resting phase between passes. Conflicts come first, because only the user
    * can settle them. Then whatever is not synced, as a visible error: a failed
-   * pull or push, and entries a pass had to skip. Only without any of these does
-   * the project read as synced.
+   * pull or push, and entries a pass had to skip. Then changes that are about to
+   * be sent. Only without any of these does the project read as synced.
    */
   private settlePhaseAfterPass(): void {
     if (!this.running) return;
@@ -1455,7 +1460,8 @@ export class SyncEngine {
       setSyncPhase(providerId, projectId, "error", pendingRetrySummary(pending));
       return;
     }
-    setSyncPhase(providerId, projectId, "idle");
+    const waits = this.changesWait || this.hasPendingPush();
+    setSyncPhase(providerId, projectId, waits ? "pushing" : "idle");
   }
 
   /** Bring the local copy in line with one remote change. */

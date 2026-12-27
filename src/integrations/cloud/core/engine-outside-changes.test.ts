@@ -64,6 +64,29 @@ describe("files another program changes while the project is open", () => {
     expect(status().phase).toBe("idle");
   });
 
+  it("does not call the project synced while a change waits to be sent", async () => {
+    const engine = await synced({ "main.tex": "one", "a.tex": "a" });
+    local.put("a.tex", "changed");
+    engine.noteDiskChanges(["a.tex"]);
+    await looks(engine, 1);
+    expect(status().phase).toBe("pushing");
+    // The regular poll must not hide it again.
+    await engine.pullNow();
+    expect(status().phase).toBe("pushing");
+    await settled(engine);
+    expect(status().phase).toBe("idle");
+
+    // Changed back before anything was sent.
+    local.put("a.tex", "changed twice");
+    engine.noteDiskChanges(["a.tex"]);
+    await looks(engine, 1);
+    local.delete("new.tex");
+    local.put("a.tex", "changed");
+    await settled(engine);
+    expect(status().phase).toBe("idle");
+    expect(writes()).toEqual(["PUT Typeward/thesis/a.tex"]);
+  });
+
   it("finds the files of a folder that arrived as a whole", async () => {
     const engine = await synced({ "main.tex": "one" });
     local.put("data/a/one.csv", "1");
@@ -109,7 +132,7 @@ describe("files another program changes while the project is open", () => {
       op === "readFile" && path.endsWith("data.xlsx") ? new Error("os error 32") : undefined;
     engine.noteDiskChanges(["data.xlsx"]);
     await settled(engine);
-    expect(status().phase).toBe("idle");
+    expect(status().phase).toBe("pushing");
     expect(remote.list()).toEqual(["main.tex"]);
 
     memoryFs.fail = null;

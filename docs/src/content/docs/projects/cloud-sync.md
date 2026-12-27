@@ -25,6 +25,7 @@ Some files never leave the machine that made them.
 | Version history | The app data folder rather than the project, so it is per machine too. See [Version history](/projects/version-history/). |
 | Conflict copies | Beside the file they belong to, on the machine where the conflict was found |
 | Build output | The local project. LaTeX auxiliary files, SyncTeX data, and the PDF that a compile writes are recreated on each machine. A PDF you use as a figure syncs like any other file |
+| Symbolic links | This machine. Neither the link nor what it leads to is uploaded, because it can lead anywhere on the disk |
 | Version control and dependency folders | Neither side: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded, and they are not downloaded when another program put them in the remote folder |
 
 ## Connect a WebDAV server
@@ -98,7 +99,7 @@ Select the badge to open the **Cloud sync** panel. It names the remote folder an
 | Badge | What it means |
 | --- | --- |
 | **Synced** | Nothing in flight. Local and remote agree as of the last pass |
-| **Pulling…** and **Pushing…** | A pass is running |
+| **Pulling…** and **Pushing…** | A pass is running, or changes are waiting to be sent, for example until another program has finished a file |
 | **Offline, will retry** | The server could not be reached. Pull retries at the next poll; push backs off from 15 seconds up to 5 minutes, and a successful pull resets it to fast |
 | **Sync off** | This project remembers a WebDAV account that is not connected on this machine. Select **Open Settings** in the panel to get to **Settings → Integrations → Cloud storage** |
 | **Sync error** | Something else failed. The panel names the file and the reason, and says whether Typeward tries again by itself. The badge stays until the failed part has worked |
