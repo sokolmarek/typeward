@@ -12,7 +12,7 @@ import {
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorLanguage } from "~/adapters/languages";
-import { foldRange, latexStructure, typstStructure } from "~/lib/editing/structure";
+import { foldRange, inVerbatim, latexStructure, typstStructure } from "~/lib/editing/structure";
 
 export { unfoldAll, unfoldCode, unfoldEffect };
 
@@ -68,9 +68,12 @@ export function folding(language: EditorLanguage): Extension {
     structure
       ? [
           structure,
-          foldService.of((state, from, to) =>
-            foldRange(state.doc, state.field(structure), from, to),
-          ),
+          foldService.of((state, from, to) => {
+            const marks = state.field(structure);
+            const range = foldRange(state.doc, marks, from, to);
+            // A listing can hold LaTeX, which is only text there.
+            return range && language === "latex" && inVerbatim(marks, from) ? null : range;
+          }),
         ]
       : [],
     codeFolding(),

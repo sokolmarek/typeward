@@ -94,6 +94,16 @@ y
     }
   });
 
+  it("offers nothing for the text of a listing", () => {
+    const doc = String.raw`\begin{verbatim}
+\section{A}
+one
+\end{verbatim}
+two
+three`;
+    expect(foldAt(open(doc), "one")).toBe("\\begin{verbatim}…\\end{verbatim}\ntwo\nthree");
+  });
+
   it("follows edits", () => {
     const view = open("\\section{A}\none\ntwo\n\\section{B}\nthree");
     view.dispatch({ changes: { from: view.state.doc.toString().indexOf("two"), insert: "\\section{C}\n" } });
