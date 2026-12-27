@@ -1474,7 +1474,7 @@ const DeleteConfirmDialog: Component<{
         </Show>
         <Show when={unsentNow().length > 0}>
           <div class="flex flex-col gap-1.5">
-            <p style={{ color: "var(--color-warn)" }}>
+            <p class="text-fg-1">
               {unsentNow().length === 1
                 ? "The server does not have the latest version of this file:"
                 : `The server does not have the latest version of these ${unsentNow().length} files:`}
@@ -1900,7 +1900,7 @@ export const NewProjectDialog: Component<{
                         </span>
                         <Show when={localCopyOf(folder.id)}>
                           {(copy) => (
-                            <span class="flex-shrink-0 text-xs text-fg-3">
+                            <span class="flex-shrink-0 text-xs text-fg-2">
                               {isTrashed(copy()) ? "In the trash here" : "On this device"}
                             </span>
                           )}

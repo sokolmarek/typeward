@@ -190,7 +190,7 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
         <FileText class="ui-icon-sm text-fg-3" />
         <span class="mono truncate text-sm text-fg-1">{props.conflict.relPath}</span>
       </div>
-      <div class="text-xs text-fg-3">
+      <div class="text-xs text-fg-2">
         {view()?.summary ??
           (state() === "loading"
             ? "Reading both versions…"
@@ -209,7 +209,7 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
         </For>
       </div>
       <Show when={loaded()?.copy}>
-        <div class="text-xs text-fg-3">
+        <div class="text-xs text-fg-2">
           Conflict copy: <span class="mono select-text">{props.conflict.sidecarRelPath}</span>
         </div>
       </Show>
@@ -285,7 +285,7 @@ const VersionPreview: Component<{
         )}
       </Show>
       <div class="text-xs font-medium text-fg-2">{props.title}</div>
-      <div class="mono text-xs text-fg-3">
+      <div class="mono text-xs text-fg-2">
         {[props.modifiedAt && absoluteStamp(props.modifiedAt), formatBytes(props.file.bytes.byteLength)]
           .filter(Boolean)
           .join(" · ")}

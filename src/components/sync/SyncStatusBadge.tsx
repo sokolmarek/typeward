@@ -103,17 +103,22 @@ export const SyncStatusBadge: Component = () => {
           {/* Not a live region: the poll loop flips pulling/idle every minute,
               which would spam screen readers indefinitely. */}
           <Popover.Trigger
-            class="lift flex items-center gap-1.5 rounded-md px-2 py-1 text-xs"
+            class={`lift flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${
+              toneOf(s()) === "calm" ? "text-fg-2" : "text-fg-1"
+            }`}
             title="Cloud sync"
             style={{
-              color: TONE_COLOR[toneOf(s())],
               background:
                 toneOf(s()) === "calm"
                   ? "var(--color-control-fill)"
                   : `color-mix(in srgb, ${TONE_COLOR[toneOf(s())]} 14%, transparent)`,
             }}
           >
-            <StatusIcon status={s()} />
+            {/* Only the icon has the colour of the state: as text on its own
+                tint, the warning colour is hard to read in the light themes. */}
+            <span class="flex" style={{ color: TONE_COLOR[toneOf(s())] }}>
+              <StatusIcon status={s()} />
+            </span>
             <span>{labelFor(s())}</span>
           </Popover.Trigger>
           <Popover.Portal>
