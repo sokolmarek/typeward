@@ -198,6 +198,8 @@ pub enum ProjectError {
     InvalidBuildEngine(String),
     #[error("invalid build recipe: {0}")]
     InvalidBuildRecipe(String),
+    #[error("{0} is a link to another place, so nothing was written; remove it and try again")]
+    LinkedOutput(String),
     #[error("root file extension does not match project format: {0}")]
     InvalidRootFileExtension(String),
 }
@@ -211,6 +213,37 @@ pub fn sidecar_dir(root: &Path) -> PathBuf {
 
 pub fn project_json_path(root: &Path) -> PathBuf {
     sidecar_dir(root).join(PROJECT_JSON)
+}
+
+/// Where a file the app generates for the user goes: `.typeward/build/<name>`,
+/// with the folders created as needed. A cloned project can bring any of these
+/// as a link (a junction needs no privilege on Windows, and both read as a
+/// symlink here), so none of them is followed: writing through one would
+/// overwrite a file outside the project.
+pub fn build_output_path(root: &Path, name: &str) -> Result<PathBuf, ProjectError> {
+    let mut path = root.to_path_buf();
+    for folder in [SIDECAR_DIR, "build"] {
+        path.push(folder);
+        if !refuse_link(&path)? {
+            fs::create_dir(&path)?;
+        }
+    }
+    path.push(name);
+    refuse_link(&path)?;
+    Ok(path)
+}
+
+/// `Ok(true)` when something other than a link is there, `Ok(false)` when
+/// nothing is.
+fn refuse_link(path: &Path) -> Result<bool, ProjectError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(ProjectError::LinkedOutput(path.to_string_lossy().into()))
+        }
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Ensure `.typeward/` is listed in `<root>/.git/info/exclude` so Typeward's
@@ -1403,5 +1436,25 @@ mod tests {
         // Outside the projects root is rejected (parent escape).
         let outside = temp_dir().join("evil");
         assert!(!is_new_path_under_projects_root(&outside));
+    }
+
+    #[test]
+    fn build_output_goes_into_a_real_folder_only() {
+        let root = temp_dir();
+        let path = build_output_path(&root, "export.html").unwrap();
+        assert_eq!(
+            path,
+            root.join(".typeward").join("build").join("export.html")
+        );
+        assert!(path.parent().unwrap().is_dir());
+
+        let elsewhere = temp_dir();
+        crate::fs_ops::test_link_dir(&elsewhere, &path);
+        assert!(matches!(
+            build_output_path(&root, "export.html"),
+            Err(ProjectError::LinkedOutput(_))
+        ));
+        // A neighbour of the link is unaffected.
+        assert!(build_output_path(&root, "annotated.pdf").is_ok());
     }
 }

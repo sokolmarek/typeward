@@ -101,9 +101,8 @@ fn plan_export(project: Project, format: &str) -> Result<PandocPlan, String> {
         }
     };
 
-    let out_dir = root.join(".typeward").join("build");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let out = out_dir.join(format!("export.{to}"));
+    let out = crate::project::build_output_path(&root, &format!("export.{to}"))
+        .map_err(|e| e.to_string())?;
 
     // The spawn (run_bounded) uses current_dir(root) so relative
     // `\input`/`\includegraphics`/image paths resolve, while the program itself

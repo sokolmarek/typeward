@@ -259,9 +259,8 @@ fn run(
         annotated += 1;
     }
 
-    let out_dir = root.join(".typeward").join("build");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let out = out_dir.join("annotated.pdf");
+    let out =
+        crate::project::build_output_path(&root, "annotated.pdf").map_err(|e| e.to_string())?;
     doc.save(&out)
         .map_err(|e| format!("failed to write annotated PDF: {e}"))?;
 

@@ -107,6 +107,24 @@ pub fn write_text(path: &Path, content: &str) -> io::Result<()> {
     atomic_write(path, content.as_bytes())
 }
 
+/// Make `link` a directory link to `target`: a junction on Windows, which needs
+/// no privilege to create and so is what a hostile project can contain there.
+#[cfg(test)]
+pub(crate) fn test_link_dir(target: &Path, link: &Path) {
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            // mklink reads a forward slash as the start of a switch.
+            .args([link, target].map(|p| p.to_string_lossy().replace('/', "\\")))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
 #[cfg(test)]
 mod portable_tests {
     use super::*;

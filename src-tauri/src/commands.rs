@@ -965,31 +965,32 @@ pub async fn reset_settings(app: tauri::AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub async fn export_project_zip(project: Project) -> CmdResult<String> {
     let (root, _) = checked_project_root_and_file(&project)?;
-    tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let files = crate::integrations::templates::collect_project_files(&root)
-            .map_err(|e| e.to_string())?;
-        let dest_dir = root.join(".typeward").join("build");
-        std::fs::create_dir_all(&dest_dir).map_err(err)?;
-        let dest = dest_dir.join("source-bundle.zip");
-        let file = std::fs::File::create(&dest).map_err(err)?;
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        for abs in files {
-            let rel = abs
-                .strip_prefix(&root)
-                .map_err(err)?
-                .to_string_lossy()
-                .replace('\\', "/");
-            zip.start_file(rel, options).map_err(err)?;
-            let mut input = std::fs::File::open(&abs).map_err(err)?;
-            std::io::copy(&mut input, &mut zip).map_err(err)?;
-        }
-        zip.finish().map_err(err)?;
-        Ok(dest.to_string_lossy().into_owned())
+    tokio::task::spawn_blocking(move || {
+        export_zip_op(&root).map(|dest| dest.to_string_lossy().into_owned())
     })
     .await
     .map_err(err)?
+}
+
+fn export_zip_op(root: &Path) -> CmdResult<PathBuf> {
+    let files = crate::integrations::templates::collect_project_files(root).map_err(err)?;
+    let dest = project::build_output_path(root, "source-bundle.zip").map_err(err)?;
+    let file = std::fs::File::create(&dest).map_err(err)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for abs in files {
+        let rel = abs
+            .strip_prefix(root)
+            .map_err(err)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        zip.start_file(rel, options).map_err(err)?;
+        let mut input = std::fs::File::open(&abs).map_err(err)?;
+        std::io::copy(&mut input, &mut zip).map_err(err)?;
+    }
+    zip.finish().map_err(err)?;
+    Ok(dest)
 }
 
 // ---------- Autosave / crash recovery -------------------------------------
@@ -1318,5 +1319,30 @@ mod tests {
         // Protected paths are refused on either side.
         assert!(move_project_path_op(&root, ".typeward/project.json", "dest").is_err());
         assert!(move_project_path_op(&root, "b.tex", ".git").is_err());
+    }
+
+    #[test]
+    fn exporting_never_writes_through_a_link_in_the_project() {
+        for linked in [".typeward", ".typeward/build"] {
+            let base = temp_dir();
+            let root = base.join("project");
+            let outside = base.join("outside");
+            std::fs::create_dir_all(root.join(linked).parent().unwrap()).unwrap();
+            std::fs::create_dir_all(outside.join("build")).unwrap();
+            std::fs::write(root.join("main.tex"), "x").unwrap();
+            for victim in ["source-bundle.zip", "build/source-bundle.zip"] {
+                std::fs::write(outside.join(victim), "mine").unwrap();
+            }
+            crate::fs_ops::test_link_dir(&outside, &root.join(linked));
+
+            assert!(export_zip_op(&root).is_err(), "{linked}");
+            for victim in ["source-bundle.zip", "build/source-bundle.zip"] {
+                assert_eq!(
+                    std::fs::read_to_string(outside.join(victim)).unwrap(),
+                    "mine",
+                    "{linked}"
+                );
+            }
+        }
     }
 }
