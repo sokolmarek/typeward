@@ -6,7 +6,8 @@
  *
  * Down (main → preview): full state snapshots + forward-search scroll targets.
  * Up (preview → main): a ready handshake plus user intents (recompile, inverse
- * search, open/create thread) that the main window services with its own logic.
+ * search, open/create thread, open a link) that the main window services with
+ * its own logic.
  */
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
@@ -43,6 +44,7 @@ export type PreviewUp =
   | { type: "recompile" }
   | { type: "inverse"; page: number; x: number; y: number; selectedText?: string }
   | { type: "openThread"; threadId: string }
+  | { type: "openLink"; url: string }
   | { type: "createThread"; input: CreateThreadInput };
 
 // ---- Main → Preview (down) ------------------------------------------------

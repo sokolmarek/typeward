@@ -40,9 +40,12 @@ function fakePdfjs() {
     container: HTMLElement;
     text: string;
     cancelled = false;
-    constructor(o: { textContentSource: { text: string }; container: HTMLElement }) {
+    constructor(o: {
+      textContentSource: { items: { str: string }[] };
+      container: HTMLElement;
+    }) {
       this.container = o.container;
-      this.text = o.textContentSource.text;
+      this.text = o.textContentSource.items[0]!.str;
     }
     async render() {
       await Promise.resolve();
@@ -67,7 +70,7 @@ function fakePdfjs() {
       render: () => ({ promise: Promise.resolve(), cancel() {} }),
       getTextContent: async () => {
         await p.textGate?.promise;
-        return { items: [], text: p.text };
+        return { items: [{ str: p.text }] };
       },
       cleanup() {},
     });
@@ -123,6 +126,7 @@ describe("render engine", () => {
       onPages: (s) => {
         sizes = s;
       },
+      onDocument: () => {},
       onLoading: (l) => {
         loading = l;
       },
@@ -235,7 +239,7 @@ describe("render engine", () => {
     gate.reject(new Error("worker busy"));
     await expect(failing).rejects.toThrow("worker busy");
     pdf.docs[0]!.pages[0]!.textGate = undefined;
-    await expect(engine.textContent(1)).resolves.toMatchObject({ text: "words" });
+    await expect(engine.textContent(1)).resolves.toMatchObject({ items: [{ str: "words" }] });
   });
 
   it("stops the spinner and drops the document when the path is cleared mid-load", async () => {

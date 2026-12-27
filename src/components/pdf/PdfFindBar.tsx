@@ -1,0 +1,111 @@
+import { CaseSensitive, ChevronDown, ChevronUp, X } from "lucide-solid";
+import type { Component } from "solid-js";
+import { createEffect, on, onMount } from "solid-js";
+import type { PdfSearch } from "~/components/pdf/pdf-search";
+import { IconButton } from "~/components/primitives/IconButton";
+
+export const PdfFindBar: Component<{
+  search: PdfSearch;
+  /** Bumped when the find command is used again while the bar is open. */
+  focusRequest: number;
+  onClose: () => void;
+}> = (props) => {
+  let input: HTMLInputElement | undefined;
+  const focusInput = () => {
+    input?.focus();
+    input?.select();
+  };
+  // After the frame: opened from the command palette, the bar mounts before
+  // the palette has handed focus back.
+  onMount(() => requestAnimationFrame(focusInput));
+  createEffect(on(() => props.focusRequest, focusInput, { defer: true }));
+
+  const status = () => {
+    const { search } = props;
+    if (!search.query().trim()) return "";
+    const count = search.count();
+    if (count === 0) return search.scanning() ? "Searching" : "No results";
+    return `${search.position()} of ${count}${search.scanning() ? "+" : ""}`;
+  };
+  const none = () => status() === "No results";
+
+  return (
+    <div
+      role="search"
+      aria-label="Find in PDF"
+      class="glass absolute right-3 top-2 z-30 flex max-w-[calc(100%-24px)] items-center gap-1 rounded-lg p-1 pl-2.5 shadow-lg"
+      style={{ background: "var(--color-popover-bg)" }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        props.onClose();
+      }}
+    >
+      <input
+        ref={input}
+        type="text"
+        value={props.search.query()}
+        placeholder="Find in PDF"
+        aria-label="Find in PDF"
+        spellcheck={false}
+        autocomplete="off"
+        onInput={(e) => props.search.setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          props.search.step(e.shiftKey ? -1 : 1);
+        }}
+        class="h-7 w-44 min-w-0 flex-shrink bg-transparent text-sm text-fg-1 outline-none placeholder:text-fg-3"
+      />
+      <span
+        role="status"
+        class="mono flex-shrink-0 whitespace-nowrap px-1 text-xs tabular-nums"
+        classList={{ "text-fg-3": !none() }}
+        style={{ color: none() ? "var(--color-err)" : undefined }}
+      >
+        {status()}
+      </span>
+      <IconButton
+        label="Match case"
+        size="sm"
+        touchTarget
+        aria-pressed={props.search.matchCase()}
+        onClick={() => props.search.setMatchCase(!props.search.matchCase())}
+        style={
+          props.search.matchCase()
+            ? {
+                color: "var(--color-fg-1)",
+                background: "color-mix(in srgb, var(--color-accent-1) 24%, transparent)",
+              }
+            : undefined
+        }
+      >
+        <CaseSensitive size={15} />
+      </IconButton>
+      <IconButton
+        label="Previous match"
+        shortcut="Shift+Enter"
+        size="sm"
+        touchTarget
+        disabled={props.search.count() === 0}
+        onClick={() => props.search.step(-1)}
+      >
+        <ChevronUp size={13} />
+      </IconButton>
+      <IconButton
+        label="Next match"
+        shortcut="Enter"
+        size="sm"
+        touchTarget
+        disabled={props.search.count() === 0}
+        onClick={() => props.search.step(1)}
+      >
+        <ChevronDown size={13} />
+      </IconButton>
+      <IconButton label="Close" shortcut="Escape" size="sm" touchTarget onClick={props.onClose}>
+        <X size={13} />
+      </IconButton>
+    </div>
+  );
+};

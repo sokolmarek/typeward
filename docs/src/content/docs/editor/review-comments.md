@@ -7,7 +7,7 @@ This guide shows you how to anchor a comment or a TODO to a stretch of text, rep
 
 ## Known limitations
 
-- Threads appear on the PDF as highlight bands in LaTeX projects only. The bands are mapped forward through SyncTeX.
+- Threads appear on the PDF only when Typeward can map a source line to the page. A LaTeX project needs SyncTeX for that, and a Typst project needs the built-in compiler.
 - The TODO scan reads files from disk, never the unsaved text in the source pane. A marker you have typed appears after the next save.
 - The TODO scan stops at 500 files, skips files larger than 1 MB, and lists at most 1000 markers.
 - Threads do not travel through Typeward's own git or cloud sync. See [Share threads with a co-author](#share-threads-with-a-co-author).
@@ -32,9 +32,9 @@ The [PDF preview](/preview/pdf-preview/) takes threads too, and anchors them bac
 3. Type your note in the compose view, headed **New comment** or **New TODO**.
 4. Select **Add comment** or **Add TODO**, or press `Ctrl+Enter`.
 
-`Escape` cancels the compose view. Typeward maps the selection back to the source with SyncTeX inverse search, and anchors the thread to the matching words. When the words cannot be matched exactly, it anchors to the whole source line. Both the preview pane and the window that **Detached preview** opens take a selection this way.
+`Escape` cancels the compose view. Typeward maps the selection back to the source, and anchors the thread to the matching words. When the words cannot be matched exactly, it anchors to the whole source line. Both the preview pane and the window that **Detached preview** opens take a selection this way.
 
-Open threads also paint on the PDF as soft one-line highlight bands, accent-tinted for comments and warning-tinted for TODOs, recomputed after each compile. Select a band to open its thread.
+Open threads also paint on the PDF as soft highlight bands, accent-tinted for comments and warning-tinted for TODOs, recomputed after each compile. A band covers the commented words when they are found on the page, and the whole typeset line when they are not. Select a band to open its thread.
 
 ## Reply to and resolve a thread
 

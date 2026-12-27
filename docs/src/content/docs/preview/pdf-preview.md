@@ -1,6 +1,6 @@
 ---
 title: PDF preview
-description: The preview toolbar, zoom and page controls, the from-last-build and stale ribbons, SyncTeX jumps, and the detached preview window.
+description: The preview toolbar, search in the PDF, links and the outline, zoom, the ribbons, SyncTeX jumps, and the detached preview window.
 ---
 
 The preview pane shows the compiled PDF with a real text layer, so you can select and copy text straight off the page. The **Layout** button in the top bar sets where the pane lives. **Split view**, the default, keeps it beside the source pane, **PDF only** gives it the whole window, and **Detached preview** moves it into a window of its own. Opening a Markdown file swaps the pane to the [Markdown preview](/preview/markdown-preview/) for as long as that tab is active.
@@ -9,7 +9,7 @@ The preview pane shows the compiled PDF with a real text layer, so you can selec
 
 ## Known limitations
 
-- The preview pane has no text search. `Ctrl+F` (`Cmd+F` on macOS) belongs to the source pane and does nothing while the focus sits in the preview. The pages carry a real text layer, so you can select and copy from them, but nothing searches across them. To search the compiled document, export the PDF and open it in a PDF reader. See [Search, replace, and navigation](/editor/search-and-navigation/).
+- Search in the PDF finds text, so it cannot read words inside a picture or a scanned page. It also searches page by page, and a phrase that continues on the next page is not a match.
 - Typeward has no print command, neither in the preview toolbar nor in the menu bar. Select **Export → Export PDF** in the preview toolbar, then print from your PDF reader. See [Exporting your work](/projects/exports/).
 
 ## Preview toolbar
@@ -22,7 +22,12 @@ The toolbar runs left to right:
 - A **Logs** toggle, present only while the logs panel sits **In preview panel**. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 - An **AI** toggle, which swaps the pane to the assistant chat and carries a dot while a reply streams in. The assistant is off until you turn it on, and the toggle is absent until then. See [AI assistant](/ai/overview/).
 - The PDF filename.
-- Page navigation, and then the **Zoom** dropdown as the last control.
+- **Back to where you were**, present after a jump inside the document.
+- **PDF outline**, present when the PDF has bookmarks.
+- **Find in PDF**.
+- Page navigation, and then the **Zoom** dropdown.
+
+In a narrow pane, the controls you need least move into a **More** menu at the end of the toolbar. The compile button, search, the page number, and zoom always stay in the toolbar.
 
 ## Compile button
 
@@ -39,6 +44,35 @@ The engine a project actually compiles with is the one named in the status bar, 
 ## Page navigation
 
 Chevrons step to the previous and next page. The current-page box is editable: type a page number and press Enter, or move the focus out of the box, to jump there. Typeward clamps out-of-range values to the document.
+
+## Find text in the PDF
+
+1. Select a page in the preview, and press `Ctrl+F` (`Cmd+F` on macOS). The **Find in PDF** button in the toolbar does the same from anywhere.
+2. Type the text. Typeward searches the whole document, marks every match, and scrolls to the first one after the page you are reading.
+3. Press `Enter` for the next match and `Shift+Enter` for the previous one. `F3` and `Shift+F3` do the same while the focus is on the pages.
+4. Press `Escape` to close the search and return to the pages.
+
+The counter shows your position, such as `3 of 27`, with a plus sign while the search is still reading a long document. When you select a few words on a page first, the search starts with them.
+
+Search ignores case and accents, so `cafe` finds "Café". Select **Match case** to tell capitals apart. A word that is hyphenated at the end of a line still matches. The search stays open across a recompile and looks through the new pages.
+
+`Ctrl+F` acts on the pane that has the focus. In the source pane, it opens the search panel of the file. See [Search, replace, and navigation](/editor/search-and-navigation/).
+
+## Links and the outline
+
+Hover over a link to see where it leads, in the lower corner of the pane.
+
+| Link | What selecting it does |
+| --- | --- |
+| A place in the document, such as a citation, a cross-reference, or a contents entry | Scrolls the preview to that place |
+| A web address or an email address | Asks first, showing the full address, then opens your browser or email program |
+| Anything else, such as a file on your computer | Nothing. Typeward never opens it |
+
+Links to other places in the document need a package that writes them. In LaTeX, that is `hyperref`. Typst writes them for references and for the contents list.
+
+After a jump, select **Back to where you were** or press `Alt+Left` to return. Typeward remembers up to 50 places until you open another document. Double-clicking a link still jumps to its source.
+
+Select **PDF outline** to list the bookmarks of the document. The entry you are reading is marked. Move with the arrow keys, press `Enter` to go to an entry, and press `Escape` to close the list. In a narrow pane, the list lies over the pages and closes after you choose an entry.
 
 ## Zoom
 
@@ -68,20 +102,22 @@ A preview restored from disk carries no build duration, and the **Errors** tab r
 
 Pages render as you scroll them into view, and each one carries a `p. 3` margin label. A footer marks the end of the preview with the total page count.
 
-**Settings → Editor → PDF preview** also holds **Invert on dark themes**, off by default, which flips the white page to dark for night reading. It takes effect only while a dark theme is active, and under a light theme the pages render normally.
+**Settings → Editor → PDF preview** also holds **Invert on dark themes**, off by default, which flips the white page to dark for night reading. It takes effect only while a dark theme is active, and under a light theme the pages render normally. Highlights and search marks keep their own colors.
 
 ## Comments and TODOs
 
 Select text on a page and a floating chip offers **Comment** and **TODO**. Choosing one opens a compose card where you write the note and select **Add comment** or **Add TODO**.
 
-Typeward paints open threads onto the pages as soft highlight bands, accent-tinted for comments and warning-tinted for TODOs, and re-places them after every recompile. Select a band to open its thread. See [Review comments and TODOs](/editor/review-comments/).
+Typeward paints open threads onto the pages as soft highlight bands, accent-tinted for comments and warning-tinted for TODOs, and re-places them after every recompile. A band covers the commented words when they are found on the page, and the whole typeset line when they are not. Select a band to open its thread. See [Review comments and TODOs](/editor/review-comments/).
 
 ## Forward and inverse search
 
 - `Ctrl+J` (`Cmd+J` on macOS) scrolls the preview to the output of the line under your cursor and pulses a brief highlight. That direction is forward search.
 - Double-click a PDF page, or `Shift`+click, to jump the source pane to the matching file and line. Double-clicking a word also selects that word in the source pane. That direction is inverse search.
 
-Both directions need SyncTeX data and the `synctex` command-line tool that ships with a TeX distribution. When the tool is missing, the jumps quietly do nothing rather than reporting an error. Typst produces no SyncTeX data at all, so neither direction works in a Typst project. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+In a LaTeX project, both directions need SyncTeX data and the `synctex` command-line tool that ships with a TeX distribution. When the tool is missing, the jumps do nothing rather than reporting an error. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+
+In a Typst project, both directions work after a compile with the built-in compiler. They do nothing when an installed `typst` made the PDF.
 
 ## Scroll position across recompiles
 
@@ -89,13 +125,13 @@ A successful compile swaps the new PDF in without disturbing you. Rendering is d
 
 Typeward restores your scroll position in two steps. When the compile starts, it inverse-searches the top of the current viewport against the PDF still on screen and records the source file and line you were reading. Once the new PDF loads, the raw scroll offset goes back first. Typeward then refines the view so that same source line sits near the top of the viewport. Your reading position therefore survives an edit that adds or removes pages earlier in the document.
 
-That refinement needs SyncTeX. Where SyncTeX is unavailable, such as a Tectonic-only install or a Typst project, the raw scroll offset restore is the silent fallback. The position can then drift when the page count changes.
+That refinement needs the same position data as the jumps. Where none is available, such as a Tectonic-only install, the raw scroll offset restore is the silent fallback. The position can then drift when the page count changes.
 
 ## Detached preview window
 
 The **Layout** button in the top bar (a grid icon) offers **Pane layout → Detached preview**. It opens the PDF in its own window and collapses the in-app pane, so the source pane takes the full width. That helps on a second monitor.
 
-The detached window is PDF-only, with no **Export** menu, no **Logs** or **AI** toggles, and no **Stop** button. It keeps **Recompile**, page navigation, zoom, double-click inverse search, forward-search targets, and the review and TODO highlight bands with their selection chip. Every action relays back to the main window, which stays the single source of truth. The detached window also follows the main window's theme and accent.
+The detached window is PDF-only, with no **Export** menu, no **Logs** or **AI** toggles, and no **Stop** button. It keeps **Recompile**, search, links, the outline, page navigation, zoom, double-click inverse search, forward-search targets, and the review and TODO highlight bands with their selection chip. Every action relays back to the main window, which stays the single source of truth. The detached window also follows the main window's theme and accent.
 
 To return to the split view, select the floating **Reattach** pill or close the window. Choosing any in-pane layout from the **Layout** menu while detached closes the window too. Detached preview is not offered on tablet-sized screens.
 

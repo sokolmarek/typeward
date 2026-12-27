@@ -5,6 +5,16 @@
  * document, the canvases and the text layers.
  */
 import type * as Pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import {
+  destPoint,
+  flattenOutline,
+  pageLinks,
+  type FollowableLink,
+  type LinkTarget,
+  type OutlineEntry,
+  type PageLink,
+  type PagePoint,
+} from "~/components/pdf/page-links";
 import { describeIpcError } from "~/lib/errors";
 import { perfMeasure } from "~/lib/perf-marks";
 
@@ -35,6 +45,9 @@ export interface RenderEngineOptions {
   /** Canvas pixels per CSS pixel for a page of this CSS size. */
   dpr: (cssWidth: number, cssHeight: number) => number;
   onPages: (sizes: PageSize[], change: PagesChange) => void;
+  /** Another document (or none) is open now, also after a recompile that left
+   *  the page sizes alone. */
+  onDocument: () => void;
   onLoading: (loading: boolean) => void;
   onError: (message: string | null) => void;
 }
@@ -74,6 +87,13 @@ export interface RenderEngine {
   /** Bring the visible pages to the current scale. */
   rescale(): void;
   textContent(pageNum: number): Promise<TextContent | null>;
+  /** The same text for a pass over the whole document: read, not kept. */
+  readText(pageNum: number): Promise<TextContent | null>;
+  /** Links that lead somewhere; one with a missing target is left out. */
+  links(pageNum: number): Promise<PageLink[]>;
+  outline(): Promise<OutlineEntry[]>;
+  /** PDF space to unscaled page points (top-left origin), rotation included. */
+  toPage(pageNum: number): ((x: number, y: number) => number[]) | null;
   dispose(): void;
 }
 
@@ -124,6 +144,11 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     return p;
   };
 
+  const extractText = async (n: number): Promise<TextContent | null> => {
+    const pg = await getPage(n);
+    return pg ? await pg.getTextContent() : null;
+  };
+
   // Per-load text-content cache: getTextContent is a worker round-trip, and
   // the highlight refinement pass may consult the same page once per thread.
   // Cleared wherever pageProxies is (load + path clear), because a recompile
@@ -132,7 +157,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
   const textContent = (n: number): Promise<TextContent | null> => {
     let p = textContentCache.get(n);
     if (!p) {
-      const read = getPage(n).then((pg) => (pg ? pg.getTextContent() : null));
+      const read = extractText(n);
       p = read;
       textContentCache.set(n, read);
       // A failed read must not answer for this page until the next recompile.
@@ -141,6 +166,85 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       });
     }
     return p;
+  };
+
+  const readText = (n: number): Promise<TextContent | null> =>
+    textContentCache.get(n) ?? extractText(n);
+
+  const toPage = (n: number) => {
+    const viewport = pageProxies.get(n)?.getViewport({ scale: 1 });
+    return viewport
+      ? (x: number, y: number): number[] => viewport.convertToViewportPoint(x, y)
+      : null;
+  };
+
+  const lookUp = async (
+    doc: Pdfjs.PDFDocumentProxy,
+    named: string | unknown[],
+  ): Promise<PagePoint | null> => {
+    const dest = typeof named === "string" ? await doc.getDestination(named) : named;
+    const ref: unknown = dest?.[0];
+    if (!dest || ref == null) return null;
+    const page =
+      typeof ref === "number"
+        ? ref + 1
+        : (doc.cachedPageNumber(ref as { num: number; gen: number }) ??
+          (await doc.getPageIndex(ref as { num: number; gen: number })) + 1);
+    const convert = doc === docRef ? toPage(page) : null;
+    const size = pageSizes[page - 1];
+    if (!convert || !size) return null;
+    const point = destPoint(dest);
+    // An open coordinate is the page's own edge. The other one still goes
+    // through the conversion, which is what handles a rotated page.
+    const [x = 0, y = 0] = convert(point.x ?? 0, point.y ?? 0);
+    const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+    return {
+      page,
+      x: point.x === null ? 0 : clamp(x, size.w),
+      y: point.y === null ? 0 : clamp(y, size.h),
+    };
+  };
+
+  // A page of references names the same few places again and again.
+  const destinations = new Map<string, Promise<PagePoint | null>>();
+  const follow = async (target: LinkTarget): Promise<FollowableLink | null> => {
+    if (target.kind === "external") return { url: target.url };
+    const doc = docRef;
+    if (!doc) return null;
+    const { dest } = target;
+    const key = typeof dest === "string" ? dest : null;
+    let at = key === null ? undefined : destinations.get(key);
+    if (!at) {
+      // pdf.js rejects on a broken target; the link then leads nowhere.
+      at = lookUp(doc, dest).catch(() => null);
+      if (key !== null) destinations.set(key, at);
+    }
+    const point = await at;
+    return point && { at: point };
+  };
+
+  const links = async (n: number): Promise<PageLink[]> => {
+    const page = await getPage(n);
+    const convert = toPage(n);
+    if (!page || !convert) return [];
+    const raw = pageLinks(await page.getAnnotations({ intent: "display" }), convert);
+    const followed = await Promise.all(raw.map((l) => follow(l.target)));
+    return raw.flatMap(({ rects }, i) => {
+      const link = followed[i];
+      return link ? [{ ...link, rects }] : [];
+    });
+  };
+
+  const outline = async (): Promise<OutlineEntry[]> => {
+    if (!docRef) return [];
+    const entries = flattenOutline(await docRef.getOutline());
+    return Promise.all(
+      entries.map(async ({ title, level, target }) => ({
+        title,
+        level,
+        link: target ? await follow(target) : null,
+      })),
+    );
   };
 
   const renderPage = async (pageNum: number) => {
@@ -371,6 +475,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     docRef = doc;
     pageProxies.clear();
     textContentCache.clear();
+    destinations.clear();
     proxies.forEach((p, i) => pageProxies.set(i + 1, p));
 
     const prev = pageSizes;
@@ -405,6 +510,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     perfMeasure("pdf-reload-to-doc", "pdf-reload", `pages=${dims.length}`);
     perfMeasure("compile-to-pdf-doc", "compile", `pages=${dims.length}`, 900_000);
     lastLoadedPath = path;
+    opts.onDocument();
     void prevTask?.destroy();
   };
 
@@ -414,10 +520,12 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     resetSlots();
     pageProxies.clear();
     textContentCache.clear();
+    destinations.clear();
     docRef = null;
     void taskRef?.destroy();
     taskRef = null;
     setPages([], "replaced");
+    opts.onDocument();
   };
 
   const load = async (path: string) => {
@@ -510,6 +618,10 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       }
     },
     textContent,
+    readText,
+    links,
+    outline,
+    toPage,
     dispose() {
       ++loadGen;
       for (const slot of slots.values()) {

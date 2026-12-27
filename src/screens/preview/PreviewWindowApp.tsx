@@ -76,6 +76,7 @@ export const PreviewWindowApp: Component = () => {
         }
         onCreateThread={(input) => sendPreviewUp({ type: "createThread", input })}
         onOpenThread={(threadId) => sendPreviewUp({ type: "openThread", threadId })}
+        onOpenLink={(url) => sendPreviewUp({ type: "openLink", url })}
         annotations={annotations()}
         scrollTarget={scrollTarget()}
       />

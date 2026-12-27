@@ -8,6 +8,7 @@ import {
   type PreviewState,
   type PreviewUp,
 } from "~/lib/preview-window/bridge";
+import { openDocumentLink } from "~/lib/external-link";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import {
   compileActiveProject,
@@ -95,6 +96,9 @@ export const PreviewBridge: Component = () => {
         break;
       case "openThread":
         requestThreadPanel(m.threadId);
+        break;
+      case "openLink":
+        openDocumentLink(m.url);
         break;
       case "createThread":
         void createThreadFromPdfSelection(m.input);
