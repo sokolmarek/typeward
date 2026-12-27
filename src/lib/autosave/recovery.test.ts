@@ -11,7 +11,10 @@ vi.mock("~/ipc", async () => {
   const { fakeDisk } = await import("~/test/fake-disk");
   return ipcMock(fakeDisk.ipc);
 });
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: vi.fn() }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: vi.fn(),
+}));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({ LatexAdapter: {} }));
 vi.mock("~/adapters/typst/TypstAdapter", () => ({ TypstAdapter: {} }));
 vi.mock("~/stores/settings-store", () => ({

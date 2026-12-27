@@ -22,7 +22,10 @@ vi.mock("~/ipc", async () => {
   const { fakeDisk } = await import("~/test/fake-disk");
   return ipcMock({ ...fakeDisk.ipc, saveSettings: vi.fn(async () => {}) });
 });
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: vi.fn() }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: vi.fn(),
+}));
 vi.mock("~/stores/review-store", () => ({
   flushPendingReviewSave: async () => h.steps.push("reviews written"),
   loadThreads: vi.fn(),

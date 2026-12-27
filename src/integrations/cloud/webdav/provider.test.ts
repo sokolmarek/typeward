@@ -52,11 +52,13 @@ function file(
 }
 
 /** Build a PROPFIND mock that resolves each directory to its listed entries.
- * `webdavPropfind(account, dir, depth)` — key on the dir argument. */
-function propfindFrom(tree: Record<string, WebdavEntry[]>) {
-  vi.mocked(webdavPropfind).mockImplementation(async (_acc, relPath: string) => ({
-    entries: tree[relPath] ?? [],
-  }));
+ * `webdavPropfind(account, dir, depth)` — key on the dir argument. The server
+ * has nothing at the `gone` paths. */
+function propfindFrom(tree: Record<string, WebdavEntry[]>, gone: string[] = []) {
+  vi.mocked(webdavPropfind).mockImplementation(async (_acc, relPath: string) => {
+    if (gone.includes(relPath)) throw "server returned 404: Not Found";
+    return { entries: tree[relPath] ?? [] };
+  });
 }
 
 afterEach(() => {
@@ -169,10 +171,11 @@ describe("createWebdavProvider delta (poll-and-diff)", () => {
     expect(first.changes.map((c) => c.kind).sort()).toEqual(["added", "added", "added"]);
 
     // Poll 2: keep unchanged, drop removed, edit changed, brand-new added.
-    propfindFrom({
+    const tree = {
       "": [file("keep.tex", { etag: "k1" }), file("new.tex", { etag: "n1" }), dir("sub")],
       sub: [file("sub/edit.tex", { etag: "s2" })],
-    });
+    };
+    propfindFrom(tree, ["drop.tex"]);
     const second = await provider.delta("", first.nextCursor);
 
     const byKind = (k: string) => second.changes.filter((c) => c.kind === k);

@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 // Everything between the button and the bytes is real: the dialog, the sync
 // lifecycle, the engine and the WebDAV provider. Only the disk, the server and
 // the native confirm box are replaced.
-const spies = vi.hoisted(() => ({ ask: vi.fn() }));
+const spies = vi.hoisted(() => ({ ask: vi.fn(), clearSnapshot: vi.fn(async () => {}) }));
 
 vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).pluginFsMock);
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: spies.ask }));
@@ -14,11 +14,23 @@ vi.mock("~/ipc", async () => {
   const { memoryFs } = await import("~/test/memory-fs");
   return ipcMock({
     saveSettings: async () => {},
-    readProjectTextFile: async (root: string, rel: string) => memoryFs.text(`${root}/${rel}`)!,
+    readProjectTextFile: async (root: string, rel: string) => {
+      const text = memoryFs.text(`${root}/${rel}`);
+      if (text === null) throw "The system cannot find the file specified. (os error 2)";
+      return text;
+    },
+    writeProjectTextFile: async (root: string, rel: string, content: string) =>
+      memoryFs.put(`${root}/${rel}`, content),
+    writeSnapshot: async () => {},
+    clearSnapshot: spies.clearSnapshot,
+    historyRecord: async () => false,
   });
 });
 
-import { initCloudSync } from "~/integrations/cloud/init";
+import { reconcileOpenFilesWithDisk } from "~/commands/actions";
+import { initCloudSync, setCloudPullListener } from "~/integrations/cloud/init";
+import { sha256Hex } from "~/lib/hash";
+import { pendingToasts } from "~/lib/toast";
 import {
   NEWER,
   OLDER,
@@ -32,12 +44,22 @@ import {
   teardownSync,
   until,
 } from "~/test/sync-harness";
-import { openFile, openFiles, resetTabs, setProject } from "~/stores/editor-store";
 import {
+  openFile,
+  openFiles,
+  resetTabs,
+  setProject,
+  updateFileContentByPath,
+} from "~/stores/editor-store";
+import {
+  editorSettings,
   integrationsSettings,
+  setEditorSettings,
   setIntegrationsSettings,
   setProjectsRoot,
 } from "~/stores/settings-store";
+
+import { absoluteStamp } from "~/lib/time";
 
 import { ConflictResolverDialog } from "./ConflictResolverDialog";
 
@@ -57,13 +79,19 @@ const KINDS = {
 beforeAll(() => {
   setProjectsRoot("/projects");
   setIntegrationsSettings({ ...integrationsSettings(), cloud: { accounts: [boundAccount] } });
+  setEditorSettings({ ...editorSettings(), autoCompile: false });
   initCloudSync();
+  // As `App.tsx` wires it.
+  setCloudPullListener((root, rel) => void reconcileOpenFilesWithDisk(root, [rel]));
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:preview");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 });
 
 beforeEach(() => {
   resetSync();
   resetTabs();
   spies.ask.mockReset().mockResolvedValue(true);
+  spies.clearSnapshot.mockClear();
 });
 
 afterEach(async () => {
@@ -89,22 +117,34 @@ async function conflictOn(kind: keyof typeof KINDS, copyHolds: "local" | "remote
   return KINDS[kind];
 }
 
+/** Open the file in a tab, the way the editor does. */
+async function openTab(rel: string) {
+  const content = local.text(rel)!;
+  const baseHash = await sha256Hex(content);
+  openFile({ path: `${PROJECT_ROOT}/${rel}`, relPath: rel, content, dirty: false, baseHash });
+}
+
+/** Type into the only open tab, without a save. */
+const type = (content: string) => updateFileContentByPath(openFiles()[0].path, content);
+
 /** The server deletes a file that was edited here. */
-async function deletedThereEditedHere() {
+async function deletedThereEditedHere({ inTab = false } = {}) {
   const { rel, base, mine } = KINDS.text;
   await openProject(rel, base);
   local.put(rel, Uint8Array.from(mine));
+  if (inTab) await openTab(rel);
   remote.delete(rel);
   await until(() => status().conflicts.length === 1, "the conflict was found");
   expect(local.bytes(rel)).toBeNull();
 }
 
 function showDialog() {
-  render(() => <ConflictResolverDialog open onOpenChange={() => {}} />);
+  const { unmount } = render(() => <ConflictResolverDialog open onOpenChange={() => {}} />);
   const button = (label: string) =>
     [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
   return {
     button,
+    unmount,
     async press(label: string) {
       await until(() => button(label)?.disabled === false, `"${label}" is offered`);
       button(label)!.click();
@@ -115,6 +155,110 @@ function showDialog() {
 }
 
 const settled = () => until(() => status().conflicts.length === 0, "the conflict was resolved");
+
+/** What the open tab, the disk and the server hold. */
+const everywhere = (rel: string) => ({
+  tab: openFiles().map((f) => [f.content, f.dirty ? "unsaved" : "saved", f.diskConflict]),
+  disk: local.text(rel),
+  server: remote.text(rel),
+});
+const allHold = (content: string) => ({
+  tab: [[content, "saved", undefined]],
+  disk: content,
+  server: content,
+});
+const nowhere = { tab: [], disk: null, server: null };
+
+describe("a conflict over a file that is open", () => {
+  it("raises one toast when the server deletes the file, not a second one with other advice", async () => {
+    const shown = pendingToasts().length;
+    await deletedThereEditedHere({ inTab: true });
+    await until(() => openFiles()[0].diskConflict === "deleted", "the tab knows");
+    expect(pendingToasts().slice(shown).map((t) => t.title)).toEqual([
+      'Sync conflict in "intro.tex"',
+    ]);
+  });
+
+  it("keeps mine after the server deleted the file", async () => {
+    await deletedThereEditedHere({ inTab: true });
+    const { press } = showDialog();
+    await press("Keep mine");
+    await until(() => remote.text("intro.tex") !== null, "the file is back on the server");
+    expect(everywhere("intro.tex")).toEqual(allHold("mine"));
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it("keeps the text typed since as well", async () => {
+    await deletedThereEditedHere({ inTab: true });
+    type("mine, and more");
+    const { press, says } = showDialog();
+    await says("The open tab also has text that is not saved.");
+    await press("Keep mine");
+    await until(() => remote.text("intro.tex") === "mine, and more", "all of it was uploaded");
+    expect(everywhere("intro.tex")).toEqual(allHold("mine, and more"));
+    expect(local.copies()).toEqual([]);
+  });
+
+  it("closes the tab when the deletion is accepted", async () => {
+    await deletedThereEditedHere({ inTab: true });
+    type("mine, and more");
+    const { press } = showDialog();
+    await press("Keep theirs");
+    await settled();
+    await until(() => openFiles().length === 0, "the tab is closed");
+
+    expect(spies.ask.mock.calls[0][0]).toContain(
+      'The unsaved text in the open tab of "intro.tex" will be lost too.',
+    );
+    expect(everywhere("intro.tex")).toEqual(nowhere);
+    // Or the text would be offered for recovery the next time.
+    await until(() => spies.clearSnapshot.mock.calls.length > 0, "the snapshot was removed");
+  });
+
+  for (const copyHolds of ["local", "remote"] as const) {
+    it(`settles unsaved text on top of mine, copy holding the ${copyHolds} version`, async () => {
+      for (const choice of ["mine", "theirs"] as const) {
+        const { rel, base, mine, theirs } = KINDS.text;
+        await openProject(rel, base);
+        local.put(rel, Uint8Array.from(mine), copyHolds === "local" ? OLDER : NEWER);
+        await openTab(rel);
+        type("mine, and more");
+        remote.put(rel, Uint8Array.from(theirs), copyHolds === "local" ? NEWER : OLDER);
+        await until(() => status().conflicts.length === 1, "the conflict was found");
+        const { press, unmount } = showDialog();
+
+        await press(`Keep ${choice}`);
+        await settled();
+        const kept = choice === "mine" ? "mine, and more" : "theirs";
+        await until(() => remote.text(rel) === kept, `the server has ${choice}`);
+        await until(() => !openFiles()[0].dirty, "the tab is saved");
+
+        expect(everywhere(rel)).toEqual(allHold(kept));
+        expect(local.copies()).toEqual([]);
+        const question = spies.ask.mock.calls.at(-1)![0] as string;
+        expect(question.includes("unsaved text")).toBe(choice === "theirs");
+        unmount();
+        resetTabs();
+        setProject(null);
+        await until(() => status().conflicts.length === 0, "the engine stopped");
+        resetSync();
+      }
+    });
+  }
+
+  it("does not throw away text that was typed after the question was shown", async () => {
+    await deletedThereEditedHere({ inTab: true });
+    const { press, says } = showDialog();
+    spies.ask.mockImplementationOnce(async () => {
+      type("typed in between");
+      return true;
+    });
+    await press("Keep theirs");
+    await says("changed in the meantime");
+    expect(openFiles()[0].content).toBe("typed in between");
+    expect(local.copies()).toHaveLength(1);
+  });
+});
 
 describe("ConflictResolverDialog", () => {
   for (const kind of ["text", "binary"] as const) {
@@ -169,11 +313,31 @@ describe("ConflictResolverDialog", () => {
     expect(remote.list()).toEqual([]);
   });
 
-  it("offers no comparison in tabs for binary files", async () => {
-    await conflictOn("binary", "local");
+  it("shows both versions of an image, which cannot be compared in tabs", async () => {
+    const { rel, mine } = await conflictOn("binary", "local");
     const { button } = showDialog();
     await until(() => button("Keep mine") !== undefined, "the choices are shown");
+
     expect(button("Open both")).toBeUndefined();
+    const images = [...document.querySelectorAll("img")].map((img) => [img.src, img.alt]);
+    expect(images).toEqual([
+      ["blob:preview", `The server's version of ${rel}`],
+      ["blob:preview", `Your version of ${rel}`],
+    ]);
+    // The dates of the two versions, not of the files made from them just now.
+    const text = document.body.textContent!;
+    expect(text).toContain(`${absoluteStamp(NEWER)} · 8 B`);
+    expect(text).toContain(`${absoluteStamp(OLDER)} · ${mine.length} B`);
+  });
+
+  it("only offers to dismiss a conflict whose versions became the same", async () => {
+    const { rel } = await conflictOn("text", "local");
+    local.put(rel, "mine");
+    const { press } = showDialog();
+    await press("Dismiss");
+    await settled();
+    expect(local.list()).toEqual([rel]);
+    expect(spies.ask).not.toHaveBeenCalled();
   });
 
   it("opens both versions of a text file with their real content", async () => {
@@ -212,17 +376,18 @@ describe("ConflictResolverDialog", () => {
     await until(() => openFiles()[0].content === "theirs", "the tab shows the file");
   });
 
-  it("does not replace a file with unsaved changes", async () => {
-    const { rel } = await conflictOn("text", "remote");
-    openFile({ path: `${PROJECT_ROOT}/${rel}`, relPath: rel, content: "typing", dirty: true });
+  it("refuses while the conflict copy itself has unsaved edits", async () => {
+    await conflictOn("text", "local");
+    const [copy] = local.copies();
+    await openTab(copy);
+    type("merging in the copy");
     const { press, says } = showDialog();
 
     await press("Keep theirs");
-    await says('"intro.tex" has unsaved changes');
+    await says("has unsaved changes. Save or close it, then try again.");
 
-    expect(status().conflicts).toHaveLength(1);
-    expect(local.text(rel)).toBe("mine");
-    expect(openFiles()[0].content).toBe("typing");
+    expect(local.text(copy)).toBe("mine");
+    expect(openFiles()[0].content).toBe("merging in the copy");
   });
 
   it("does not discard a version that arrived while it was asking", async () => {

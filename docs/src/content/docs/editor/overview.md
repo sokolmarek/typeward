@@ -14,7 +14,7 @@ The project pill carries the project name, and selecting it opens the **Recent**
 The rest of the top bar holds these controls:
 
 - The compile pill shows a status word (**Idle**, **Compiling…**, **Compiled**, or **Error**) and the last compile's duration in seconds. Select it to compile again, or to open the errors after a failure.
-- The sync badge aggregates the sync state in projects backed by a WebDAV server, and is absent in every other project. See [Cloud sync with WebDAV](/projects/cloud-sync/).
+- The sync badge shows the sync state in projects backed by a WebDAV server, and is absent in every other project. Select it for the details and for **Sync now**. See [Cloud sync with WebDAV](/projects/cloud-sync/).
 - **Project history** opens the local version history popover. See [Version history](/projects/version-history/).
 - **Layout** sets the pane arrangement and the position of the logs panel.
 - **Notifications** opens a drawer that keeps what you may have missed: available updates, project deadlines, sync conflicts, and new review comments from co-authors. Compile messages arrive as toasts only.

@@ -838,6 +838,18 @@ describe("remote deletions", () => {
     expect(status().phase).toBe("idle");
   });
 
+  it("keeps a file that the server listed before and still has", async () => {
+    const engine = await synced({ "main.tex": "hello", "notes.tex": "notes" });
+    memoryDav.unlisted.add(`${REMOTE_ROOT}/notes.tex`);
+
+    await engine.pullNow();
+    expect(local.text("notes.tex")).toBe("notes");
+
+    remote.delete("notes.tex");
+    await engine.pullNow();
+    expect(local.list()).toEqual(["main.tex"]);
+  });
+
   it.each([" draft.tex", "fig/plot.png "])("keeps %j, whose name has a space at the edge", async (name) => {
     const engine = await synced({ "main.tex": "hello", [name]: "text" });
 
@@ -881,12 +893,13 @@ describe("remote deletions", () => {
 
   it("never deletes a local file it has no sync record for", async () => {
     remote.put("main.tex", "x");
+    remote.put("other.tex", "y");
     const engine = await startEngine();
     // Deleted here and on the server, then written again here.
     local.delete("main.tex");
     await closeProject(engine);
     const second = await startEngine();
-    expect(remote.list()).toEqual([]);
+    expect(remote.list()).toEqual(["other.tex"]);
     local.put("main.tex", "written again");
 
     await second.pullNow();

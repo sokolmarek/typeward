@@ -267,16 +267,13 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
         }
       });
 
-      for (const id of Object.keys(prev)) {
-        const relPath = stripRoot(id, rootId);
+      const expected = new Map(tracked.map(({ id, relPath }) => [id, relPath]));
+      for (const id of Object.keys(prev)) expected.set(id, stripRoot(id, rootId));
+      for (const [id, relPath] of expected) {
         // Not listed is not the same as gone.
         if (id in curr || isInSkippedDir(relPath)) continue;
-        changes.push({ kind: "removed", relPath });
-      }
-      for (const { id, relPath } of tracked) {
-        if (id in prev || id in curr || isInSkippedDir(relPath)) continue;
-        // Asked for by name, because some servers leave files such as dotfiles
-        // out of their listings, and "removed" deletes the local file.
+        // Asked for by name, because a server can leave files out of a listing,
+        // and "removed" deletes the local file.
         if (!(await stat(rootId, relPath))) changes.push({ kind: "removed", relPath });
       }
 

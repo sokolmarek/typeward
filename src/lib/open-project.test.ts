@@ -60,7 +60,11 @@ vi.mock("~/ipc", async () => {
   });
 });
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: vi.fn() }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyDiskChange: vi.fn(),
+  notifyLocalSave: vi.fn(),
+}));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({
   LatexAdapter: {
     languageId: "latex",

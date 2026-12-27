@@ -15,7 +15,10 @@ vi.mock("~/ipc", async () => {
   const { fakeDisk } = await import("~/test/fake-disk");
   return ipcMock(fakeDisk.ipc);
 });
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: h.notifyLocalSave }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: h.notifyLocalSave,
+}));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({
   LatexAdapter: { languageId: "latex", format: "latex", compile: h.compile, commands: [] },
 }));
@@ -234,8 +237,9 @@ describe("saving every file", () => {
     expect(fakeDisk.files.get("b.tex")).toBe("new");
     expect(fakeDisk.files.get("c.tex")).toBe("new");
     expect(openFiles().map((f) => f.dirty)).toEqual([true, false, false]);
-    // They are written side by side, so either can be done first.
-    const [root, saved] = h.notifyLocalSave.mock.lastCall!;
+    // The files are written at the same time, so either can be done first.
+    expect(h.notifyLocalSave).toHaveBeenCalledTimes(1);
+    const [root, saved] = h.notifyLocalSave.mock.calls[0] as [string, string[]];
     expect([root, [...saved].sort()]).toEqual(["/A", ["b.tex", "c.tex"]]);
   });
 

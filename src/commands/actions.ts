@@ -18,8 +18,8 @@ import {
   resolveInverseWithWasmSynctex,
   syncForwardWithWasmSynctex,
 } from "~/adapters/latex/synctex";
-import { suffixWithConflict } from "~/integrations/cloud/core";
-import { notifyLocalSave } from "~/integrations/cloud/init";
+import { setSyncDialog, suffixWithConflict } from "~/integrations/cloud/core";
+import { hasSyncConflict, notifyLocalSave } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { sha256Hex } from "~/lib/hash";
 import {
@@ -387,7 +387,11 @@ async function holdForDecision(
 ): Promise<void> {
   if (!file || file.diskConflict === kind) return;
   markDiskConflict(file.tabId, kind);
-  askAboutDiskConflict({ ...file, diskConflict: kind });
+  // Sync asks about both versions already, and a second question about the same
+  // file would offer an answer that settles only half of it.
+  if (!hasSyncConflict(p.rootPath, file.relPath)) {
+    askAboutDiskConflict({ ...file, diskConflict: kind });
+  }
   // The buffer is now the only copy of this text. A snapshot from before the
   // file changed would not do: recovery drops one that is older than its file.
   try {
@@ -404,6 +408,10 @@ async function holdForDecision(
 export function askAboutDiskConflict(file: OpenFile): void {
   const p = project();
   if (!p || !file.diskConflict) return;
+  if (hasSyncConflict(p.rootPath, file.relPath)) {
+    setSyncDialog("conflicts");
+    return;
+  }
   const live = (): OpenFile | undefined =>
     openFiles().find((f) => f.tabId === file.tabId && f.diskConflict === file.diskConflict);
   const keep = (): void => {

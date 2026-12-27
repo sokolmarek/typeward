@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).pluginFsMock);
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
+import { pendingToasts } from "~/lib/toast";
+import { notifications } from "~/stores/notifications-store";
 import { memoryDav } from "~/test/memory-dav";
 import { memoryFs } from "~/test/memory-fs";
 import {
@@ -85,7 +87,7 @@ describe("pushing local saves", () => {
     expect(remote.list()).toEqual(["a.tex", "c.tex"]);
     expect(status()).toMatchObject({
       phase: "error",
-      message: expect.stringContaining("Upload failed for b.tex"),
+      message: 'Couldn\'t upload "b.tex" (upload failed). Typeward tries again by itself.',
     });
 
     failing = false;
@@ -216,6 +218,166 @@ describe("pulling remote changes", () => {
   });
 });
 
+describe("what the status says about a pass that failed", () => {
+  const OFFLINE = "error sending request for url (https://dav.example.com/)";
+  const failWhen = (test: (request: string) => boolean, answer: string) => {
+    memoryDav.before = (request) => {
+      if (test(request)) throw answer;
+    };
+  };
+
+  it("keeps a failed download visible after an upload that worked", async () => {
+    const engine = await startEngine();
+    remote.put("fig/plot.png", "theirs");
+    failWhen((r) => r.startsWith("GET "), "server returned 500: Internal Server Error");
+    await engine.syncNow();
+    const failure = {
+      phase: "error",
+      message:
+        'Couldn\'t download "fig/plot.png" (server returned 500: Internal Server Error). Typeward tries again by itself.',
+    };
+    expect(status()).toMatchObject(failure);
+
+    local.put("main.tex", "mine");
+    engine.queuePush(["main.tex"]);
+    await settle(engine);
+    expect(remote.text("main.tex")).toBe("mine");
+    expect(status()).toMatchObject(failure);
+
+    memoryDav.before = null;
+    await engine.syncNow();
+    expect(local.text("fig/plot.png")).toBe("theirs");
+    expect(status()).toMatchObject({ phase: "idle", message: undefined });
+  });
+
+  it("keeps a failed upload visible after a download that worked, and does not hurry it", async () => {
+    const engine = await startEngine();
+    failWhen((r) => r.startsWith("PUT "), "server returned 507: Insufficient Storage");
+    local.put("main.tex", "mine");
+    engine.queuePush(["main.tex"]);
+    await settle(engine);
+    remote.put("other.tex", "theirs");
+    await engine.pullNow();
+    await settle(engine);
+
+    expect(local.text("other.tex")).toBe("theirs");
+    expect(status()).toMatchObject({
+      phase: "error",
+      message: expect.stringContaining('Couldn\'t upload "main.tex"'),
+    });
+    expect(remote.requests("PUT")).toHaveLength(1);
+  });
+
+  it("sends what waited for the connection as soon as a pull gets through", async () => {
+    const engine = await startEngine();
+    failWhen(() => true, OFFLINE);
+    local.put("main.tex", "mine");
+    engine.queuePush(["main.tex"]);
+    // Long enough for the pause between two attempts to grow to minutes.
+    for (let i = 0; i < 6; i++) await settle(engine, 60_000);
+    expect(status().phase).toBe("offline");
+
+    memoryDav.before = null;
+    await engine.pullNow();
+    expect(status().phase).toBe("offline");
+    await settle(engine);
+    expect(remote.text("main.tex")).toBe("mine");
+    expect(status().phase).toBe("idle");
+  });
+
+  it("says that the project folder on the server could not be read", async () => {
+    failWhen((r) => r.startsWith("PROPFIND"), "server returned 403: Forbidden");
+    await startEngine();
+    expect(status().message).toBe(
+      "Couldn't read the project folder on the server (server returned 403: Forbidden). Typeward tries again by itself.",
+    );
+  });
+
+  it("is not misled by a file name that sounds like a lost connection", async () => {
+    const engine = await startEngine();
+    failWhen((r) => r.startsWith("PUT "), "server returned 500: Internal Server Error");
+    local.put("timeout.tex", "mine");
+    engine.queuePush(["timeout.tex"]);
+    await settle(engine);
+    expect(status().phase).toBe("error");
+  });
+});
+
+describe("syncing on request", () => {
+  it("fetches and sends without waiting for the timers", async () => {
+    const engine = await startEngine();
+    remote.put("theirs.tex", "theirs");
+    local.put("mine.tex", "nobody announced this file");
+
+    await engine.syncNow();
+
+    expect(local.text("theirs.tex")).toBe("theirs");
+    expect(remote.text("mine.tex")).toBe("nobody announced this file");
+    expect(status().phase).toBe("idle");
+  });
+
+  it("retries an upload that would wait for minutes", async () => {
+    const engine = await startEngine();
+    memoryDav.before = (request) => {
+      if (request.startsWith("PUT ")) throw "server returned 507: Insufficient Storage";
+    };
+    local.put("main.tex", "mine");
+    engine.queuePush(["main.tex"]);
+    for (let i = 0; i < 6; i++) await settle(engine, 60_000);
+
+    memoryDav.before = null;
+    await engine.syncNow();
+    expect(remote.text("main.tex")).toBe("mine");
+  });
+
+  it("polls once per interval afterwards", async () => {
+    const engine = await startEngine({ pollIntervalMs: 60_000 });
+    await engine.syncNow();
+    await engine.syncNow();
+    memoryDav.log = [];
+    for (let i = 0; i < 6; i++) await settle(engine, 5_000);
+    expect(memoryDav.requests("PROPFIND1")).toHaveLength(1);
+  });
+
+  it("starts an engine whose records could not be read before", async () => {
+    remote.put("main.tex", "text");
+    const engine = await startEngine();
+    await closeProject(engine);
+    memoryFs.fail = (op, path) =>
+      op === "readTextFile" && path === stateFile ? new Error("os error 32") : undefined;
+    const second = await startEngine();
+    expect(status()).toMatchObject({
+      phase: "error",
+      message: expect.stringContaining("Select Sync now to try again."),
+    });
+
+    memoryFs.fail = null;
+    remote.put("a.tex", "theirs");
+    await second.syncNow();
+    expect(local.text("a.tex")).toBe("theirs");
+    expect(status().phase).toBe("idle");
+  });
+});
+
+describe("closing the project during a pass", () => {
+  it("writes no further file into the folder", async () => {
+    const engine = await startEngine();
+    for (const rel of ["a.tex", "b.tex", "c.tex"]) remote.put(rel, rel);
+    let stopped: Promise<void> | undefined;
+    memoryDav.after = (request) => {
+      if (request.startsWith("GET ")) stopped ??= engine.stop();
+    };
+    await engine.pullNow();
+    await stopped;
+    expect(local.list()).toEqual(["a.tex"]);
+
+    // Nothing was skipped for good.
+    memoryDav.after = null;
+    await startEngine();
+    expect(local.list()).toEqual(["a.tex", "b.tex", "c.tex"]);
+  });
+});
+
 describe("remote entries that cannot be applied", () => {
   function refuseAux() {
     memoryFs.fail = (op, path) =>
@@ -271,6 +433,45 @@ describe("remote entries that cannot be applied", () => {
 });
 
 describe("conflict list", () => {
+  it("withdraws its toast and its notification once everything is resolved", async () => {
+    remote.put("intro.tex", "base");
+    const engine = await startEngine();
+    local.put("intro.tex", "mine", OLDER);
+    remote.put("intro.tex", "theirs", NEWER);
+    await engine.pullNow();
+    const toast = pendingToasts().at(-1)!;
+    expect(toast.title).toBe('Sync conflict in "intro.tex"');
+    expect(toast.until!()).toBe(false);
+    const listed = () => notifications().filter((n) => n.title === toast.title);
+    expect(listed()).toHaveLength(1);
+
+    const [conflict] = status().conflicts;
+    await engine.resolveConflict(conflict.sidecarRelPath, "original", conflict.originalHash!);
+
+    expect(toast.until!()).toBe(true);
+    expect(listed()).toEqual([]);
+  });
+
+  it("withdraws a toast that names a conflict which is resolved", async () => {
+    for (const rel of ["a.tex", "b.tex", "c.tex"]) remote.put(rel, "base");
+    const engine = await startEngine();
+    for (const rel of ["a.tex", "b.tex", "c.tex"]) {
+      local.put(rel, "mine", OLDER);
+      remote.put(rel, "theirs", NEWER);
+    }
+    await engine.pullNow();
+    const toast = pendingToasts().at(-1)!;
+    expect(toast.title).toBe('Sync conflict in "a.tex"');
+    expect(toast.description).toContain("2 more files have a conflict too.");
+    expect(toast.until!()).toBe(false);
+
+    const [first] = status().conflicts;
+    await engine.resolveConflict(first.sidecarRelPath, "original", first.originalHash!);
+
+    expect(status().conflicts).toHaveLength(2);
+    expect(toast.until!()).toBe(true);
+  });
+
   it("keeps unresolved conflicts across clean pulls", async () => {
     remote.put("intro.tex", "base");
     const engine = await startEngine();

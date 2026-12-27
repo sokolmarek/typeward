@@ -224,6 +224,12 @@ pub enum ProjectError {
 
 const SIDECAR_DIR: &str = ".typeward";
 const PROJECT_JSON: &str = "project.json";
+/// Where the projects root keeps the local copies of cloud projects, one per
+/// `<provider>/<id>`. The renderer's `REMOTE_CACHE_DIR` has to match.
+const CLOUD_CACHE_DIR: &str = ".remote-cache";
+/// Folder entries looked at for cloud projects. The library waits for the
+/// listing, so a cache another program filled must not hold it up.
+const MAX_CLOUD_ENTRIES: usize = 10_000;
 
 pub fn sidecar_dir(root: &Path) -> PathBuf {
     root.join(SIDECAR_DIR)
@@ -404,7 +410,55 @@ pub fn update_project_integrations(
     })
 }
 
-/// Enumerate Typeward projects under `root` (one folder per project).
+/// The local copies of cloud projects under `root`. A project created from files
+/// on the server is `<provider>/<id>` itself. One that started empty sits a level
+/// deeper, in a folder with its name.
+fn cloud_project_folders(root: &Path) -> Vec<PathBuf> {
+    let mut left = MAX_CLOUD_ENTRIES;
+    // A link is left out at every level. It could lead anywhere on the disk, and
+    // listing a project is what allows the app to work in its folder.
+    let mut folders_in = |dir: &Path| -> Vec<PathBuf> {
+        if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+            return Vec::new();
+        }
+        let entries = fs::read_dir(dir).into_iter().flatten().flatten().take(left);
+        let entries: Vec<_> = entries.collect();
+        left -= entries.len();
+        entries
+            .into_iter()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .collect()
+    };
+    let is_project = |dir: &PathBuf| project_json_path(dir).exists();
+    let mut found = Vec::new();
+    for provider in folders_in(&root.join(CLOUD_CACHE_DIR)) {
+        for copy in folders_in(&provider) {
+            if is_project(&copy) {
+                found.push(copy);
+            } else {
+                found.extend(folders_in(&copy).into_iter().filter(is_project));
+            }
+        }
+    }
+    found
+}
+
+/// The folder a new project goes into, seen from an existing one: its parent.
+/// For a cloud project that is the library around the cache, because nobody would
+/// look for a plain local project inside the cache.
+pub fn library_folder(project_root: &Path) -> Option<&Path> {
+    project_root
+        .ancestors()
+        .skip(2)
+        .take(2)
+        .find(|dir| dir.file_name().is_some_and(|name| name == CLOUD_CACHE_DIR))
+        .and_then(Path::parent)
+        .or_else(|| project_root.parent())
+}
+
+/// Enumerate Typeward projects under `root`: one folder per project, and the
+/// local copies of cloud projects.
 pub fn list_projects(root: &Path) -> Result<Vec<Project>, ProjectError> {
     if !root.exists() {
         return Ok(vec![]);
@@ -426,6 +480,8 @@ pub fn list_projects(root: &Path) -> Result<Vec<Project>, ProjectError> {
             out.push(project);
         }
     }
+    let cloud = cloud_project_folders(root);
+    out.extend(cloud.iter().filter_map(|dir| read_project(dir).ok()));
     out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
 }
@@ -679,13 +735,30 @@ pub fn rename(root: &Path, name: String) -> Result<Project, ProjectError> {
 /// confirmation. Mobile has no trash concept — fall back to a hard delete.
 pub fn delete_project(root: &Path) -> Result<(), ProjectError> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        trash::delete(root).map_err(|e| ProjectError::Trash(e.to_string()))
-    }
+    trash::delete(root).map_err(|e| ProjectError::Trash(e.to_string()))?;
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        fs::remove_dir_all(root)?;
-        Ok(())
+    fs::remove_dir_all(root)?;
+    remove_leftover_cloud_folder(root);
+    Ok(())
+}
+
+/// A cloud project that started empty has a folder of its own around it, with
+/// nothing else in it than the state of its first sync. Take that along when the
+/// project goes. Best effort: a leftover does no harm.
+fn remove_leftover_cloud_folder(project_root: &Path) {
+    let Some(folder) = project_root.parent() else {
+        return;
+    };
+    let in_cache = folder
+        .ancestors()
+        .nth(2)
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == CLOUD_CACHE_DIR);
+    let Ok(mut entries) = fs::read_dir(folder) else {
+        return;
+    };
+    if in_cache && entries.all(|e| e.is_ok_and(|e| e.file_name() == SIDECAR_DIR)) {
+        let _ = fs::remove_dir_all(folder);
     }
 }
 
@@ -693,7 +766,7 @@ pub fn delete_project(root: &Path) -> Result<(), ProjectError> {
 /// sidecar `.typeward` is handled specially — only its `citations/` survives.
 const DUPLICATE_SKIP_DIRS: &[&str] = &[".git", ".svn", ".hg", "node_modules"];
 
-/// Copy a project into a fresh sibling folder, skipping VCS/dependency dirs and
+/// Copy a project into a fresh folder of the library, skipping VCS/dependency dirs and
 /// most of the sidecar (only `.typeward/citations/` is carried so `\cite`
 /// completions stay instant). Returns the new folder and its persisted Project.
 /// The copy drops cloud-origin and git bindings (two projects can't push one
@@ -703,8 +776,7 @@ pub fn duplicate_project(
     new_name: Option<String>,
 ) -> Result<(PathBuf, Project), ProjectError> {
     let source = read_project(source_root)?;
-    let parent = source_root
-        .parent()
+    let parent = library_folder(source_root)
         .ok_or_else(|| ProjectError::InvalidRelativePath(source_root.to_string_lossy().into()))?;
 
     let display_name = match new_name {
@@ -1418,6 +1490,144 @@ mod tests {
         let projects = list_projects(&dir).unwrap();
         assert_eq!(projects.len(), 1);
         assert_eq!(projects[0].name, "Real");
+    }
+
+    /// A cloud project at `<cache>/webdav/<rel>`, the way the app binds one.
+    fn cloud_project(projects_root: &Path, rel: &str, name: &str) -> PathBuf {
+        let dir = projects_root.join(".remote-cache/webdav").join(rel);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.tex"), "text").unwrap();
+        import_folder_as_project(&dir, Some(name)).unwrap();
+        update_project_integrations(
+            &dir,
+            ProjectIntegrations {
+                cloud_origin: Some(CloudOrigin {
+                    provider: "webdav".into(),
+                    account_id: "me@dav.example.com".into(),
+                    remote_path: format!("Typeward/{name}"),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn list_includes_the_local_copies_of_cloud_projects() {
+        let dir = temp_dir();
+        create_project(&dir, "Local", ProjectFormat::Typst).unwrap();
+        // Adopted from the server: the cache folder is the project.
+        let adopted = cloud_project(&dir, "thesis-avxfj0", "Thesis");
+        // Started empty: the project sits a level deeper, beside sync state.
+        let started = cloud_project(&dir, "paper-k3j2h1/Paper", "Paper");
+        let state = dir.join(".remote-cache/webdav/paper-k3j2h1/.typeward/integrations");
+        fs::create_dir_all(state).unwrap();
+        // A download that never finished, and a project inside a project.
+        fs::create_dir_all(dir.join(".remote-cache/webdav/broken-1/chapters")).unwrap();
+        create_project(&adopted, "Nested", ProjectFormat::Typst).unwrap();
+
+        let listed: Vec<(String, PathBuf, bool)> = list_projects(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                let cloud = p.integrations.cloud_origin.is_some();
+                (p.name, p.root_path.into(), cloud)
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Local".to_string(), dir.join("Local"), false),
+                ("Paper".to_string(), started, true),
+                ("Thesis".to_string(), adopted, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn listing_cloud_projects_follows_no_link() {
+        let outside = temp_dir();
+        cloud_project(&outside, "real-1", "Elsewhere");
+        let cache = outside.join(".remote-cache");
+
+        let dir = temp_dir();
+        fs_ops::test_link_dir(&cache, &dir.join(".remote-cache"));
+        assert!(list_projects(&dir).unwrap().is_empty());
+
+        let dir = temp_dir();
+        fs::create_dir(dir.join(".remote-cache")).unwrap();
+        fs_ops::test_link_dir(&cache.join("webdav"), &dir.join(".remote-cache/webdav"));
+        assert!(list_projects(&dir).unwrap().is_empty());
+
+        let dir = temp_dir();
+        fs::create_dir_all(dir.join(".remote-cache/webdav/id")).unwrap();
+        for link in ["linked", "id/linked"] {
+            let link = dir.join(".remote-cache/webdav").join(link);
+            fs_ops::test_link_dir(&cache.join("webdav/real-1"), &link);
+        }
+        assert!(list_projects(&dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_copy_of_a_cloud_project_is_a_plain_project_in_the_library() {
+        let dir = temp_dir();
+        for (rel, name) in [("thesis-1", "Thesis"), ("paper-1/Paper", "Paper")] {
+            let source = cloud_project(&dir, rel, name);
+            fs::create_dir_all(source.join(".typeward/integrations/webdav%3Ame")).unwrap();
+
+            let (dest, copy) = duplicate_project(&source, None).unwrap();
+
+            assert_eq!(dest, dir.join(format!("{name}-copy")));
+            assert!(copy.integrations.cloud_origin.is_none());
+            assert!(
+                read_project(&dest)
+                    .unwrap()
+                    .integrations
+                    .cloud_origin
+                    .is_none()
+            );
+            assert!(!dest.join(".typeward/integrations").exists());
+            assert!(
+                read_project(&source)
+                    .unwrap()
+                    .integrations
+                    .cloud_origin
+                    .is_some()
+            );
+        }
+        // Anywhere else a copy still goes next to its original.
+        assert_eq!(
+            library_folder(&dir.join("a/b")),
+            Some(dir.join("a").as_path())
+        );
+    }
+
+    #[test]
+    fn removing_a_cloud_project_takes_only_its_own_empty_folder_along() {
+        let dir = temp_dir();
+        let project = cloud_project(&dir, "paper-1/Paper", "Paper");
+        let folder = dir.join(".remote-cache/webdav/paper-1");
+        fs::create_dir_all(folder.join(".typeward/integrations")).unwrap();
+
+        remove_leftover_cloud_folder(&project);
+        assert!(project.exists(), "the project is still there");
+
+        fs::remove_dir_all(&project).unwrap();
+        fs::write(folder.join("notes.txt"), "mine").unwrap();
+        remove_leftover_cloud_folder(&project);
+        assert!(folder.join("notes.txt").exists());
+
+        fs::remove_file(folder.join("notes.txt")).unwrap();
+        remove_leftover_cloud_folder(&project);
+        assert!(!folder.exists());
+
+        // The shared folders, and a library that only looks empty, stay.
+        remove_leftover_cloud_folder(&folder);
+        assert!(dir.join(".remote-cache/webdav").exists());
+        fs::create_dir_all(dir.join("Plain/.typeward")).unwrap();
+        remove_leftover_cloud_folder(&dir.join("Plain/Gone"));
+        assert!(dir.join("Plain").exists());
     }
 
     #[test]

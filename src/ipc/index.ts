@@ -62,8 +62,9 @@ export const createProject = (params: {
 export const openProject = (path: string): Promise<Project> =>
   invoke("open_project", { path });
 
-export const importProjectFolder = (path: string): Promise<Project> =>
-  invoke("import_project_folder", { path });
+/** `name` is the display name; without it the folder's name is used. */
+export const importProjectFolder = (path: string, name?: string): Promise<Project> =>
+  invoke("import_project_folder", { path, name: name ?? null });
 
 export const setProjectIntegrations = (
   projectRoot: string,

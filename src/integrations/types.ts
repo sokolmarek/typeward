@@ -257,6 +257,10 @@ export interface SyncConflict {
    * for example to merge by hand, so it is no longer simply "theirs".
    */
   originalHash?: string;
+  /** When that server version was made. Valid together with `originalHash`. */
+  originalModifiedAt?: number;
+  /** When the version in the copy was made; the copy's own date is newer. */
+  copyModifiedAt?: number;
 }
 
 export interface SyncStatus {
@@ -267,6 +271,11 @@ export interface SyncStatus {
   message?: string;
   /** Every conflict the user has not resolved yet. */
   conflicts: SyncConflict[];
+  /**
+   * Synced files that are gone from this device, too many to be sure that the
+   * user deleted them. They stay on the server until the user answers.
+   */
+  heldDeletions: string[];
 }
 
 // ----- AI ----------------------------------------------------------------

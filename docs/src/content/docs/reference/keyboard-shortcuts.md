@@ -164,7 +164,7 @@ Start typing and the view flattens into one ranked **Results** list across comma
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 
-Many commands have no shortcut at all and run from the palette only. They include **Save project as template**, **Project history**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
+Many commands have no shortcut at all and run from the palette only. They include **Save project as template**, **Project history**, **Sync now**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
 
 ## macOS menu bar
 

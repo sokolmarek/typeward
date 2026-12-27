@@ -95,6 +95,11 @@ export function syncStatePathForCacheRoot(cacheRoot: string, providerId: string)
   return providerStatePath(cacheRoot, providerId, "sync-state.json");
 }
 
+/** What makes a folder a project. When it is gone, the rest probably is too. */
+export function projectFilePath(cacheRoot: string): string {
+  return joinPath(cacheRoot, ".typeward", "project.json");
+}
+
 export function providerStateDir(cacheRoot: string, providerId: string): string {
   return joinPath(cacheRoot, ".typeward", "integrations", providerStateSegment(providerId));
 }

@@ -12,7 +12,7 @@
 //! sit on top of this stream once the build pipeline is fleshed out.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -157,51 +157,10 @@ fn watch_project_impl(
                 }
             }
 
-            let mut seen = std::collections::HashSet::new();
-            let mut paths: Vec<String> = Vec::new();
-            let mut last_kind = String::from("any");
-            // "You missed events, rescan" markers: inotify queue overflow and
-            // FSEvents MustScanSubDirs arrive with EMPTY paths, so the
-            // non-empty guard below used to swallow them — leaving the FileTree,
-            // palette file cache, and TODO scan stale for the rest of the
-            // session after any bulk operation (git checkout, large pull, unzip).
-            let mut needs_rescan = false;
-            let mut reviews_changed = false;
-            for ev in &events {
-                if ev.need_rescan() {
-                    needs_rescan = true;
-                }
-                last_kind = classify(&ev.kind);
-                for p in &ev.paths {
-                    let s = p.to_string_lossy().into_owned();
-                    if is_internal_path(&s) {
-                        if is_review_shard_path(&s) {
-                            reviews_changed = true;
-                        }
-                        continue;
-                    }
-                    if seen.insert(s.clone()) {
-                        paths.push(s);
-                    }
-                }
-            }
-
-            if needs_rescan && paths.is_empty() {
-                // Name the root so the frontend's per-path filter keeps it.
-                paths.push(root_path.to_string_lossy().into_owned());
-                last_kind = String::from("any");
-            }
-
-            if !paths.is_empty() || reviews_changed {
-                let payload = WatcherEvent {
-                    kind: last_kind,
-                    paths,
-                    reviews_changed,
-                };
-                if let Err(e) = emit_app.emit_to(crate::ipc_guard::MAIN_LABEL, &event_name, payload)
-                {
-                    eprintln!("[watcher:{}] emit failed: {}", log_id, e);
-                }
+            if let Some(payload) = summarize(&events, &root_path)
+                && let Err(e) = emit_app.emit_to(crate::ipc_guard::MAIN_LABEL, &event_name, payload)
+            {
+                eprintln!("[watcher:{}] emit failed: {}", log_id, e);
             }
             if closed {
                 break;
@@ -213,6 +172,43 @@ fn watch_project_impl(
     // Replacing an existing watcher drops the old one, which detaches it.
     watchers.insert(project_id, watcher);
     Ok(())
+}
+
+/// What one burst of events tells the frontend, or `None` when all of it was
+/// internal churn.
+fn summarize(events: &[Event], root: &Path) -> Option<WatcherEvent> {
+    let mut seen = std::collections::HashSet::new();
+    let mut paths: Vec<String> = Vec::new();
+    let mut kind = String::from("any");
+    let mut needs_rescan = false;
+    let mut reviews_changed = false;
+    for ev in events {
+        needs_rescan |= ev.need_rescan();
+        kind = classify(&ev.kind);
+        for p in &ev.paths {
+            let s = p.to_string_lossy().into_owned();
+            if is_internal_path(&s) {
+                reviews_changed |= is_review_shard_path(&s);
+                continue;
+            }
+            if seen.insert(s.clone()) {
+                paths.push(s);
+            }
+        }
+    }
+    // "You missed events, rescan" (a full queue after a git checkout, a large
+    // copy or an unzip) comes without a path, often between events that have
+    // one. Naming the root is how the frontend hears that the other paths are
+    // not the whole story.
+    if needs_rescan {
+        paths.push(root.to_string_lossy().into_owned());
+        kind = String::from("any");
+    }
+    (!paths.is_empty() || reviews_changed).then_some(WatcherEvent {
+        kind,
+        paths,
+        reviews_changed,
+    })
 }
 
 #[tauri::command]
@@ -277,6 +273,7 @@ fn classify(kind: &EventKind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notify::event::ModifyKind;
 
     #[test]
     fn is_internal_path_flags_sidecar_and_vcs_churn() {
@@ -344,8 +341,32 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_event_names_the_root_among_other_paths_too() {
+        let root = Path::new("/proj");
+        let changed =
+            |path: &str| Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path.into());
+        let rescan = || Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        let paths = |events: &[Event]| summarize(events, root).map(|e| e.paths);
+
+        assert_eq!(
+            paths(&[changed("/proj/a.tex"), changed("/proj/a.tex")]),
+            Some(vec!["/proj/a.tex".to_string()])
+        );
+        assert_eq!(
+            paths(&[changed("/proj/a.tex"), rescan(), changed("/proj/b.tex")]),
+            Some(vec![
+                "/proj/a.tex".to_string(),
+                "/proj/b.tex".to_string(),
+                "/proj".to_string()
+            ])
+        );
+        assert_eq!(paths(&[rescan()]), Some(vec!["/proj".to_string()]));
+        assert_eq!(paths(&[changed("/proj/.git/index")]), None);
+    }
+
+    #[test]
     fn classify_maps_event_kinds() {
-        use notify::event::{CreateKind, ModifyKind, RemoveKind};
+        use notify::event::{CreateKind, RemoveKind};
         assert_eq!(classify(&EventKind::Create(CreateKind::Any)), "create");
         assert_eq!(classify(&EventKind::Modify(ModifyKind::Any)), "modify");
         assert_eq!(classify(&EventKind::Remove(RemoveKind::Any)), "remove");

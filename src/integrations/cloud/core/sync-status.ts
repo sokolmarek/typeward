@@ -1,8 +1,4 @@
-/**
- * Per-project sync status — feeds the TopBar badge and the
- * SyncDetailDrawer. One status per (provider, project) pair so multiple
- * cloud-backed projects can show concurrent state.
- */
+/** Per-project sync status, one entry per (provider, project) pair. */
 
 import { createSignal } from "solid-js";
 
@@ -11,6 +7,7 @@ import type { SyncConflict, SyncPhase, SyncStatus } from "~/integrations/types";
 const DEFAULT_STATUS: SyncStatus = {
   phase: "idle",
   conflicts: [],
+  heldDeletions: [],
 };
 
 const [statuses, setStatuses] = createSignal<ReadonlyMap<string, SyncStatus>>(new Map());
@@ -66,6 +63,19 @@ export function setConflicts(
     else if (phase === "conflict") phase = "idle";
     next.set(key(providerId, projectId), { ...prev, conflicts, phase });
     return next;
+  });
+}
+
+/** Publish the deletions that wait for the user's answer. */
+export function setHeldDeletions(
+  providerId: string,
+  projectId: string,
+  heldDeletions: string[],
+): void {
+  setStatuses((m) => {
+    const prev = m.get(key(providerId, projectId)) ?? DEFAULT_STATUS;
+    if (prev.heldDeletions.join("\n") === heldDeletions.join("\n")) return m;
+    return new Map(m).set(key(providerId, projectId), { ...prev, heldDeletions });
   });
 }
 

@@ -8,16 +8,9 @@
 
 import { createEffect, createRoot } from "solid-js";
 
-import * as ipc from "~/ipc";
-import type { SyncConflict } from "~/integrations/types";
-import { sha256Hex } from "~/lib/hash";
+import type { Project } from "~/adapters/types";
 import { recordError } from "~/lib/telemetry";
-import {
-  adoptDiskContent,
-  discardTab,
-  openFiles,
-  project,
-} from "~/stores/editor-store";
+import { project } from "~/stores/editor-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
 
 import { SyncEngine, clearSyncStatus, setSyncPhase, type LocalPathChange } from "./core";
@@ -199,6 +192,58 @@ export function notifyLocalPathsChanged(rootPath: string, change: LocalPathChang
   void active.engine.queueLocalChanges(change);
 }
 
+/**
+ * Tell sync what the file watcher saw: files of the project that this app or
+ * another program changed. Undefined means that anything may have changed.
+ */
+export function notifyDiskChange(rootPath: string, relPaths: string[] | undefined): void {
+  if (!active || active.cacheRoot !== rootPath) return;
+  active.engine.noteDiskChanges(relPaths);
+}
+
+/** The engine that syncs the open project, if there is one. */
+export function runningEngine(): SyncEngine | null {
+  return active?.engine ?? null;
+}
+
+/** Whether the conflict list already asks the user about this file. */
+export function hasSyncConflict(rootPath: string, relPath: string): boolean {
+  return active?.cacheRoot === rootPath && active.engine.isInConflict(relPath);
+}
+
+/**
+ * Resolves once the engine of a project that was closed has ended. Until then a
+ * download in progress can still write into the folder.
+ */
+export async function syncStopped(): Promise<void> {
+  await lifecycle;
+}
+
+/**
+ * The files of a cloud project whose content the server does not have. Works for
+ * a project that is closed and for an account that is gone: nothing is asked of
+ * the server.
+ */
+export async function unsentFiles(proj: Project): Promise<string[]> {
+  const origin = readCloudOrigin(proj);
+  if (!origin) return [];
+  const provider = cloudProviderForAccount({
+    provider: origin.provider,
+    accountId: origin.accountId,
+    // Never contacted, and unknown once the account was removed.
+    baseUrl: "https://unused.invalid/",
+    username: "unused",
+  });
+  return new SyncEngine(provider, {
+    providerId: provider.id,
+    projectId: deriveProjectId(proj.rootPath),
+    rootId: origin.remotePath,
+    projectsRoot: "",
+    cacheRoot: proj.rootPath,
+    rootFile: proj.rootFile,
+  }).unsentFiles();
+}
+
 export type CloudPullListener = (rootPath: string, relPath: string) => void;
 
 let pullListener: CloudPullListener | null = null;
@@ -219,43 +264,6 @@ function notifyPulled(rootPath: string, relPath: string): void {
   } catch (e) {
     // The files are in place, so the pass itself did not fail.
     recordError("cloud-sync", "the pull listener failed", e);
-  }
-}
-
-/**
- * Settle a conflict of the open project: keep the file as it is, or replace it
- * with the conflict copy. Open tabs follow the disk, or the next save would
- * bring the discarded version back. `shownHash` is the hash of the file the
- * choice was made about, null when there was none.
- */
-export async function resolveCloudConflict(
-  conflict: SyncConflict,
-  keep: "original" | "copy",
-  shownHash: string | null,
-): Promise<void> {
-  const current = active;
-  if (!current) throw new Error("Sync is not running for this project.");
-
-  const affected =
-    keep === "copy" ? [conflict.relPath, conflict.sidecarRelPath] : [conflict.sidecarRelPath];
-  const unsaved = openFiles().find((f) => f.dirty && affected.includes(f.relPath));
-  if (unsaved) {
-    throw new Error(`"${unsaved.relPath}" has unsaved changes. Save or close it, then try again.`);
-  }
-
-  await current.engine.resolveConflict(conflict.sidecarRelPath, keep, shownHash);
-
-  const copy = openFiles().find((f) => f.relPath === conflict.sidecarRelPath);
-  if (copy?.tabId !== undefined) discardTab(copy.tabId);
-  const tab = openFiles().find((f) => f.relPath === conflict.relPath);
-  if (keep === "original" || !tab) return;
-  try {
-    const content = await ipc.readProjectTextFile(current.cacheRoot, conflict.relPath);
-    adoptDiskContent(tab.path, content, await sha256Hex(content));
-  } catch (e) {
-    // The conflict is settled. Saving the old tab still meets the check for a
-    // file that changed on disk, which keeps the version chosen here.
-    recordError("cloud-conflict", `reloading ${conflict.relPath} failed`, e);
   }
 }
 
