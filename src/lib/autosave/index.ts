@@ -34,6 +34,10 @@ import { autosaveHeld, queueOnFile } from "./save-queue";
  * root running duplicate writes.
  */
 let _autosaveInstalled = false;
+
+/** Save the unsaved tabs now instead of after the delay. */
+export let flushAutosave: () => Promise<void> = async () => {};
+
 export function setupAutosave(): void {
   if (_autosaveInstalled) return;
   _autosaveInstalled = true;
@@ -108,6 +112,16 @@ export function setupAutosave(): void {
             : `A recovery copy could not be written either, so your latest edits exist only in this window. Press ${save} to try again, or copy the text somewhere safe.`,
         );
       }
+    };
+
+    flushAutosave = async () => {
+      const p = project();
+      if (!p) return;
+      await Promise.all(
+        openFiles()
+          .filter((f) => f.dirty && relPathWithin(p.rootPath, f.path) !== null)
+          .map((file) => persist({ project: p, file })),
+      );
     };
 
     createEffect(

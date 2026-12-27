@@ -37,6 +37,8 @@ const [coarsePointer, setCoarsePointer] = createSignal(
 );
 const [activePane, setActivePaneSig] = createSignal<Pane>("editor");
 const [logsSheetOpen, setLogsSheetOpenSig] = createSignal(false);
+/** Whether a keyboard covers part of the screen. Reported by MainActivity.kt. */
+const [softKeyboardOpen, setSoftKeyboardOpen] = createSignal(false);
 
 export const viewportMode = (): ViewportMode =>
   viewportWidth() < TABLET_BREAKPOINT ? "tablet" : "desktop";
@@ -86,7 +88,13 @@ export const toggleLogsSheet = (): void => {
   setLogsSheetOpenSig(!logsSheetOpen());
 };
 
-export { activePane, logsSheetOpen, viewportWidth };
+export {
+  activePane,
+  logsSheetOpen,
+  setSoftKeyboardOpen,
+  softKeyboardOpen,
+  viewportWidth,
+};
 
 /**
  * Test-only helper to override the viewport width without resizing the
