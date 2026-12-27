@@ -118,7 +118,15 @@ export function setupAutosave(): void {
           autosaveHeld();
           return f && p ? { project: p, file: f } : null;
         },
-        async (state) => {
+        async (current) => {
+          // A project switch sets the new project before it closes the old
+          // tabs. For that moment an old tab is paired with the new project,
+          // and saving the pair would write one project's text into the other.
+          const mispaired =
+            sameTab(prev, current) &&
+            prev?.project.rootPath !== current?.project.rootPath;
+          const state = mispaired ? null : current;
+
           // The effect body is async and Solid does not await one run before
           // starting the next, so a run that suspends on the flush below can
           // resume *after* a newer run has already armed its timer. Without

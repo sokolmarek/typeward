@@ -1,5 +1,10 @@
 import type { IpcOverrides } from "./ipc-mock";
 
+// The project most tests use. Files of any other project keep their full path,
+// so a write into the wrong project shows up instead of looking right.
+const HOME = "/A";
+const at = (root: string, rel: string): string => (root === HOME ? rel : `${root}/${rel}`);
+
 /**
  * An in-memory project folder behind the `~/ipc` file commands, so a test can
  * assert what ended up on disk instead of which wrapper was called.
@@ -32,23 +37,23 @@ class FakeDisk {
   }
 
   readonly ipc: IpcOverrides = {
-    readProjectTextFile: async (_root, rel) => {
-      const text = this.files.get(rel);
+    readProjectTextFile: async (root, rel) => {
+      const text = this.files.get(at(root, rel));
       // The Rust command's real shape; the text before the code is localized.
       if (text === undefined) throw "io error: file not found (os error 2)";
       return text;
     },
-    writeProjectTextFile: async (_root, rel, content) => {
+    writeProjectTextFile: async (root, rel, content) => {
       await this.beforeWrite(rel, content);
       if (this.locked.has(rel)) throw "io error: file is in use (os error 32)";
-      this.files.set(rel, content);
+      this.files.set(at(root, rel), content);
     },
-    writeSnapshot: async (_root, rel, content) => {
+    writeSnapshot: async (root, rel, content) => {
       if (this.snapshotsFail) throw "io error: disk full (os error 112)";
-      this.snapshots.set(rel, content);
+      this.snapshots.set(at(root, rel), content);
     },
-    clearSnapshot: async (_root, rel) => {
-      this.snapshots.delete(rel);
+    clearSnapshot: async (root, rel) => {
+      this.snapshots.delete(at(root, rel));
     },
     listOrphanSnapshots: async () =>
       [...this.snapshots]

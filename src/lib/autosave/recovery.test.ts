@@ -183,3 +183,35 @@ describe("discarding", () => {
     expect(fakeDisk.snapshots.get("main.tex")).toBe("again");
   });
 });
+
+describe("switching straight to another project", () => {
+  const projectB: Project = { ...projectA, rootPath: "/B", name: "B" };
+  // The order the editor screen does it in, each step seen by the autosave.
+  const switchToB = (): void => {
+    setProject(projectB);
+    resetTabs();
+  };
+
+  it("saves the last edit to the project it was made in", async () => {
+    fakeDisk.files.set("/B/main.tex", "text of B");
+    type("main.tex", "edited in A");
+    switchToB();
+    await settle();
+
+    expect(Object.fromEntries(fakeDisk.files)).toEqual({
+      "main.tex": "edited in A",
+      "b.tex": "b0",
+      "/B/main.tex": "text of B",
+    });
+  });
+
+  it.each([0, 1])("leaves no recovery copy in the other project (%i)", async (idle) => {
+    h.autosave = false;
+    type("main.tex", "edited in A");
+    if (idle) await settle();
+    switchToB();
+    await settle();
+
+    expect([...fakeDisk.snapshots]).toEqual([["main.tex", "edited in A"]]);
+  });
+});
