@@ -533,7 +533,10 @@ export class SyncEngine {
     if (held.length === 0) return;
     const still: string[] = [];
     for (const rel of held) {
-      if (this.syncState!.files[rel] && (await this.isGone(rel))) still.push(rel);
+      // One that cannot be looked at stays in the question: nothing would bring
+      // it back there. Sending the deletion looks once more.
+      const isBack = await exists(this.abs(rel)).catch(() => false);
+      if (this.syncState!.files[rel] && !isBack) still.push(rel);
     }
     this.hold(still);
   }

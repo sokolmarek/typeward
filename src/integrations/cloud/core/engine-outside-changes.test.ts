@@ -439,6 +439,17 @@ describe("many files gone at once", () => {
     expect(remote.list()).toEqual(expect.arrayContaining(Object.keys(figures)));
   });
 
+  it("still asks about a file that cannot be looked at for a moment", async () => {
+    const engine = await emptied();
+    memoryFs.fail = (op, path) =>
+      op === "exists" && path.endsWith("fig/03.png") ? new Error("os error 5") : undefined;
+    local.put("notes.tex", "x");
+    engine.noteDiskChanges(["notes.tex"]);
+    await settled(engine);
+    memoryFs.fail = null;
+    expect(status().heldDeletions).toEqual(Object.keys(figures));
+  });
+
   it("asks again when the project is opened again", async () => {
     await closeProject(await emptied());
     await startEngine({ rootFile: "main.tex" });
