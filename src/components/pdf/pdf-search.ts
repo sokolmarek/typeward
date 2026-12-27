@@ -54,6 +54,8 @@ export function createPdfSearch(opts: PdfSearchOptions) {
   let origin = { page: 1, start: 0 };
   // The match to come back to once a recompiled document was read.
   let resume: CurrentMatch | null = null;
+  // A step that has to wait, because the page it leads to is not read yet.
+  let pendingStep: 1 | -1 | null = null;
 
   const changed = () => setVersion((v) => v + 1);
 
@@ -84,6 +86,7 @@ export function createPdfSearch(opts: PdfSearchOptions) {
     const match = found[page - 1]![index]!;
     origin = { page, start: match.start };
     resume = null;
+    pendingStep = null;
     setCurrent({ page, index });
     if (jump) opts.onJump(page, match);
   };
@@ -92,6 +95,7 @@ export function createPdfSearch(opts: PdfSearchOptions) {
     window.clearTimeout(timer);
     timer = undefined;
     const id = ++runId;
+    pendingStep = null;
     const re = compileQuery(query(), matchCase());
     const pages = opts.pageCount();
     const back = resume;
@@ -130,6 +134,8 @@ export function createPdfSearch(opts: PdfSearchOptions) {
             select(page, index, jump);
           });
         }
+      } else if (pendingStep !== null) {
+        stepPages(pendingStep);
       }
       const now = performance.now();
       if (now - shownAt > PROGRESS_MS) {
@@ -148,6 +154,25 @@ export function createPdfSearch(opts: PdfSearchOptions) {
       // Only matches before the starting point on the starting page are left.
       if (!current() && found[first - 1]!.length > 0) select(first, 0, jump);
     });
+  };
+
+  /** Go to the nearest match on another page, or wait for a page on the way. */
+  const stepPages = (direction: 1 | -1) => {
+    const cur = current();
+    if (!cur) return;
+    const pages = opts.pageCount();
+    for (let i = 1; i <= pages; i++) {
+      const p = (((cur.page - 1 + i * direction) % pages) + pages) % pages;
+      const matches = found[p];
+      if (!matches) {
+        pendingStep = direction;
+        return;
+      }
+      if (matches.length > 0) {
+        select(p + 1, direction === 1 ? 0 : matches.length - 1, true);
+        return;
+      }
+    }
   };
 
   const schedule = (jump: boolean, delay: number) => {
@@ -230,15 +255,7 @@ export function createPdfSearch(opts: PdfSearchOptions) {
         select(cur.page, next, true);
         return;
       }
-      const pages = found.length;
-      for (let i = 1; i <= pages; i++) {
-        const p = (((cur.page - 1 + i * direction) % pages) + pages) % pages;
-        const matches = found[p];
-        if (matches?.length) {
-          select(p + 1, direction === 1 ? 0 : matches.length - 1, true);
-          return;
-        }
-      }
+      stepPages(direction);
     },
     /** Another document is on screen: forget its text, and search it again
      *  without moving the reader. */

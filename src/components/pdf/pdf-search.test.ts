@@ -8,6 +8,7 @@ describe("PDF search", () => {
   let reads: number[];
   let jumps: string[];
   let viewPage: number;
+  let readDelay: (() => Promise<void>) | undefined;
   let search: PdfSearch;
   let dispose: () => void;
 
@@ -16,6 +17,7 @@ describe("PDF search", () => {
     reads = [];
     jumps = [];
     viewPage = 1;
+    readDelay = undefined;
     createRoot((d) => {
       dispose = d;
       search = createPdfSearch({
@@ -23,6 +25,7 @@ describe("PDF search", () => {
         viewPage: () => viewPage,
         readText: async (p) => {
           reads.push(p);
+          await readDelay?.();
           if (pages[p - 1] === "broken") throw new Error("bad page");
           return {
             items: [{ str: pages[p - 1], hasEOL: true }],
@@ -144,6 +147,36 @@ describe("PDF search", () => {
     expect(jumps).toEqual([]);
     search.step(1);
     expect(jumps).toEqual(["3:0"]);
+  });
+
+  it("waits for the pages still to be read before it steps on", async () => {
+    pages = ["alpha", "alpha", "none", "alpha"];
+    viewPage = 2;
+    const waiting: (() => void)[] = [];
+    readDelay = () => new Promise<void>((r) => waiting.push(r));
+    const readNext = async () => {
+      waiting.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    search.open("alpha");
+    await vi.advanceTimersByTimeAsync(0);
+    await readNext();
+    expect(jumps).toEqual(["2:0"]);
+    // Only page 2 is known so far, which does not make it the next page.
+    search.step(1);
+    expect(jumps).toEqual(["2:0"]);
+    await readNext();
+    expect(jumps).toEqual(["2:0"]);
+    await readNext();
+    expect(jumps).toEqual(["2:0", "4:0"]);
+    // Backwards the page before is page 2, whatever is still missing after 4.
+    search.step(-1);
+    expect(jumps).toEqual(["2:0", "4:0", "2:0"]);
+    search.step(-1);
+    await readNext();
+    expect(jumps).toEqual(["2:0", "4:0", "2:0", "1:0"]);
+    await settle();
+    expect(status()).toBe("1 of 3");
   });
 
   it("goes on past a page that cannot be read", async () => {
