@@ -19,13 +19,15 @@ export const KbdHint: Component<{
   size?: "sm" | "md";
   /** Optional tone override — "default" uses dim bg, "dark" tints off the accent text color (for accent-grad buttons). */
   tone?: "default" | "dark";
+  /** Shown on every screen, where the keys are what somebody came to read. */
+  always?: boolean;
 }> = (props) => {
   const tokens = () => (props.shortcut ? shortcutTokens(props.shortcut) : []);
   const size = () => props.size ?? "sm";
   const tone = () => props.tone ?? "default";
 
   return (
-    <Show when={props.shortcut && !isTabletViewport() && !isCoarsePointer()}>
+    <Show when={props.shortcut && (props.always || (!isTabletViewport() && !isCoarsePointer()))}>
       <span class="inline-flex items-center gap-0.5">
         <For each={tokens()}>
           {(token) => (

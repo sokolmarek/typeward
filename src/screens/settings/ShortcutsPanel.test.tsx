@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootCoreCommands } from "~/commands/boot";
 import { _resetForTests, getCommand } from "~/commands/registry";
 import { setShortcutOverrides, shortcutOverrides } from "~/stores/shortcut-store";
+import { __setCoarsePointerForTest, __setViewportWidthForTest } from "~/stores/viewport-store";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true) }));
 
@@ -24,6 +25,17 @@ const press = async (init: KeyboardEventInit) => {
   fireEvent.keyDown(field, init);
 };
 const save = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Save" });
+
+it("shows the keys in a narrow window and on a touch screen too", () => {
+  __setViewportWidthForTest(800);
+  __setCoarsePointerForTest(true);
+  render(() => <ShortcutsPanel />);
+  const row = screen.getByText("Toggle command palette").parentElement!.parentElement!;
+  expect(within(row).getByText("K")).toBeTruthy();
+  expect(screen.getAllByText("Alt").length).toBeGreaterThan(0);
+  __setViewportWidthForTest(1280);
+  __setCoarsePointerForTest(false);
+});
 
 describe("choosing a shortcut", () => {
   it("takes the keys that are pressed, without running their command", async () => {

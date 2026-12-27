@@ -172,7 +172,7 @@ const ShortcutRow: Component<{
     <Row label={props.entry.title} hint={props.entry.subtitle}>
       <div class="flex items-center gap-2">
         <Show when={shortcut()} fallback={<span class="text-xs text-fg-3">None</span>}>
-          {(keys) => <KbdHint shortcut={keys()} size="md" />}
+          {(keys) => <KbdHint shortcut={keys()} size="md" always />}
         </Show>
         <Show when={isChanged()}>
           <IconButton
@@ -325,25 +325,25 @@ const MouseCard: Component = () => (
       label="Add a cursor"
       hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
     >
-      <KbdHint shortcut="Alt" size="md" />
+      <KbdHint shortcut="Alt" size="md" always />
     </Row>
     <Row
       label="Select a column"
       hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
     >
-      <KbdHint shortcut="Shift+Alt" size="md" />
+      <KbdHint shortcut="Shift+Alt" size="md" always />
     </Row>
     <Row
       label="Follow a definition"
       hint="Click a label, a citation, or another name in the source while you hold the key."
     >
-      <KbdHint shortcut="Mod" size="md" />
+      <KbdHint shortcut="Mod" size="md" always />
     </Row>
     <Row
       label="Jump to source"
       hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."
     >
-      <KbdHint shortcut="Shift" size="md" />
+      <KbdHint shortcut="Shift" size="md" always />
     </Row>
   </Card>
 );
