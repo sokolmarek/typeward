@@ -336,7 +336,7 @@ fn record_in_store(
     }
     let abs = project::resolve_existing_project_path(root, &rel)?;
     // A forced record (the safety snapshot before a restore or a discard) skips
-    // the normal size gate so that neither is destructive — but the read
+    // the normal size gate so that neither is destructive, but the read
     // below pulls the whole file into memory, so the bypass still needs a
     // ceiling. Past it, refusing the restore is the safe outcome: the caller
     // turns Ok(false) into SafetySnapshotSkipped rather than overwriting a file
