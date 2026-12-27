@@ -101,9 +101,9 @@ roadmap.
 - [x] **Templates.** Built-in LaTeX and Typst starters with variable
       substitution, plus saving any open project back out as your own
       template.
-- [x] **Local git.** Stage, commit, clone, fetch, push, and pull over HTTPS
-      via libgit2, riding your own git setup (gitconfig identity, credential
-      helper).
+- [x] **Local git.** Stage, commit, compare, restore, switch branches, clone,
+      push, and pull over HTTPS via libgit2, riding your own git setup
+      (gitconfig identity, credential helper).
 - [x] **Overleaf import.** Import a project `.zip`, or clone the premium git
       bridge at `git.overleaf.com` with the same clone dialog.
 - [x] **References.** Zotero (local or Web) and Mendeley are aggregated into a

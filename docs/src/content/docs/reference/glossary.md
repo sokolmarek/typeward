@@ -33,7 +33,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Projects root**: the folder Typeward creates projects in and lists projects from, `Documents/Typeward` by default. Change it under **Settings → Projects & files**. The projects root must stay inside your Documents folder. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
-**SCM**: source control management, and the name of the sidebar tab that holds a project's git work. The tab covers changed files, the staging area, the commit box, and fetch, pull, and push. **SCM** appears only when the project folder is a git repository. See [Git in Typeward](/projects/git/).
+**SCM**: source control management, and the name of the sidebar tab that holds a project's git work. The tab covers changed files, the staging area, the commit box, the history, branches, and fetch, pull, and push. **SCM** appears only when the project folder is a git repository. See [Git in Typeward](/projects/git/).
 
 **Shell-escape**: a compile option that lets a document run external programs during the compile. Shell-escape is off by default, and turning it on takes a per-machine approval the first time. See [Per-project build configuration](/compiling/build-configuration/).
 

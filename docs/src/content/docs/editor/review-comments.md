@@ -42,7 +42,7 @@ Open the **Review** tab in the sidebar, or run **Open Review Panel** from the co
 
 Two controls narrow the list: a **This file** and **All files** scope toggle, and a **Resolved** checkbox, off by default, that adds resolved threads to the view. With nothing to show, the tab reads **No review threads**.
 
-A collapsed card shows the quoted anchor text and the file it points at, with a line number when one can be resolved. It also carries the author, how long ago the note was written, the note itself, and a reply count. Select the anchor text to move the cursor to it in the source pane.
+A collapsed card shows the quoted anchor text and the file it points at, with a line number when one can be resolved. It also carries the author, how long ago the note was written, the note itself, and a reply count. Select the anchor text to move the cursor to it in the source pane, which opens the file first when it is another one. Line numbers show for the file you are in.
 
 To reply to a thread:
 
@@ -56,7 +56,7 @@ An expanded card reveals the replies and three more actions.
 | --- | --- |
 | **Resolve** and **Reopen** | Resolving hides the thread from the default view and drops it from the badge count. The **Resolved** checkbox brings it back. |
 | **Re-anchor** | Points an orphaned thread at your current selection. It appears on orphaned threads only. |
-| **Delete** | Removes the thread. It is the trash icon at the end of the card's action row. |
+| **Delete thread** | Removes the thread. It is the trash icon at the end of the card's action row. The message that follows offers **Undo**. |
 
 ## Re-anchor a thread after the text changes
 
@@ -71,7 +71,7 @@ When a file changes outside the live editing session, in an external editor for 
 A thread whose text cannot be found becomes orphaned. It stays in the tab marked **(anchor lost)**, with an **orphaned** chip and a **Re-anchor** button. To point it at the right text again:
 
 1. In the source pane, select the text the thread should anchor to now.
-2. In the **Review** tab, select **Re-anchor** on the orphaned card.
+2. In the **Review** or **TODO** tab, select **Re-anchor** on the orphaned card.
 
 Renaming a file or moving it to another folder inside Typeward keeps its threads attached.
 
@@ -117,6 +117,7 @@ You should now see the new thread in its sidebar tab, and a marker beside its an
 2. When a toast reads `Couldn't anchor the comment`, compile the project and select the text again. Its detail names the cause: `SyncTeX couldn't map that selection to source. Recompile with SyncTeX enabled.` SyncTeX is on by default. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 3. When a marker you typed is missing from the **TODO** tab, save the file and give the scan a moment to rerun.
 4. When a card reads **(anchor lost)**, select the text the thread belongs to now, then use its **Re-anchor** button.
+5. When a tab reads **Comments are read-only**, Typeward cannot read the file that holds your comments, and the notice says why. Close the program that holds the file, or repair it, then select **Try again**.
 
 ## Where threads are stored
 
@@ -126,7 +127,7 @@ Each copy of Typeward writes its own file inside the project's `.typeward` folde
 <project>/.typeward/reviews/<author id>.json
 ```
 
-The author ID is a random value that belongs to one installation. Typeward writes the file about a second and a half after the last change. When it cannot read its own file as a project opens, it keeps the threads read-only for that session rather than overwrite data it could not load.
+The author ID is a random value that belongs to one installation. Typeward writes the file about a second and a half after the last change. When it cannot read its own file, it keeps the threads read-only until it can, rather than overwrite data it could not load.
 
 A `comments.json` from an early version is converted the first time you open the project, and the original stays beside it as `comments.json.pre-shard`.
 

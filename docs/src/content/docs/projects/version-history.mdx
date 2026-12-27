@@ -32,6 +32,8 @@ Restoring is non-destructive: Typeward records the state you replace before it w
 1. In the panel, select the version you want back. The **Restore this version?** dialog opens with a read-only diff of that version against the file's current state.
 2. Read the diff, then select **Restore this version**.
 
+Text that only the selected version has is struck through, and text that only your current file has is underlined. Unchanged parts are folded away until you select **Show the whole file**. When both texts are the same, Typeward says so and offers no restore.
+
 The diff compares against the open buffer when the file has a tab, and against the file on disk otherwise.
 
 <Clip
@@ -53,7 +55,7 @@ A **Version restored** toast names the file and the time of the version you rest
 
 If the version you expected is missing from the panel, work through these checks in order.
 
-1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder.
+1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. Other text files get a version only when you replace them with an older one from git. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder.
 2. Check that the save changed something. Saving a file whose content has not changed records nothing.
 3. Check the clock. Typeward records at most one version per file every five minutes and skips the saves inside that window, so the next save after the window records again.
 4. Check the file's size. Ordinary saves skip files over 2 MiB.
@@ -96,7 +98,7 @@ That location has four consequences:
 
 ## Use history alongside git
 
-Version history is independent of git and works whether or not a project is a repository. It lives outside the project folder, so it never appears in `git status` and needs no ignore rules. It never reads or writes git state, and git sees a restore as an ordinary file edit.
+Version history is independent of git and works whether or not a project is a repository. It lives outside the project folder, so it never appears in `git status` and needs no ignore rules. It never reads or writes git state, and git sees a restore as an ordinary file edit. When you discard changes or restore a file from a commit in the **SCM** tab, Typeward records the text you replace here first.
 
 The two are complementary: [Git in Typeward](/projects/git/) gives you intentional, whole-project, message-carrying checkpoints, and version history gives you automatic, per-file protection between them.
 

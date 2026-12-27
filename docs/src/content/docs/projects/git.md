@@ -1,20 +1,21 @@
 ---
 title: Git in Typeward
-description: Stage, commit, clone, fetch, push, and fast-forward pull over HTTPS using the git identity and credential helper you already have.
+description: Commit, compare, restore, switch branches, clone, push, and pull over HTTPS with the git identity and credential helper you already have.
 ---
 
-This guide shows you how to clone a repository, stage and commit your work, and push it, using Typeward's built-in git. Typeward links libgit2 directly instead of calling the `git` command, so all of it works on a machine with no git installation. For the local snapshots Typeward keeps on its own, see [Version history](/projects/version-history/).
+This guide shows you how to clone a repository, commit your work, look back at earlier commits, use branches, and push, all with Typeward's built-in git. Typeward links libgit2 directly instead of calling the `git` command, so all of it works on a machine with no git installation. For the local snapshots Typeward keeps on its own, see [Version history](/projects/version-history/).
 
 ## Known limitations
 
 Typeward ships a small subset of git, and these limits shape every workflow in this guide.
 
 - Typeward pulls fast-forward only. Diverged histories fail with an error, and the app offers no merge, no rebase, and no conflict resolution.
-- Typeward creates no branch and switches to none. The branch name is display only.
+- Typeward creates branches and switches between them. It does not merge, rename, or delete them.
 - **Fetch**, **Pull**, and **Push** act on the current branch and one remote, and nothing else.
 - Only `https://` remotes work. Typeward rejects `ssh://`, scp-style `git@host:path`, and `file://` remotes.
-- Typeward shows no commit log, no per-file diff, and no blame.
-- Typeward handles no tags, stashes, submodules, rebases, or reverts.
+- Typeward discards or restores one whole file at a time, never single lines of it.
+- Typeward compares text files up to 2 MB. For an image, a PDF, or a larger file, it says only that the file changed.
+- Typeward handles no blame, tags, stashes, submodules, rebases, or reverts.
 - No keyboard shortcut runs a git action, and the command palette offers one: **Initialize repository**.
 
 None of this locks you in. A Typeward project is a plain folder, and the repository inside it is an ordinary git repository. Any git client, graphical or command line, can work in that folder while Typeward is open, and the panel picks up the result within a couple of seconds. See [Files and folders](/projects/files-and-folders/).
@@ -120,11 +121,11 @@ In the sidebar, select **SCM**. The tab appears only when the open project conta
 
 The top bar carries the second git surface: a chip showing the current branch name next to the sync badge. An up chevron and a count mean the branch is ahead of its upstream, and a down chevron and a count mean it is behind. The chip's tooltip reads `Tracking {upstream} · ahead {n} · behind {n}`, or `No upstream configured` when the branch tracks nothing. The chip disappears on projects that are not repositories.
 
-Both the chip and the branch line in the SCM panel are display only. When you switch branches in another git client, Typeward notices and brings your open tabs up to date. See [Open tabs after a pull or a branch switch](#open-tabs-after-a-pull-or-a-branch-switch).
+The SCM panel starts with the branch menu, which names the current branch. The line under it counts the commits you have to push and to pull, as of the last fetch. Two tabs follow: **Changes** for your uncommitted work, and **History** for the commits.
 
 ## Stage and commit a change
 
-The SCM panel lists changed files in two sections, **Staged** and **Changes**, each with a count.
+The **Changes** tab of the SCM panel lists changed files in two sections, **Staged** and **Changes**, each with a count.
 
 1. In **Changes**, select the plus button on a file's row. The file moves to **Staged**.
 2. Repeat for every file that belongs in the commit, or select **Stage all** in the **Changes** header to take every file at once. A folder that is a git repository of its own is left out; stage it on its row if you want it.
@@ -148,9 +149,66 @@ Each row carries a one-letter badge for what happened to the file.
 | `T` | Type changed |
 | `U` | Untracked (tooltip `Untracked`) |
 
-The panel re-reads status every two seconds while it is visible, so a file you edit, or a command you run in a terminal, shows up on its own. An error raised by an action stays on screen until your next action, so a background refresh never clears an authentication message.
+The list stops at 500 files and says how many more there are. The panel re-reads status every two seconds while it is visible, so a file you edit, or a command you run in a terminal, shows up on its own. An error raised by an action stays on screen until your next action, so a background refresh never clears an authentication message.
 
 Typeward's own `.typeward/` folder never appears in this list. On every repository open, init, and clone, Typeward adds `.typeward/` to `<repo>/.git/info/exclude`, which is the repository's private exclude file, and never to your tracked `.gitignore`. That keeps snapshots, build output, review comments, and project metadata out of your commits. See [Data locations](/reference/data-locations/).
+
+## See what changed in a file
+
+1. In the **SCM** tab, select a file under **Staged** or **Changes**. A comparison opens.
+2. Read the comparison. Removed text is struck through, added text is underlined, and unchanged parts are folded away.
+3. Optional: Select **Show the whole file** to read the change in its place.
+
+A file under **Changes** is compared with the last commit, or with the version you staged when you edited it after that. A file under **Staged** shows what goes into the next commit.
+
+## Discard the changes to a file
+
+1. In **Changes**, select the file.
+2. Select **Discard changes…** and read what goes away.
+3. Select **Discard changes**.
+
+The file goes back to the last commit, or to the version you staged. Typeward first keeps the text you had in [Version history](/projects/version-history/), so you can still get it back.
+
+Two kinds of file work differently:
+
+- A new file is in no commit, so the button reads **Delete file…**. It moves the file to the trash of your system.
+- A deleted file has the button **Bring the file back**.
+
+:::danger
+Version history keeps text only. Discarding changes to an image or another binary file cannot be undone, and Typeward says so before you confirm.
+:::
+
+## Look at earlier commits
+
+1. In the **SCM** tab, select **History**. The newest commit comes first, each with its message, author, and date.
+2. Select a commit to see its full message and the files it changed.
+3. Select a file to see what the commit changed in it.
+
+**History** covers the branch you are on. **Show older commits** at the end of the list loads more.
+
+## Restore a file from an earlier commit
+
+1. In **History**, select the commit, then the file.
+2. Select **Restore this version…**. The comparison now shows that version next to your current text.
+3. Select **Restore this version**.
+
+Typeward writes that version into your project as an uncommitted change, and your commits stay as they are. The text it replaces goes to [Version history](/projects/version-history/) first. For a file the commit deleted, you get the version from right before the deletion.
+
+## Work on a branch
+
+A branch holds a separate line of commits, for example for a revision that a reviewer asked for. The branch menu at the start of the SCM panel lists your branches and those that exist only on the remote.
+
+To create a branch:
+
+1. Open the branch menu and select **New branch…**.
+2. In **Branch name**, type a name. Typeward turns spaces into dashes.
+3. Select **Create branch**. The new branch starts at the commit you are on, and your files stay as they are.
+
+To switch to another branch, open the branch menu and select it. Selecting a branch that exists only on the remote creates your own copy, which tracks the remote one.
+
+Uncommitted changes come along when the two branches agree on those files. When they do not, Typeward switches nothing and names the files. Commit or discard the changes, then switch again.
+
+To bring the work of two branches together, merge them with another git client.
 
 ## Fetch, pull, and push
 
@@ -162,20 +220,20 @@ Three icon buttons sit in the panel header: **Fetch**, **Pull**, and **Push**. E
 
 **Pull** is a fetch followed by a fast-forward, and only a fast-forward. It brings in the branch yours tracks, or the branch of the same name on the remote when yours tracks none. A pull that cannot finish leaves your files and your branch as they were. These things stop it:
 
-- **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit them, or stash them with another git client, then pull again. Changes in the project's `.typeward` folder do not count.
+- **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit or [discard them](#discard-the-changes-to-a-file), then pull again. Changes in the project's `.typeward` folder do not count.
 - **A file in the way.** A pull never overwrites a file git does not track, not even one your `.gitignore` lists. The message names the file. Move or rename it, then pull again. This can be a file in `.typeward` too, if someone committed theirs.
 - **A diverged branch.** Your branch and the remote have both moved, so the two need a merge. Merge with a git client outside Typeward, then come back.
 - **An unfinished operation.** While a merge, a rebase, or something similar is open in another git client, Typeward neither pulls nor commits. Finish or abort it there first.
 
 ### Open tabs after a pull or a branch switch
 
-Typeward saves your open files before it pulls, and then shows the pulled text in the tabs you have open. Your cursor stays where it was.
+Typeward saves your open files before it pulls or switches branches, and then shows the new text in the tabs you have open. Your cursor stays where it was. The tab of a file that the other branch does not have closes. A switch you make in another git client reaches your open tabs too.
 
-If you typed in a file while the pull replaced it, Typeward keeps your text and asks which version you want. See [Work with changes made outside Typeward](/projects/files-and-folders/#work-with-changes-made-outside-typeward).
+If you typed in a file while git replaced it, Typeward keeps your text and asks which version you want. See [Work with changes made outside Typeward](/projects/files-and-folders/#work-with-changes-made-outside-typeward).
 
 ## Check that it worked
 
-A successful commit empties the **Staged** section. When the project has nothing left to show, the panel reads `Working tree clean.`
+A successful commit empties the **Staged** section. When the project has nothing left to show, the panel reads **Nothing has changed since the last commit.**
 
 The branch chip in the top bar follows each git action you run in Typeward. After a command in a terminal it refreshes when the window regains focus, and otherwise roughly every 30 seconds. For an independent check, run `git status` in the project folder from a terminal.
 
@@ -191,7 +249,12 @@ Every message in this table comes from Typeward's git, and the last column is th
 | `no credentials for {host}; configure a git credential helper (e.g. Git Credential Manager) or embed a token in the remote URL` | Your gitconfig names no credential helper, or the helper holds nothing for that host | Configure a helper, authenticate once from the command line, or put a token in the URL |
 | `authentication failed for {host}; check the credentials in your git credential helper` | Three attempts were rejected by the host | Update or delete the stored credential for that host, then retry. Expired tokens are the usual cause |
 | `refusing to send credentials for {host} to a different host ({url})` | The repository is configured to contact a different host than the one that was validated, typically through a `pushurl` | Inspect `.git/config` before continuing. Treat it as suspicious in a repository you did not create |
-| `This project has uncommitted changes: {files}. Commit them, or stash them with a git client, then pull again.` | Pull needs a project without uncommitted changes | Commit the named files, then pull again |
+| `This project has uncommitted changes: {files}. Commit or discard them, then pull again.` | Pull needs a project without uncommitted changes | Commit or discard the named files, then pull again |
+| `Switching would overwrite changes that are not committed: {files}. Commit or discard them, then switch again.` | The other branch has a different version of a file you changed | Commit or discard the named files, then switch again |
+| `You have commits that are on no branch, and switching would leave them behind. Create a branch to keep them, then switch.` | Another git client left the repository on a commit instead of a branch, and you committed there | Select **New branch…** in the branch menu |
+| `No branch is checked out. Switch to a branch, then try again.` | Another git client left the repository on a commit instead of a branch | Select a branch in the branch menu |
+| `"{file}" is stored with Git LFS. Restore it with a git client that supports it.` | The repository holds only a pointer to the file | Restore it with a git client that has Git LFS |
+| `The repository in {folder} is set up to keep its files in another folder, so Typeward does not use it.` | The repository's own configuration sets `core.worktree` | Use another git client for this repository |
 | `This would overwrite files that are not committed: {files}. Move or rename them, then try again.` | The remote added a file where you already have one of your own | Move or rename your file |
 | `Your branch and the remote have both changed. Merge with a git client, then pull again.` | Local and remote have diverged | Merge with a git client outside Typeward, then continue in the app |
 | `A {operation} is in progress in this repository. Finish or abort it with a git client, then try again.` | Another git client left a merge, rebase, or similar open | Finish or abort it there |
