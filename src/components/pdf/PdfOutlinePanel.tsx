@@ -11,6 +11,8 @@ export const PdfOutlinePanel: Component<{
   entries: OutlineEntry[];
   /** Index of the entry the reader is in, -1 above the first. */
   current: number;
+  /** Whether the panel was just opened, rather than coming back with the pages. */
+  takesFocus: () => boolean;
   onFollow: (link: FollowableLink) => void;
   onClose: () => void;
 }> = (props) => {
@@ -38,7 +40,9 @@ export const PdfOutlinePanel: Component<{
     if (el) reveal(el);
   });
 
-  onMount(() => buttons()[tabStop()]?.focus({ preventScroll: true }));
+  onMount(() => {
+    if (props.takesFocus()) buttons()[tabStop()]?.focus({ preventScroll: true });
+  });
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {

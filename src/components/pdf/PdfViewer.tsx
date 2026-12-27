@@ -750,6 +750,16 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
 
   const focusPages = () => scrollEl?.focus({ preventScroll: true });
 
+  // The search bar and the outline leave and come back with the pages, for
+  // example when a good build replaces the log. Only one that the user just
+  // opened may take the keyboard, or typing in the editor would end up in it.
+  let justOpened = false;
+  const takesFocus = () => {
+    const opened = justOpened;
+    justOpened = false;
+    return opened;
+  };
+
   // ----- Outline -----
   const [outline, setOutline] = createSignal<OutlineEntry[]>([]);
   const [outlineOpen, setOutlineOpen] = createSignal(false);
@@ -767,6 +777,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const outlineIndex = createMemo(() =>
     outlineOpen() ? currentOutlineIndex(outline(), readingAt()) : -1,
   );
+  const toggleOutline = () => {
+    justOpened = !outlineOpen();
+    setOutlineOpen(justOpened);
+  };
   const closeOutline = () => {
     setOutlineOpen(false);
     focusPages();
@@ -844,6 +858,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     const focused = document.activeElement;
     focusAfterSearch =
       focused instanceof HTMLElement && rootRef?.contains(focused) ? focused : null;
+    justOpened = true;
     search.open(text);
   };
   const closeSearch = () => {
@@ -892,7 +907,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         id: "pdf.outline",
         title: "Toggle PDF outline",
         when: () => hasPdf() && outline().length > 0,
-        run: () => void setOutlineOpen((v) => !v),
+        run: toggleOutline,
       },
       {
         id: "pdf.back",
@@ -1182,7 +1197,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         onToggleSearch={() => (search.active() ? closeSearch() : openSearch())}
         hasOutline={outline().length > 0}
         outlineOpen={outlineOpen()}
-        onToggleOutline={() => setOutlineOpen((v) => !v)}
+        onToggleOutline={toggleOutline}
         canGoBack={backStack().length > 0}
         onBack={goBack}
         highlightGeometry={highlightGeometry}
@@ -1212,6 +1227,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           <PdfOutlinePanel
             entries={outline()}
             current={outlineIndex()}
+            takesFocus={takesFocus}
             onFollow={followLink}
             onClose={closeOutline}
           />
@@ -1415,7 +1431,12 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           </Show>
         </div>
           <Show when={search.active() && previewMode() === "pdf"}>
-            <PdfFindBar search={search} focusRequest={findFocus()} onClose={closeSearch} />
+            <PdfFindBar
+              search={search}
+              takesFocus={takesFocus}
+              focusRequest={findFocus()}
+              onClose={closeSearch}
+            />
           </Show>
           {/* Where a link leads, the way a browser shows it. */}
           <Show when={previewMode() === "pdf" && shownLink()}>

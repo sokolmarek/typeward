@@ -92,6 +92,27 @@ describe("PDF viewer", () => {
     expect(readSavedZoom(PDF)).toBe(150);
   });
 
+  it("does not take the focus out of the editor when the pages come back", async () => {
+    const setPath = setup();
+    setPath(PDF);
+    fireEvent.click(await screen.findByRole("button", { name: "PDF outline" }));
+    expect(document.activeElement?.textContent).toBe("Method");
+    fireEvent.click(screen.getByRole("button", { name: "Find in PDF" }));
+    const find = screen.getByRole("textbox", { name: "Find in PDF" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(find));
+
+    const editor = document.body.appendChild(document.createElement("textarea"));
+    editor.focus();
+    // A failed build shows the log in the pane, and the next good one the PDF.
+    setPreviewMode("console");
+    setPreviewMode("pdf");
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(screen.getByRole("textbox", { name: "Find in PDF" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "PDF outline" })).toBeTruthy();
+    expect(document.activeElement).toBe(editor);
+    editor.remove();
+  });
+
   it("follows a link on one click and leaves a double-click to the source jump", async () => {
     const onPageClick = vi.fn();
     const setPath = setup({ onPageClick });

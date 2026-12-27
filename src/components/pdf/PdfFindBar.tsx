@@ -6,6 +6,8 @@ import { IconButton } from "~/components/primitives/IconButton";
 
 export const PdfFindBar: Component<{
   search: PdfSearch;
+  /** Whether the bar was just opened, rather than coming back with the pages. */
+  takesFocus: () => boolean;
   /** Bumped when the find command is used again while the bar is open. */
   focusRequest: number;
   onClose: () => void;
@@ -17,7 +19,9 @@ export const PdfFindBar: Component<{
   };
   // After the frame: opened from the command palette, the bar mounts before
   // the palette has handed focus back.
-  onMount(() => requestAnimationFrame(focusInput));
+  onMount(() => {
+    if (props.takesFocus()) requestAnimationFrame(focusInput);
+  });
   createEffect(on(() => props.focusRequest, focusInput, { defer: true }));
 
   const status = () => {

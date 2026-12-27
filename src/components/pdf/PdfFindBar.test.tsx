@@ -23,7 +23,7 @@ describe("PDF find bar", () => {
         onJump: () => {},
       });
       search.open();
-      return <PdfFindBar search={search} focusRequest={0} onClose={onClose} />;
+      return <PdfFindBar search={search} takesFocus={() => true} focusRequest={0} onClose={onClose} />;
     });
   });
   afterEach(() => search.close());

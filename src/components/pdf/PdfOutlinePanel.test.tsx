@@ -17,6 +17,7 @@ describe("PDF outline panel", () => {
     const onClose = vi.fn();
     render(() => (
       <PdfOutlinePanel
+        takesFocus={() => true}
         entries={entries}
         current={current()}
         onFollow={onFollow}
