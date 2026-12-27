@@ -72,7 +72,7 @@ pub struct GitFileSide {
     pub kind: &'static str,
     /// Set for "text" only.
     pub text: Option<String>,
-    /// The file is in another encoding than UTF-8, so `text` is not exactly it.
+    /// Text in another encoding than UTF-8, so `text` is not exactly the file.
     pub lossy: bool,
 }
 
@@ -315,12 +315,14 @@ fn disk_side(root: &Path, name: &Path) -> Result<Option<GitFileSide>, GitError> 
     file.take(MAX_DIFF_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_DIFF_BYTES {
         // Large text can be kept before it is overwritten, a large image cannot.
-        let kind = if is_binary(&bytes) {
-            "binary"
-        } else {
-            "large"
-        };
-        return Ok(Some(without_text(kind)));
+        if is_binary(&bytes) {
+            return Ok(Some(without_text("binary")));
+        }
+        return Ok(Some(GitFileSide {
+            // Reading may have stopped inside a character. That is no mistake.
+            lossy: std::str::from_utf8(&bytes).is_err_and(|e| e.error_len().is_some()),
+            ..without_text("large")
+        }));
     }
     Ok(Some(side_of(&bytes)))
 }
@@ -638,6 +640,17 @@ mod tests {
         };
         assert_eq!(kind("fig.png", Change::Unstaged), "binary");
         assert_eq!(kind("data.csv", Change::Unstaged), "large");
+        // Project history keeps UTF-8 only, and reading stops inside a character.
+        let lossy = |text: Vec<u8>| {
+            std::fs::write(file(&repo, "long.tex"), text).unwrap();
+            let side = diff(&repo, "long.tex", Change::Unstaged).after.unwrap();
+            assert_eq!(side.kind, "large");
+            side.lossy
+        };
+        assert!(!lossy(
+            "\u{e9}".repeat(MAX_DIFF_BYTES as usize).into_bytes()
+        ));
+        assert!(lossy(b"caf\xe9\n".repeat(MAX_DIFF_BYTES as usize / 4)));
         // Only text can be kept when a change is discarded.
         let mut scan = b"%PDF-1.7\n\0".to_vec();
         scan.resize(MAX_DIFF_BYTES as usize + 10, b'x');

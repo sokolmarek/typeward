@@ -35,9 +35,15 @@ const textOf = (side: ipc.GitFileSide | null | undefined): string => side?.text 
 
 const isReadable = (side: ipc.GitFileSide | null): boolean => !side || side.kind === "text";
 
+const isLossy = (side: ipc.GitFileSide | null | undefined): boolean =>
+  !!side && "lossy" in side && side.lossy;
+
+const looksSame = (a: ipc.GitFileSide | null, b: ipc.GitFileSide | null): boolean =>
+  a?.kind === "text" && b?.kind === "text" && isSameText(a.text, b.text);
+
 /** Whether Project history can hold the file on disk. It keeps UTF-8 text only. */
 const canBeKept = (side: ipc.GitFileSide | null): boolean =>
-  side?.kind === "large" || (side?.kind === "text" && !side.lossy);
+  (side?.kind === "text" || side?.kind === "large") && !isLossy(side);
 
 /** What the file holds now, as the user sees it: the tab before the disk. */
 const current = (path: string, disk: ipc.GitFileSide | null): ipc.GitFileSide | null => {
@@ -183,7 +189,11 @@ export const FileChangeDialog: Component<{
       case "index":
         return "Staged: this goes into the next commit.";
       case "disk":
-        if (change.untracked) return "A new file that is not in any commit.";
+        if (change.untracked) {
+          return change.staged
+            ? "Its deletion is staged, but the project has the file again."
+            : "A new file that is not in any commit.";
+        }
         if (change.kind === "deleted") return "Deleted since the last commit.";
         return change.staged ? "Changed since you staged it." : "Changed since the last commit.";
     }
@@ -283,9 +293,7 @@ export const FileChangeDialog: Component<{
   const restoresNothing = (): boolean => {
     const now = present()?.side;
     const version = offered()?.side;
-    return (
-      now?.kind === "text" && version?.kind === "text" && isSameText(now.text, version.text)
-    );
+    return looksSame(version ?? null, now ?? null) && !isLossy(version) && !isLossy(now);
   };
 
   return (
@@ -321,7 +329,11 @@ export const FileChangeDialog: Component<{
                           ? "you staged"
                           : "of the last commit"
                       }. ${keptNote(texts().after)}`
-                    : "No commit has this file. You can get it back from the trash of your system."}
+                    : `${
+                        props.change?.from === "disk" && props.change.staged
+                          ? "Its deletion is staged already."
+                          : "No commit has this file."
+                      } You can get it back from the trash of your system.`}
                 </p>
               )}
             </Show>
@@ -404,16 +416,21 @@ const Comparison: Component<{
   addedLabel: string;
 }> = (props) => {
   const kinds = () => [props.before?.kind, props.after?.kind];
+  // Characters that could not be read look alike, whatever they are.
+  const unclear = () =>
+    looksSame(props.before, props.after) && (isLossy(props.before) || isLossy(props.after));
   return (
     <Show
-      when={isReadable(props.before) && isReadable(props.after)}
+      when={isReadable(props.before) && isReadable(props.after) && !unclear()}
       fallback={
         <div class="glass-inset rounded-md px-3 py-6 text-center text-sm text-fg-2">
-          {kinds().includes("other")
-            ? "This is a link or a folder of its own, so there is no text to compare."
-            : kinds().includes("binary")
-              ? "This is not a text file, so there is no text to compare."
-              : "This file is larger than 2 MB, so it is not compared here."}
+          {unclear()
+            ? "Both look the same here, but the file is not in UTF-8 and some of its characters cannot be compared."
+            : kinds().includes("other")
+              ? "This is a link or a folder of its own, so there is no text to compare."
+              : kinds().includes("binary")
+                ? "This is not a text file, so there is no text to compare."
+                : "This file is larger than 2 MB, so it is not compared here."}
         </div>
       }
     >

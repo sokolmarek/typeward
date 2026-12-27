@@ -15,6 +15,7 @@ const git = vi.hoisted(() => ({
   cannotKeep: false,
   logs: [] as { start?: string; skip?: number }[],
   logFails: false,
+  stagedDeleted: new Set<string>(),
 }));
 
 vi.mock("~/ipc", async () => {
@@ -26,11 +27,14 @@ vi.mock("~/ipc", async () => {
       : text.startsWith("\0")
         ? { kind: "binary", text: null }
         : text.startsWith("[large]")
-          ? { kind: "large", text: null }
-          : { kind: "text", text, lossy: text.startsWith("[latin1]") };
+          ? { kind: "large", text: null, lossy: text.includes("[latin1]") }
+          : text.startsWith("[latin1]")
+            ? { kind: "text", text: text.replace(/[^\0-~]/g, "\uFFFD"), lossy: true }
+            : { kind: "text", text, lossy: false };
   const kind = (before?: string, after?: string): GitChangeKind =>
     before === after ? "none" : before === undefined ? "added" : after === undefined ? "deleted" : "modified";
   const head = () => git.commits[0]?.files ?? {};
+  const index = (path: string) => (git.stagedDeleted.has(path) ? undefined : head()[path]);
   const at = (oid: string) => git.commits.findIndex((c) => c.oid === oid);
   return ipcMock({
     ...fakeDisk.ipc,
@@ -43,12 +47,12 @@ vi.mock("~/ipc", async () => {
       head: git.commits[0]?.oid ?? null,
       more: 0,
       files: [...new Set([...Object.keys(head()), ...fakeDisk.files.keys()])]
-        .filter((path) => kind(head()[path], fakeDisk.files.get(path)) !== "none")
+        .filter((path) => kind(index(path), fakeDisk.files.get(path)) !== "none")
         .map((path) => ({
           path,
-          staged: "none" as const,
-          unstaged: kind(head()[path], fakeDisk.files.get(path)),
-          untracked: head()[path] === undefined,
+          staged: git.stagedDeleted.has(path) ? ("deleted" as const) : ("none" as const),
+          unstaged: kind(index(path), fakeDisk.files.get(path)),
+          untracked: index(path) === undefined,
         })),
     }),
     gitLog: async (_root, page) => {
@@ -83,7 +87,7 @@ vi.mock("~/ipc", async () => {
       };
     },
     gitFileDiff: async (_root, { path, commit }) => {
-      if (!commit) return { before: side(head()[path]), after: side(fakeDisk.files.get(path)) };
+      if (!commit) return { before: side(index(path)), after: side(fakeDisk.files.get(path)) };
       const [here, parent] = git.commits.slice(at(commit));
       return { before: side(parent?.files[path]), after: side(here.files[path]) };
     },
@@ -203,6 +207,7 @@ beforeEach(async () => {
   git.cannotKeep = false;
   git.logs = [];
   git.logFails = false;
+  git.stagedDeleted.clear();
   fakeDisk.reset({ "main.tex": "third" });
   resetTabs();
   setProject(projectA);
@@ -271,15 +276,40 @@ describe("a change that is not committed", () => {
     expect(git.kept).toEqual([["data.csv", text]]);
   });
 
-  it("warns about text in an encoding that Project history cannot keep", async () => {
-    git.commits[0].files["old.tex"] = "[latin1]a";
-    fakeDisk.files.set("old.tex", "[latin1]b");
+  it.each(["[latin1]", "[large][latin1]"])(
+    "warns about text in an encoding that Project history cannot keep: %s",
+    async (text) => {
+      git.cannotKeep = true;
+      git.commits[0].files["old.tex"] = `${text}a`;
+      fakeDisk.files.set("old.tex", `${text}b`);
+      render(() => <CommitPanel />);
+      await click("old.tex");
+      await click("Discard changes…");
+      expect(within(dialog()).getByRole("alert").textContent).toContain("You cannot undo this");
+      await click("Discard changes");
+      await waitFor(() => expect(fakeDisk.files.get("old.tex")).toBe(`${text}a`));
+    },
+  );
+
+  it("does not call two texts the same when it cannot tell", async () => {
+    git.commits[0].files["old.tex"] = "[latin1]\u00e9";
+    fakeDisk.files.set("old.tex", "[latin1]\u00e8");
     render(() => <CommitPanel />);
     await click("old.tex");
-    await click("Discard changes…");
-    expect(within(dialog()).getByRole("alert").textContent).toContain("You cannot undo this");
-    await click("Discard changes");
-    await waitFor(() => expect(fakeDisk.files.get("old.tex")).toBe("[latin1]a"));
+    await screen.findByText(/look the same here/);
+    expect(screen.queryByText("Both have the same text.")).toBeNull();
+  });
+
+  it("does not call a file new when only its deletion is staged", async () => {
+    git.stagedDeleted.add("main.tex");
+    render(() => <CommitPanel />);
+    const rows = await screen.findAllByTitle("Show what changed in main.tex");
+    fireEvent.click(rows[rows.length - 1]);
+    await screen.findByText(/Its deletion is staged/);
+    await click("Delete file…");
+    const text = within(dialog()).getByRole("alert").textContent;
+    expect(text).not.toContain("No commit has this file");
+    expect(text).toContain("trash");
   });
 
   it("brings a deleted file back, and moves a new one to the trash", async () => {
@@ -351,6 +381,17 @@ describe("the history of the branch", () => {
     await waitFor(() => within(dialog()).getByText(/does not have this file now/));
     await click("Restore this version");
     await waitFor(() => expect(fakeDisk.files.get("notes.tex")).toBe("notes"));
+  });
+
+  it("offers to restore a text that only seems to be the same", async () => {
+    git.commits[0].files["old.tex"] = "[latin1]\u00e9";
+    fakeDisk.files.set("old.tex", "[latin1]\u00e8");
+    await inHistory();
+    await click(/Drop the notes/);
+    await click(/^old\.tex, /);
+    await click("Restore this version…");
+    await click("Restore this version");
+    await waitFor(() => expect(fakeDisk.files.get("old.tex")).toBe("[latin1]\u00e9"));
   });
 
   it("does not offer to restore what the file already says", async () => {

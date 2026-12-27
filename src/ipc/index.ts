@@ -932,7 +932,8 @@ export interface GitCommitDetail {
  */
 export type GitFileSide =
   | { kind: "text"; text: string; lossy: boolean }
-  | { kind: "binary" | "large" | "other"; text: null };
+  | { kind: "large"; text: null; lossy: boolean }
+  | { kind: "binary" | "other"; text: null };
 
 /** A side is null when the file does not exist there. */
 export interface GitFileDiff {
