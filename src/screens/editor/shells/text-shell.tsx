@@ -158,6 +158,7 @@ import {
 } from "~/commands/actions";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { installSwipeListener } from "~/lib/gestures";
+import { createUserResize } from "~/lib/user-resize";
 import { pathToFileUri } from "~/lib/lsp/cm6";
 import { refCiteCompletionExtension } from "~/lib/lsp/ref-cite-completion";
 import { refCiteGotoExtension } from "~/lib/lsp/ref-cite-goto";
@@ -474,32 +475,20 @@ const DesktopLayout: Component<ShellProps> = (props) => {
     const w = tabsWidth();
     return w ? Math.max(w + 4, SIDEBAR_DEFAULT_PX) : undefined;
   };
-  // True only while the resize handle is held down. corvu echoes programmatic
-  // sizes (initial mount, window-resize reflow, the panel's min-clamped first
-  // paint) through onSizesChange too, and no value comparison can tell those
-  // from a drag — boot echoes used to persist phantom widths (a min-clamped
-  // 200, or the old default minus a scrollbar) and permanently freeze the
-  // content-fit behavior. The pointer is the only honest signal.
-  const [sidebarDragging, setSidebarDragging] = createSignal(false);
-  const beginSidebarDrag = () => {
-    setSidebarDragging(true);
-    const end = () => setSidebarDragging(false);
-    window.addEventListener("pointerup", end, { once: true });
-    window.addEventListener("pointercancel", end, { once: true });
-  };
+  const sidebarResize = createUserResize();
   const sidebar = createSidebarResize({
     minPx: 200,
     maxPx: 440,
     defaultPx: sidebarPx() ?? SIDEBAR_DEFAULT_PX,
     desiredPx: () => sidebarPx() ?? fittedWidth(),
-    isDragging: sidebarDragging,
+    isDragging: sidebarResize.active,
   });
   // Mirror genuine drags into the persisted signal; anything reported while
   // the handle is not held down is an echo and must not touch settings.
   let resizableEl: HTMLDivElement | undefined;
   const onSidebarSizesChange = (next: number[]) => {
     sidebar.onSizesChange(next);
-    if (!sidebarDragging()) return;
+    if (!sidebarResize.active()) return;
     const w = resizableEl?.getBoundingClientRect().width ?? 0;
     if (w <= 0 || next[0] === undefined) return;
     setSidebarPx(Math.round(clampSidebar(next[0] * w)));
@@ -509,8 +498,9 @@ const DesktopLayout: Component<ShellProps> = (props) => {
   // shared by the normal and focus-mode layouts, so entering/leaving focus
   // (or relaunching) no longer resets the split.
   const splitSizes = () => [centerSplit(), 1 - centerSplit()];
+  const splitResize = createUserResize();
   const onSplitSizesChange = (next: number[]) => {
-    if (next[0] === undefined || next[0] <= 0) return;
+    if (!splitResize.active() || next[0] === undefined || next[0] <= 0) return;
     // Round so drag micro-jitter doesn't churn the debounced settings save.
     setCenterSplit(Math.round(next[0] * 1000) / 1000);
   };
@@ -545,13 +535,17 @@ const DesktopLayout: Component<ShellProps> = (props) => {
             sizes={splitSizes()}
             onSizesChange={onSplitSizesChange}
           >
-            <Resizable.Panel minSize={0.3}>
+            <Resizable.Panel minSize={0.3} class="min-w-0">
               {editorPane()}
             </Resizable.Panel>
-            <Resizable.Handle aria-label="Resize preview" class="group relative w-[6px] shrink-0">
+            <Resizable.Handle
+              {...splitResize.handle}
+              aria-label="Resize preview"
+              class="group relative w-[6px] shrink-0"
+            >
               <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
             </Resizable.Handle>
-            <Resizable.Panel minSize="320px">
+            <Resizable.Panel minSize="320px" class="min-w-0">
               {previewPane()}
             </Resizable.Panel>
           </Resizable>
@@ -608,12 +602,12 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <Resizable.Handle
         aria-label="Resize sidebar"
         class="group relative w-[6px] shrink-0"
-        onPointerDown={beginSidebarDrag}
+        {...sidebarResize.handle}
       >
         <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
       </Resizable.Handle>
 
-      <Resizable.Panel minSize={0.4}>
+      <Resizable.Panel minSize={0.4} class="min-w-0">
         <div class="flex h-full flex-col gap-2">
           <Switch>
             <Match when={showEditor() && showPreview()}>
@@ -623,16 +617,17 @@ const DesktopLayout: Component<ShellProps> = (props) => {
                 sizes={splitSizes()}
                 onSizesChange={onSplitSizesChange}
               >
-                <Resizable.Panel minSize={0.3}>
+                <Resizable.Panel minSize={0.3} class="min-w-0">
                   {editorPane()}
                 </Resizable.Panel>
                 <Resizable.Handle
+                  {...splitResize.handle}
                   aria-label="Resize preview"
                   class="group relative w-[6px] shrink-0"
                 >
                   <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
                 </Resizable.Handle>
-                <Resizable.Panel minSize="320px">
+                <Resizable.Panel minSize="320px" class="min-w-0">
                   {previewPane()}
                 </Resizable.Panel>
               </Resizable>
@@ -671,8 +666,9 @@ const TwoPaneLayout: Component<
   // Same persisted fraction as DesktopLayout (workspace.centerSplit), so
   // resizing across the 1024px boundary keeps the editor/preview ratio.
   const splitSizes = () => [centerSplit(), 1 - centerSplit()];
+  const splitResize = createUserResize();
   const onSplitSizesChange = (next: number[]) => {
-    if (next[0] === undefined || next[0] <= 0) return;
+    if (!splitResize.active() || next[0] === undefined || next[0] <= 0) return;
     setCenterSplit(Math.round(next[0] * 1000) / 1000);
   };
 
@@ -722,16 +718,17 @@ const TwoPaneLayout: Component<
               sizes={splitSizes()}
               onSizesChange={onSplitSizesChange}
             >
-              <Resizable.Panel minSize={0.3}>
+              <Resizable.Panel minSize={0.3} class="min-w-0">
                 {editorPane()}
               </Resizable.Panel>
               <Resizable.Handle
+                {...splitResize.handle}
                 aria-label="Resize preview"
                 class="group relative w-[6px] shrink-0"
               >
                 <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
               </Resizable.Handle>
-              <Resizable.Panel minSize="320px">
+              <Resizable.Panel minSize="320px" class="min-w-0">
                 <PreviewPane
                   previewKind={props.previewKind}
                   pdfPath={props.pdfPath}
