@@ -229,10 +229,22 @@ impl LogSink {
     }
 }
 
-/// `taskkill /T` takes the whole tree down — latexmk's spawned engine would
-/// survive a plain kill of latexmk itself and keep the pipes (and CPU) alive.
+/// Stops a child together with everything it started: the engine below latexmk
+/// would survive a plain kill and keep the pipes and the processor busy.
+pub(super) async fn kill_tree(child: Option<u32>, tree: Option<&crate::child_guard::Adopted>) {
+    let killed = tree.is_some_and(|tree| tree.kill_tree());
+    #[cfg(windows)]
+    if !killed && let Some(pid) = child {
+        taskkill(pid).await;
+    }
+    #[cfg(unix)]
+    let _ = (killed, child);
+}
+
+/// For a child that could not be put into a job of its own. Finds what the
+/// child started only as long as every process in between is alive.
 #[cfg(windows)]
-pub(super) async fn kill_tree_windows(pid: u32) {
+async fn taskkill(pid: u32) {
     let Ok(system_root) = std::env::var("SystemRoot") else {
         return;
     };
@@ -248,20 +260,11 @@ pub(super) async fn kill_tree_windows(pid: u32) {
     let _ = cmd.status().await;
 }
 
-async fn kill_compile_child(child: &mut tokio::process::Child) {
-    #[cfg(windows)]
-    if let Some(pid) = child.id() {
-        kill_tree_windows(pid).await;
-    }
-    // The child was made a group leader at spawn (pre_exec setsid), so
-    // signalling the negative pid takes the whole group down — latexmk's
-    // engine grandchild included — before the single-process fallback kill.
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
-    }
+async fn kill_compile_child(
+    child: &mut tokio::process::Child,
+    tree: Option<&crate::child_guard::Adopted>,
+) {
+    kill_tree(child.id(), tree).await;
     let _ = child.kill().await;
     let _ = child.wait().await;
 }
@@ -293,7 +296,7 @@ pub(crate) async fn run_bounded(
     // engine grandchild that would survive a kill of latexmk alone, spinning
     // at full CPU forever. setsid cannot fail here (a freshly forked child is
     // never already a group leader); if it somehow did, the timeout degrades
-    // to the single-process kill. Windows gets the same via taskkill /T.
+    // to the single-process kill. Windows gets the same from a job object.
     #[cfg(unix)]
     unsafe {
         cmd.pre_exec(|| {
@@ -302,7 +305,7 @@ pub(crate) async fn run_bounded(
         });
     }
     let mut child = cmd.spawn().map_err(err)?;
-    let _ends_with_app = child.id().map(crate::child_guard::adopt);
+    let tree = child.id().map(crate::child_guard::adopt);
 
     // Readers run as detached tasks over shared buffers so a timeout can
     // still harvest whatever was captured before the kill. The tail window
@@ -337,15 +340,15 @@ pub(crate) async fn run_bounded(
     let (status, timed_out, was_cancelled) = match outcome {
         WaitOutcome::Exited(Ok(status)) => (Some(status), false, false),
         WaitOutcome::Exited(Err(e)) => {
-            kill_compile_child(&mut child).await;
+            kill_compile_child(&mut child, tree.as_ref()).await;
             return Err(format!("failed to wait on {}: {}", program.display(), e));
         }
         WaitOutcome::TimedOut => {
-            kill_compile_child(&mut child).await;
+            kill_compile_child(&mut child, tree.as_ref()).await;
             (None, true, false)
         }
         WaitOutcome::Cancelled => {
-            kill_compile_child(&mut child).await;
+            kill_compile_child(&mut child, tree.as_ref()).await;
             (None, false, true)
         }
     };

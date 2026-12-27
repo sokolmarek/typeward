@@ -16,10 +16,8 @@ use super::options::{
     BibTool, BuildRecipe, LatexEngine, engine_binary, engine_input_args, engine_latexmk_flag,
     system_tex_flags,
 };
-#[cfg(windows)]
-use super::process::kill_tree_windows;
 use super::process::{
-    BoundedOutput, COMPILE_TAIL_CAP, CappedBuffer, LogSink, merge_io, run_bounded,
+    BoundedOutput, COMPILE_TAIL_CAP, CappedBuffer, LogSink, kill_tree, merge_io, run_bounded,
 };
 use super::{COMPILE_OUTPUT_CAP, COMPILE_TIMEOUT, Diagnostic};
 
@@ -446,7 +444,7 @@ pub(super) async fn run_tectonic(
             .spawn()
         {
             Ok((mut rx, child)) => {
-                let _ends_with_app = crate::child_guard::adopt(child.pid());
+                let tree = crate::child_guard::adopt(child.pid());
                 let deadline = tokio::time::Instant::now() + COMPILE_TIMEOUT;
                 let mut stdout = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
                 let mut stderr = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
@@ -459,8 +457,7 @@ pub(super) async fn run_tectonic(
                     let event = tokio::select! {
                         ev = tokio::time::timeout_at(deadline, rx.recv()) => ev,
                         _ = wait_cancelled(&mut cancel_rx) => {
-                            #[cfg(windows)]
-                            kill_tree_windows(child.pid()).await;
+                            kill_tree(Some(child.pid()), Some(&tree)).await;
                             let _ = child.kill();
                             return Err(COMPILE_CANCELLED.into());
                         }
@@ -497,8 +494,7 @@ pub(super) async fn run_tectonic(
                         Ok(None) => break,
                         Err(_) => {
                             timed_out = true;
-                            #[cfg(windows)]
-                            kill_tree_windows(child.pid()).await;
+                            kill_tree(Some(child.pid()), Some(&tree)).await;
                             let _ = child.kill();
                             break;
                         }
