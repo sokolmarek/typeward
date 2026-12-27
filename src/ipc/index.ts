@@ -1097,12 +1097,6 @@ export const historyRecord = (
   forced = false,
 ): Promise<boolean> => invoke("history_record", { projectRoot, relPath, forced });
 
-/** One file's recorded versions, newest first. */
-export const historyList = (
-  projectRoot: string,
-  relPath: string,
-): Promise<HistoryVersion[]> => invoke("history_list", { projectRoot, relPath });
-
 /** One recorded version anywhere in the project (a HistoryVersion + its file). */
 export interface ProjectHistoryVersion extends HistoryVersion {
   relPath: string;

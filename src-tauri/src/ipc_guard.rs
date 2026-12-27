@@ -60,7 +60,6 @@ mod tests {
             "credential_set",
             "credential_delete",
             "http_request",
-            "http_request_bytes",
             "git_clone",
             "git_push",
             "template_save",

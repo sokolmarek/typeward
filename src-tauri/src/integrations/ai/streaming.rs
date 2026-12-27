@@ -19,8 +19,8 @@ use thiserror::Error;
 use tokio::sync::oneshot;
 
 use crate::integrations::http::{
-    AuthRef, HttpError, OutboundBody, OutboundRedirect, build_outbound_request,
-    outbound_client_builder, short_server_text,
+    AuthRef, HttpError, OutboundRedirect, build_outbound_request, outbound_client_builder,
+    short_server_text,
 };
 
 const MAX_AI_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -166,7 +166,7 @@ async fn ai_stream_start_inner(
         &req.url,
         &req.headers,
         req.auth_ref.as_ref(),
-        OutboundBody::Text(&req.body),
+        Some(&req.body),
     )
     .await
     .map_err(ai_error_from_http)?;

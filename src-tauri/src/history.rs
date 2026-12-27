@@ -375,16 +375,6 @@ fn record_in_store(
     Ok(true)
 }
 
-/// One file's versions, newest first (UI order; the index stores oldest
-/// first).
-fn list_in_store(store: &Path, rel_path: &str) -> Result<Vec<VersionEntry>, HistoryError> {
-    let rel = checked_rel(rel_path)?;
-    let index = read_index(store)?;
-    let mut entries = index.files.get(&rel).cloned().unwrap_or_default();
-    entries.reverse();
-    Ok(entries)
-}
-
 fn read_version_in_store(store: &Path, rel_path: &str, hash: &str) -> Result<String, HistoryError> {
     let rel = checked_rel(rel_path)?;
     let index = read_index(store)?;
@@ -500,28 +490,6 @@ pub async fn history_record(
     .map_err(err)?
 }
 
-#[tauri::command]
-pub async fn history_list(
-    app: AppHandle,
-    project_root: String,
-    rel_path: String,
-) -> Result<Vec<VersionEntry>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Vec<VersionEntry>, String> {
-        let root = PathBuf::from(&project_root);
-        project::require_registered_root(&root).map_err(err)?;
-        let store = store_dir(&app, &root)?;
-        // Readers take the same per-project lock as the writers: a concurrent
-        // record's prune + blob GC can delete the blob between an unlocked
-        // index read and the blob read, surfacing as a raw "file not found"
-        // for a version the list just showed.
-        let lock = project_mutex(&project_id(&root));
-        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        list_in_store(&store, &rel_path).map_err(err)
-    })
-    .await
-    .map_err(err)?
-}
-
 /// One recorded version anywhere in the project — a file's VersionEntry
 /// plus the relative path it belongs to. Powers the project-wide history
 /// popover (newest first across every tracked file).
@@ -580,8 +548,8 @@ pub async fn history_read_version(
         let root = PathBuf::from(&project_root);
         project::require_registered_root(&root).map_err(err)?;
         let store = store_dir(&app, &root)?;
-        // Guard against a concurrent prune (record/restore) deleting the blob
-        // mid-read; those writers hold the same per-project lock.
+        // Readers take the writers' lock too: a concurrent record's prune and
+        // sweep can delete the blob between the index read and the blob read.
         let lock = project_mutex(&project_id(&root));
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         read_version_in_store(&store, &rel_path, &hash).map_err(err)
@@ -668,6 +636,16 @@ mod tests {
 
     fn record(store: &Path, root: &Path, rel: &str, at: i64) -> bool {
         record_in_store(store, root, rel, MAX, false, at, "Test").unwrap()
+    }
+
+    /// One file's versions, newest first (UI order; the index stores oldest
+    /// first).
+    fn list_in_store(store: &Path, rel_path: &str) -> Result<Vec<VersionEntry>, HistoryError> {
+        let rel = checked_rel(rel_path)?;
+        let index = read_index(store)?;
+        let mut entries = index.files.get(&rel).cloned().unwrap_or_default();
+        entries.reverse();
+        Ok(entries)
     }
 
     fn blob_names(store: &Path) -> Vec<String> {
