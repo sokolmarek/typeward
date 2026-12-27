@@ -161,3 +161,6 @@ describe("compileWithTexliveWasm", () => {
     await expect(compiling).rejects.toBe(COMPILE_CANCELLED);
   });
 });
+    // Older versions of iPadOS do not have it.
+    vi.stubGlobal("AbortSignal", { any: undefined });
+    vi.unstubAllGlobals();

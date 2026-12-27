@@ -71,18 +71,22 @@ export function forgetGeneratedFiles(): void {
 export async function compileWithTexliveWasm(project: Project): Promise<CompileResult> {
   const started = performance.now();
   const build = effectiveBuild(project);
-  const limit = new AbortController();
+  const controller = new AbortController();
+  const { signal } = controller;
   const timer = setTimeout(
     () =>
-      limit.abort(
+      controller.abort(
         new Error(
           `Compiling took longer than ${TIME_LIMIT_MINUTES} minutes and was stopped. Look for a macro that never ends.`,
         ),
       ),
     TIME_LIMIT_MINUTES * 60_000,
   );
-  const stop = currentCompileSignal();
-  const signal = stop ? AbortSignal.any([stop, limit.signal]) : limit.signal;
+  // Not AbortSignal.any, which iPadOS has only since 17.4.
+  const userStop = currentCompileSignal();
+  const stop = () => controller.abort(userStop?.reason);
+  if (userStop?.aborted) stop();
+  else userStop?.addEventListener("abort", stop, { once: true });
 
   try {
     const key = `${project.rootPath}\n${project.rootFile}`;
