@@ -2,6 +2,8 @@ mod autosave;
 mod child_guard;
 mod commands;
 mod compile;
+#[cfg(any(mobile, test))]
+mod fs_guard;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
 // system TeX / language-server / synctex binaries on a PATH to spawn, and the
 // frontend never reaches their IPC there (compile routes through texlive-wasm,
@@ -148,7 +150,12 @@ pub fn run() {
 
     let builder = builder
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin({
+            let fs = tauri_plugin_fs::init();
+            #[cfg(mobile)]
+            let fs = fs_guard::Guarded(fs);
+            fs
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init());
