@@ -78,7 +78,7 @@ export function createOllamaProvider(baseUrl?: string): AiProvider {
       );
 
       for await (const chunk of stream as AsyncIterable<AiStreamChunk>) {
-        yield { delta: chunk.delta };
+        yield chunk;
       }
       yield { delta: "", done: true };
     },
@@ -110,5 +110,9 @@ export function buildOllamaChatBody(
       num_predict: opts.maxTokens,
     },
     stream: true,
+    // Without this a daemon with a small context drops the middle of a long
+    // message and answers as if it had read all of it. Now it reports an error,
+    // and a reply that fills the context ends with the reason "length".
+    shift: false,
   });
 }

@@ -31,6 +31,7 @@ const CONV: Conversation = {
       model: "claude-x",
       providerId: "anthropic",
       interrupted: true,
+      cutOff: true,
     },
   ],
 };
@@ -60,6 +61,7 @@ describe("serializeConversation / parseConversation", () => {
       model: "claude-x",
       providerId: "anthropic",
       interrupted: true,
+      cutOff: true,
     });
   });
 

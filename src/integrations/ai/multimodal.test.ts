@@ -106,6 +106,8 @@ describe("ollama wire shape", () => {
     ]);
     expect(body.options.temperature).toBe(0.2);
     expect(body.stream).toBe(true);
+    // A prompt that does not fit is an error then, not a quiet cut.
+    expect(body.shift).toBe(false);
   });
 
   it("maps attachments to a message-level bare-base64 images array", () => {

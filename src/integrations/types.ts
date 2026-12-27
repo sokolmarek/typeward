@@ -303,6 +303,8 @@ export interface ChatChunk {
   delta: string;
   /** Set on the final chunk. */
   done?: boolean;
+  /** The provider hit a length limit, so the reply is not complete. */
+  cutOff?: boolean;
 }
 
 export interface ChatOptions {
