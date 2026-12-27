@@ -94,6 +94,16 @@ export const RenameLabelDialog: Component = () => {
           result.filesChanged.length === 1 ? "" : "s"
         }.`,
       );
+      const missed = [
+        ...result.unread,
+        ...(result.truncated ? ["the files beyond the first 2000"] : []),
+      ];
+      if (missed.length > 0) {
+        notifyInfo(
+          "Some files were not checked",
+          `They may still use "${key()}": ${missed.join(", ")}.`,
+        );
+      }
       setOpen(false);
     } catch (e) {
       setError(describeIpcError(e));

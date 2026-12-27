@@ -357,12 +357,16 @@ export interface RenameResult {
   /** Project-relative paths of the files that were rewritten. */
   filesChanged: string[];
   totalOccurrences: number;
+  /** Files that may still use the old key, because they could not be read. */
+  unread: string[];
+  /** The project has more TeX files than the limit, and the rest was skipped. */
+  truncated: boolean;
 }
 
 /**
  * Rename a `\label` and every `\ref`-family reference to it across the
- * project's `.tex` files. Only changed files are rewritten (atomically). The
- * caller must save dirty buffers first and reload the affected open files after.
+ * project's `.tex` files. Either every file that uses the key is rewritten, or
+ * none. The caller must save dirty buffers first and reload the affected open files after.
  */
 export const renameProjectLabel = (
   projectRoot: string,

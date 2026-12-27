@@ -72,10 +72,12 @@ Typeward refuses an empty input with `Enter a new label key.` A new key may cont
 
 Two rules keep the rewrite narrow:
 
-- Typeward changes the key only where it is a whole comma-list entry inside `\label` or a `\ref`-family command, including ranges such as `\crefrange`, starred forms, and optional arguments.
+- Typeward changes the key only where it is a whole comma-list entry inside `\label` or a `\ref`-family command, including `\hyperref[...]`, ranges such as `\crefrange`, starred forms, and optional arguments.
 - Typeward never touches prose, `\cite` keys, other commands, or keys that merely contain the old key as a substring.
 
-Typeward saves every file with unsaved changes, rewrites the matching files on disk atomically, reloads any affected open files, and then reindexes. Your unsaved edits survive, and a stale open file cannot revert the rename. On success a toast confirms in the form `Renamed "sec:old" to "sec:new" across 2 files.` On failure the toast reads `Couldn't rename the label` with the underlying error.
+Typeward saves every file with unsaved changes, rewrites the matching files on disk atomically, reloads any affected open files, and then reindexes. Your unsaved edits survive, and a stale open file cannot revert the rename. On success a toast confirms in the form `Renamed "sec:old" to "sec:new" across 2 files.` On failure the toast reads `Couldn't rename the label` with the underlying error. When one file cannot be written, Typeward puts the others back, so a rename never stops halfway.
+
+A file larger than 8 MB, or one that is not UTF-8, is left as it is. A second toast, `Some files were not checked`, then names it, because it may still use the old key.
 
 ## Catch broken and duplicate labels
 
