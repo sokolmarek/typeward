@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The real sidebar, tree and dialogs over a disk in memory.
@@ -61,10 +62,10 @@ vi.mock("~/ipc", async () => {
   });
 });
 
-import { EditorSidebar } from "~/components/editor/EditorSidebar";
+import { EditorSidebar, type LeftTab } from "~/components/editor/EditorSidebar";
 import { resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
-import { setShowHiddenFiles } from "~/stores/ui-store";
+import { resetProjectUi, setShowHiddenFiles } from "~/stores/ui-store";
 import { memoryFs } from "~/test/memory-fs";
 
 const ROOT = "/projects/thesis";
@@ -85,6 +86,7 @@ beforeEach(() => {
   h.opened = [];
   h.toasts = [];
   setShowHiddenFiles(false);
+  resetProjectUi();
   resetTabs();
   memoryFs.reset();
   for (const file of [
@@ -224,6 +226,30 @@ describe("the tree and the keyboard", () => {
     refresh();
     await waitFor(async () => expect(document.activeElement).toBe(await row("plot.png")));
   });
+});
+
+it("keeps folders open while another tab of the sidebar is shown", async () => {
+  const [tab, setTab] = createSignal<LeftTab>("files");
+  render(() => (
+    <EditorSidebar
+      tab={tab()}
+      setTab={setTab}
+      outlineCollapsed
+      setOutlineCollapsed={() => {}}
+      onSelectFile={async () => true}
+    />
+  ));
+  fireEvent.click(await row("parts"));
+  await row("intro.tex");
+  setTab("todo");
+  expect(screen.queryByRole("tree")).toBeNull();
+  setTab("files");
+  await row("intro.tex");
+  fireEvent.click(await row("parts"));
+  setTab("todo");
+  setTab("files");
+  await row("parts");
+  expect(screen.queryByRole("treeitem", { name: "intro.tex" })).toBeNull();
 });
 
 describe("several files at once", () => {

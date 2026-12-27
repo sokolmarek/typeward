@@ -18,7 +18,7 @@ import {
   menuEventAtRect,
 } from "~/lib/menu-position";
 import { isMac } from "~/lib/shortcuts";
-import { showHiddenFiles } from "~/stores/ui-store";
+import { openFolders, showHiddenFiles } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { fsVersion } from "~/stores/watcher-store";
 
@@ -375,7 +375,11 @@ interface DirectoryNodeProps {
 }
 
 const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
-  const [expanded, setExpanded] = createSignal(props.startExpanded ?? false);
+  const [expanded, setExpanded] = createSignal(props.startExpanded ?? openFolders.has(props.path));
+  createEffect(() => {
+    if (expanded()) openFolders.add(props.path);
+    else openFolders.delete(props.path);
+  });
   // "Collapse all" bump: fold every non-root directory. The root (depth 0)
   // stays open so the tree never fully disappears.
   createEffect(
@@ -383,6 +387,8 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
       () => props.collapseGeneration,
       () => {
         if (props.depth > 0) setExpanded(false);
+        // Those inside a closed folder are not here to hear of it.
+        else openFolders.clear();
       },
       { defer: true },
     ),

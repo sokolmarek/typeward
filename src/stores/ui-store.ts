@@ -168,6 +168,10 @@ const requestTabAction = (action: TabActionIntent["action"]): void => {
   setTabActionIntent({ action, generation: _tabActionGen });
 };
 
+/** Folders open in the file tree, by full path, which another tab of the
+ *  sidebar or the Settings screen would otherwise close. */
+const openFolders = new Set<string>();
+
 /**
  * Forget what the panes were showing of the project being left. Without this a
  * project opened after a failed build elsewhere starts on an empty console.
@@ -178,6 +182,7 @@ const resetProjectUi = (): void => {
   setLogsTabIntentInternal(null);
   setTabActionIntent(null);
   setLogsSheetOpen(false);
+  openFolders.clear();
 };
 
 if (typeof document !== "undefined") {
@@ -220,6 +225,7 @@ export {
   glowEffects,
   hideConsoleAfterErrors,
   logsTabIntent,
+  openFolders,
   previewDetached,
   previewMode,
   requestLogsTab,
