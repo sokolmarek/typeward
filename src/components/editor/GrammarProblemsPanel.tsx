@@ -296,24 +296,27 @@ const IssueRow: Component<{
     >
       {/* Header row — click jumps to source; chevron toggles detail. */}
       <div class="flex items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          onClick={jump}
-          title="Jump to source"
-          class="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <span
-            class="h-2 w-2 flex-shrink-0 rounded-full"
-            style={{ background: meta().cssVar }}
-          />
-          <span class="flex-shrink-0 text-sm font-semibold text-fg-1">
-            {humanizeKind(diag().kind)}
+        {/* The place moves to a line of its own in a narrow pane. */}
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+          <button
+            type="button"
+            onClick={jump}
+            title="Jump to source"
+            class="flex min-w-[min(100%,11rem)] flex-1 items-center gap-2 text-left"
+          >
+            <span
+              class="h-2 w-2 flex-shrink-0 rounded-full"
+              style={{ background: meta().cssVar }}
+            />
+            <span class="flex-shrink-0 text-sm font-semibold text-fg-1">
+              {humanizeKind(diag().kind)}
+            </span>
+            <span class="truncate text-sm text-fg-2">{diag().message}</span>
+          </button>
+          <span class="mono max-w-full truncate text-xs text-fg-3">
+            {props.issue.file}:{diag().line}
           </span>
-          <span class="truncate text-sm text-fg-2">{diag().message}</span>
-        </button>
-        <span class="mono flex-shrink-0 text-xs text-fg-3">
-          {props.issue.file}:{diag().line}
-        </span>
+        </div>
         <button
           type="button"
           onClick={props.onToggle}
