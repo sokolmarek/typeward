@@ -406,6 +406,11 @@ export class SyncEngine {
         continue;
       }
       const abs = this.abs(normRel);
+      const twin = this.twinOf(normRel);
+      if (twin && (await exists(abs))) {
+        await this.recordPendingRetry(normRel, sameNameError(normRel, twin));
+        continue;
+      }
       await mkdirParents(abs);
       await this.provider.downloadFile(file, abs);
       await this.recordSynced(normRel, file, await readDownload(abs));
@@ -814,6 +819,30 @@ export class SyncEngine {
     return !(listed.has(rel) && listed.has(twin));
   }
 
+  /**
+   * The record that applies to `rel` when another device changed only the letter
+   * case of a synced name. On a disk that ignores case, the file under the old
+   * name is this one, and without its record an unedited old version would count
+   * as a local edit and win.
+   *
+   * Throws when the server has a file under each spelling: this disk has room for
+   * one, and its content would replace the other file on the server.
+   */
+  private async recordOfRespelled(
+    rel: NormalizedRelPath,
+    file: RemoteFile,
+  ): Promise<SyncedFileState | undefined> {
+    const twin = this.twinOf(rel);
+    if (!twin || !(await exists(this.abs(rel)))) return undefined;
+    // Spelled this way on disk already: renamed or created here, not there.
+    const { relPaths } = await listLocalFiles(this.cacheRoot());
+    if (relPaths.includes(rel)) return undefined;
+    const other = await this.provider.statFile(this.opts.rootId, twin);
+    // One revision for both is a server that ignores case as well.
+    if (other && other.rev !== file.rev) throw sameNameError(rel, twin);
+    return this.syncState!.files[twin];
+  }
+
   private async pullPass(): Promise<PullPassResult> {
     setSyncPhase(this.opts.providerId, this.opts.projectId, "pulling");
     await this.ensureSyncStateLoaded();
@@ -1013,11 +1042,12 @@ export class SyncEngine {
     file: RemoteFile,
     touched: Set<string>,
   ): Promise<SyncConflict | undefined> {
-    const known = this.syncState!.files[rel];
+    const recorded = this.syncState!.files[rel];
     // Nothing new at this revision: the echo of our own upload, a replayed
     // page, or a file deleted here whose deletion is still queued.
-    if (known?.rev && known.rev === file.rev) return undefined;
+    if (recorded?.rev && recorded.rev === file.rev) return undefined;
 
+    const known = recorded ?? (await this.recordOfRespelled(rel, file));
     const abs = this.abs(rel);
     const incoming = this.stagingPath();
     await mkdirParents(incoming);
@@ -1315,6 +1345,12 @@ function checkRemoteName(relPath: string): NormalizedRelPath {
   const rel = normalizeRemoteRelPath(relPath);
   if (rel !== relPath) throw new Error(`Unsafe remote path '${relPath}'`);
   return rel;
+}
+
+function sameNameError(rel: string, twin: string): Error {
+  return new Error(
+    `This disk cannot hold "${rel}" next to "${twin}", because the names differ only in letter case or in dots and spaces at the end. Rename one of them on the server.`,
+  );
 }
 
 /** Normalize paths, dropping the ones sync must never touch. */

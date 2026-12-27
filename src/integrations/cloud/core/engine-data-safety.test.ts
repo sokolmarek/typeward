@@ -226,6 +226,92 @@ describe("file changes made while the project is open", () => {
   });
 });
 
+describe("names that differ only in letter case, on a disk that ignores it", () => {
+  beforeEach(() => {
+    memoryFs.ignoreCase = true;
+  });
+
+  it("takes the newer text of a file that another device renamed and edited", async () => {
+    const engine = await synced({ "intro.tex": "v1" });
+    remote.delete("intro.tex");
+    remote.put("Intro.tex", "v2", NEWER);
+
+    await engine.pullNow();
+    await settle(engine);
+
+    expect(local.list()).toEqual(["Intro.tex"]);
+    expect(local.text("Intro.tex")).toBe("v2");
+    expect(remote.list()).toEqual(["Intro.tex"]);
+    expect(remote.text("Intro.tex")).toBe("v2");
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it("keeps an edit made here to a file that another device renamed and edited", async () => {
+    const engine = await synced({ "intro.tex": "v1" });
+    local.put("intro.tex", "my edit", OLDER);
+    remote.delete("intro.tex");
+    remote.put("Intro.tex", "v2", NEWER);
+
+    await engine.pullNow();
+    await settle(engine);
+
+    expect(local.text("Intro.tex")).toBe("v2");
+    expect(local.copies().map((copy) => local.text(copy))).toEqual(["my edit"]);
+    expect(remote.text("Intro.tex")).toBe("v2");
+  });
+
+  it.each([true, false])(
+    "keeps both texts when the name was changed here and created elsewhere (disk ignores case: %s)",
+    async (ignoreCase) => {
+      memoryFs.ignoreCase = ignoreCase;
+      const engine = await synced({ "intro.tex": "v1" });
+      local.delete("intro.tex");
+      local.put("Intro.tex", "v1");
+      remote.put("Intro.tex", "from the other device");
+
+      await engine.queueLocalChanges({ removed: ["intro.tex"], changed: ["Intro.tex"] });
+      await settle(engine);
+      await engine.pullNow();
+
+      expect(remote.list()).toEqual(["Intro.tex"]);
+      expect(local.text("Intro.tex")).toBe("v1");
+      expect(local.copies().map((copy) => local.text(copy))).toEqual(["from the other device"]);
+    },
+  );
+
+  /** Both files exist on the server, but only one of them fits on this disk. */
+  async function expectBothKeptOnServer(engine: Awaited<ReturnType<typeof startEngine>>) {
+    for (let i = 0; i < 5; i++) {
+      await engine.pullNow().catch(() => {});
+      await settle(engine);
+    }
+    expect(remote.text("Fig.png")).toBe("large");
+    expect(remote.text("fig.png")).toBe("small");
+    expect(status()).toMatchObject({
+      phase: "error",
+      message: expect.stringMatching(/fig\.png.*letter case/i),
+    });
+    remote.delete("fig.png");
+    await engine.pullNow();
+    expect(local.list()).toEqual(["Fig.png"]);
+    expect(local.text("Fig.png")).toBe("large");
+    expect(status().phase).toBe("idle");
+  }
+
+  it("never replaces one of two such files on the server with the other", async () => {
+    remote.put("Fig.png", "large");
+    remote.put("fig.png", "small");
+    await expectBothKeptOnServer(await startEngine());
+  });
+
+  it("does not mix up two such files when a project is created from the server", async () => {
+    remote.put("Fig.png", "large");
+    remote.put("fig.png", "small");
+    await createEngine().seedFromRemote();
+    await expectBothKeptOnServer(await startEngine());
+  });
+});
+
 describe("two devices creating the same file", () => {
   it("keeps the other device's text when both create a file inside one poll window", async () => {
     const engine = await synced({ "main.tex": "hello" });
