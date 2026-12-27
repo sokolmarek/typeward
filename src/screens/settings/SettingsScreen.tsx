@@ -62,6 +62,7 @@ import {
   uiScale,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
+import { closeProject } from "~/lib/open-project";
 import { checkForUpdates } from "~/lib/updater";
 import {
   previousRoute,
@@ -1921,6 +1922,10 @@ const resetAppData = async (): Promise<void> => {
     proceed = window.confirm("Reset Typeward to its defaults and reload?");
   }
   if (!proceed) return;
+  // The open project stays loaded behind this screen. The reload would drop its
+  // unsaved text without a word, and leave its language server and watcher
+  // running in Rust with nobody to stop them.
+  if (!(await closeProject())) return;
   try {
     await ipc.resetSettings();
   } catch {
