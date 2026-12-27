@@ -4,6 +4,7 @@ import { useNavigate } from "@solidjs/router";
 import {
   CalendarClock,
   Cloud,
+  CloudOff,
   FileText,
   FolderOpen,
   GitBranch,
@@ -34,8 +35,10 @@ import {
   CLOUD_PROJECTS_FOLDER,
   remoteProjectFolder,
 } from "~/integrations/cloud/core";
+import { syncStopped, unsentFiles } from "~/integrations/cloud/init";
 import {
   cloudProviderForAccount,
+  findLocalCopy,
   readCloudOrigin,
   type CloudAccountRef,
 } from "~/integrations/cloud/registry";
@@ -272,7 +275,11 @@ const ProjectsScreen: Component = () => {
     try {
       if (editorProject()?.rootPath === p.rootPath && !(await closeProject())) return;
       await setTrashed(p.rootPath, true);
-      notifySuccess("Moved to trash", p.name, {
+      const origin = readCloudOrigin(p);
+      const what = origin
+        ? `${p.name} is in the trash on this device. Its files on the server stay in ${origin.remotePath}.`
+        : p.name;
+      notifySuccess("Moved to trash", what, {
         label: "Undo",
         run: () => void restoreProject(p),
       });
@@ -639,7 +646,11 @@ const ProjectsScreen: Component = () => {
       <NameDialog
         open={renameTarget() != null}
         title="Rename project"
-        description="Changes the display name only; the folder path is unchanged."
+        description={
+          isCloud(renameTarget())
+            ? "Changes the display name on this device only. The folders here and on the server keep their names."
+            : "Changes the display name only; the folder path is unchanged."
+        }
         initial={renameTarget()?.name ?? ""}
         confirmLabel="Rename"
         onClose={() => setRenameTarget(null)}
@@ -649,7 +660,11 @@ const ProjectsScreen: Component = () => {
       <NameDialog
         open={duplicateTarget() != null}
         title="Duplicate project"
-        description="Copies the project into a new folder under your projects root."
+        description={
+          isCloud(duplicateTarget())
+            ? "Copies the project into a new folder under your projects root. The copy stays on this device and does not sync."
+            : "Copies the project into a new folder under your projects root."
+        }
         initial={duplicateTarget() ? `${duplicateTarget()!.name} copy` : ""}
         confirmLabel="Duplicate"
         onClose={() => setDuplicateTarget(null)}
@@ -673,7 +688,10 @@ const ProjectsScreen: Component = () => {
         onConfirm={async (p) => {
           // Before the folder goes: Windows refuses to move one that a watcher
           // or a language server still has open.
-          if (editorProject()?.rootPath === p.rootPath) await closeProject({ ask: false });
+          if (editorProject()?.rootPath === p.rootPath) {
+            await closeProject({ ask: false });
+            await syncStopped();
+          }
           await remove(p.rootPath);
         }}
       />
@@ -683,6 +701,9 @@ const ProjectsScreen: Component = () => {
         onClose={() => setDialogOpen(false)}
         onCreated={(p) => {
           setDialogOpen(false);
+          // Not every way of making a project adds it to the library, which the
+          // project switcher lists as well.
+          void refresh();
           openProject(p);
         }}
       />
@@ -870,22 +891,33 @@ const openOnKey = (onOpen: () => void) => (e: KeyboardEvent) => {
 const spaceOf = (p: Project): SpaceDef | undefined =>
   p.space ? spaces().find((s) => s.id === p.space) : undefined;
 
+const isCloud = (p: Project | null): boolean => p !== null && readCloudOrigin(p) !== null;
+
 /** Cloud + git presence chips, shown inline in the card/row footer. */
 const SyncChips: Component<{ project: Project }> = (props) => {
   // readCloudOrigin, not the raw field: a project bound to a provider this
   // build no longer supports still carries `cloudOrigin` on disk, and claiming
   // it is synced when no engine will ever mount for it is worse than silence.
   const cloud = () => readCloudOrigin(props.project);
+  const connected = (accountId: string) =>
+    integrationsSettings().cloud.accounts.some((a) => a.accountId === accountId);
   const git = () => props.project.integrations?.git;
   return (
     <>
       <Show when={cloud()}>
         {(c) => (
           <span
-            class="flex flex-shrink-0 items-center text-fg-3"
-            title={`Synced · ${c().provider}`}
+            class="flex flex-shrink-0 items-center gap-1 text-fg-2"
+            title={
+              connected(c().accountId)
+                ? `Syncs with ${c().remotePath} on ${c().accountId}`
+                : `Does not sync: ${c().accountId} is not connected on this device. Connect it in Settings.`
+            }
           >
-            <Cloud size={11} />
+            <Show when={connected(c().accountId)} fallback={<CloudOff size={11} />}>
+              <Cloud size={11} />
+            </Show>
+            {connected(c().accountId) ? "Cloud" : "Sync off"}
           </span>
         )}
       </Show>
@@ -1383,6 +1415,10 @@ const DeleteConfirmDialog: Component<{
     }
   });
 
+  const [unsent] = createResource(() => props.project, unsentFiles);
+  /** Empty while it is not known, so the files of another project never show. */
+  const unsentNow = () => (unsent.loading || unsent.error ? [] : (unsent() ?? []));
+
   const confirm = async () => {
     const p = props.project;
     if (!p) return;
@@ -1422,13 +1458,31 @@ const DeleteConfirmDialog: Component<{
           <span class="font-semibold text-fg-1">{props.project?.name}</span> from
           your library and move its folder to the {trashLabel()}?
         </p>
-        {/* Raw field, not readCloudOrigin: the reassurance holds even for a
-            project bound to a provider this build dropped — deleting the local
-            folder never reaches the remote either way. */}
+        {/* Raw field, not readCloudOrigin: this holds even for a project bound
+            to a provider this build dropped. Deleting the local folder never
+            reaches the server either way. */}
         <Show when={props.project?.integrations?.cloudOrigin}>
-          <p class="text-fg-3">
-            The remote copy on your cloud provider stays untouched.
-          </p>
+          {(origin) => (
+            <p>
+              Only the copy on this device is deleted. The files on the server stay in{" "}
+              <span class="mono select-text break-words text-fg-1">{origin().remotePath}</span>.
+            </p>
+          )}
+        </Show>
+        <Show when={unsent.error}>
+          <p>Typeward could not check whether everything in this copy is on the server.</p>
+        </Show>
+        <Show when={unsentNow().length > 0}>
+          <div class="flex flex-col gap-1.5">
+            <p style={{ color: "var(--color-warn)" }}>
+              {unsentNow().length === 1
+                ? "The server does not have the latest version of this file:"
+                : `The server does not have the latest version of these ${unsentNow().length} files:`}
+            </p>
+            <ul class="mono scroll max-h-40 select-text overflow-auto rounded-md border border-glass-stroke px-3 py-2 text-xs">
+              <For each={unsentNow()}>{(rel) => <li class="truncate py-0.5">{rel}</li>}</For>
+            </ul>
+          </div>
         </Show>
         <Show when={err()}>
           <div class="select-text text-[var(--color-err)]">{err()}</div>
@@ -1500,7 +1554,7 @@ const RestorePromptDialog: Component<{
 };
 
 // =================================================================
-// New project dialog (unchanged from previous version)
+// New project dialog
 // =================================================================
 
 const FORMATS: Array<{ id: ProjectFormat; label: string; sub: string }> = [
@@ -1508,7 +1562,7 @@ const FORMATS: Array<{ id: ProjectFormat; label: string; sub: string }> = [
   { id: "typst", label: "Typst", sub: "Modern alternative to LaTeX" },
 ];
 
-const NewProjectDialog: Component<{
+export const NewProjectDialog: Component<{
   open: boolean;
   onClose: () => void;
   onCreated: (project: Project) => void;
@@ -1519,7 +1573,7 @@ const NewProjectDialog: Component<{
   const [submitting, setSubmitting] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const [location, setLocation] = createSignal<"local" | "cloud">("local");
-  const [account, setAccount] = createSignal<CloudAccountRef | null>(null);
+  const [picked, setPicked] = createSignal<CloudAccountRef | null>(null);
   const [cloneOpen, setCloneOpen] = createSignal(false);
   const [galleryOpen, setGalleryOpen] = createSignal(false);
 
@@ -1561,19 +1615,27 @@ const NewProjectDialog: Component<{
       })),
   );
 
+  /** With one account there is nothing to pick. */
+  const account = createMemo<CloudAccountRef | null>(
+    () => picked() ?? (cloudAccounts().length === 1 ? cloudAccounts()[0] : null),
+  );
+
   // Projects already in the server's `Typeward/` folder. Listing them is what
   // makes the second machine's "create it again with the same name" adopt the
   // existing folder instead of guessing at the spelling.
-  const [remoteProjects] = createResource(account, async (acc) => {
-    if (!acc) return [];
-    try {
-      const provider = cloudProviderForAccount(acc);
-      return await provider.listRoots();
-    } catch (e) {
-      setErr(`Could not list the ${CLOUD_PROJECTS_FOLDER} folder: ${describeIpcError(e)}`);
-      return [];
-    }
-  });
+  const [listErr, setListErr] = createSignal<string | null>(null);
+  const [remoteProjects] = createResource(
+    () => props.open && location() === "cloud" && account(),
+    async (acc) => {
+      setListErr(null);
+      try {
+        return await cloudProviderForAccount(acc).listRoots();
+      } catch (e) {
+        setListErr(`Could not list the ${CLOUD_PROJECTS_FOLDER} folder: ${describeIpcError(e)}`);
+        return [];
+      }
+    },
+  );
 
   const remoteTarget = createMemo(() => {
     const trimmed = name().trim();
@@ -1586,6 +1648,22 @@ const NewProjectDialog: Component<{
     return target != null && (remoteProjects() ?? []).some((f) => f.id === target.id);
   };
 
+  const localCopyOf = (remotePath: string) => {
+    const acc = account();
+    return acc ? findLocalCopy(projects(), acc, remotePath) : undefined;
+  };
+  /** The project here that already syncs with the target folder. */
+  const localCopy = createMemo(() => {
+    const target = remoteTarget();
+    return location() === "cloud" && target ? localCopyOf(target.id) : undefined;
+  });
+  const submitLabel = () => {
+    const copy = localCopy();
+    if (!copy) return submitting() ? "Creating…" : "Create";
+    if (submitting()) return "Opening…";
+    return isTrashed(copy) ? "Restore and open" : "Open project";
+  };
+
   const reset = () => {
     setName("");
     setFormat("latex");
@@ -1593,7 +1671,7 @@ const NewProjectDialog: Component<{
     setErr(null);
     setSubmitting(false);
     setLocation("local");
-    setAccount(null);
+    setPicked(null);
   };
 
   const submit = async () => {
@@ -1605,6 +1683,7 @@ const NewProjectDialog: Component<{
     setErr(null);
     try {
       let project: Project;
+      let existing = false;
       if (location() === "cloud") {
         const acc = account();
         const target = remoteTarget();
@@ -1619,12 +1698,13 @@ const NewProjectDialog: Component<{
           format: format(),
           projectsRoot: projRoot,
         });
-        project = result.project;
+        ({ project, existing } = result);
+        if (isTrashed(project)) await setTrashed(project.rootPath, false);
       } else {
         project = await create({ name: name().trim(), format: format() });
       }
       const dl = deadlineInput().trim();
-      if (dl) {
+      if (dl && !existing) {
         try {
           await ipc.setProjectDeadline(project.rootPath, dl);
           project = { ...project, deadline: dl };
@@ -1664,7 +1744,7 @@ const NewProjectDialog: Component<{
             onClick={() => void submit()}
             disabled={submitting()}
           >
-            {submitting() ? "Creating..." : "Create"}
+            {submitLabel()}
           </Button>
         </>
       }
@@ -1739,7 +1819,7 @@ const NewProjectDialog: Component<{
                         account()?.accountId === acc.accountId &&
                         account()?.provider === acc.provider
                       }
-                      onChange={() => setAccount(acc)}
+                      onChange={() => setPicked(acc)}
                       class="h-3 w-3 accent-[var(--color-accent-1)]"
                     />
                     <span class="text-sm text-fg-1">
@@ -1775,11 +1855,25 @@ const NewProjectDialog: Component<{
                 <span class="mono text-fg-2">{remoteTarget()!.id}</span>.
               </Show>
             </div>
-            <Show when={adoptsExisting()}>
-              <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
-                That folder is already on the server. Creating will sync this
-                project against its contents instead of starting empty.
-              </div>
+            <Switch>
+              <Match when={localCopy()}>
+                {(copy) => (
+                  <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
+                    {isTrashed(copy())
+                      ? `"${copy().name}" already syncs with that folder. It is in the trash on this device.`
+                      : `"${copy().name}" on this device already syncs with that folder.`}
+                  </div>
+                )}
+              </Match>
+              <Match when={adoptsExisting()}>
+                <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
+                  That folder is already on the server. Creating the project gets its files from
+                  there instead of starting empty.
+                </div>
+              </Match>
+            </Switch>
+            <Show when={listErr()}>
+              <div class="select-text text-xs text-[var(--color-err)]">{listErr()}</div>
             </Show>
             <Show
               when={!remoteProjects.loading}
@@ -1787,7 +1881,7 @@ const NewProjectDialog: Component<{
             >
               <Show when={(remoteProjects() ?? []).length > 0}>
                 <div class="text-xs text-fg-3">
-                  Already there (pick one to sync it onto this machine):
+                  Already there (pick one to sync it to this device):
                 </div>
                 <div class="max-h-40 overflow-auto scroll rounded-md border border-glass-stroke">
                   <For each={remoteProjects() ?? []}>
@@ -1801,7 +1895,16 @@ const NewProjectDialog: Component<{
                             : "hover:bg-[var(--color-control-fill)]"
                         }`}
                       >
-                        <span class="text-sm text-fg-1">{folder.name}</span>
+                        <span class="min-w-0 flex-1 truncate text-sm text-fg-1">
+                          {folder.name}
+                        </span>
+                        <Show when={localCopyOf(folder.id)}>
+                          {(copy) => (
+                            <span class="flex-shrink-0 text-xs text-fg-3">
+                              {isTrashed(copy()) ? "In the trash here" : "On this device"}
+                            </span>
+                          )}
+                        </Show>
                       </button>
                     )}
                   </For>
@@ -1811,43 +1914,45 @@ const NewProjectDialog: Component<{
           </fieldset>
         </Show>
 
-        <TextField
-          label="Deadline (optional)"
-          type="date"
-          value={deadlineInput()}
-          onInput={(e) => setDeadlineInput(e.currentTarget.value)}
-          class="w-fit"
-        />
+        <Show when={!localCopy()}>
+          <TextField
+            label="Deadline (optional)"
+            type="date"
+            value={deadlineInput()}
+            onInput={(e) => setDeadlineInput(e.currentTarget.value)}
+            class="w-fit"
+          />
 
-        <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium text-fg-2">Format</legend>
-          <div class="grid grid-cols-2 gap-2">
-            <For each={FORMATS}>
-              {(f) => (
-                <label
-                  class={`lift flex items-start gap-2.5 rounded-md border p-2.5 ${
-                    format() === f.id
-                      ? "border-transparent bg-[var(--color-selection-bg)] shadow-[0_0_0_1.5px_var(--color-accent-1)]"
-                      : "border-glass-stroke hover:bg-[var(--color-control-fill)]"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="format"
-                    value={f.id}
-                    checked={format() === f.id}
-                    onChange={() => setFormat(f.id)}
-                    class="mt-1 h-3 w-3 accent-[var(--color-accent-1)]"
-                  />
-                  <div class="flex min-w-0 flex-1 flex-col">
-                    <span class="text-sm font-medium text-fg-1">{f.label}</span>
-                    <span class="text-xs text-fg-3">{f.sub}</span>
-                  </div>
-                </label>
-              )}
-            </For>
-          </div>
-        </fieldset>
+          <fieldset class="flex flex-col gap-2">
+            <legend class="text-sm font-medium text-fg-2">Format</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <For each={FORMATS}>
+                {(f) => (
+                  <label
+                    class={`lift flex items-start gap-2.5 rounded-md border p-2.5 ${
+                      format() === f.id
+                        ? "border-transparent bg-[var(--color-selection-bg)] shadow-[0_0_0_1.5px_var(--color-accent-1)]"
+                        : "border-glass-stroke hover:bg-[var(--color-control-fill)]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="format"
+                      value={f.id}
+                      checked={format() === f.id}
+                      onChange={() => setFormat(f.id)}
+                      class="mt-1 h-3 w-3 accent-[var(--color-accent-1)]"
+                    />
+                    <div class="flex min-w-0 flex-1 flex-col">
+                      <span class="text-sm font-medium text-fg-1">{f.label}</span>
+                      <span class="text-xs text-fg-3">{f.sub}</span>
+                    </div>
+                  </label>
+                )}
+              </For>
+            </div>
+          </fieldset>
+        </Show>
 
         <Show when={err()}>
           <div class="select-text text-sm text-[var(--color-err)]">{err()}</div>
