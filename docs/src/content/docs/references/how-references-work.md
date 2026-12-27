@@ -24,7 +24,7 @@ Four sources feed the library, and every one of them ships in every build, for e
 | **Zotero (local)** | The Zotero desktop app on this machine, over `127.0.0.1:23119` | Zotero 7 running |
 | **Zotero Web API** | Your zotero.org libraries | A read-only API key you create yourself |
 | **Mendeley** | Your Mendeley library, folders included | An OAuth sign-in |
-| DOI and arXiv lookup | One entry per DOI or arXiv ID | No account, but the **Refs** tab, which appears only once a reference manager is configured |
+| DOI and arXiv lookup | One entry per DOI or arXiv ID | An open project, and no account |
 
 **Zotero (local)** needs no login and works with plain Zotero 7. The Better BibTeX plugin is optional, and it gives stable, human-readable citation keys. Use **Zotero Web API** when the desktop app is not running, or when it lives on another machine. Both Zotero sources can be enabled at once.
 
@@ -60,6 +60,8 @@ The file opens with a generated header that records where the entries came from:
 %   - doi-local: 3 entries
 % Skipped 2 duplicate keys.
 ```
+
+A `% Source:` comment in front of each group of entries names the source they came from.
 
 :::danger
 Never edit `library.bib` by hand, because every refresh rewrites the whole file from your sources.
@@ -128,7 +130,7 @@ Nothing refreshes when a project opens, and nothing refreshes on a timer. Typewa
 
 The write is content-addressed. When a refresh produces byte-identical output, Typeward leaves the file alone, so an unchanged library does not make language servers reparse it.
 
-A refresh never fails as a whole. Each source exports on its own, so Typeward skips a failing source and still writes whatever succeeded. A notification reads **N reference sources failed** with one line per source. When the refresh itself fails outright, the message is **Couldn't refresh references**.
+A refresh never fails as a whole. Each source exports on its own. A source that does not answer keeps the entries it had after its last successful refresh, so adding a DOI while Zotero is closed leaves your Zotero citations in place. A notification names the source, gives the reason, and says how many citations were kept. When the refresh itself fails outright, the message is **Couldn't refresh references**.
 
 If the panel cannot reach the manager, it says so directly: **Couldn't load references. Check that the reference manager is running, then Refresh.** See [Troubleshooting](/troubleshooting/troubleshooting/) for more recovery steps.
 
@@ -136,7 +138,7 @@ If the panel cannot reach the manager, it says so directly: **Couldn't load refe
 
 - `library.bib` never travels with the project, because `.typeward/` stays out of git commits, cloud sync, project exports, and custom templates. On another machine, configure the same reference sources and refresh before compiling.
 - Entries fetched by DOI or arXiv lookup live in `local.bib` in the same folder, so they do not travel either. Re-run those lookups on the new machine.
-- A refresh rewrites `library.bib` from the sources that answered, so refreshing while Zotero is closed drops the Zotero entries. The last aggregate stays on disk and keeps compiling until you refresh.
+- A source that does not answer contributes its last known entries. Anything you added or changed there since then arrives with the next refresh that reaches it.
 
 ## See also
 

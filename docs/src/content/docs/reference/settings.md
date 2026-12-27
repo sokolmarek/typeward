@@ -206,7 +206,7 @@ The card subtitle reads "Connect a reference manager to autocomplete \cite{…} 
 | --- | --- | --- |
 | **Zotero (local)** | Off | Reads your libraries from the Zotero app on the same machine, with no login. The switch stays disabled until the local probe succeeds, and a **Re-check** button appears while Zotero is unreachable. The hint reads "Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically." |
 | **Zotero Web API** | Not configured | Needs a numeric **User id** (placeholder "e.g. 1234567") and a read-only **API key** created on [Zotero's API keys page](https://zotero.org/settings/keys), which the **Get key** link opens in your browser. **Connect** validates the key against Zotero's API before storing it in the keyring, and deletes it again if Zotero rejects it. Once connected, the row reads "Connected as user {id}." and offers **Disconnect**. |
-| **Mendeley** | Not configured | Kept for migration only. The row says so itself: "Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration." It needs a **Redirect URL** (default `http://localhost:5000/callback`) that matches an app registered at `dev.mendeley.com` character for character. A **Client secret** goes to the keyring, and **Sign in** completes the OAuth round trip. |
+| **Mendeley** | Not configured | Kept for migration only. The row says so itself: "Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration." It needs the **Client ID** of an app that you register at `dev.mendeley.com`, and a **Redirect URL** (default `http://localhost:5000/callback`) that matches the one in that app character for character. The app's **Client secret** goes to the keyring. **Sign in** appears once the ID and the secret are there, and completes the OAuth round trip. |
 
 See [How references work](/references/how-references-work/) and [Connecting reference managers](/references/connecting-reference-managers/).
 
@@ -237,11 +237,15 @@ The nav item is **AI providers**, and the card inside it is titled **AI**. The c
 | --- | --- | --- |
 | **AI assistant** | Off | "Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below." Provider rows appear only while it is on. |
 
-With the master switch on, one provider row appears: **Ollama (local)**, which needs no key and no account. Its hint reads "Local models via the Ollama app. Auto-detected, nothing to configure: install from ollama.com, pull a model, and it shows up here."
+With the master switch on, one provider row appears: **Ollama (local)**, which needs no key and no account. Its hint reads "Models that run through the Ollama app on this computer. No account and no key."
 
-While the daemon is running, the row reads "Detected", then " · " and the number of models, with the first few names and a refresh button. **Use this** makes it the active provider, after which the button reads **Active**.
+While the daemon is running, the row shows the number of models with the first few names. Turning on **AI assistant** makes Ollama the active provider, and its button reads **Active**. Select it to stop using Ollama, after which the button reads **Use this**.
 
-While it is not running, the row reads "Ollama isn't running. Install it from ollama.com, pull a model (e.g. ollama pull gemma3), and it's detected automatically; no setup needed." That state also carries a **Custom URL (optional)** field (placeholder "e.g. `http://localhost:11434`") and a **Re-check** button. The URL must stay on the loopback address, so a remote Ollama is refused.
+While the daemon is not running, the row says so. **Re-check** looks again in either state.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Address** | Empty, which means `http://localhost:11434` | The address of an Ollama that listens on another port. It must be on this computer, so a remote Ollama is refused. **Use default** clears it. |
 
 **Settings** offers no cloud providers. The code that talks to them still ships, so a provider configured by an older build keeps answering, but it cannot be set up or changed here. See [AI assistant](/ai/overview/) for what the assistant sends, and when.
 
