@@ -26,6 +26,7 @@ mod ipc_guard;
 mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
+mod panic_guard;
 mod profile;
 mod project;
 mod rename;
@@ -411,7 +412,7 @@ pub fn run() {
                     .reject(ipc_guard::rejection(&command, &label));
                 return true;
             }
-            commands(invoke)
+            panic_guard::dispatch(commands, invoke)
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::integrations::credentials;
+use crate::panic_guard::contain;
 
 fn client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -730,7 +731,7 @@ async fn perform_once(
 /// new access token and which keyring entry to overwrite.
 #[tauri::command]
 pub async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
-    http_request_inner(req).await.map_err(|e| e.to_string())
+    contain(async { http_request_inner(req).await.map_err(|e| e.to_string()) }).await
 }
 
 async fn http_request_inner(req: HttpRequest) -> Result<HttpResponse, HttpError> {

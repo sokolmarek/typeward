@@ -22,6 +22,8 @@ use tauri::{AppHandle, Emitter, State};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
+use crate::panic_guard::contain;
+
 #[derive(Debug, Default)]
 pub struct WatcherManager {
     watchers: Mutex<HashMap<String, RecommendedWatcher>>,
@@ -69,7 +71,7 @@ pub async fn watch_project(
 ) -> Result<(), String> {
     // Runs inside the async command so the runtime context is present for the
     // `tokio::spawn` the impl performs; the impl itself has no `.await`.
-    watch_project_impl(&app, &manager, args).map_err(|e| e.to_string())
+    contain(async { watch_project_impl(&app, &manager, args).map_err(|e| e.to_string()) }).await
 }
 
 fn watch_project_impl(
@@ -207,7 +209,7 @@ fn watch_project_impl(
         }
     });
 
-    let mut watchers = manager.watchers.lock().expect("watcher lock poisoned");
+    let mut watchers = manager.watchers.lock().unwrap_or_else(|e| e.into_inner());
     // Replacing an existing watcher drops the old one, which detaches it.
     watchers.insert(project_id, watcher);
     Ok(())
@@ -218,7 +220,7 @@ pub fn unwatch_project(
     manager: State<'_, WatcherManager>,
     project_id: String,
 ) -> Result<(), String> {
-    let mut watchers = manager.watchers.lock().expect("watcher lock poisoned");
+    let mut watchers = manager.watchers.lock().unwrap_or_else(|e| e.into_inner());
     if watchers.remove(&project_id).is_some() {
         Ok(())
     } else {

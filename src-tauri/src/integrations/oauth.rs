@@ -52,6 +52,7 @@ use crate::integrations::credentials;
 use crate::integrations::http::{
     OutboundRedirect, blocking, outbound_client_builder, short_server_text,
 };
+use crate::panic_guard::contain;
 
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TOKEN_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -206,18 +207,21 @@ impl OauthManager {
     fn insert(&self, state: String, flow: Arc<PendingFlow>) {
         self.flows
             .lock()
-            .expect("oauth flows lock")
+            .unwrap_or_else(|e| e.into_inner())
             .insert(state, flow);
     }
 
     fn take(&self, state: &str) -> Option<Arc<PendingFlow>> {
-        self.flows.lock().expect("oauth flows lock").remove(state)
+        self.flows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(state)
     }
 
     fn peek(&self, state: &str) -> Option<Arc<PendingFlow>> {
         self.flows
             .lock()
-            .expect("oauth flows lock")
+            .unwrap_or_else(|e| e.into_inner())
             .get(state)
             .cloned()
     }
@@ -433,7 +437,7 @@ async fn callback_handler(
 
     let is_ok = result.is_ok();
 
-    if let Some(tx) = state.tx.lock().expect("oauth tx lock").take() {
+    if let Some(tx) = state.tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(result);
     }
     let _ = state.shutdown.send(());
@@ -486,9 +490,12 @@ pub async fn oauth_begin(
     app: tauri::AppHandle,
     manager: tauri::State<'_, OauthManager>,
 ) -> Result<OauthBeginResponse, String> {
-    oauth_begin_inner(req, app, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        oauth_begin_inner(req, app, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn oauth_begin_inner(
@@ -584,9 +591,12 @@ pub async fn oauth_wait(
     state: String,
     manager: tauri::State<'_, OauthManager>,
 ) -> Result<OauthTokens, String> {
-    oauth_wait_inner(state, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        oauth_wait_inner(state, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn oauth_wait_inner(

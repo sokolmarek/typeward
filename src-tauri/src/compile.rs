@@ -25,6 +25,7 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::watch;
 
 use crate::commands::checked_project_root_and_file;
+use crate::panic_guard::contain;
 use crate::project::Project;
 use crate::trust::TrustKind;
 
@@ -85,10 +86,11 @@ struct CancelRegistration(Option<String>);
 
 impl Drop for CancelRegistration {
     fn drop(&mut self) {
-        if let Some(id) = self.0.take()
-            && let Ok(mut map) = active_compiles().lock()
-        {
-            map.remove(&id);
+        if let Some(id) = self.0.take() {
+            active_compiles()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
         }
     }
 }
@@ -104,7 +106,7 @@ fn register_compile(
     };
     validate_compile_id(&id)?;
     let (tx, rx) = watch::channel(false);
-    let mut map = active_compiles().lock().unwrap();
+    let mut map = active_compiles().lock().unwrap_or_else(|e| e.into_inner());
     // A duplicate would orphan the first registration's cancel handle.
     if map.contains_key(&id) {
         return Err("a compile with this id is already running".into());
@@ -136,7 +138,11 @@ async fn wait_cancelled(rx: &mut Option<watch::Receiver<bool>>) {
 #[tauri::command]
 pub async fn compile_cancel(compile_id: String) -> CmdResult<()> {
     validate_compile_id(&compile_id)?;
-    if let Some(tx) = active_compiles().lock().unwrap().get(&compile_id) {
+    if let Some(tx) = active_compiles()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&compile_id)
+    {
         let _ = tx.send(true);
     }
     Ok(())
@@ -538,6 +544,15 @@ pub async fn parse_latex_log_cmd(
 /// later. Same for incremental builds.
 #[tauri::command]
 pub async fn compile_latex(
+    app: tauri::AppHandle,
+    project: Project,
+    options: Option<BuildOptions>,
+    compile_id: Option<String>,
+) -> CmdResult<CompileResult> {
+    contain(compile_latex_inner(app, project, options, compile_id)).await
+}
+
+async fn compile_latex_inner(
     app: tauri::AppHandle,
     project: Project,
     options: Option<BuildOptions>,
@@ -975,7 +990,9 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
         match pipe.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                buf.lock().unwrap().append(&chunk[..n]);
+                buf.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .append(&chunk[..n]);
                 if let Some(s) = &sink {
                     s.push(&chunk[..n]);
                 }
@@ -1019,7 +1036,7 @@ impl LogSink {
 
     fn push(&self, chunk: &[u8]) {
         let text = {
-            let mut g = self.buf.lock().unwrap();
+            let mut g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
             g.0.push_str(&String::from_utf8_lossy(chunk));
             if g.0.len() < 64 * 1024 && g.1.elapsed() < Duration::from_millis(100) {
                 return;
@@ -1032,7 +1049,7 @@ impl LogSink {
 
     pub(crate) fn flush(&self) {
         let text = {
-            let mut g = self.buf.lock().unwrap();
+            let mut g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
             if g.0.is_empty() {
                 return;
             }
@@ -1175,8 +1192,10 @@ pub(crate) async fn run_bounded(
 
     // A lingering reader past the drain grace appends into the zero-cap
     // default left behind by `take`, so its writes stay bounded and ignored.
-    let stdout = std::mem::take(&mut *stdout_buf.lock().unwrap()).finalize();
-    let stderr = std::mem::take(&mut *stderr_buf.lock().unwrap()).finalize();
+    let stdout =
+        std::mem::take(&mut *stdout_buf.lock().unwrap_or_else(|e| e.into_inner())).finalize();
+    let stderr =
+        std::mem::take(&mut *stderr_buf.lock().unwrap_or_else(|e| e.into_inner())).finalize();
     if let Some(s) = &sink {
         s.flush();
     }
@@ -2031,6 +2050,14 @@ fn digits_after(s: &str, marker: &str) -> Option<u32> {
 /// `--diagnostic-format=json` output once it stabilizes.
 #[tauri::command]
 pub async fn compile_typst(
+    app: tauri::AppHandle,
+    project: Project,
+    compile_id: Option<String>,
+) -> CmdResult<CompileResult> {
+    contain(compile_typst_inner(app, project, compile_id)).await
+}
+
+async fn compile_typst_inner(
     app: tauri::AppHandle,
     project: Project,
     compile_id: Option<String>,

@@ -165,15 +165,19 @@ fn run_check(
                 linter,
             });
         }
-        let cached = slot.as_mut().expect("just populated above");
-        run_with_linter(
+        // Out of the slot while it runs, so that a panic inside Harper throws
+        // the half-updated linter away instead of keeping it for the next check.
+        let mut cached = slot.take().expect("just populated above");
+        let found = run_with_linter(
             text,
             file,
             syntax,
             &cached.dict,
             &mut cached.linter,
             ignored,
-        )
+        );
+        *slot = Some(cached);
+        found
     })
 }
 

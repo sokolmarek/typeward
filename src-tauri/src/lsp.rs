@@ -23,6 +23,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 
+use crate::panic_guard::contain;
+
 const MAX_LSP_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Default)]
@@ -87,7 +89,7 @@ fn signal_server_closed(app: &AppHandle, server_id: &str) {
         manager
             .servers
             .lock()
-            .expect("lsp lock poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .remove(server_id);
     }
     let _ = app.emit(&format!("lsp:{}:closed", server_id), ());
@@ -99,9 +101,12 @@ pub async fn start_lsp(
     manager: State<'_, LspManager>,
     args: StartArgs,
 ) -> Result<StartResult, String> {
-    start_lsp_impl(&app, &manager, args)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        start_lsp_impl(&app, &manager, args)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn start_lsp_impl(
@@ -231,7 +236,7 @@ async fn start_lsp_impl(
         }
     });
 
-    let mut servers = manager.servers.lock().expect("lsp lock poisoned");
+    let mut servers = manager.servers.lock().unwrap_or_else(|e| e.into_inner());
     servers.insert(server_id.clone(), ServerHandle { tx, _child: child });
 
     Ok(StartResult { server_id })
@@ -244,7 +249,7 @@ pub async fn send_lsp_message(
     message: String,
 ) -> Result<(), String> {
     let tx = {
-        let servers = manager.servers.lock().expect("lsp lock poisoned");
+        let servers = manager.servers.lock().unwrap_or_else(|e| e.into_inner());
         servers
             .get(&server_id)
             .map(|h| h.tx.clone())
@@ -257,7 +262,7 @@ pub async fn send_lsp_message(
 
 #[tauri::command]
 pub fn stop_lsp(manager: State<'_, LspManager>, server_id: String) -> Result<(), String> {
-    let mut servers = manager.servers.lock().expect("lsp lock poisoned");
+    let mut servers = manager.servers.lock().unwrap_or_else(|e| e.into_inner());
     if servers.remove(&server_id).is_some() {
         // Dropping the ServerHandle drops the Child (kill_on_drop=true) and
         // the Sender (which closes the writer task's recv loop).

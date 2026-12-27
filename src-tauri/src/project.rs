@@ -1050,10 +1050,11 @@ fn projects_root_cell() -> &'static RwLock<Option<PathBuf>> {
 /// Record a project root the user opened. Call ONLY from trusted command paths
 /// (open/list/create/import) that have proven the path is a real project.
 pub fn register_root(root: &Path) {
-    if let Ok(canon) = root.canonicalize()
-        && let Ok(mut set) = opened_roots().write()
-    {
-        set.insert(canon);
+    if let Ok(canon) = root.canonicalize() {
+        opened_roots()
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(canon);
     }
 }
 
@@ -1064,8 +1065,8 @@ pub fn is_registered_root(root: &Path) -> bool {
     };
     opened_roots()
         .read()
-        .map(|set| set.contains(&canon))
-        .unwrap_or(false)
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&canon)
 }
 
 /// Canonical registered-root gate. Every command taking a renderer-supplied
@@ -1102,18 +1103,18 @@ pub fn require_new_or_registered_root(root: &Path) -> Result<(), ProjectError> {
 /// startup and on settings save).
 pub fn set_projects_root(root: &Path) {
     let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    if let Ok(mut cur) = projects_root_cell().write() {
-        *cur = Some(canon);
-    }
+    *projects_root_cell()
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = Some(canon);
 }
 
 /// True if a not-yet-existing path (e.g. a clone destination) sits under the
 /// configured projects root. The leaf doesn't exist yet, so the nearest
 /// existing ancestor is canonicalized for the prefix check.
 pub fn is_path_under_projects_root(path: &Path) -> bool {
-    let Ok(guard) = projects_root_cell().read() else {
-        return false;
-    };
+    let guard = projects_root_cell()
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let Some(root) = guard.as_ref() else {
         return false;
     };
@@ -1684,5 +1685,25 @@ mod tests {
             .map(|p| p.name)
             .collect();
         assert_eq!(names, ["Good"]);
+    }
+
+    #[test]
+    fn a_panic_while_the_project_registry_is_locked_does_not_lock_everyone_out() {
+        let dir = temp_dir();
+        let holder = std::thread::spawn(|| {
+            let _roots = opened_roots().write().unwrap_or_else(|e| e.into_inner());
+            let _root = projects_root_cell()
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            panic!("while holding both locks");
+        });
+        assert!(holder.join().is_err());
+        assert!(opened_roots().is_poisoned());
+
+        register_root(&dir);
+        assert!(require_registered_root(&dir).is_ok());
+        assert!(!is_registered_root(&dir.join("..")));
+        // Only that this answers at all: other tests set the same global.
+        is_path_under_projects_root(&dir);
     }
 }

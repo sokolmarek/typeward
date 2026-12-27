@@ -75,7 +75,7 @@ Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-loc
 
 ## Cross-cutting traps
 
-- **Sync Tauri commands run outside the tokio runtime.** Calling `tokio::spawn` from a sync `#[tauri::command]` panics and aborts the process. Mark anything touching tokio `pub async fn`.
+- **Sync Tauri commands run outside the tokio runtime.** Calling `tokio::spawn` from a sync `#[tauri::command]` panics, so the command always fails. Mark anything touching tokio `pub async fn`.
 - **The Linux CI runner is the BUILD BASE, not the support list.** `build.yml` and `release.yml` build on `ubuntu-22.04` on purpose: glibc is forward-compatible only, so building on the oldest viable image is what makes the artifacts run on the widest range of distros (glibc 2.35+), and 22.04 is also the Tauri v2 floor. **Never bump these legs to a newer image for tidiness**: that raises the floor and silently drops older distros, and no test catches it. GitHub removes the runner 2027-04-17; move to a pinned `ubuntu:22.04` container then.
 - **ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
 - **The auto-updater's install call does not return on Windows.** The plugin calls `std::process::exit(0)` inside `downloadAndInstall`, so anything that must survive the swap has to be flushed *before* it, on every platform. Releases publish to this repo, which must stay public for the feed to resolve. Full contract in the `release` skill.

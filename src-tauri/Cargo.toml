@@ -122,8 +122,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+[dev-dependencies]
+# Mock runtime, to send a command through the real dispatch in a test.
+tauri = { version = "2.13.1", features = ["test"] }
+
 [profile.release]
-panic = "abort"
+# Unwinding contains a panic in a parser (PDF, zip, grammar) to the command
+# that hit it. With "abort" it closes the editor together with whatever was typed
+# since the last snapshot.
+panic = "unwind"
 codegen-units = 1
 lto = true
 opt-level = "s"

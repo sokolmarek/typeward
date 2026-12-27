@@ -123,7 +123,6 @@ pub struct Reference {
 }
 
 /// In characters, never bytes: cutting a string inside a character panics.
-/// In characters, never bytes: cutting a string inside a character panics.
 const MAX_CONTEXT: usize = 160;
 
 fn line_and_context(content: &str, byte_offset: usize) -> (u32, String) {

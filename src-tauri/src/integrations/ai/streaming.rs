@@ -22,6 +22,7 @@ use crate::integrations::http::{
     AuthRef, HttpError, OutboundRedirect, build_outbound_request, outbound_client_builder,
     short_server_text,
 };
+use crate::panic_guard::contain;
 
 const MAX_AI_ERROR_BODY_BYTES: usize = 64 * 1024;
 const MAX_STREAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
@@ -146,9 +147,12 @@ pub async fn ai_stream_start(
     app: AppHandle,
     manager: tauri::State<'_, Arc<AiStreamManager>>,
 ) -> Result<(), String> {
-    ai_stream_start_inner(req, app, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        ai_stream_start_inner(req, app, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn ai_stream_start_inner(
@@ -173,7 +177,7 @@ async fn ai_stream_start_inner(
 
     let (abort_tx, abort_rx) = oneshot::channel::<()>();
     {
-        let mut handles = manager.handles.lock().expect("ai stream lock");
+        let mut handles = manager.handles.lock().unwrap_or_else(|e| e.into_inner());
         if handles.contains_key(&req.stream_id) {
             return Err(AiError::DuplicateStream(req.stream_id));
         }
@@ -186,11 +190,19 @@ async fn ai_stream_start_inner(
     let manager_arc: Arc<AiStreamManager> = manager.inner().clone();
 
     tokio::spawn(async move {
-        let outcome = run_stream(builder, abort_rx, format, &stream_id, &app_for_task).await;
+        // Contained, because the chat waits for a terminal event.
+        let outcome = contain(run_stream(
+            builder,
+            abort_rx,
+            format,
+            &stream_id,
+            &app_for_task,
+        ))
+        .await;
         manager_arc
             .handles
             .lock()
-            .expect("ai stream lock")
+            .unwrap_or_else(|e| e.into_inner())
             .remove(&stream_id);
 
         let final_event = match outcome {
@@ -228,7 +240,7 @@ pub fn ai_stream_abort(
     if let Some(tx) = manager
         .handles
         .lock()
-        .expect("ai stream lock")
+        .unwrap_or_else(|e| e.into_inner())
         .remove(&stream_id)
     {
         // Dropping the sender alone would fire the task's abort arm; the send is

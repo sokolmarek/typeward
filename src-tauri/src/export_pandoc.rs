@@ -44,6 +44,10 @@ struct PandocPlan {
 
 #[tauri::command]
 pub async fn export_pandoc(project: Project, format: String) -> Result<String, String> {
+    crate::panic_guard::contain(export_pandoc_inner(project, format)).await
+}
+
+async fn export_pandoc_inner(project: Project, format: String) -> Result<String, String> {
     // The `which` PATH-scan, version probe, and dir creation run off the event
     // loop; the pandoc spawn itself goes through the shared bounded runner.
     let plan = tokio::task::spawn_blocking(move || plan_export(project, &format))
