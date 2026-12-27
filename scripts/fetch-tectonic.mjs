@@ -16,7 +16,7 @@
 // fetch-tectonic.lib.mjs (a shebang-free module) so the supply-chain test can
 // import them without Vitest's Rolldown transform tripping over this shebang.
 //
-// Windows on ARM: upstream ships NO aarch64-pc-windows-msvc build (0.15.0 has
+// Windows on ARM: upstream ships NO aarch64-pc-windows-msvc build (0.17.0 has
 // only x86_64 Windows assets). Windows 11 on ARM runs x64 binaries under its
 // built-in emulation, so the `win32:arm64` entry deliberately downloads the
 // x86_64 archive and installs it under the aarch64 target-triple name that

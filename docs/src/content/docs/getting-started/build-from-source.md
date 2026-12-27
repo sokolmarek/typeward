@@ -9,7 +9,7 @@ This guide shows you how to build Typeward from source, run a development window
 
 Install two toolchains on the machine you build on:
 
-- Node at `^20.19 || >=22.12`, the range Vite 8 requires. CI uses Node 22.
+- Node at `^22.22.2 || ^24.15 || >=26`, the range the test suite requires. CI uses Node 24.
 - Rust, through [rustup](https://rustup.rs/). The toolchain version is pinned in `src-tauri/rust-toolchain.toml`, so rustup fetches the right compiler on the first build. Never pin your own version over it.
 
 Tauri 2 also needs system packages, and the set differs by platform.
@@ -54,7 +54,7 @@ Use npm rather than pnpm or yarn, because the lockfile and the project's convent
    npm run fetch:tectonic
    ```
 
-`npm run fetch:tectonic` downloads Tectonic 0.15.0 into `src-tauri/binaries/`, a gitignored directory, so the step runs again on every machine you build on. The step is required even when you never compile with Tectonic, because `tauri.conf.json` lists the binary in `bundle.externalBin` and Tauri's build script validates that path. Without the binary in place, the build fails before it starts.
+`npm run fetch:tectonic` downloads Tectonic 0.17.0 into `src-tauri/binaries/`, a gitignored directory, so the step runs again on every machine you build on. The step is required even when you never compile with Tectonic, because `tauri.conf.json` lists the binary in `bundle.externalBin` and Tauri's build script validates that path. Without the binary in place, the build fails before it starts.
 
 The script fetches the binary from the [Tectonic releases](https://github.com/tectonic-typesetting/tectonic/releases) on GitHub, and it refuses anything it cannot verify:
 

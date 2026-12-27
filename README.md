@@ -163,7 +163,7 @@ the caveats, and how to reproduce them yourself.
 
 **Prerequisites**
 
-- **Node** `^20.19 || >=22.12` (Vite 8). CI uses 22.
+- **Node** `^22.22.2 || ^24.15 || >=26` (jsdom 31, which the tests run on). CI uses 24.
 - **Rust.** The toolchain is pinned in `rust-toolchain.toml`; with
   rustup installed, the right version is fetched automatically on first build.
 - **Tauri 2 system dependencies** for your platform; see

@@ -55,7 +55,7 @@ The **Default engine** picker carries a live status line for the engine you have
 | **System TeX** | pdflatex only: latexmk is missing, so compiling calls pdflatex directly | Compiling works, but nothing manages reruns for you. If cross-references or citations need more than one pass, pick a recipe such as **Engine only (×2)** or **Engine + BibTeX** in the build menu. |
 | **System TeX** | latexmk found but no TeX engine. Install a TeX distribution or switch to Tectonic | `latexmk` is present, but no `pdflatex`, `xelatex`, or `lualatex` exists for it to drive. |
 | **System TeX** | No TeX installation detected; the Tectonic engine runs without one | The probe found nothing usable for **System TeX**. Switch the picker to **Tectonic**, or install a TeX distribution. |
-| **Tectonic** | tectonic 0.15.0 found | The bundled engine, or a `tectonic` on your `PATH`, is ready. |
+| **Tectonic** | tectonic 0.17.0 found | The bundled engine, or a `tectonic` on your `PATH`, is ready. |
 | **Tectonic** | tectonic isn't installed and this build doesn't include it. Install it, or switch the engine | This build shipped without the bundled engine, and none is installed. Install the `tectonic` command-line tool, or use **System TeX**. |
 
 The first Tectonic line is what a normal desktop build reports, because the probe checks the bundled copy before it checks your `PATH`.
@@ -82,7 +82,7 @@ The trade-off is the install. A full TeX Live is a multi-gigabyte download that 
 
 ## Bundled Tectonic
 
-**Tectonic** is a self-contained engine that Typeward ships alongside the application binary, at version 0.15.0, so you can compile LaTeX with no TeX installation at all. If a build does not include the bundled copy, Typeward falls back to a `tectonic` on your `PATH`.
+**Tectonic** is a self-contained engine that Typeward ships alongside the application binary, at version 0.17.0, so you can compile LaTeX with no TeX installation at all. If a build does not include the bundled copy, Typeward falls back to a `tectonic` on your `PATH`.
 
 - Tectonic is XeLaTeX-based, so Unicode text and system fonts work without extra setup.
 - Tectonic downloads packages on demand and caches them, so the first compile of a document reaches the network and later compiles of that document stay local.
