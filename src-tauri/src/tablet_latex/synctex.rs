@@ -122,7 +122,9 @@ fn read(
             ']' | ')' => {
                 boxes.pop();
             }
-            '[' | '(' | 'h' | 'v' | 'x' | 'g' | 'k' | '$' | 'r' if page > 0 && !in_form => {
+            // Rules (`r`) are left out: most of them are the invisible ones that
+            // give a table row its height, and they name the wrong line.
+            '[' | '(' | 'h' | 'v' | 'x' | 'g' | 'k' | '$' if page > 0 && !in_form => {
                 let mut parts = rest.split(':');
                 let (Some(source), Some(position)) = (parts.next(), parts.next()) else {
                     continue;
@@ -236,9 +238,15 @@ fn inverse(
         // Text further along the same line is closer than the next line.
         from_edge(line.y - height, line.y + depth, y) * 4.0 + from_edge(line.x, line.x + width, x)
     };
-    lines
-        .iter_mut()
-        .for_each(|(_, points)| points.retain(|point| sources.contains(&point.tag)));
+    for (line, points) in &mut lines {
+        points.retain(|point| sources.contains(&point.tag));
+        // TeX gives the first word of a line the source line where the paragraph
+        // ends, like the box around it.
+        if points.iter().any(|point| point.line != line.line) {
+            let wrong = points.iter().take_while(|point| point.line == line.line);
+            points.drain(..wrong.count());
+        }
+    }
     let hit = lines
         .iter()
         .filter(|(_, points)| !points.is_empty())
@@ -353,6 +361,8 @@ g1,6:150,=
 x2,99:160,100
 )
 (1,9:100,120:400,10,2
+x1,9:105,120
+r1,3:200,120:1,9,2
 x1,6:110,120
 x1,7:300,120
 x3,1:480,120
@@ -401,7 +411,10 @@ Input:4:/project/./chapters/one.tex
                 .map(|(_, line)| line)
         };
         assert_eq!(at(2, 295.0, 115.0), Some(7));
-        assert_eq!(at(2, 110.0, 118.0), Some(6));
+        // Closer to a word that has the line of the paragraph's end.
+        assert_eq!(at(2, 104.0, 118.0), Some(6));
+        // Closer to a rule than to a word.
+        assert_eq!(at(2, 200.0, 118.0), Some(6));
         // The words there come from a package and from a generated file.
         assert_eq!(at(2, 160.0, 97.0), Some(6));
         assert_eq!(at(2, 480.0, 118.0), Some(7));
