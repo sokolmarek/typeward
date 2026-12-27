@@ -25,6 +25,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
+import type { CompileResult } from "~/adapters/types";
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { perfMeasure } from "~/lib/perf-marks";
 import { ProjectSettingsDialog } from "~/components/editor/ProjectSettingsDialog";
@@ -171,6 +172,11 @@ import { findSession } from "~/stores/lsp-store";
 // Off means zero grammar UI and zero grammar IPC.
 const grammarActive = () => integrationsSettings().grammar.enabled;
 
+// The failed build the console was last opened for. Outlives the shell: coming
+// back from Settings must not take the user off the PDF for a failure they have
+// seen, but one that happened in the meantime still has to show.
+let shownFailure: CompileResult | null = null;
+
 export const TextShell: Component<{
   onSelectFile: (relPath: string) => void;
 }> = (props) => {
@@ -202,19 +208,14 @@ export const TextShell: Component<{
 
   // Surface diagnostics on compile failure. When the console lives in the
   // PDF pane, the stale PDF would otherwise keep showing with no hint that
-  // anything went wrong (the LogsDrawer handles its own expand). Deferred: a
-  // failure from before this mount was shown already, and coming back from
-  // Settings must not take the user off the PDF again.
+  // anything went wrong (the LogsDrawer handles its own expand).
   createEffect(
-    on(
-      compileState,
-      (state) => {
-        if (state === "error" && consolePosition() === "pdf-tab") {
-          setPreviewMode("console");
-        }
-      },
-      { defer: true },
-    ),
+    on(compileState, (state) => {
+      const result = lastResult();
+      if (state !== "error" || result === shownFailure) return;
+      shownFailure = result;
+      if (consolePosition() === "pdf-tab") setPreviewMode("console");
+    }),
   );
 
   // `review.togglePanel` (command palette) and the editor's review-gutter
