@@ -224,6 +224,14 @@ body {
     "liga";
 }
 
+/* What a program printed: with ligatures, "-->" and "==>" turn into arrows. */
+.mono-output {
+  font-family: var(--font-mono);
+  font-feature-settings:
+    "calt" 0,
+    "liga" 0;
+}
+
 /* Scrollbar (WebKit only — Chromium-based webview on Tauri) ------------ */
 
 .scroll {

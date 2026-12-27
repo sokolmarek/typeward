@@ -33,6 +33,7 @@ Every feature in this table is off, or unconfigured, until you set it up. Your f
 | Cloud sync | The WebDAV server you connected, and only that one | Off until you add a server under **Settings → Integrations → Cloud storage**. Then, while a cloud-backed project is open, a pull runs when it opens and every 60 seconds after. A push follows about 1.5 seconds after a save or a change in the **Files** tab, and files that have never synced upload when the project opens. | Project file contents in both directions, plus HTTP Basic credentials for that server. Never the project's `.typeward` folder, and never your settings. |
 | Git | The HTTPS remote you configured (`github.com`, `git.overleaf.com`, GitLab, a self-hosted host) | Only when you clone, fetch, pull, or push | Repository contents, and whatever credential your own git credential helper hands over for that host. Typeward stores no git credentials. |
 | Tectonic package fetches | Tectonic's own package bundle | Only when you compile with the Tectonic engine and it needs a package it has not cached | A package request from the Tectonic subprocess. Nothing about your files. |
+| Typst package downloads | `packages.typst.org` | Only when the built-in Typst compiler meets an `@preview` package that is not on your machine yet, and never with **Compile offline** on | The name and version of the package. Nothing about your files. |
 | Update check | `github.com` | About ten seconds after launch while **Check automatically** is on, and whenever you select **Check now**. | Nothing beyond the request itself. No account, no install identifier, no version report. |
 
 Each of those features has a page that covers its setup and behavior in full: [How references work](/references/how-references-work/), [Connecting Zotero, Mendeley, and DOI lookup](/references/connecting-reference-managers/), [Cloud sync with WebDAV](/projects/cloud-sync/), and [Git in Typeward](/projects/git/).
@@ -93,7 +94,7 @@ Typeward saves conversations per project as JSONL under `<project>/.typeward/ai/
 The engines you install are their own programs with their own network behavior, which Typeward neither drives nor bounds.
 
 - MiKTeX can install packages on the fly during a compile, depending on how you configured it.
-- The `typst` command-line tool downloads `@preview` packages the first time a file imports them.
+- An installed `typst` command-line tool downloads `@preview` packages the first time a file imports them.
 - Tectonic downloads from its package bundle on demand and caches the result.
 
 To change what MiKTeX or the `typst` command-line tool fetches, configure those tools directly.
@@ -102,14 +103,14 @@ To change what MiKTeX or the `typst` command-line tool fetches, configure those 
 
 A compile that uses a TeX distribution already on your machine (TeX Live, MacTeX, MiKTeX) runs local binaries and needs no connection, apart from whatever MiKTeX does on its own.
 
-A Tectonic compile can reach the network unless `compile.strictOffline` is `true` in `settings.json` inside [the app-data folder](/reference/data-locations/). The setting defaults to `false` and has no control in **Settings**. It survives settings changes made in the app, and it passes `--only-cached` to Tectonic, so the compile fails rather than fetching anything. See [Per-project build configuration](/compiling/build-configuration/) for the file, and [Choosing a compile engine](/getting-started/compile-engines/) for the engines.
+Tectonic and the built-in Typst compiler reach the network when a document needs a package that is not on your machine. **Compile offline** in **Settings → Editor → Compilation** stops both from doing so, and it is off by default. A compile that lacks a package then fails instead of fetching it. See [Choosing a compile engine](/getting-started/compile-engines/) for the engines.
 
 ## What never leaves your machine
 
 None of the following has a network path, connected or not, configured or not.
 
 - Editing, [visual editing](/editor/visual-editing/), and [autocomplete](/editor/autocomplete-and-snippets/).
-- [Compiling LaTeX](/compiling/compiling-latex/) with a TeX distribution on your machine, and Typst compiles through the `typst` command-line tool.
+- [Compiling LaTeX](/compiling/compiling-latex/) with a TeX distribution on your machine, and Typst compiles that need no new package.
 - [PDF preview](/preview/pdf-preview/), SyncTeX jumps, and [Markdown preview](/preview/markdown-preview/).
 - [Grammar and spell checking](/editor/grammar-checking/), which runs Harper in process on your machine and is off until you turn it on.
 - The `texlab` and `tinymist` language servers, which are local processes started from your `PATH` and speak to Typeward over pipes.

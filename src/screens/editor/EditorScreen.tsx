@@ -48,7 +48,11 @@ import {
   openFiles,
   project,
 } from "~/stores/editor-store";
-import { setCursorLine, setSelectionRange } from "~/stores/editor-view-store";
+import {
+  getActiveEditorView,
+  setCursorLine,
+  setSelectionRange,
+} from "~/stores/editor-view-store";
 import { isTabletViewport, logsSheetOpen } from "~/stores/viewport-store";
 import { TextShell } from "./shells/text-shell";
 import { DropImport } from "~/components/editor/DropImport";
@@ -251,6 +255,9 @@ const EditorScreen: Component = () => {
     if (intent.rootPath !== project()?.rootPath) return;
     clearGotoSource();
     untrack(() => {
+      // The editor of the file being left is about to be hidden, and the focus
+      // in it would be lost.
+      const wasEditing = !!document.activeElement?.closest(".cm-content");
       void (async () => {
         if (!(await openProjectFile(intent.relPath))) return;
         // By now the editor of the file is mounted and registered as active,
@@ -258,6 +265,7 @@ const EditorScreen: Component = () => {
         if (activeFile()?.relPath !== intent.relPath) return;
         if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
         else if (intent.line !== null) setCursorLine(intent.line);
+        if (wasEditing) getActiveEditorView()?.focus();
       })();
     });
   });

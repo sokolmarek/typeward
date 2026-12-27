@@ -55,7 +55,14 @@ Two buttons at the top of the sidebar bring a project into the library.
 - **New project**, `Ctrl+N` (`Cmd+N` on macOS), opens the new-project dialog, and the shortcut works from anywhere in the app, including the command palette. The dialog also holds the **Template**, **Clone repository**, and **Overleaf zip** starting points. See [Your first project](/getting-started/first-project/) and [Project templates](/projects/templates/).
 - **Import folder** turns a folder that already exists, such as a manually copied repository or an unzipped download, into a Typeward project. Typeward writes a `.typeward/project.json` file into the folder and names the project after it. A folder that already carries that file is read as-is. See [Files and folders](/projects/files-and-folders/).
 
-Import picks the root file from the folder's top level, in this order: `main.tex`, then the alphabetically first `.tex` file, then the alphabetically first `.typ` file. Subfolders are never searched. The winner also sets the project format, so a folder of Typst sources imports as a Typst project. If the top level holds no `.tex` and no `.typ` file, the import fails.
+Import picks the root file from the folder's top level and never searches subfolders. It takes the first of these that exists:
+
+1. `main.tex`.
+2. The `.tex` file that is a whole document, with a `\documentclass` and a `\begin{document}`. With several of them, a file that others name in a `% !TEX root` comment comes first, then a usual name such as `thesis.tex` or `paper.tex`, then the alphabet.
+3. Any other `.tex` file, in alphabetical order.
+4. `main.typ`, then any other `.typ` file, in alphabetical order.
+
+The choice also sets the project format, so a folder of Typst sources imports as a Typst project. If the top level holds no `.tex` and no `.typ` file, the import fails. To pick another file later, see [Files and folders](/projects/files-and-folders/).
 
 Import works only for folders inside your projects root. Anywhere else, the app tells you so: "Import only works for folders inside your projects root (`<root>`). Move the folder there first, or use Clone / Overleaf import from New project." On success the project opens in the editor. For the zip and git-bridge paths, see [Importing from Overleaf](/getting-started/import-from-overleaf/).
 

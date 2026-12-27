@@ -68,12 +68,12 @@ The **Re-check** button probes again without restarting the app.
 
 The full line reads `` typst is not on PATH; install it from https://typst.app/download or `cargo install typst-cli` ``.
 
-This is the same problem in a Typst project. Typeward never bundles the `typst` command-line tool, so a Typst project compiles only when `typst` is on your `PATH`.
+This is the same problem in a Typst project. It appears only when **Typst compiler** in **Settings → Editor → Compilation** is set to **Installed typst** and the tool is not on your `PATH`.
 
-To fix it:
+To fix it, do one of the following:
 
-1. Install the `typst` command-line tool.
-2. Restart Typeward.
+- Set **Typst compiler** to **Automatic** or **Built in**. The built-in compiler needs no installation.
+- Install the `typst` command-line tool, then restart Typeward.
 
 See [Typst projects](/getting-started/typst/).
 
@@ -114,7 +114,7 @@ A log line like `File 'xyz.sty' not found` means the document wants a package yo
 | **MiKTeX** | Enable on-the-fly package installation. |
 | **TeX Live** | Run `tlmgr install <package>`. |
 
-If a Tectonic compile fails offline every time, check whether `compile.strictOffline` is set in `settings.json`. That key has no settings screen, defaults to off, and when on it compiles strictly from Tectonic's cache and downloads nothing.
+If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Editor → Compilation**. While it is on, Tectonic compiles from its cache and downloads nothing.
 
 ### `latexmk timed out after 10 minutes`
 

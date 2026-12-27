@@ -129,7 +129,9 @@ import {
   requestLogsTab,
   revealCompileErrors,
   setCenterSplit,
+  hideConsoleAfterErrors,
   setPreviewMode,
+  showConsoleForErrors,
   setSidebarPx,
   setTabActionIntent,
   sidebarPx,
@@ -168,6 +170,7 @@ import {
   type PoolEntry,
 } from "~/screens/editor/editor-pool";
 import { anchoredMenuEvent } from "~/lib/menu-position";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { createSidebarResize } from "~/lib/sidebar-resize";
 import { findSession } from "~/stores/lsp-store";
 
@@ -213,10 +216,11 @@ export const TextShell: Component<{
   // anything went wrong (the LogsDrawer handles its own expand).
   createEffect(
     on(compileState, (state) => {
+      if (state === "ok") hideConsoleAfterErrors();
       const result = lastResult();
       if (state !== "error" || result === shownFailure) return;
       shownFailure = result;
-      if (consolePosition() === "pdf-tab") setPreviewMode("console");
+      showConsoleForErrors();
     }),
   );
 
@@ -566,7 +570,7 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <button
         type="button"
         onClick={() => toggleFocusMode()}
-        title="Exit focus mode (Mod+Shift+F)"
+        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+F")})`}
         class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
         style={{
           background: "var(--color-popover-bg)",
@@ -1567,6 +1571,13 @@ const CompileIndicator: Component = () => {
     if (compileState() === "error") revealCompileErrors();
     else void compileActiveProject();
   };
+  // A PDF left from an earlier session and a compile that never got to run
+  // have no duration to show.
+  const text = () => {
+    const { seeded, durationMs } = lastResult()!;
+    if (seeded) return "Last build";
+    return durationMs === 0 && compileState() !== "ok" ? "" : `${durationMs}ms`;
+  };
   return (
     <Show when={lastResult()}>
       <button
@@ -1582,7 +1593,9 @@ const CompileIndicator: Component = () => {
             ? "Compile failed, show errors"
             : compileState() === "compiling"
               ? "Compiling"
-              : `Compiled in ${lastResult()!.durationMs}ms, recompile`
+              : lastResult()!.seeded
+                ? "Showing the last build, compile project"
+                : `Compiled in ${text()}, recompile`
         }
         class={`lift inline-flex items-center gap-1 ${
           compileState() === "ok"
@@ -1601,7 +1614,7 @@ const CompileIndicator: Component = () => {
         <Show when={compileState() === "compiling"}>
           <Loader2 size={12} class="animate-spin" />
         </Show>
-        {lastResult()!.durationMs}ms
+        {text()}
       </button>
     </Show>
   );

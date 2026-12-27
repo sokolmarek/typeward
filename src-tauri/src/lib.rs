@@ -9,8 +9,8 @@ mod compile;
 // subprocess IPC surface off the mobile webview entirely.
 // `detect` itself is NOT gated: it owns `resolve_program`, the single
 // chokepoint every spawn in the crate resolves through (binary-planting
-// invariant), and `compile.rs` compiles on mobile. Its PATH-probe surface —
-// the part that actually backs an IPC — stays desktop-only inside the module.
+// invariant), and the `compile` module builds for mobile too. Its PATH-probe
+// surface, the part that backs an IPC, stays desktop-only inside the module.
 mod detect;
 mod drop_allow;
 #[cfg(desktop)]
@@ -34,6 +34,7 @@ mod reviews;
 mod settings;
 #[cfg(desktop)]
 mod synctex;
+mod tex;
 mod themes;
 mod todo_scan;
 mod trust;
@@ -318,16 +319,16 @@ pub fn run() {
         commands::read_project_binary_file,
         commands::write_project_text_file,
         commands::write_project_binary_file,
-        compile::parse_latex_log_cmd,
-        compile::compile_clean,
-        compile::probe_last_build_output,
-        compile::compile_latex,
-        compile::compile_typst,
+        compile::commands::parse_latex_log_cmd,
+        compile::commands::compile_clean,
+        compile::commands::probe_last_build_output,
+        compile::commands::compile_latex,
+        compile::commands::compile_typst,
         #[cfg(desktop)]
         typst_engine::typst_forward,
         #[cfg(desktop)]
         typst_engine::typst_inverse,
-        compile::compile_cancel,
+        compile::commands::compile_cancel,
         #[cfg(desktop)]
         synctex::synctex_forward,
         #[cfg(desktop)]

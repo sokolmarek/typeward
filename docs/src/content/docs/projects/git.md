@@ -90,7 +90,7 @@ Private repos authenticate through your git credential helper (Git Credential Ma
 
 Typeward names the new folder from the project name, replacing anything outside letters, digits, `_`, and `-` with `-`. That folder must not already exist.
 
-After the clone, Typeward looks for a main file: `main.tex` at the top level, otherwise the first top-level `.tex`, otherwise the first top-level `.typ`. Typeward never searches subdirectories. That file turns the folder into a project, which then appears in your [projects library](/projects/library/). Typeward never opens the clone automatically.
+After the clone, Typeward looks for a main file at the top level: `main.tex`, otherwise the `.tex` file that is a whole document, otherwise a `.typ` file. The [projects library](/projects/library/) page has the full order. Typeward never searches subdirectories. That file turns the folder into a project, which then appears in your library. Typeward never opens the clone automatically.
 
 When the repository holds no top-level `.tex` or `.typ`, the dialog says so and leaves the files on disk:
 

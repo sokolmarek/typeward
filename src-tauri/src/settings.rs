@@ -24,7 +24,7 @@ pub struct Settings {
     pub projects_root: String,
     #[serde(rename = "compileEngine")]
     pub compile_engine: String,
-    /// "auto", "builtin" or "cli"; see `compile::TypstEngine`.
+    /// "auto", "builtin" or "cli"; see `compile::options::TypstEngine`.
     #[serde(rename = "typstEngine", default = "default_typst_engine")]
     pub typst_engine: String,
     #[serde(default)]

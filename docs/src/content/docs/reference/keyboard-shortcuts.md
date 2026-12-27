@@ -84,6 +84,8 @@ These shortcuts move between tabs and within a file.
 | Go to matching bracket | `Ctrl+Shift+\` | `Cmd+Shift+\` |
 | Start / end of document | `Ctrl+Home` / `Ctrl+End` | `Cmd+Home` / `Cmd+End` |
 | Go to definition | `F12` | `F12` |
+| Go to next problem | `F8` | `F8` |
+| Go to previous problem | `Shift+F8` | `Shift+F8` |
 | Close the search panel | `Esc` | `Esc` |
 
 Tabs, search, and jumps each carry a condition:
@@ -91,6 +93,7 @@ Tabs, search, and jumps each carry a condition:
 - The tab keys are registered only while a project is open. Tab switching uses the literal `Ctrl` key on macOS as well, because `Cmd+Tab` belongs to the macOS app switcher.
 - Search runs on the open file. **Go to file**, `Ctrl+P` (`Cmd+P` on macOS), moves between files by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
 - **Go to definition** works on `\ref`-family and `\cite` keys in LaTeX files. `Ctrl+click` (`Cmd+click` on macOS) on the key does the same thing, and a click that resolves nothing keeps its normal behavior. See [Labels, references, and navigation](/editor/latex-navigation/).
+- The problem keys step through the errors of the last build, or its warnings when it has no errors. See [Step through the problems](/compiling/compiling-latex/#step-through-the-problems).
 - In visual editing mode, `Ctrl+F` opens a simplified find panel over the rendered text, because the standard panel searches raw source you can no longer see. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` closes it. A counter shows the position, and visual mode has no replace. Typing `$` in visual mode opens the math popover rather than inserting a dollar sign.
 
 ## Compile and preview
@@ -104,7 +107,7 @@ These shortcuts write the file, start a compile, and jump into the PDF.
 | Jump to PDF (forward search) | `Ctrl+J` | `Cmd+J` |
 
 - **Save and compile** writes every open file with unsaved changes to disk, and it always starts a compile afterward. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
-- **Jump to PDF** is LaTeX only and needs SyncTeX. The inverse direction is a mouse gesture, not a key: double-click a page in the preview pane, or `Shift+click` it, to jump to the matching source line.
+- **Jump to PDF** needs SyncTeX in a LaTeX project and the built-in compiler in a Typst project. The inverse direction is a mouse gesture, not a key: double-click a page in the preview pane, or `Shift+click` it, to jump to the matching source line.
 - No shortcut stops a compile. While a compile runs, the **Compile** button in the preview toolbar turns into **Stop**. On macOS, **Compile → Stop Compile** in the menu bar does the same.
 
 ## Review

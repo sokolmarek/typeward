@@ -17,7 +17,6 @@
 //! a raw `Command::output()`.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use crate::project::{Project, ProjectFormat};
@@ -147,20 +146,11 @@ fn build_pandoc_args(from: &str, to: &str, out: &str, root_file: String) -> Vec<
 
 /// Pandoc gained the Typst reader in 3.1.12. Reject older builds with an
 /// actionable message rather than letting pandoc emit an opaque
-/// "unknown input format typst". This probes `pandoc --version` (a trusted
-/// binary, no project input) so a raw `Command` is fine — the untrusted-input
-/// spawn is the export itself, which is bounded.
+/// "unknown input format typst". Runs on a blocking thread.
 fn require_pandoc_typst(pandoc: &Path) -> Result<(), String> {
-    let mut cmd = Command::new(pandoc);
-    cmd.arg("--version");
-    crate::detect::prepare_child(&mut cmd);
-    let output = cmd
-        .output()
-        .map_err(|e| format!("pandoc spawn failed: {e}"))?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let ver = text
-        .lines()
-        .next()
+    let line = tokio::runtime::Handle::current().block_on(crate::detect::version_line(pandoc));
+    let ver = line
+        .as_deref()
         .and_then(|l| l.split_whitespace().nth(1))
         .ok_or_else(|| "could not determine pandoc version".to_string())?;
     if !version_at_least(ver, (3, 1, 12)) {

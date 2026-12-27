@@ -19,7 +19,7 @@ The menu works the same way in LaTeX, Typst, and Markdown projects, and it offer
 | **Add comment** | Anchors a [review comment](/editor/review-comments/) to the selection. | Disabled without a selection |
 | **Add TODO** | Anchors a TODO thread to the selection. | Disabled without a selection |
 | **Project history** | Opens the [version history](/projects/version-history/) popover, which covers the whole project, newest version first. | Always |
-| **Reveal in PDF** | Jumps the [preview pane](/preview/pdf-preview/) to the output produced by the line under the cursor, the same SyncTeX forward search as `Ctrl+J` (`Cmd+J` on macOS). | Hidden outside a LaTeX file in a LaTeX project with a compiled PDF |
+| **Reveal in PDF** | Jumps the [preview pane](/preview/pdf-preview/) to the output produced by the line under the cursor, the same forward search as `Ctrl+J` (`Cmd+J` on macOS). | Hidden in files that are not in the project's own format, and until the project has a compiled PDF |
 
 Typeward runs **Cut**, **Copy**, and **Paste** through its own clipboard integration, so they behave the same inside the source pane on every platform. Elsewhere in the app, the webview's own menu still appears in text fields and over selected text.
 

@@ -7,7 +7,7 @@ This guide shows you how to anchor a comment or a TODO to a stretch of text, rep
 
 ## Known limitations
 
-- Threads appear on the PDF as highlight bands in LaTeX projects only. The bands are mapped forward through SyncTeX.
+- Threads appear on the PDF as highlight bands only when Typeward knows where each source line ended up. LaTeX projects need SyncTeX for that, and Typst projects need the built-in compiler.
 - The TODO scan reads files from disk, never the unsaved text in the source pane. A marker you have typed appears after the next save.
 - The TODO scan stops at 500 files, skips files larger than 1 MB, and lists at most 1000 markers.
 - Threads do not travel through Typeward's own git or cloud sync. See [Share threads with a co-author](#share-threads-with-a-co-author).

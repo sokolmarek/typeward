@@ -24,6 +24,7 @@ use thiserror::Error;
 
 use crate::fs_ops::StagedDir;
 use crate::project::{self, Project, ProjectFormat};
+use crate::tex::escape_bare;
 
 #[derive(Debug, Error, Serialize)]
 pub enum TemplateError {
@@ -600,7 +601,8 @@ fn copy_or_render(
     }
     if do_template {
         let raw = fs::read_to_string(&src_path)?;
-        let rendered = render(&raw, vars);
+        let ext = src_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let rendered = render(&raw, ext, vars);
         fs::write(&dest_path, rendered)?;
     } else {
         fs::copy(&src_path, &dest_path)?;
@@ -610,8 +612,8 @@ fn copy_or_render(
 
 /// Handlebars-subset `{{var}}` substitution. Unknown vars resolve to
 /// the empty string — template authors shouldn't crash a new-project
-/// flow because the user left a field blank.
-fn render(input: &str, vars: &HashMap<String, String>) -> String {
+/// flow because the user left a field blank. `ext` is the language of the file.
+fn render(input: &str, ext: &str, vars: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.char_indices().peekable();
     while let Some((i, ch)) = chars.next() {
@@ -621,7 +623,8 @@ fn render(input: &str, vars: &HashMap<String, String>) -> String {
         {
             let key = input[i + 2..i + close].trim();
             if !key.is_empty() && key.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                out.push_str(vars.get(key).map(|s| s.as_str()).unwrap_or(""));
+                let value = vars.get(key).map(|s| s.as_str()).unwrap_or("");
+                out.push_str(&fit_value(value, ext, &out));
                 // Skip past the closing braces.
                 while let Some((j, _)) = chars.peek() {
                     if *j < i + close + 2 {
@@ -636,6 +639,30 @@ fn render(input: &str, vars: &HashMap<String, String>) -> String {
         out.push(ch);
     }
     out
+}
+
+/// A value as source of the file it goes into. A title or an abstract may hold
+/// markup on purpose, so only the characters that people type as plain text and
+/// that stop a compile are escaped: `R&D`, `50%`, `C#`, a mail address.
+fn fit_value(value: &str, ext: &str, before: &str) -> String {
+    match ext.to_ascii_lowercase().as_str() {
+        "tex" | "ltx" | "sty" | "cls" => escape_bare(value, "&%#"),
+        "typ" => {
+            let line = before.rsplit('\n').next().unwrap_or(before);
+            let quotes = line
+                .replace("\\\\", "")
+                .replace("\\\"", "")
+                .matches('"')
+                .count();
+            if quotes % 2 == 1 {
+                // Inside a string, where no markup works.
+                value.replace('\\', "\\\\").replace('"', "\\\"")
+            } else {
+                escape_bare(value, "#@")
+            }
+        }
+        _ => value.to_string(),
+    }
 }
 
 fn sanitize(name: &str) -> String {
@@ -726,7 +753,7 @@ mod tests {
             ("author".to_string(), "Marek".to_string()),
         ]);
         assert_eq!(
-            render("title={{title}}, by {{author}}", &vars),
+            render("title={{title}}, by {{author}}", "tex", &vars),
             "title=Hello, by Marek"
         );
     }
@@ -734,14 +761,14 @@ mod tests {
     #[test]
     fn render_treats_unknown_vars_as_empty() {
         let vars = HashMap::new();
-        assert_eq!(render("hi {{name}}", &vars), "hi ");
+        assert_eq!(render("hi {{name}}", "tex", &vars), "hi ");
     }
 
     #[test]
     fn render_leaves_invalid_braces_alone() {
         let vars = HashMap::new();
-        assert_eq!(render("{{ not-a-key }}", &vars), "{{ not-a-key }}");
-        assert_eq!(render("{ single }", &vars), "{ single }");
+        assert_eq!(render("{{ not-a-key }}", "tex", &vars), "{{ not-a-key }}");
+        assert_eq!(render("{ single }", "tex", &vars), "{ single }");
     }
 
     #[test]
@@ -897,5 +924,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(walk_files(&long, &|_| true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn values_are_escaped_for_the_language_of_the_file() {
+        let vars: HashMap<String, String> = [
+            ("title", r#"R&D: 50% "C#" $x_1$"#),
+            ("author", r"Erd\H{o}s, a@b.eu"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        assert_eq!(
+            render(r"\title{{{title}}} {{author}}", "tex", &vars),
+            r#"\title{R\&D: 50\% "C\#" $x_1$} Erd\H{o}s, a@b.eu"#
+        );
+        assert_eq!(
+            render(r#"#set document(title: "{{title}}")"#, "typ", &vars),
+            r##"#set document(title: "R&D: 50% \"C#\" $x_1$")"##
+        );
+        assert_eq!(
+            render("[{{title}}] {{author}}", "typ", &vars),
+            r##"[R&D: 50% "C\#" $x_1$] Erd\H{o}s, a\@b.eu"##
+        );
+        assert_eq!(render("{{title}}", "txt", &vars), vars["title"]);
     }
 }
