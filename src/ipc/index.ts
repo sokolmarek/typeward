@@ -568,6 +568,7 @@ export interface AppSettings {
     highlightActiveLine: boolean;
     autocomplete: boolean;
     bracketMatching: boolean;
+    mathPreview: boolean;
     autoCloseBrackets: boolean;
     tabSize: number;
     lineHeight: string;

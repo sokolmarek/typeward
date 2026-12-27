@@ -144,6 +144,18 @@ function ignoredIn(environment: string | undefined, mark: Mark): boolean {
     : mark.commented;
 }
 
+/** Whether `pos` is in an environment whose content is text and never markup. */
+export function inVerbatim(marks: Marks, pos: number): boolean {
+  let open: string | null = null;
+  for (const c = marks.iter(); c.value && c.from < pos; c.next()) {
+    const { kind, name, commented } = c.value;
+    if (open !== null) {
+      if (kind === "close" && name === open) open = null;
+    } else if (kind === "open" && !commented && VERBATIM_RE.test(name)) open = name;
+  }
+  return open !== null;
+}
+
 interface FoldRange {
   from: number;
   to: number;

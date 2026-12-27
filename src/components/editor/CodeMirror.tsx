@@ -37,6 +37,7 @@ import {
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
+import { mathPreview } from "~/lib/editing/math-preview";
 import { changesBetween } from "~/lib/editing/replace-text";
 import { severalCursors } from "~/lib/editing/several-cursors";
 import { toLF } from "~/lib/reviews/lines";
@@ -65,6 +66,8 @@ interface CodeMirrorProps {
   /** Base (non-LSP) autocompletion. Suppressed when `lspActive`. */
   autocomplete?: boolean;
   bracketMatching?: boolean;
+  /** Show the formula at the cursor or the pointer as it will be typeset. */
+  mathPreview?: boolean;
   autoCloseBrackets?: boolean;
   /** Indent width in spaces (also the Tab display width). */
   tabSize?: number;
@@ -420,6 +423,9 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
                 close: props.autoCloseBrackets ?? true,
                 highlight: props.bracketMatching ?? true,
               })
+            : [],
+          (props.language ?? "latex") === "latex" && (props.mathPreview ?? true)
+            ? mathPreview()
             : [],
         ];
 

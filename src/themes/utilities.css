@@ -907,6 +907,7 @@ body {
 }
 
 /* What a language server says about the word under the pointer. */
+.cm-tooltip.cm-math-preview,
 .cm-tooltip.cm-tooltip-hover {
   border-radius: 8px;
   box-shadow: var(--shadow-glass-drop);
@@ -919,6 +920,18 @@ body {
   scrollbar-width: thin;
   padding: 0.55rem 0.7rem;
   font-size: 0.8rem;
+}
+/* The formula at the cursor or the pointer. Nobody clicks it, and it must not
+ * get in the way of a click on the line behind it. */
+.cm-math-preview {
+  max-width: min(640px, 80vw);
+  overflow: hidden;
+  padding: 0.5rem 0.8rem;
+  font-size: 1rem;
+  pointer-events: none;
+}
+.cm-math-preview .katex-display {
+  margin: 0.15rem 0;
 }
 
 /* --- Windows High Contrast (forced-colors) safety net ---

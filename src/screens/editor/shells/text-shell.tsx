@@ -1399,6 +1399,7 @@ const CenterPane: Component<{
                       }
                       autocomplete={editorSettings().autocomplete}
                       bracketMatching={editorSettings().bracketMatching}
+                      mathPreview={editorSettings().mathPreview}
                       autoCloseBrackets={editorSettings().autoCloseBrackets}
                       tabSize={editorSettings().tabSize}
                       keybindings={editorSettings().keybindings}

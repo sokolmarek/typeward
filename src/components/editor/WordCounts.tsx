@@ -36,7 +36,7 @@ export const WordCounts: Component = () => {
       setInProject(null);
     }
     const words = counter!;
-    setInFile(file ? words.file(file.relPath, file.content) : null);
+    setInFile(file ? (words.file(file.relPath, file.content)?.words ?? null) : null);
     const total = await words.total(
       current.rootFile,
       (relPath) => openFiles().find((f) => f.relPath === relPath)?.content,

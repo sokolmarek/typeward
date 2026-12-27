@@ -1709,6 +1709,12 @@ const EditorPanel: Component = () => {
           checked={editorSettings().autoCloseBrackets}
           onChange={(v) => update("autoCloseBrackets", v)}
         />
+        <ToggleRow
+          label="Math preview"
+          hint="Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only."
+          checked={editorSettings().mathPreview}
+          onChange={(v) => update("mathPreview", v)}
+        />
         <Row
           label="Keybindings"
           hint="Vim or Emacs editing bindings for the source pane. None keeps the standard bindings."

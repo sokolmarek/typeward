@@ -1,3 +1,5 @@
+import { ProjectWalk } from "~/lib/project-walk";
+
 /**
  * Counts the words a reader sees: prose, headings, captions and footnotes, and
  * not commands, math, comments, code, tables or the bibliography. One pass over
@@ -521,82 +523,18 @@ const COUNTERS: Record<TextKind, (text: string, tally: Tally) => void> = {
 
 // ---- Whole project ----------------------------------------------------------
 
-/** `path` seen from `dir`, both inside the project, or null when it leaves it. */
-function resolve(dir: string, path: string): string | null {
-  const parts = path.startsWith("/") || !dir ? [] : dir.split("/");
-  for (const part of path.replace(/\\/g, "/").split("/")) {
-    if (part === "..") {
-      if (parts.pop() === undefined) return null;
-    } else if (part && part !== ".") parts.push(part);
-  }
-  return parts.join("/");
-}
-const dirOf = (relPath: string): string => relPath.slice(0, Math.max(0, relPath.lastIndexOf("/")));
-
-/**
- * The words of a document that is split over several files, from its main file
- * on. Files are read once, until `filesChanged`, and counted again only when
- * their text differs.
- */
-export class ProjectWords {
-  private readonly counted = new Map<string, { text: string; result: WordCount }>();
-  private readonly onDisk = new Map<string, Promise<string | null>>();
-
-  /** `read` gives null for a file that is not there. */
-  constructor(private readonly read: (relPath: string) => Promise<string | null>) {}
-
-  filesChanged(): void {
-    this.onDisk.clear();
+/** Counts a document that is split over several files. */
+export class ProjectWords extends ProjectWalk<WordCount> {
+  constructor(read: (relPath: string) => Promise<string | null>) {
+    super(read, (relPath) => {
+      const kind = textKindOf(relPath);
+      return kind && ((text) => countWords(text, kind));
+    });
   }
 
-  /** `relPath` with the text it has now, or null when it holds no prose. */
-  file(relPath: string, text: string): number | null {
-    return this.count(relPath, text)?.words ?? null;
-  }
-
-  /** `openText` gives the text of a file that is open, saved or not. */
-  async total(
-    mainFile: string,
-    openText: (relPath: string) => string | undefined = () => undefined,
-  ): Promise<number | null> {
-    const seen = new Set<string>();
-    const visit = async (candidates: (string | null)[]): Promise<number | null> => {
-      for (const relPath of candidates) {
-        if (relPath === null || !textKindOf(relPath)) continue;
-        if (seen.has(relPath)) return 0;
-        const text = openText(relPath) ?? (await this.fromDisk(relPath));
-        if (text === null) continue;
-        seen.add(relPath);
-        const { words, includes } = this.count(relPath, text)!;
-        let sum = words;
-        for (const target of includes) sum += (await visit(places(relPath, target))) ?? 0;
-        return sum;
-      }
-      return null;
-    };
-    const places = (from: string, target: string): (string | null)[] => {
-      if (textKindOf(from) === "typst") return [resolve(dirOf(from), target)];
-      // LaTeX looks from the folder it runs in, and packages for split
-      // documents also from that of the file. The ending is optional.
-      const names = /\.tex$/i.test(target) ? [target] : [`${target}.tex`, target];
-      return [dirOf(mainFile), dirOf(from)].flatMap((dir) => names.map((n) => resolve(dir, n)));
-    };
-    return visit([mainFile]);
-  }
-
-  private fromDisk(relPath: string): Promise<string | null> {
-    let text = this.onDisk.get(relPath);
-    if (!text) this.onDisk.set(relPath, (text = this.read(relPath)));
-    return text;
-  }
-
-  private count(relPath: string, text: string): WordCount | null {
-    const kind = textKindOf(relPath);
-    if (!kind) return null;
-    const known = this.counted.get(relPath);
-    if (known?.text === text) return known.result;
-    const result = countWords(text, kind);
-    this.counted.set(relPath, { text, result });
-    return result;
+  /** The words of the whole document, or null without a main file. */
+  async total(...args: Parameters<ProjectWords["from"]>): Promise<number | null> {
+    const files = await this.from(...args);
+    return files && files.reduce((sum, { words }) => sum + words, 0);
   }
 }
