@@ -316,7 +316,9 @@ fn run(
                 );
             }
             Placement::Point(x, y) => {
-                append_text_annotation(&mut doc, page_id, x0 + x, y_top - y, &ann.title, &ann.body);
+                // Text at the very edge leaves no margin to put the note in.
+                let x = x0 + x.max(NOTE_SIZE + NOTE_GAP);
+                append_text_annotation(&mut doc, page_id, x, y_top - y, &ann.title, &ann.body);
             }
         }
         annotated += 1;
@@ -392,8 +394,16 @@ fn media_box_origin_top(doc: &Document, page_id: ObjectId) -> Option<(f64, f64)>
     None
 }
 
-/// Append a closed sticky-note (`/Text`) annotation anchored at `(x, pdf_y)`,
-/// both in PDF points with a bottom-left origin.
+/// Side of the note icon, and the gap between it and the text it belongs to.
+/// Viewers draw the icon in a size of their own from the upper left corner, up
+/// to 24 pt wide, so a smaller box would let it run into the text.
+const NOTE_SIZE: f64 = 24.0;
+const NOTE_GAP: f64 = 2.0;
+
+/// Append a closed sticky-note (`/Text`) annotation to the left of the text
+/// that starts at `(x, pdf_y)`, in PDF points with a bottom-left origin. That
+/// point is on the baseline, so a note hanging from it would cover the next
+/// line.
 fn append_text_annotation(
     doc: &mut Document,
     page_id: ObjectId,
@@ -405,9 +415,17 @@ fn append_text_annotation(
     let mut annot = Dictionary::new();
     annot.set("Type", "Annot");
     annot.set("Subtype", "Text");
+    let right = x - NOTE_GAP;
+    // The middle of a line of text is about 4 pt above its baseline.
+    let bottom = pdf_y + 4.0 - NOTE_SIZE / 2.0;
     annot.set(
         "Rect",
-        vec![real(x), real(pdf_y - 18.0), real(x + 18.0), real(pdf_y)],
+        vec![
+            real(right - NOTE_SIZE),
+            real(bottom),
+            real(right),
+            real(bottom + NOTE_SIZE),
+        ],
     );
     annot.set("Contents", text_string(body));
     annot.set("T", text_string(title));
@@ -693,9 +711,6 @@ mod tests {
         let annot = doc.get_dictionary(annot_id).unwrap();
         assert_eq!(annot.get(b"Subtype").unwrap().as_name().unwrap(), b"Text");
         assert_eq!(annot.get(b"Name").unwrap().as_name().unwrap(), b"Comment");
-        // Rect is [x, pdf_y-18, x+18, pdf_y].
-        let rect = annot.get(b"Rect").unwrap().as_array().unwrap();
-        assert_eq!(rect.len(), 4);
     }
 
     #[test]
@@ -937,6 +952,17 @@ mod tests {
             annots[0].get(b"Subtype").unwrap().as_name().unwrap(),
             b"Text"
         );
+        // The line stands on y 692 of the 792 pt page and starts at x 72: the
+        // note is beside it, clear of the words and of the line below.
+        let rect: Vec<f32> = annots[0]
+            .get(b"Rect")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_float().unwrap())
+            .collect();
+        assert_eq!(rect, [46.0, 684.0, 70.0, 708.0]);
 
         // A copy without any comment is no use to anyone.
         let error = run(
