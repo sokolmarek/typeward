@@ -32,6 +32,7 @@ mod profile;
 mod project;
 mod rename;
 mod reviews;
+mod search;
 mod settings;
 #[cfg(desktop)]
 mod synctex;
@@ -326,6 +327,9 @@ pub fn run() {
         index::unindex_project,
         rename::rename_project_label,
         rename::find_project_references,
+        search::search_project,
+        search::search_stop,
+        search::replace_in_project,
         reviews::list_review_shards,
         commands::read_project_text_file,
         text_encoding::preview_text_encoding,
@@ -605,7 +609,7 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         "core.toggleFocusMode",
         "Focus Mode",
         true,
-        Some("CmdOrCtrl+Shift+F"),
+        Some("CmdOrCtrl+Shift+D"),
     )?;
     let view_menu = Submenu::with_items(
         handle,

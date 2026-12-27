@@ -53,9 +53,9 @@ A **Version restored** toast names the file and the time of the version you rest
 
 If the version you expected is missing from the panel, work through these checks in order.
 
-1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder.
+1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder. Other text files get a version only when [a replacement in the whole project](/editor/search-and-navigation/#replace-in-the-whole-project) changes them.
 2. Check that the save changed something. Saving a file whose content has not changed records nothing.
-3. Check the clock. Typeward records at most one version per file every five minutes and skips the saves inside that window, so the next save after the window records again.
+3. Check the clock. Typeward records at most one version per file every five minutes and skips the saves inside that window, so the next save after the window records again. A replacement in the whole project records one at any time.
 4. Check the file's size. Ordinary saves skip files over 2 MiB.
 5. Check that the edits reached disk. See [Autosave and crash recovery](/projects/autosave-recovery/).
 

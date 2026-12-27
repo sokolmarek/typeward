@@ -36,6 +36,11 @@ fn is_binary(bytes: &[u8]) -> bool {
     Encoding::for_bom(bytes).is_none() && bytes.contains(&0)
 }
 
+/// Whether reading failed because the file is no text file at all.
+pub fn is_not_text(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::InvalidData && e.to_string() == NOT_TEXT
+}
+
 /// Text to edit: UTF-8, or an error that says why not.
 pub fn read_utf8(path: &Path) -> io::Result<String> {
     String::from_utf8(std::fs::read(path)?).map_err(|e| {

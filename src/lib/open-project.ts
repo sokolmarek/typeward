@@ -51,6 +51,7 @@ import {
 import { clearProjectIndex, loadProjectIndex } from "~/stores/index-store";
 import { startSession, stopAllSessions } from "~/stores/lsp-store";
 import { flushPendingReviewSave, loadThreads, resetThreads } from "~/stores/review-store";
+import { resetSearch } from "~/stores/search-store";
 import { editorSettings, profileLocalId } from "~/stores/settings-store";
 import { resetProjectUi } from "~/stores/ui-store";
 import { clearVisualPopover } from "~/stores/visual-store";
@@ -419,6 +420,7 @@ const session = createProjectSession({
     clearVisualPopover();
     setOrphanSnapshots([]);
     setFileToConvert(null);
+    resetSearch();
     if (gotoSourceIntent()?.rootPath === project()?.rootPath) clearGotoSource();
   },
   start: (p, isCurrent) => {

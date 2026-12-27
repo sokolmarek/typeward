@@ -134,7 +134,7 @@ pub fn project_id(root: &Path) -> String {
     digest[..16].to_string()
 }
 
-fn content_hash(content: &str) -> String {
+pub(crate) fn content_hash(content: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(content.as_bytes());
     hex_digest(&hasher.finalize())
@@ -309,7 +309,7 @@ fn clamped_max(max_versions: u32) -> usize {
 }
 
 /// Record the file's current on-disk state. Returns `Ok(true)` when a version
-/// was written, `Ok(false)` on the normal skips: untracked extension,
+/// was written, `Ok(false)` on the normal skips: untracked extension or
 /// oversize (unless forced), non-UTF-8 content, hash dedupe, or the throttle
 /// window. Only path-gate violations and real store failures error.
 fn record_in_store(
@@ -322,7 +322,7 @@ fn record_in_store(
     project_name: &str,
 ) -> Result<bool, HistoryError> {
     let rel = checked_rel(rel_path)?;
-    if !tracked_ext(&rel) {
+    if !forced && !tracked_ext(&rel) {
         return Ok(false);
     }
     let mut index = read_index(store)?;
@@ -374,6 +374,42 @@ fn record_in_store(
     write_index(store, &index)?;
     gc_blobs(store, &index)?;
     Ok(true)
+}
+
+/// Record the given files, path and content, before something changes them in
+/// one go. Every one of them gets a version, whatever its type and however
+/// recent its last one is, or none does.
+fn keep_in_store(
+    store: &Path,
+    root: &Path,
+    files: &[(String, String)],
+    max_versions: u32,
+    now_ms: i64,
+    project_name: &str,
+) -> Result<(), HistoryError> {
+    let mut index = read_index(store)?;
+    for (rel_path, content) in files {
+        let rel = checked_rel(rel_path)?;
+        let hash = content_hash(content);
+        let entries = index.files.entry(rel).or_default();
+        if entries.last().is_some_and(|latest| latest.hash == hash) {
+            continue;
+        }
+        write_blob(store, &hash, content)?;
+        entries.push(VersionEntry {
+            hash,
+            ts: now_ms,
+            size: content.len() as u64,
+        });
+        prune_entries(entries, clamped_max(max_versions));
+    }
+    index.schema_version = CURRENT_HISTORY_SCHEMA;
+    index.root_path = root.to_string_lossy().into_owned();
+    if !project_name.is_empty() {
+        index.name = project_name.to_string();
+    }
+    write_index(store, &index)?;
+    gc_blobs(store, &index)
 }
 
 fn read_version_in_store(store: &Path, rel_path: &str, hash: &str) -> Result<String, HistoryError> {
@@ -443,9 +479,7 @@ fn rename_in_store(store: &Path, from_rel: &str, to_rel: &str) -> Result<(), His
             } else {
                 format!("{to}/{}", key.strip_prefix(&folder)?)
             };
-            // Restoring refuses a path it does not track, so under such a name
-            // the versions could be listed and never brought back.
-            tracked_ext(&new).then(|| (key.clone(), new))
+            Some((key.clone(), new))
         })
         .collect();
     if moved.is_empty() {
@@ -523,6 +557,23 @@ pub async fn history_record(
     })
     .await
     .map_err(err)?
+}
+
+/// See `keep_in_store`.
+pub(crate) fn keep_before_change(
+    app: &AppHandle,
+    root: &Path,
+    files: &[(String, String)],
+) -> Result<(), String> {
+    let max = settings::load(app)
+        .map_err(err)?
+        .history
+        .max_versions_per_file;
+    let store = store_dir(app, root)?;
+    let name = project_name(root);
+    let lock = project_mutex(&project_id(root));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    keep_in_store(&store, root, files, max, now_ms(), &name).map_err(err)
 }
 
 /// Keep a renamed or moved path's versions attached to it. The path has already
@@ -1027,7 +1078,45 @@ mod tests {
         write_file(&root, "main.tex", "v1");
         assert!(record(&store, &root, "main.tex", T0));
         rename_in_store(&store, "main.tex", "main.old").unwrap();
-        assert_eq!(list_in_store(&store, "main.tex").unwrap().len(), 1);
+        write_file(&root, "main.old", "v2");
+        let old = list_in_store(&store, "main.old").unwrap()[0].hash.clone();
+        let restored = restore_in_store(&store, &root, "main.old", &old, MAX, T0 + 1, "Test");
+        assert_eq!(restored.unwrap(), "v1");
+        assert_eq!(list_in_store(&store, "main.old").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn every_file_can_be_brought_back_after_a_change_to_many() {
+        let (root, store) = setup();
+        write_file(&root, "main.tex", "v1");
+        assert!(record(&store, &root, "main.tex", T0));
+        let kept = [
+            ("main.tex".to_string(), "v2".to_string()),
+            ("data.csv".to_string(), "1,2".to_string()),
+        ];
+        // Moments after the last version, and again without a change in between.
+        for later in [1, 2] {
+            keep_in_store(&store, &root, &kept, MAX, T0 + later, "Test").unwrap();
+        }
+        assert_eq!(list_in_store(&store, "main.tex").unwrap().len(), 2);
+        write_file(&root, "data.csv", "changed");
+        let hash = content_hash("1,2");
+        restore_in_store(&store, &root, "data.csv", &hash, MAX, T0 + 3, "Test").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("data.csv")).unwrap(),
+            "1,2"
+        );
+    }
+
+    #[test]
+    fn a_path_outside_the_project_keeps_the_rest_from_being_recorded() {
+        let (root, store) = setup();
+        let files = [
+            ("main.tex".to_string(), "v1".to_string()),
+            ("../x.tex".to_string(), "v1".to_string()),
+        ];
+        assert!(keep_in_store(&store, &root, &files, MAX, T0, "Test").is_err());
+        assert!(list_in_store(&store, "main.tex").unwrap().is_empty());
     }
 
     #[test]

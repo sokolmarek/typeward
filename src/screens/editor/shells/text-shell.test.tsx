@@ -29,7 +29,9 @@ vi.mock("~/components/pdf/PdfViewer", async () => {
   return { PdfViewer: () => () => (previewMode() === "console" ? LogsView({}) : null) };
 });
 vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }));
-vi.mock("~/components/editor/EditorSidebar", () => ({ EditorSidebar: () => null }));
+vi.mock("~/components/editor/EditorSidebar", () => ({
+  EditorSidebar: (props: { tab: string }) => () => `sidebar: ${props.tab}`,
+}));
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -55,7 +57,9 @@ import {
 import type { GrammarDiagnostic } from "~/ipc";
 import { setGrammarFileReport } from "~/stores/grammar-store";
 import { setIntegrationsSettings } from "~/stores/settings-store";
+import { openProjectSearch } from "~/stores/search-store";
 import {
+  focusMode,
   logsTabIntent,
   previewMode,
   resetProjectUi,
@@ -91,6 +95,14 @@ beforeEach(() => {
   setPreviewMode("pdf");
 });
 afterEach(cleanup);
+
+it("shows the sidebar for a search in the project, out of focus mode too", () => {
+  const { container } = show();
+  expect(container.textContent).not.toContain("sidebar:");
+  openProjectSearch();
+  expect(focusMode()).toBe(false);
+  expect(container.textContent).toContain("sidebar: search");
+});
 
 describe("the console after a failed build", () => {
   it("opens for every failure, and stays closed on the way back from Settings", () => {

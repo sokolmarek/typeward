@@ -109,6 +109,7 @@ import {
   setFocusedThreadId,
   requestThreadPanel,
 } from "~/stores/review-store";
+import { searchPanelWanted, setSearchPanelWanted } from "~/stores/search-store";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import { closeHoverTooltips, type EditorView } from "@codemirror/view";
 import {
@@ -139,6 +140,7 @@ import {
   revealLogs,
   setCenterSplit,
   hideConsoleAfterErrors,
+  setFocusMode,
   showConsoleForErrors,
   setSidebarPx,
   setTabActionIntent,
@@ -253,6 +255,15 @@ export const TextShell: Component<{
     else if (paneTier() === "two") setFilesDrawerOpen(true);
     setFocusedThreadId(intent.threadId ?? null);
     setReviewPanelIntent(null);
+  });
+
+  createEffect(() => {
+    if (!searchPanelWanted()) return;
+    setSearchPanelWanted(false);
+    setFocusMode(false);
+    setLeftTab("search");
+    if (paneTier() === "one") setActivePane("sidebar");
+    else if (paneTier() === "two") setFilesDrawerOpen(true);
   });
 
   // `core.fileHistory` now opens the top-bar HistoryMenu popover — the
@@ -579,7 +590,7 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <button
         type="button"
         onClick={() => toggleFocusMode()}
-        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+F")})`}
+        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+D")})`}
         class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
         style={{
           background: "var(--color-popover-bg)",

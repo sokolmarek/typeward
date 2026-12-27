@@ -20,6 +20,7 @@ import {
   ListTodo,
   MessageSquare,
   Pencil,
+  Search,
   Settings2,
   Trash2,
   Zap,
@@ -41,6 +42,7 @@ import { FileTree, type FileNode } from "~/components/editor/FileTree";
 import { OutlinePanel } from "~/components/editor/OutlinePanel";
 import { ReferencesPanel } from "~/components/references/ReferencesPanel";
 import { WordCounts } from "~/components/editor/WordCounts";
+import { SearchPanel } from "~/components/editor/SearchPanel";
 import { TodoPanel } from "~/components/editor/TodoPanel";
 import { CommitPanel } from "~/components/vcs/CommitPanel";
 import { ReviewPanel } from "~/components/reviews/ReviewPanel";
@@ -100,7 +102,7 @@ import { gitStateVersion } from "~/stores/git-store";
  * and lets future shells decide what tabs they support.
  */
 
-export type LeftTab = "files" | "references" | "scm" | "review" | "todo";
+export type LeftTab = "files" | "search" | "references" | "scm" | "review" | "todo";
 
 interface SidebarTab {
   id: LeftTab;
@@ -502,6 +504,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
     { id: "files", label: "Files", icon: Files },
+    { id: "search", label: "Search", icon: Search },
     ...(showRefs()
       ? [{ id: "references" as LeftTab, label: "Refs", icon: BookMarked }]
       : []),
@@ -843,6 +846,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             collapseGeneration={collapseGen()}
             focusNext={focusNext()}
           />
+        </Show>
+        <Show when={props.tab === "search"}>
+          <SearchPanel onSelectFile={props.onSelectFile} />
         </Show>
         <Show when={props.tab === "references"}>
           <ReferencesPanel />

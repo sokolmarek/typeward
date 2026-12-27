@@ -26,6 +26,7 @@ import {
   setRequestSaveTemplate,
 } from "./palette-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
+import { openProjectSearch } from "~/stores/search-store";
 import {
   requestReviewCompose,
   requestReviewPanelIntent,
@@ -144,6 +145,23 @@ const CORE_COMMANDS: EditorCommand[] = [
     },
   },
   {
+    id: "core.searchProject",
+    title: "Search in project",
+    subtitle: "Find and replace text in all files",
+    shortcut: "Mod+Shift+F",
+    group: "Navigation",
+    scope: "global",
+    // The project stays open behind Settings and the library, where there is
+    // no sidebar to show the search in.
+    when: () =>
+      project() !== null && document.querySelector("[data-editor-shell]") !== null,
+    run: () => {
+      const { state } = getActiveEditorView() ?? {};
+      const picked = state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";
+      openProjectSearch(picked.length <= 200 && !picked.includes("\n") ? picked : undefined);
+    },
+  },
+  {
     id: "core.fileHistory",
     title: "Project history",
     subtitle: "Browse and restore earlier versions across the project",
@@ -258,7 +276,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     id: "core.toggleFocusMode",
     title: "Toggle Focus Mode",
     subtitle: "Hide editor chrome: just source and page",
-    shortcut: "Mod+Shift+F",
+    shortcut: "Mod+Shift+D",
     group: "View",
     scope: "global",
     when: () => project() !== null,

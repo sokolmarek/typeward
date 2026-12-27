@@ -1294,3 +1294,87 @@ export const historyRestore = (
 /** Delete one project's entire version history (blobs + index). */
 export const historyClear = (projectRoot: string): Promise<void> =>
   invoke("history_clear", { projectRoot });
+
+// ----- Find and replace in the project -----------------------------------------
+
+export interface SearchQuery {
+  text: string;
+  regex: boolean;
+  matchCase: boolean;
+  wholeWord: boolean;
+  /** Names, parts of paths or patterns such as `*.tex`, separated by commas. */
+  files: string;
+  /** What a match of a regular expression becomes, when that is wanted. */
+  replacement: string | null;
+}
+
+/** Offsets are those of the editor: into the text with "\n" line endings. */
+export interface SearchMatch {
+  from: number;
+  to: number;
+  line: number;
+  before: string;
+  /** The match, cut when it is very long. */
+  found: string;
+  after: string;
+  /** Set when the query has a replacement. */
+  replacement?: string;
+}
+
+export interface SearchedFile {
+  relPath: string;
+  /** SHA-256 of the text the matches were found in. */
+  hash: string;
+  matches: SearchMatch[];
+}
+
+export interface SearchSummary {
+  moreMatches: boolean;
+  moreFiles: boolean;
+  /** Text files that are too large or not UTF-8. */
+  unread: string[];
+}
+
+/** Payload of the `project-search` event. `done` is null until the last one. */
+export interface SearchEvent {
+  searchId: string;
+  files: SearchedFile[];
+  done: SearchSummary | null;
+}
+
+/**
+ * Search every file of a project, and stop the search that is running. Results
+ * arrive as `project-search` events. `openFiles` is the text of the tabs that
+ * differ from their file.
+ */
+export const searchProject = (
+  searchId: string,
+  projectRoot: string,
+  query: SearchQuery,
+  openFiles: { relPath: string; text: string }[],
+): Promise<void> => invoke("search_project", { searchId, projectRoot, query, openFiles });
+
+export const searchStop = (searchId: string): Promise<void> =>
+  invoke("search_stop", { searchId });
+
+export interface FileEdits {
+  relPath: string;
+  /** The `hash` of the search result. A file with another text is not changed. */
+  hash: string;
+  edits: { from: number; to: number; text: string }[];
+}
+
+export interface ReplaceResult {
+  /** `hash` is that of the new text. */
+  changed: { relPath: string; hash: string }[];
+  failed: { relPath: string; reason: string }[];
+}
+
+/**
+ * Change files that are not open in a tab. The version history gets the text of
+ * every one of them first; when it cannot, no file is changed.
+ */
+export const replaceInProject = (
+  projectRoot: string,
+  files: FileEdits[],
+): Promise<ReplaceResult> => invoke("replace_in_project", { projectRoot, files });
