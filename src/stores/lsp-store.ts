@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { isDesktop } from "~/ipc";
 import * as lspIpc from "~/lib/lsp/client";
 import type { LspSession } from "~/lib/lsp/cm6";
 import type { Project } from "~/adapters/types";
@@ -50,6 +51,8 @@ async function startSession(
   project: Project,
   isCurrent: () => boolean = () => true,
 ): Promise<LspSession | null> {
+  // A tablet has no language servers and may not start programs.
+  if (!isDesktop()) return null;
   // Avoid duplicate sessions per language.
   const existing = findSession(language);
   if (existing) return existing;

@@ -84,7 +84,10 @@ const ReferencesCard: Component = () => {
       title="References"
       subtitle="Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
     >
-      <BetterBibTexRow />
+      {/* It asks the Zotero program on the same machine. */}
+      <Show when={ipc.isDesktop()}>
+        <BetterBibTexRow />
+      </Show>
       <ZoteroWebRow />
       <MendeleyRow />
     </Card>

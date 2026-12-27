@@ -176,7 +176,10 @@ const NAV: NavGroup[] = [
     items: [
       { id: "int-references", label: "References", icon: BookMarked },
       { id: "int-cloud", label: "Cloud storage", icon: Cloud },
-      { id: "int-ai", label: "AI providers", icon: Sparkles },
+      // The one provider on offer is a program on the same machine.
+      ...(isTauriMobile()
+        ? []
+        : [{ id: "int-ai" as const, label: "AI providers", icon: Sparkles }]),
       { id: "int-grammar", label: "Grammar", icon: SpellCheck },
     ],
   },
