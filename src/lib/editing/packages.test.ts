@@ -97,6 +97,12 @@ describe("whether the document has a package", () => {
     expect(await has("\\documentclass{uni-thesis}\n")).toBe(true);
   });
 
+  it("is not fooled by a line that is commented out", async () => {
+    expect(await has("\\documentclass{article}\n% \\usepackage{graphicx}\n")).toBe(false);
+    resetTabs();
+    expect(await has("\\documentclass{article}\n100\\% \\usepackage{graphicx} % ok\n")).toBe(true);
+  });
+
   it("needs no encoding for an engine that has every letter", async () => {
     const main = "\\documentclass{article}\n";
     const build = (engine: "pdflatex" | "xelatex") =>
@@ -117,6 +123,26 @@ describe("whether the document has a package", () => {
       durationMs: 1,
     } as never);
     expect(await documentHas("graphicx")).toBe(true);
+    expect(await documentHas("graphics")).toBe(false);
+  });
+
+  it("reads the log of MiKTeX, which writes a backslash before the file name", async () => {
+    expect(await has("\\documentclass{obscure}\n")).toBe(false);
+    setLastResult({
+      success: true,
+      diagnostics: [],
+      log: "(C:\\Programs\\MiKTeX\\tex/latex/graphics\\graphicx.sty\nPackage: graphicx",
+      durationMs: 1,
+    } as never);
+    expect(await documentHas("graphicx")).toBe(true);
+  });
+
+  it("knows where colors and proofs come from", async () => {
+    expect(await has("\\documentclass{article}\n\\usepackage{tikz}\n", "xcolor")).toBe(true);
+    resetTabs();
+    expect(await has("\\documentclass{amsart}\n", "amsthm")).toBe(true);
+    resetTabs();
+    expect(await has("\\documentclass{article}\n", "amsthm")).toBe(false);
   });
 });
 
@@ -138,6 +164,21 @@ describe("adding a package", () => {
     await addPackages(["graphicx"]);
     expect(openFiles()[0]).toMatchObject({ content: wanted, dirty: false });
     expect(memoryFs.text("/A/main.tex")).toBe(wanted);
+  });
+
+  it("leaves a file that also changed on disk to the user's decision", async () => {
+    memoryFs.put("/A/main.tex", "from elsewhere\n");
+    openFile({
+      path: "/A/main.tex",
+      relPath: "main.tex",
+      content: main,
+      dirty: true,
+      diskConflict: "changed",
+    });
+    openFile({ path: "/A/one.tex", relPath: "one.tex", content: "", dirty: false });
+    await addPackages(["graphicx"]);
+    expect(openFiles()[0]).toMatchObject({ content: wanted, dirty: true, diskConflict: "changed" });
+    expect(memoryFs.text("/A/main.tex")).toBe("from elsewhere\n");
   });
 
   it("types into the editor that shows the main file", async () => {

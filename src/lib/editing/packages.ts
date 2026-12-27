@@ -15,7 +15,7 @@ import {
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { projectTakesIn, projectUses } from "./project-macros";
 
-/** Common classes and packages that bring another package along. */
+/** Common classes and packages that bring another package along, or its commands. */
 const BROUGHT_BY: Record<string, string[]> = {
   graphicx: [
     "acmart.cls", "beamer.cls", "elsarticle.cls", "moderncv.cls", "adjustbox.sty",
@@ -31,8 +31,13 @@ const BROUGHT_BY: Record<string, string[]> = {
     "newtxmath.sty", "newpxmath.sty", "unicode-math.sty",
   ],
   amssymb: ["beamer.cls", "newtxmath.sty", "newpxmath.sty", "unicode-math.sty"],
+  amsthm: ["amsart.cls", "amsbook.cls", "amsproc.cls", "beamer.cls", "llncs.cls"],
   mathtools: ["newpxmath.sty", "unicode-math.sty"],
   stmaryrd: ["newtxmath.sty", "newpxmath.sty"],
+  xcolor: [
+    "acmart.cls", "beamer.cls", "moderncv.cls", "pgf.sty", "pgfplots.sty", "tcolorbox.sty",
+    "tikz.sty",
+  ],
 };
 
 /** Without these a package does nothing for what it is asked for here. */
@@ -52,8 +57,9 @@ export async function documentHas(name: string): Promise<boolean> {
   }
   if (await projectUses(name)) return true;
   if (await projectTakesIn(BROUGHT_BY[name] ?? [])) return true;
-  // The log breaks its lines anywhere.
-  return (lastResult()?.log ?? "").replace(/\r?\n/g, "").includes(`/${name}.sty`);
+  // The log breaks its lines anywhere, and MiKTeX mixes both slashes in a path.
+  const log = (lastResult()?.log ?? "").replace(/\r?\n/g, "").replace(/\\/g, "/");
+  return log.includes(`/${name}.sty`);
 }
 
 const LOAD_RE = /^\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/gm;
@@ -117,7 +123,9 @@ export async function addPackages(names: readonly string[]): Promise<void> {
         relPath,
         baseHash: await sha256Hex(text),
       };
-      await saveOpenFile(p, { ...file, content, dirty: true });
+      // An automatic one, because the click did not say which version to keep of
+      // a file that also changed on disk.
+      await saveOpenFile(p, { ...file, content, dirty: true }, { auto: true });
     }
     // The button that asked for this is gone, and with it the focus. What was
     // inserted still has a caption or a name selected to be typed over.

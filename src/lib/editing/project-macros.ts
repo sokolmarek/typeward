@@ -26,15 +26,16 @@ export function macrosIn(text: string): Macros {
   return macros;
 }
 
+/** Comments and other commands match without a group, so that `% \usepackage` is none. */
 const TAKEN_IN_RE =
-  /\\(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g;
+  /%[^\n]*|\\(?:(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}|[^])/g;
 
 const endingFor = (command: string): string =>
   /package/i.test(command) ? ".sty" : /class/i.test(command) ? ".cls" : "";
 
 const parse = (text: string): { macros: Macros; includes: string[] } => ({
   macros: macrosIn(text),
-  includes: [...text.matchAll(TAKEN_IN_RE)].flatMap(([, command, names]) =>
+  includes: [...text.matchAll(TAKEN_IN_RE)].flatMap(([, command, names = ""]) =>
     names
       .split(",")
       .map((name) => name.trim())
