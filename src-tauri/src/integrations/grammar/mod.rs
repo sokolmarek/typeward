@@ -45,6 +45,8 @@ pub struct GrammarDiagnostic {
     /// Harper `LintKind` key (e.g. `Spelling`, `WordChoice`) — drives per-kind
     /// underline styling and the "Add to dictionary" gate on the frontend.
     pub kind: String,
+    /// The word that is not in the dictionary, for a spelling issue.
+    pub word: Option<String>,
     /// Stable, position-agnostic hash of this lint's context, as a decimal
     /// string. Passed back to `grammar_ignore_lint` to suppress this exact
     /// lint everywhere it recurs.
@@ -217,6 +219,7 @@ fn run_with_linter(
                     .map(|s| suggestion_text(s, flagged))
                     .collect(),
                 kind: lint.lint_kind.to_string_key(),
+                word: (lint.lint_kind == LintKind::Spelling).then(|| flagged.iter().collect()),
                 context_hash: LintContext::from_lint(lint, &document)
                     .default_hash()
                     .to_string(),

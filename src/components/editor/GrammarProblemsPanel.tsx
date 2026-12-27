@@ -10,20 +10,26 @@
  * issue via `requestGotoSource`.
  *
  * Kind → family colours come from the single source `src/lib/grammar/kinds.ts`.
- * Suggestion apply / Add-to-dictionary act on the live CodeMirror view and are
- * therefore enabled only when the diagnostic's file is the active editor file;
- * Ignore is app-global and always available. Every mutating action re-runs the
- * active view's lint so the panel and squiggles converge.
+ * A suggestion changes the text, so it is enabled only for the file in the
+ * editor. Ignoring an issue and adding a word work for every file.
  */
 
-import { forceLinting, forEachDiagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
 import { ChevronDown } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
-import * as ipc from "~/ipc";
-import { lineColToPos, type GrammarCmDiagnostic } from "~/lib/grammar/cm6";
+import type * as ipc from "~/ipc";
+import { lineColToPos } from "~/lib/grammar/cm6";
+import {
+  addToDictionary,
+  applyReplacement,
+  ignoreIssue,
+  liveIssues,
+  recheckGrammar,
+  replacementLabel,
+  type LiveIssue,
+} from "~/lib/grammar/issues";
 import {
   GRAMMAR_FAMILIES,
   GRAMMAR_FAMILY_META,
@@ -61,35 +67,19 @@ function collectIssues(): GrammarIssue[] {
   return out;
 }
 
-function refreshActiveLint(): void {
-  const view = getActiveEditorView();
-  if (view) forceLinting(view);
-}
-
 /**
- * Resolve the panel's (stale) diagnostic to a live, buffer-mapped range from the
- * active `@codemirror/lint` set — the same positions the in-tooltip actions use.
- * Matches on `contextHash`; when several live lints share a hash, it picks the
- * one nearest the stale line/col estimate. Returns null when the lint is gone
- * (e.g. the buffer changed and it no longer fires), so callers can bail + relint.
+ * Where an issue of the panel is in the editor now. The text may have moved
+ * since it was checked, and may no longer have the issue at all. Of several
+ * alike, the one nearest to the place the panel knows.
  */
-function findLiveRange(
+function findLiveIssue(
   view: EditorView,
-  diag: ipc.GrammarDiagnostic,
-): { from: number; to: number } | null {
-  const estimate = lineColToPos(view, diag.line, diag.col);
-  const holder: { best: { from: number; to: number; dist: number } | null } = {
-    best: null,
-  };
-  forEachDiagnostic(view.state, (d, from, to) => {
-    if ((d as Partial<GrammarCmDiagnostic>).contextHash !== diag.contextHash)
-      return;
-    const dist = Math.abs(from - estimate);
-    if (!holder.best || dist < holder.best.dist)
-      holder.best = { from, to, dist };
-  });
-  const best = holder.best;
-  return best ? { from: best.from, to: best.to } : null;
+  issue: ipc.GrammarDiagnostic,
+): LiveIssue | undefined {
+  const estimate = lineColToPos(view, issue.line, issue.col);
+  return liveIssues(view)
+    .filter((live) => live.issue.contextHash === issue.contextHash)
+    .sort((a, b) => Math.abs(a.from - estimate) - Math.abs(b.from - estimate))[0];
 }
 
 export const GrammarProblemsPanel: Component = () => {
@@ -218,7 +208,7 @@ const IssueRow: Component<{
   const meta = () => GRAMMAR_FAMILY_META[props.issue.family];
   const diag = () => props.issue.diag;
   const isActiveFile = () => activeFile()?.relPath === props.issue.file;
-  const suggestions = () => diag().replacements.filter((r) => r.length > 0).slice(0, 3);
+  const suggestions = () => diag().replacements.slice(0, 3);
 
   const jump = () =>
     requestGotoSource(props.issue.file, diag().line);
@@ -226,38 +216,9 @@ const IssueRow: Component<{
   const applySuggestion = (replacement: string) => {
     const view = getActiveEditorView();
     if (!view || !isActiveFile()) return;
-    const range = findLiveRange(view, diag());
-    if (!range) {
-      forceLinting(view);
-      return;
-    }
-    view.dispatch({
-      changes: { from: range.from, to: range.to, insert: replacement },
-    });
-    forceLinting(view);
-  };
-
-  const ignore = () => {
-    void ipc
-      .grammarIgnoreLint(diag().contextHash)
-      .then(refreshActiveLint)
-      .catch(() => {});
-  };
-
-  const addToDictionary = () => {
-    const view = getActiveEditorView();
-    if (!view || !isActiveFile()) return;
-    const range = findLiveRange(view, diag());
-    if (!range) {
-      forceLinting(view);
-      return;
-    }
-    const word = view.state.sliceDoc(range.from, range.to).trim();
-    if (!word) return;
-    void ipc
-      .grammarAddWord(word)
-      .then(() => forceLinting(view))
-      .catch(() => {});
+    const live = findLiveIssue(view, diag());
+    if (live) applyReplacement(view, live.from, live.to, replacement);
+    else recheckGrammar();
   };
 
   return (
@@ -325,33 +286,29 @@ const IssueRow: Component<{
                     color: "var(--color-fg-1)",
                   }}
                 >
-                  {s}
+                  {replacementLabel(s)}
                 </button>
               )}
             </For>
-            <Show when={diag().kind === "Spelling"}>
-              <button
-                type="button"
-                disabled={!isActiveFile()}
-                onClick={addToDictionary}
-                title={
-                  isActiveFile()
-                    ? "Add to dictionary"
-                    : "Open this file to add the word"
-                }
-                class="lift rounded-md px-2 py-0.5 text-xs font-medium enabled:hover:bg-[var(--color-control-fill-hover)] disabled:opacity-40"
-                style={{
-                  border: "1px solid var(--color-control-stroke)",
-                  color: "var(--color-fg-2)",
-                }}
-              >
-                Add to dictionary
-              </button>
+            <Show when={diag().word}>
+              {(word) => (
+                <button
+                  type="button"
+                  onClick={() => void addToDictionary(word())}
+                  class="lift rounded-md px-2 py-0.5 text-xs font-medium hover:bg-[var(--color-control-fill-hover)]"
+                  style={{
+                    border: "1px solid var(--color-control-stroke)",
+                    color: "var(--color-fg-2)",
+                  }}
+                >
+                  Add to dictionary
+                </button>
+              )}
             </Show>
             <button
               type="button"
-              onClick={ignore}
-              title="Ignore this lint everywhere"
+              onClick={() => void ignoreIssue(diag())}
+              title="Ignore this issue everywhere"
               class="lift rounded-md px-2 py-0.5 text-xs font-medium hover:bg-[var(--color-control-fill-hover)]"
               style={{
                 border: "1px solid var(--color-control-stroke)",

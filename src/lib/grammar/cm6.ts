@@ -17,25 +17,24 @@
  * `cmExtensions()` only when `settings.integrations.grammar.enabled` is true.
  */
 
-import { linter, forceLinting, type Action, type Diagnostic } from "@codemirror/lint";
+import { linter, type Action } from "@codemirror/lint";
 import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
 import { setGrammarFileDiagnostics } from "~/stores/grammar-store";
+import {
+  addToDictionary,
+  applyReplacement,
+  asksForRecheck,
+  ignoreIssue,
+  replacementLabel,
+  trackCheckedView,
+  type GrammarCmDiagnostic,
+} from "./issues";
 import { familyForKind, familyMetaForKind, humanizeKind } from "./kinds";
 
 const DEBOUNCE_MS = 400;
-
-/**
- * A CM6 diagnostic carrying the stable Harper identity (`contextHash` + source
- * `line`) so panel actions can re-find the mapped live range instead of
- * recomputing offsets from stale line/col against a mutated buffer.
- */
-export interface GrammarCmDiagnostic extends Diagnostic {
-  contextHash: string;
-  line: number;
-}
 
 export interface GrammarLinterOptions {
   /** Which Harper parser masks the markup (plain / markdown / latex / typst). */
@@ -47,7 +46,7 @@ export interface GrammarLinterOptions {
 }
 
 export function harperLinter(opts: GrammarLinterOptions): Extension {
-  return linter(
+  const lint = linter(
     async (view) => {
       const text = view.state.doc.toString();
       if (!text.trim()) {
@@ -77,52 +76,27 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
           message: d.message,
           source: d.source,
           markClass: `cm-lint-${d.kind.toLowerCase()}`,
-          contextHash: d.contextHash,
-          line: d.line,
+          issue: d,
           renderMessage: () => renderMessage(d),
           actions: buildActions(d),
         };
       });
     },
-    { delay: DEBOUNCE_MS },
+    { delay: DEBOUNCE_MS, needsRefresh: asksForRecheck },
   );
+  return [lint, trackCheckedView];
 }
 
 function buildActions(d: ipc.GrammarDiagnostic): Action[] {
-  const actions: Action[] = d.replacements
-    .filter((r) => r.length > 0)
-    .slice(0, 3)
-    .map((replacement) => ({
-      name: replacement,
-      apply: (v: EditorView, a: number, b: number) => {
-        v.dispatch({ changes: { from: a, to: b, insert: replacement } });
-      },
-    }));
-
-  if (d.kind === "Spelling") {
-    actions.push({
-      name: "Add to dictionary",
-      apply: (v: EditorView, a: number, b: number) => {
-        const word = v.state.sliceDoc(a, b).trim();
-        if (!word) return;
-        void ipc
-          .grammarAddWord(word)
-          .then(() => forceLinting(v))
-          .catch(() => {});
-      },
-    });
+  const actions: Action[] = d.replacements.slice(0, 3).map((replacement) => ({
+    name: replacementLabel(replacement),
+    apply: (v, from, to) => applyReplacement(v, from, to, replacement),
+  }));
+  const { word } = d;
+  if (word) {
+    actions.push({ name: "Add to dictionary", apply: () => void addToDictionary(word) });
   }
-
-  actions.push({
-    name: "Ignore",
-    apply: (v: EditorView) => {
-      void ipc
-        .grammarIgnoreLint(d.contextHash)
-        .then(() => forceLinting(v))
-        .catch(() => {});
-    },
-  });
-
+  actions.push({ name: "Ignore", apply: () => void ignoreIssue(d) });
   return actions;
 }
 

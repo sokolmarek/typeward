@@ -43,6 +43,16 @@ export function setGrammarFileDiagnostics(
   setDiagnostics(next);
 }
 
+/** Take the matching issues out of every file. */
+export function dropGrammarIssues(
+  matches: (issue: ipc.GrammarDiagnostic) => boolean,
+): void {
+  for (const { file, items } of diagnostics().values()) {
+    const kept = items.filter((issue) => !matches(issue));
+    if (kept.length < items.length) setGrammarFileDiagnostics(file, kept);
+  }
+}
+
 export function clearGrammarDiagnostics(): void {
   if (diagnostics().size === 0) return;
   setDiagnostics(new Map());

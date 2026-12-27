@@ -1040,9 +1040,12 @@ export interface GrammarDiagnostic {
   endLine: number;
   endCol: number;
   source: string;
+  /** What to put in place of the text. An empty one removes it. */
   replacements: string[];
   /** Harper `LintKind` key, e.g. "Spelling", "WordChoice". */
   kind: string;
+  /** The word that is not in the dictionary, for a spelling issue. */
+  word: string | null;
   /** Position-agnostic lint hash (decimal string) for `grammarIgnoreLint`. */
   contextHash: string;
 }
