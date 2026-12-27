@@ -26,7 +26,10 @@
     "security": {
       "assetProtocol": {
         "enable": true,
-        "scope": ["$DOCUMENT/Typeward/**", "$APPDATA/profile/**"]
+        "scope": {
+          "allow": ["$DOCUMENT/Typeward/**", "$APPDATA/profile/**"],
+          "requireLiteralLeadingDot": false
+        }
       },
       "dangerousDisableAssetCspModification": ["style-src"],
       "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' file: asset: http://asset.localhost data: blob:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost",
@@ -79,6 +82,10 @@
     ]
   },
   "plugins": {
+    "fs": {
+      "requireLiteralLeadingDot": false,
+      "scopeDroppedPaths": false
+    },
     "updater": {
       "endpoints": [
         "https://github.com/sokolmarek/typeward/releases/latest/download/latest.json"

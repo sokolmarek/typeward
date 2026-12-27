@@ -608,8 +608,7 @@ fn http_ok(status: u16) -> bool {
 }
 
 fn status_err(status: u16, body: &[u8]) -> WebdavError {
-    let detail = String::from_utf8_lossy(body);
-    let detail: String = detail.chars().take(500).collect();
+    let detail = crate::integrations::http::short_server_text(&String::from_utf8_lossy(body));
     WebdavError::Status { status, detail }
 }
 

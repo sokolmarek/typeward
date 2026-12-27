@@ -188,6 +188,27 @@ describe("createWebdavProvider delta (poll-and-diff)", () => {
     expect(second.changes.some((c) => "file" in c && c.file.relPath === "keep.tex")).toBe(false);
   });
 
+  it("does not look into folders that never sync, nor report them as removed", async () => {
+    const listed = (path: string) => [file(`${path}/x`, { etag: "x" })];
+    propfindFrom({
+      docs: [file("docs/a.tex", { etag: "a" }), dir("docs/.git"), dir("docs/node_modules")],
+      "docs/.git": listed("docs/.git"),
+      "docs/node_modules": listed("docs/node_modules"),
+    });
+    // An older version synced them, and the files are still here.
+    const before = JSON.stringify({ v: 1, snap: { "docs/a.tex": "a", "docs/.git/x": "x" } });
+    const tracked = [{ id: "docs/node_modules/x", relPath: "node_modules/x" }];
+
+    const { changes, nextCursor } = await createWebdavProvider(ACCOUNT).delta(
+      "docs",
+      before,
+      tracked,
+    );
+
+    expect(changes).toEqual([]);
+    expect(JSON.parse(nextCursor).snap).toEqual({ "docs/a.tex": "a" });
+  });
+
   it("detects an etag-less content change via the size+mtime rev fallback", async () => {
     const provider = createWebdavProvider(ACCOUNT);
     propfindFrom({ "": [file("a.tex", { size: 5, lastModified: "t1" })] });

@@ -79,6 +79,27 @@ describe("normalizeRemoteRelPath", () => {
     },
   );
 
+  // Git runs what it finds in .git/hooks.
+  it.each([
+    ".git/hooks/pre-commit",
+    "chapters/.GIT/config",
+    ".git./hooks/pre-commit",
+    ".git::$INDEX_ALLOCATION/hooks/pre-commit",
+    "GIT~1/hooks/pre-commit",
+    "gi7eba~1/hooks/pre-commit",
+    ".g\u200cit/hooks/pre-commit",
+    ".git",
+  ])("rejects %j, which would write into a git folder", (path) => {
+    expect(() => normalizeRemoteRelPath(path)).toThrow(/internal state/);
+  });
+
+  it.each([".gitignore", ".github/x.yml", "git/notes.tex", "digit~1.tex", ".typeward-notes.md"])(
+    "accepts %j",
+    (path) => {
+      expect(normalizeRemoteRelPath(path)).toBe(path);
+    },
+  );
+
   it("keeps spaces at the edge of a name, which make it a different file", () => {
     expect(normalizeRemoteRelPath(" draft.tex")).toBe(" draft.tex");
     expect(normalizeRemoteRelPath("fig/plot.png ")).toBe("fig/plot.png ");

@@ -639,6 +639,25 @@ fn sanitize_loaded_settings(mut settings: Settings) -> Settings {
     settings
 }
 
+/// Take passwords out of saved server addresses (`https://me:secret@host/`),
+/// which enrollment accepted once. The keyring has the password. True when there
+/// was one.
+fn strip_embedded_passwords(settings: &mut Settings) -> bool {
+    let mut stripped = false;
+    for account in &mut settings.integrations.cloud.accounts {
+        let Some(Ok(mut url)) = account.base_url.as_deref().map(url::Url::parse) else {
+            continue;
+        };
+        if url.password().is_some() || !url.username().is_empty() {
+            let _ = url.set_password(None);
+            let _ = url.set_username("");
+            account.base_url = Some(url.to_string());
+            stripped = true;
+        }
+    }
+    stripped
+}
+
 fn settings_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, SettingsError> {
     let dir = app_handle
         .path()
@@ -682,7 +701,17 @@ fn load_locked(app_handle: &tauri::AppHandle) -> Result<Settings, SettingsError>
     }
     let bytes = fs::read(&path)?;
     match serde_json::from_slice::<Settings>(&bytes) {
-        Ok(settings) => Ok(sanitize_loaded_settings(settings)),
+        Ok(settings) => {
+            let mut settings = sanitize_loaded_settings(settings);
+            // Written back at once, or the password stays in the file until the
+            // user happens to change a setting.
+            if strip_embedded_passwords(&mut settings)
+                && let Err(e) = save_locked(app_handle, &settings)
+            {
+                eprintln!("[settings] could not remove a password from settings.json: {e}");
+            }
+            Ok(settings)
+        }
         Err(e) => {
             // Corrupt settings.json (partial/torn write, disk glitch, bad hand
             // edit). Preserve the original bytes as a `.corrupt` sibling BEFORE
@@ -1073,6 +1102,34 @@ mod tests {
             sanitized.projects_root,
             default_projects_root().to_string_lossy().into_owned()
         );
+    }
+
+    #[test]
+    fn a_password_in_a_saved_server_address_is_removed() {
+        let mut settings = Settings::default();
+        settings.integrations.cloud.accounts = serde_json::from_value(serde_json::json!([
+            { "provider": "webdav", "accountId": "a", "baseUrl": "https://me:secret@dav.example.com/files/me/" },
+            { "provider": "webdav", "accountId": "b", "baseUrl": "https://dav.example.com/files/me@x.org/" },
+            { "provider": "webdav", "accountId": "c" },
+        ]))
+        .unwrap();
+        assert!(strip_embedded_passwords(&mut settings));
+        let urls: Vec<_> = settings
+            .integrations
+            .cloud
+            .accounts
+            .iter()
+            .map(|a| a.base_url.as_deref())
+            .collect();
+        assert_eq!(
+            urls,
+            [
+                Some("https://dav.example.com/files/me/"),
+                Some("https://dav.example.com/files/me@x.org/"),
+                None
+            ]
+        );
+        assert!(!strip_embedded_passwords(&mut settings));
     }
 
     #[test]

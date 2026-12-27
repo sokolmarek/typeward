@@ -141,8 +141,23 @@ function providerStatePath(cacheRoot: string, providerId: string, fileName: stri
   return joinPath(providerStateDir(cacheRoot, providerId), fileName);
 }
 
-/** The state folder, also under the short name NTFS gives it. */
-const STATE_DIR_NAME = /^(\.typeward|typewa~\d+)$/i;
+/** Characters HFS+ ignores in a name, so `.g\u200cit` opens `.git` there. */
+const IGNORED_IN_NAMES = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+
+/**
+ * True when a name opens Typeward's state folder or a git folder, on any system.
+ * Content from a server must reach neither: one holds the sync state, the other
+ * can hold hooks, which git runs as programs. Keep in step with
+ * `is_protected_name` in `src-tauri/src/project.rs`.
+ */
+export function isProtectedName(name: string): boolean {
+  // Windows drops dots and spaces at the end, and `:` starts a stream name.
+  const base = withoutTail(name.replace(IGNORED_IN_NAMES, "").split(":")[0]).toLowerCase();
+  if (base === ".git" || base === ".typeward") return true;
+  // Short names NTFS gives them: six letters and a number, or two letters and a
+  // hash once four names in the folder share the first form.
+  return /^(git|typewa|(gi|ty)[0-9a-f]{4})~\d+$/.test(base);
+}
 
 /**
  * Check a relative path and bring it to forward slashes. Nothing else changes:
@@ -166,12 +181,9 @@ export function normalizeRemoteRelPath(relPath: string): NormalizedRelPath {
   if (names.some((name) => !name)) {
     throw new Error(`Unsafe remote path '${relPath}'`);
   }
-  // Reject the internal sidecar dir at any depth, case-insensitively: on
-  // Windows / default macOS a remote file named `.Typeward/...` would
-  // otherwise normalize to the real sidecar and let malicious remote content
-  // overwrite snapshots, the sync cursor, or the id<->path map.
-  if (names.some((name) => STATE_DIR_NAME.test(name))) {
-    throw new Error(`Remote path '${relPath}' targets Typeward's internal state`);
+  // At any depth: a nested folder can be a project or a repository of its own.
+  if (normalized.split("/").some(isProtectedName)) {
+    throw new Error(`Remote path '${relPath}' targets internal state`);
   }
   return normalized as NormalizedRelPath;
 }

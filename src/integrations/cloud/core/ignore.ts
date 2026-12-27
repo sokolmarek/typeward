@@ -36,9 +36,14 @@ export function isSkippedDir(name: string): boolean {
   return SKIPPED_DIRS.includes(name.toLowerCase());
 }
 
+/** True for a path inside a folder that sync does not look into, on either side. */
+export function isInSkippedDir(relPath: string): boolean {
+  return relPath.split("/").some(isSkippedDir);
+}
+
 /** True for paths that stay on this device even when the user saves them. */
 export function isNeverUploaded(relPath: string): boolean {
-  return relPath.split("/").some(isSkippedDir) || parseConflictCopy(relPath) !== null;
+  return isInSkippedDir(relPath) || parseConflictCopy(relPath) !== null;
 }
 
 /** True for a file that must not be uploaded just because it exists. */

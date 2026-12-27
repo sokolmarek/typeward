@@ -821,3 +821,39 @@ fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::path::Path) 
     // (mirrors fs_scope; the static assetProtocol scope covers the default root).
     let _ = app.asset_protocol_scope().allow_directory(root, true);
 }
+
+#[cfg(test)]
+mod scope_tests {
+    use tauri::utils::config::FsScope;
+
+    /// Cloud projects live under `.remote-cache` and every project has a
+    /// `.typeward` folder. On macOS, Linux and Android a scope skips names with a
+    /// leading dot unless told otherwise, and Windows never shows the difference.
+    #[test]
+    fn both_scopes_reach_folders_that_start_with_a_dot() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        for setting in [
+            &config["plugins"]["fs"]["requireLiteralLeadingDot"],
+            &config["app"]["security"]["assetProtocol"]["scope"]["requireLiteralLeadingDot"],
+        ] {
+            let app = tauri::test::mock_app();
+            let scope = tauri::fs::Scope::new(
+                &app,
+                &FsScope::Scope {
+                    allow: Vec::new(),
+                    deny: Vec::new(),
+                    require_literal_leading_dot: setting.as_bool(),
+                },
+            )
+            .unwrap();
+            let root = std::env::temp_dir().join("typeward-scope-test");
+            let state = root.join(".remote-cache/webdav/p/.typeward/integrations");
+            std::fs::create_dir_all(&state).unwrap();
+            scope.allow_directory(&root, true).unwrap();
+            assert!(scope.is_allowed(state.join("cursor")));
+            assert!(!scope.is_allowed(std::env::temp_dir().join("elsewhere")));
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+}

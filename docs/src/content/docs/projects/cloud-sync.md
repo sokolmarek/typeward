@@ -26,7 +26,7 @@ Some files never leave the machine that made them.
 | Version history | The app data folder rather than the project, so it is per machine too. See [Version history](/projects/version-history/). |
 | Conflict copies | Beside the file they belong to, on the machine where the conflict was found |
 | Build output | The local project. LaTeX auxiliary files, SyncTeX data, and the PDF that a compile writes are recreated on each machine. A PDF you use as a figure syncs like any other file |
-| Version control and dependency folders | The local project: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded. Keep them out of the remote folder too, because files that are already there download like any other file |
+| Version control and dependency folders | Neither side: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded, and they are not downloaded when another program put them in the remote folder |
 
 ## Connect a WebDAV server
 

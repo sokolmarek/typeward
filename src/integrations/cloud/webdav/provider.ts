@@ -27,6 +27,7 @@ import type {
   UploadPrecondition,
 } from "~/integrations/types";
 
+import { isInSkippedDir } from "../core/ignore";
 import { RemoteChangedError } from "../core/remote-changed";
 import { CLOUD_PROJECTS_FOLDER } from "../core/remote-root";
 
@@ -107,6 +108,8 @@ function decodeCursor(cursor: string | undefined): Record<string, string> {
 export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
   // BFS over the subtree under `rootId` (base-relative; "" = base root),
   // invoking `onFile` for each file. Directories are enqueued, not emitted.
+  // Folders sync never uploads are not listed either: a `.git` or `node_modules`
+  // that another tool put there would cost thousands of requests per poll.
   const walk = async (rootId: string, onFile: (e: WebdavEntry) => void): Promise<void> => {
     const start = trimSlashes(rootId);
     const queue: string[] = [start];
@@ -124,7 +127,9 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
           );
         }
         if (entry.isDir) {
-          if (visited.has(entry.relPath)) continue;
+          if (visited.has(entry.relPath) || isInSkippedDir(stripRoot(entry.relPath, start))) {
+            continue;
+          }
           visited.add(entry.relPath);
           queue.push(entry.relPath);
         } else {
@@ -263,12 +268,13 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
       });
 
       for (const id of Object.keys(prev)) {
-        if (!(id in curr)) {
-          changes.push({ kind: "removed", relPath: stripRoot(id, rootId) });
-        }
+        const relPath = stripRoot(id, rootId);
+        // Not listed is not the same as gone.
+        if (id in curr || isInSkippedDir(relPath)) continue;
+        changes.push({ kind: "removed", relPath });
       }
       for (const { id, relPath } of tracked) {
-        if (id in prev || id in curr) continue;
+        if (id in prev || id in curr || isInSkippedDir(relPath)) continue;
         // Asked for by name, because some servers leave files such as dotfiles
         // out of their listings, and "removed" deletes the local file.
         if (!(await stat(rootId, relPath))) changes.push({ kind: "removed", relPath });
