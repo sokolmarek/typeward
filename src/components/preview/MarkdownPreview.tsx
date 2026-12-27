@@ -6,9 +6,8 @@ import mdAnchor from "markdown-it-anchor";
 import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from "markdown-it";
 import type { Accessor, Component } from "solid-js";
 import { createEffect, createMemo, onCleanup } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { fileUrlFromPath, safeRelativePath } from "~/lib/file-url";
-import { notifyInfo } from "~/lib/toast";
+import { openDocumentLink } from "~/lib/external-link";
 
 interface Props {
   content: Accessor<string>;
@@ -214,10 +213,7 @@ export const MarkdownPreview: Component<Props> = (props) => {
     // In-document anchors are the one kind that may resolve natively.
     if (href.startsWith("#")) return;
     e.preventDefault();
-    if (!/^https?:/i.test(href)) return;
-    void openUrl(href).catch(() => {
-      notifyInfo("Link not opened", href);
-    });
+    openDocumentLink(href);
   };
 
   return (

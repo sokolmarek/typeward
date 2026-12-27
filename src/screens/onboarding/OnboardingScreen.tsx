@@ -12,7 +12,7 @@ import {
   Shield,
   Sigma,
 } from "lucide-solid";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openAppLink } from "~/lib/external-link";
 import type { Component, JSX } from "solid-js";
 import { For, Match, Show, Switch as SolidSwitch, createMemo, createSignal, onMount } from "solid-js";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
@@ -513,7 +513,7 @@ const EnginesPane: Component<{
                       optional ? (
                         <button
                           type="button"
-                          onClick={() => void openUrl(optional.url)}
+                          onClick={() => openAppLink(optional.url)}
                           class="flex-shrink-0 text-xs text-fg-3 underline underline-offset-2 hover:text-fg-2"
                         >
                           {optional.hint}
@@ -561,7 +561,7 @@ const EnginesPane: Component<{
                     needs a TeX installation. Get TeX Live from{" "}
                     <button
                       type="button"
-                      onClick={() => void openUrl("https://tug.org/texlive/")}
+                      onClick={() => openAppLink("https://tug.org/texlive/")}
                       class="mono underline underline-offset-2"
                       style={{ color: "var(--color-warn)" }}
                     >
@@ -576,7 +576,7 @@ const EnginesPane: Component<{
                 with nothing to install. Prefer a full TeX Live? Get it from{" "}
                 <button
                   type="button"
-                  onClick={() => void openUrl("https://tug.org/texlive/")}
+                  onClick={() => openAppLink("https://tug.org/texlive/")}
                   class="mono underline underline-offset-2"
                   style={{ color: "var(--color-warn)" }}
                 >
