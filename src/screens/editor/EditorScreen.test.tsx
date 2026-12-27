@@ -33,7 +33,10 @@ vi.mock("~/ipc", async () => {
   });
 });
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: vi.fn() }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: vi.fn(),
+}));
 vi.mock("~/stores/lsp-store", () => ({ startSession: vi.fn(), stopAllSessions: vi.fn() }));
 vi.mock("~/stores/watcher-store", () => ({ startWatching: vi.fn(), stopWatching: vi.fn() }));
 vi.mock("~/stores/index-store", () => ({

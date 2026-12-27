@@ -59,3 +59,12 @@ export function fileToKeep(
 ): "original" | "copy" {
   return (choice === "mine") === (conflict.sidecarHolds === "local") ? "copy" : "original";
 }
+
+/**
+ * Whether unsaved text in an open tab of the file goes with the version kept. It
+ * was typed on top of the user's own version, so it belongs to that one.
+ */
+export function keepsUnsavedText(conflict: SyncConflict, keep: "original" | "copy"): boolean {
+  if (conflict.sidecarHolds === "unknown") return keep === "original";
+  return keep === fileToKeep(conflict, "mine");
+}

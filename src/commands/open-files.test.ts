@@ -15,7 +15,10 @@ vi.mock("~/ipc", async () => {
   const { fakeDisk } = await import("~/test/fake-disk");
   return ipcMock(fakeDisk.ipc);
 });
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: h.notifyLocalSave }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: h.notifyLocalSave,
+}));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({
   LatexAdapter: { languageId: "latex", format: "latex", compile: h.compile, commands: [] },
 }));

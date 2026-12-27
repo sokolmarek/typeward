@@ -18,6 +18,7 @@ import { reconcileOpenFilesWithDisk } from "~/commands/actions";
 import { bootCoreCommands } from "~/commands/boot";
 import { registerAiEditorActions } from "~/integrations/ai/editor-actions";
 import { initAiProviders } from "~/integrations/ai/init";
+import { syncDialog } from "~/integrations/cloud/core";
 import { initCloudSync, setCloudPullListener } from "~/integrations/cloud/init";
 import { initReferenceProviders } from "~/integrations/references/init";
 import { initCustomThemes } from "~/themes/custom-themes";
@@ -71,6 +72,11 @@ const FindReferencesDialog = lazy(() =>
 const UnsavedChangesDialog = lazy(() =>
   import("~/components/editor/UnsavedChangesDialog").then((m) => ({
     default: m.UnsavedChangesDialog,
+  })),
+);
+const SyncDialogs = lazy(() =>
+  import("~/components/sync/SyncDialogs").then((m) => ({
+    default: m.SyncDialogs,
   })),
 );
 // Lazy like the others — the updater plugin JS and this dialog's chunk stay
@@ -279,6 +285,10 @@ const AppShell: Component<{ children?: any }> = (props) => {
   createEffect(() => {
     if (unsavedPrompt()) setUnsavedPromptTouched(true);
   });
+  const [syncDialogTouched, setSyncDialogTouched] = createSignal(false);
+  createEffect(() => {
+    if (syncDialog()) setSyncDialogTouched(true);
+  });
   const [updateDialogTouched, setUpdateDialogTouched] = createSignal(false);
   createEffect(() => {
     if (requestUpdateDialog_()) setUpdateDialogTouched(true);
@@ -336,6 +346,11 @@ const AppShell: Component<{ children?: any }> = (props) => {
       <Show when={unsavedPromptTouched()}>
         <Suspense>
           <UnsavedChangesDialog />
+        </Suspense>
+      </Show>
+      <Show when={syncDialogTouched()}>
+        <Suspense>
+          <SyncDialogs />
         </Suspense>
       </Show>
       <Show when={updateDialogTouched()}>

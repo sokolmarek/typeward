@@ -881,12 +881,13 @@ describe("remote deletions", () => {
 
   it("never deletes a local file it has no sync record for", async () => {
     remote.put("main.tex", "x");
+    remote.put("other.tex", "y");
     const engine = await startEngine();
     // Deleted here and on the server, then written again here.
     local.delete("main.tex");
     await closeProject(engine);
     const second = await startEngine();
-    expect(remote.list()).toEqual([]);
+    expect(remote.list()).toEqual(["other.tex"]);
     local.put("main.tex", "written again");
 
     await second.pullNow();

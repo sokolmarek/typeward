@@ -6,25 +6,33 @@
  * carries it out, drops the conflict from its list and queues the upload.
  */
 
-import { AlertTriangle, FileText } from "lucide-solid";
+import { CircleCheck, FileText } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createMemo, createResource, createSignal } from "solid-js";
+import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { allSyncStatuses } from "~/integrations/cloud/core";
 import { readLocalFile } from "~/integrations/cloud/core/local-files";
-import { resolveCloudConflict } from "~/integrations/cloud/init";
+import {
+  hasUnsavedText,
+  resolveCloudConflict,
+  type ShownConflict,
+} from "~/integrations/cloud/commands";
+import { formatBytes } from "~/integrations/ai/attachments";
 import type { SyncConflict } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
+import { absoluteStamp } from "~/lib/time";
 import { activateFileByRelPath, openFile, project } from "~/stores/editor-store";
 
 import {
   decodeText,
   describeConflict,
+  describeVersions,
   type ConflictChoice,
   type ConflictState,
+  type FileVersion,
 } from "./conflict-view";
 
 interface ConflictResolverDialogProps {
@@ -56,10 +64,10 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
     }
   };
 
-  const choose = (conflict: SyncConflict, choice: ConflictChoice, shownHash: string | null) =>
+  const choose = (conflict: SyncConflict, choice: ConflictChoice, shown: ShownConflict) =>
     run(conflict, async () => {
       if (choice.confirm && !(await confirmChoice(choice.label, choice.confirm))) return;
-      await resolveCloudConflict(conflict, choice.keep, shownHash);
+      await resolveCloudConflict(conflict, choice.keep, shown);
     });
 
   const openBoth = (conflict: SyncConflict) =>
@@ -85,8 +93,16 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={`Resolve sync conflicts (${conflicts().length})`}
-      description="These files changed both here and on the server. Keep one version, or open both to merge by hand."
+      title={
+        conflicts().length > 0
+          ? `Resolve sync conflicts (${conflicts().length})`
+          : "Resolve sync conflicts"
+      }
+      description={
+        conflicts().length > 0
+          ? "These files changed both here and on the server. Keep one version, or open both to merge by hand."
+          : undefined
+      }
       widthClass="w-[640px]"
       footer={
         <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
@@ -106,8 +122,8 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
         when={conflicts().length > 0}
         fallback={
           <div class="flex flex-col items-center gap-2 py-8 text-center text-fg-2">
-            <AlertTriangle class="ui-icon-menu text-fg-3/60" />
-            <div>No outstanding conflicts.</div>
+            <CircleCheck class="ui-icon-menu text-[var(--color-ok)]" />
+            <div>All conflicts are resolved.</div>
           </div>
         }
       >
@@ -118,7 +134,7 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
                 conflict={conflict}
                 busy={busy()}
                 failures={failures()}
-                onChoose={(choice, shownHash) => void choose(conflict, choice, shownHash)}
+                onChoose={(choice, shown) => void choose(conflict, choice, shown)}
                 onOpenBoth={() => void openBoth(conflict)}
               />
             )}
@@ -134,7 +150,7 @@ interface ConflictRowProps {
   busy: boolean;
   /** Reads both versions again whenever this changes. */
   failures: number;
-  onChoose: (choice: ConflictChoice, shownHash: string | null) => void;
+  onChoose: (choice: ConflictChoice, shown: ShownConflict) => void;
   onOpenBoth: () => void;
 }
 
@@ -154,10 +170,19 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
     const s = state();
     return typeof s === "string" ? undefined : s;
   };
+  const unsavedText = createMemo(() => {
+    const s = loaded();
+    return !!s && hasUnsavedText(s.conflict.relPath, [s.original?.text, s.copy?.text]);
+  });
   const view = createMemo(() => {
     const s = loaded();
-    return s && describeConflict(s);
+    return s && describeConflict(s, unsavedText());
   });
+  const versions = createMemo(() => {
+    const s = loaded();
+    return s ? describeVersions(s) : [];
+  });
+  const comparable = () => versions().length === 2 && versions().every((v) => v.file.text !== null);
 
   return (
     <div class="glass-inset flex flex-col gap-2 rounded-md px-3 py-2.5">
@@ -171,7 +196,19 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
             ? "Reading both versions…"
             : "The two versions could not be read. Another program may have them open.")}
       </div>
-      <Show when={loaded()?.copyExists}>
+      <div class="flex gap-2">
+        <For each={versions()}>
+          {(version) => (
+            <VersionPreview
+              title={version.title}
+              relPath={props.conflict.relPath}
+              file={version.file}
+              modifiedAt={version.modifiedAt}
+            />
+          )}
+        </For>
+      </div>
+      <Show when={loaded()?.copy}>
         <div class="text-xs text-fg-3">
           Conflict copy: <span class="mono select-text">{props.conflict.sidecarRelPath}</span>
         </div>
@@ -183,13 +220,18 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
               variant="ghost"
               size="sm"
               disabled={props.busy}
-              onClick={() => props.onChoose(choice, loaded()!.originalHash)}
+              onClick={() =>
+                props.onChoose(choice, {
+                  hash: loaded()!.original?.hash ?? null,
+                  unsavedText: unsavedText(),
+                })
+              }
             >
               {choice.label}
             </Button>
           )}
         </For>
-        <Show when={loaded()?.comparable}>
+        <Show when={comparable()}>
           <Button variant="secondary" size="sm" disabled={props.busy} onClick={props.onOpenBoth}>
             Open both
           </Button>
@@ -204,23 +246,67 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
   );
 };
 
+const IMAGE_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+};
+/** Larger images are only named, or a few conflicts would fill the memory. */
+const MAX_PREVIEW_BYTES = 20 * 1024 * 1024;
+
+/** One version: when it was made, how large it is, and how an image looks. */
+const VersionPreview: Component<{
+  title: string;
+  relPath: string;
+  file: FileVersion;
+  modifiedAt?: number;
+}> = (props) => {
+  const imageUrl = createMemo(() => {
+    const type = IMAGE_TYPES[props.relPath.slice(props.relPath.lastIndexOf(".") + 1).toLowerCase()];
+    const { bytes } = props.file;
+    if (!type || bytes.byteLength > MAX_PREVIEW_BYTES) return undefined;
+    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
+    onCleanup(() => URL.revokeObjectURL(url));
+    return url;
+  });
+  return (
+    <div class="flex min-w-0 flex-1 flex-col gap-1.5 rounded border border-glass-stroke px-2.5 py-2">
+      <Show when={imageUrl()}>
+        {(url) => (
+          <img
+            src={url()}
+            alt={`${props.title} of ${props.relPath}`}
+            // Figures are mostly drawn for paper, often without a background.
+            class="h-36 w-full rounded bg-white object-contain"
+          />
+        )}
+      </Show>
+      <div class="text-xs font-medium text-fg-2">{props.title}</div>
+      <div class="mono text-xs text-fg-3">
+        {[props.modifiedAt && absoluteStamp(props.modifiedAt), formatBytes(props.file.bytes.byteLength)]
+          .filter(Boolean)
+          .join(" · ")}
+      </div>
+    </div>
+  );
+};
+
 async function loadState(conflict: SyncConflict): Promise<ConflictState> {
   const root = project()?.rootPath;
   if (!root) throw new Error("No project is open.");
-  const [original, copy] = await Promise.all([
-    readLocalFile(joinAbs(root, conflict.relPath)),
-    readLocalFile(joinAbs(root, conflict.sidecarRelPath)),
-  ]);
-  return {
-    conflict,
-    originalHash: original?.hash ?? null,
-    copyExists: copy !== null,
-    comparable:
-      original !== null &&
-      copy !== null &&
-      decodeText(original.bytes) !== null &&
-      decodeText(copy.bytes) !== null,
+  const read = async (rel: string): Promise<FileVersion | null> => {
+    const file = await readLocalFile(joinAbs(root, rel));
+    return file && { ...file, text: decodeText(file.bytes) };
   };
+  const [original, copy] = await Promise.all([
+    read(conflict.relPath),
+    read(conflict.sidecarRelPath),
+  ]);
+  return { conflict, original, copy };
 }
 
 function joinAbs(root: string, rel: string): string {

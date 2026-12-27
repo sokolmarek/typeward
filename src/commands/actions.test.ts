@@ -32,7 +32,10 @@ vi.mock("~/ipc", () => ({
 }));
 vi.mock("~/lib/toast", () => ({ notifyError: h.notifyError }));
 vi.mock("~/lib/hash", () => ({ sha256Hex: h.sha256Hex }));
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: h.notifyLocalSave }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: h.notifyLocalSave,
+}));
 vi.mock("~/integrations/cloud/core", () => ({ suffixWithConflict: h.suffixWithConflict }));
 vi.mock("~/lib/telemetry", () => ({ recordError: h.recordError }));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({

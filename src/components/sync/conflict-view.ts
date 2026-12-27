@@ -1,14 +1,22 @@
-import { fileToKeep } from "~/integrations/cloud/core";
+import { fileToKeep, keepsUnsavedText } from "~/integrations/cloud/core";
 import type { SyncConflict } from "~/integrations/types";
+
+/** One of the two files, as it is on disk. */
+export interface FileVersion {
+  hash: string;
+  bytes: Uint8Array;
+  /** Null when the bytes are not text. */
+  text: string | null;
+  /** The date on disk; for a version that was moved or fetched, not its own. */
+  mtimeMs: number;
+}
 
 /** A conflict record next to what is on disk right now. */
 export interface ConflictState {
   conflict: SyncConflict;
-  /** SHA-256 of the file at `conflict.relPath`; null when there is none. */
-  originalHash: string | null;
-  copyExists: boolean;
-  /** Both files exist and are plain text, so they can be compared in tabs. */
-  comparable: boolean;
+  /** The file at `conflict.relPath`; null when there is none. */
+  original: FileVersion | null;
+  copy: FileVersion | null;
 }
 
 export interface ConflictChoice {
@@ -24,19 +32,92 @@ export interface ConflictView {
   choices: ConflictChoice[];
 }
 
+/** What to call the two files, and when each version was made. */
+export function describeVersions(
+  state: ConflictState,
+): { which: "original" | "copy"; title: string; file: FileVersion; modifiedAt?: number }[] {
+  const { conflict, original, copy } = state;
+  const untouched = original?.hash === conflict.originalHash;
+  let titles: [original: string, copy: string] = ["Current file", "Conflict copy"];
+  if (conflict.sidecarHolds === "remote") titles = ["Your version", "The server's version"];
+  else if (conflict.sidecarHolds === "local") {
+    titles = [
+      untouched ? "The server's version" : "Current file",
+      untouched || !original ? "Your version" : "Your earlier version",
+    ];
+  }
+  const date = (recorded: number | undefined, file: FileVersion) => {
+    const ms = Number.isFinite(recorded) ? recorded : file.mtimeMs;
+    return ms ? { modifiedAt: ms } : {};
+  };
+  return [
+    ...(original
+      ? [
+          {
+            which: "original" as const,
+            title: titles[0],
+            file: original,
+            ...date(untouched ? conflict.originalModifiedAt : undefined, original),
+          },
+        ]
+      : []),
+    ...(copy
+      ? [
+          {
+            which: "copy" as const,
+            title: titles[1],
+            file: copy,
+            ...date(conflict.copyModifiedAt, copy),
+          },
+        ]
+      : []),
+  ];
+}
+
 /**
- * The words and choices for one conflict. "Mine" and "theirs" are used only
- * while it is certain which file holds which: the answer differs per conflict,
- * and both choices delete a version for good.
+ * The words and choices for one conflict. `unsavedText` means that an open tab
+ * of the file has text found in neither version, which some choices throw away.
  */
-export function describeConflict(state: ConflictState): ConflictView {
-  const { conflict, originalHash } = state;
+export function describeConflict(state: ConflictState, unsavedText = false): ConflictView {
+  const view = describeFiles(state);
+  if (!unsavedText) return view;
+  const { conflict } = state;
+  return {
+    summary: `${view.summary} The open tab also has text that is not saved.`,
+    choices: view.choices.map((choice) => {
+      if (keepsUnsavedText(conflict, choice.keep)) return choice;
+      const question = choice.confirm?.message ?? `${choice.label}?`;
+      return {
+        ...choice,
+        confirm: {
+          message: `${question} The unsaved text in the open tab of "${conflict.relPath}" will be lost too.`,
+          okLabel: choice.confirm?.okLabel ?? choice.label,
+        },
+      };
+    }),
+  };
+}
+
+/**
+ * "Mine" and "theirs" are used only while it is certain which file holds which:
+ * the answer differs per conflict, and both choices delete a version for good.
+ */
+function describeFiles(state: ConflictState): ConflictView {
+  const { conflict } = state;
+  const originalHash = state.original?.hash ?? null;
   const file = conflict.relPath;
   const copy = conflict.sidecarRelPath;
 
-  if (!state.copyExists) {
+  if (!state.copy) {
     return {
       summary: "The conflict copy is no longer in the project folder, so nothing is left to choose.",
+      choices: [{ label: "Dismiss", keep: "original" }],
+    };
+  }
+
+  if (originalHash === state.copy.hash) {
+    return {
+      summary: "Both versions are the same by now, so nothing is left to choose.",
       choices: [{ label: "Dismiss", keep: "original" }],
     };
   }

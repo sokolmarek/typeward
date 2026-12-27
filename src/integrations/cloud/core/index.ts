@@ -1,11 +1,9 @@
 export {
   SyncEngine,
-  conflictResolverIntent,
-  requestConflictResolver,
   type LocalPathChange,
   type SyncEngineOptions,
 } from "./engine";
-export { fileToKeep, suffixWithConflict } from "./conflict";
+export { fileToKeep, keepsUnsavedText, suffixWithConflict } from "./conflict";
 export {
   REMOTE_CACHE_DIR,
   cursorPath,
@@ -17,12 +15,13 @@ export {
   projectCacheRoot,
   providerCacheRoot,
 } from "./paths";
+export { setSyncDialog, syncDialog, type SyncDialog } from "./prompts";
 export {
   CLOUD_PROJECTS_FOLDER,
   remoteFolderSegment,
   remoteProjectFolder,
 } from "./remote-root";
-export {
+export {
   allSyncStatuses,
   clearSyncStatus,
   getSyncStatus,

@@ -8,6 +8,7 @@ import {
   reconcileOpenFilesWithDisk,
   saveAllDirtyFiles,
 } from "~/commands/actions";
+import { notifyDiskChange } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
@@ -406,6 +407,7 @@ const session = createProjectSession({
     void loadThreads(isCurrent);
     void startWatching(p.rootPath, isCurrent, (relPaths) => {
       void reconcileOpenFilesWithDisk(p.rootPath, relPaths);
+      notifyDiskChange(p.rootPath, relPaths);
     });
     // Labels and citations for local \ref and \cite completion.
     if (p.format === "latex") loadProjectIndex(p.rootPath);
