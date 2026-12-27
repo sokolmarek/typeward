@@ -68,7 +68,7 @@ import {
   setEditorLayout,
   setFocusMode,
   setPreviewDetached,
-  setPreviewMode,
+  showConsoleForErrors,
 } from "~/stores/ui-store";
 import {
   activePane,
@@ -588,8 +588,7 @@ function notifyCompileFailureIfHidden(errorCount: number): void {
         // layout only exists on the three tier; two always shows preview).
         if (previewDetached()) setPreviewDetached(false);
         if (editorLayout() === "editor") setEditorLayout("split");
-        setPreviewMode("console");
-        queueMicrotask(() => requestLogsTab("errors"));
+        showConsoleForErrors();
       } else {
         requestLogsTab("errors");
       }
