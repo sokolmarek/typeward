@@ -82,7 +82,7 @@ The place the compiler names decides where selecting the card jumps.
 
 | Place in the diagnostic | Where the card jumps |
 | --- | --- |
-| A file of the project | That file and line |
+| A file of the project | That place in the file |
 | A file inside a package | The line of your project that calls the package, when the compiler names it |
 | No place at all | The main file, line 1 |
 

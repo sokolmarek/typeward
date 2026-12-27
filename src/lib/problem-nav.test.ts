@@ -28,10 +28,10 @@ const problem = (file: string, line: number, over: Partial<Diagnostic> = {}): Di
 });
 
 const walk = (list: Diagnostic[], direction: 1 | -1, start: [string, number] | null) => {
-  let at = start && { file: start[0], line: start[1], lineCount: 100 };
+  let at = start && { file: start[0], line: start[1] };
   return Array.from({ length: 5 }, () => {
     const next = nextProblem(list, at, direction)!;
-    at = { file: next.file, line: next.line, lineCount: 100 };
+    at = { file: next.file, line: next.line };
     return next.message;
   });
 };
@@ -68,8 +68,9 @@ describe("nextProblem", () => {
   });
 
   it("moves on from a line that no longer exists", () => {
-    const from = { file: "ch/two.tex", line: 3, lineCount: 3 };
-    expect(nextProblem(list, from, 1)?.message).toBe("ch/one.tex:7");
+    const from = { file: "ch/two.tex", line: 3 };
+    const lineOf = (d: Diagnostic) => Math.min(d.line, 3);
+    expect(nextProblem(list, from, 1, lineOf)?.message).toBe("ch/one.tex:7");
   });
 });
 

@@ -30,7 +30,7 @@ import {
   lastResult,
   liveLog,
   project,
-  requestGotoSource,
+  requestGotoProblem,
 } from "~/stores/editor-store";
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
@@ -465,7 +465,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
               current={currentProblem() === d}
               onJump={
                 d.file && d.scope !== "external"
-                  ? () => requestGotoSource(d.file, d.line)
+                  ? () => requestGotoProblem(d)
                   : undefined
               }
             />

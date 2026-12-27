@@ -1,6 +1,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
+import type { Diagnostic } from "~/adapters/types";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyInfo } from "~/lib/toast";
 import { activeFile } from "~/stores/editor-store";
@@ -136,11 +137,39 @@ export const setCursorLine = (line: number): void => {
   if (!_view) return;
   const total = _view.state.doc.lines;
   const clamped = Math.max(1, Math.min(total, line));
-  const pos = _view.state.doc.line(clamped).from;
-  _view.dispatch({
-    selection: { anchor: pos, head: pos },
-    scrollIntoView: true,
-  });
+  moveCursor(_view, _view.state.doc.line(clamped).from);
+};
+
+const moveCursor = (view: EditorView, pos: number): void =>
+  view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+
+/** Where each editor marks the problems of the last build. Through this map
+ *  because the marks themselves need CodeMirror, which is not in the boot
+ *  bundle. */
+type FindProblem = (problem: Diagnostic) => TextRange | undefined;
+const problemFinders = new WeakMap<EditorView, FindProblem>();
+
+export const setProblemFinder = (view: EditorView, find: FindProblem): void => {
+  problemFinders.set(view, find);
+};
+
+const problemPlace = (problem: Diagnostic): TextRange | undefined =>
+  _view ? problemFinders.get(_view)?.(problem) : undefined;
+
+/** The line a problem of the active file is on now. */
+export const currentProblemLine = (problem: Diagnostic): number => {
+  if (!_view) return problem.line;
+  const { doc } = _view.state;
+  const place = problemPlace(problem);
+  // The file may have become shorter since the build.
+  return place ? doc.lineAt(place.from).number : Math.min(problem.line, doc.lines);
+};
+
+/** Move the cursor to a problem of the active file. */
+export const setCursorToProblem = (problem: Diagnostic): void => {
+  const place = problemPlace(problem);
+  if (_view && place) moveCursor(_view, place.from);
+  else setCursorLine(problem.line);
 };
 
 /**

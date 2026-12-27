@@ -3,7 +3,18 @@ import { Text } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Diagnostic } from "~/adapters/types";
-import { resetCompileState, setCompileState, setLastResult } from "~/stores/editor-store";
+import { stepToProblem } from "~/lib/problem-nav";
+import { pendingToasts } from "~/lib/toast";
+import {
+  gotoSourceIntent,
+  openFile,
+  resetCompileState,
+  resetTabs,
+  setCompileState,
+  setLastResult,
+  setProject,
+} from "~/stores/editor-store";
+import { setActiveEditorView, setCursorToProblem } from "~/stores/editor-view-store";
 import { buildMarks, problemRange } from "./build-marks";
 
 const doc = ["\\begin{document}", "  Some \\textbf{bold} and \\badcommand here  ", "", "Last $x line."].join("\n");
@@ -122,6 +133,29 @@ describe("the marks of a build", () => {
     view.dispatch({ changes: { from: at, to: at + "\\badcommand".length } });
     expect(await marks()).toEqual([]);
     expect(colored("error")).toEqual([]);
+  });
+
+  it("is where a step to the next problem goes, also after an edit", () => {
+    open();
+    setProject({ rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" });
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: doc, dirty: false });
+    setActiveEditorView(view);
+    const second = problem({ line: 4, context: "Last $" });
+    build([problem({ context: "\\badcommand" }), second])();
+    view.dispatch({ changes: { from: 0, insert: "% a comment\n\n\n" } });
+
+    const texts = Array.from({ length: 3 }, () => {
+      stepToProblem(1);
+      setCursorToProblem(gotoSourceIntent()!.problem!);
+      const { head } = view.state.selection.main;
+      return `${view.state.doc.lineAt(head).number} ${view.state.sliceDoc(head, head + 4)}`;
+    });
+    expect(texts).toEqual(["5 \\bad", "7 $x l", "5 \\bad"]);
+    expect(pendingToasts().at(-1)?.title).toBe("Error in main.tex, line 5");
+
+    setActiveEditorView(null);
+    resetTabs();
+    setProject(null);
   });
 
   it("is gone after the next good build and stays when a build is stopped", async () => {

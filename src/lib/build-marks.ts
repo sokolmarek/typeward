@@ -14,6 +14,7 @@ import { usesTectonic } from "~/adapters/latex/build-config";
 import type { Diagnostic } from "~/adapters/types";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
 import { compileState, lastResult, project } from "~/stores/editor-store";
+import { setProblemFinder } from "~/stores/editor-view-store";
 
 /** The part of its line a problem is about, or all of the line's text. */
 export function problemRange(
@@ -49,7 +50,11 @@ export function problemRange(
 
 const undefinedReference = /^(?:LaTeX Warning: )?Reference [`'].*undefined/;
 
-function marksFor(relPath: string, doc: Text): Mark[] {
+interface BuildMark extends Mark {
+  problem: Diagnostic;
+}
+
+function marksFor(relPath: string, doc: Text): BuildMark[] {
   return (lastResult()?.diagnostics ?? [])
     .filter(
       (d) =>
@@ -61,6 +66,7 @@ function marksFor(relPath: string, doc: Text): Mark[] {
     )
     .map((d) => ({
       ...problemRange(doc, d),
+      problem: d,
       severity: d.severity === "error" ? "error" : "warning",
       source: "build",
       markClass: `cm-lint-build-${d.severity}`,
@@ -84,16 +90,16 @@ function renderMessage(problem: Diagnostic): Node {
 }
 
 const buildStarted = StateEffect.define<null>();
-const buildEnded = StateEffect.define<Mark[] | null>();
+const buildEnded = StateEffect.define<BuildMark[] | null>();
 
 interface BuildMarks {
-  marks: Mark[];
+  marks: BuildMark[];
   /** What the running build reads, and what was typed since. Its line numbers
    *  are about that text and not about the one on screen when it ends. */
   building: { doc: Text; since: ChangeSet } | null;
 }
 
-function mapMarks(marks: Mark[], changes: ChangeSet): Mark[] {
+function mapMarks(marks: BuildMark[], changes: ChangeSet): BuildMark[] {
   return marks.flatMap((mark) => {
     const from = changes.mapPos(mark.from, 1);
     const to = changes.mapPos(mark.to, -1);
@@ -149,6 +155,9 @@ const lineNumberColors = gutterLineClass.compute([buildMarksField], (state) => {
 export function buildMarks(relPath: string): Extension {
   const followBuild = ViewPlugin.define((view) => ({
     destroy: createRoot((dispose) => {
+      setProblemFinder(view, (problem) =>
+        view.state.field(buildMarksField).marks.find((m) => m.problem === problem),
+      );
       // First, so that the marks still find the text the build has read.
       createEffect(
         on(lastResult, () => {

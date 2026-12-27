@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import type { Diagnostic } from "~/adapters/types";
-import { activeFile, lastResult, requestGotoSource } from "~/stores/editor-store";
-import { currentCursorLine, getActiveEditorView } from "~/stores/editor-view-store";
+import { activeFile, lastResult, requestGotoProblem } from "~/stores/editor-store";
+import { currentCursorLine, currentProblemLine } from "~/stores/editor-view-store";
 import { requestLogsTab, revealCompileErrors } from "~/stores/ui-store";
 import { paneTier, setActivePane } from "~/stores/viewport-store";
 import { notifyChoice } from "~/lib/toast";
@@ -33,15 +33,15 @@ function steps(diagnostics: Diagnostic[]): Diagnostic[] {
 /** The next stop from a place in the project, around the end if need be. */
 export function nextProblem(
   diagnostics: Diagnostic[],
-  from: { file: string; line: number; lineCount: number } | null,
+  from: { file: string; line: number } | null,
   direction: 1 | -1,
+  /** Where a problem of that file is after the edits made since the build. */
+  lineOf: (problem: Diagnostic) => number = (d) => d.line,
 ): Diagnostic | null {
   const list = steps(diagnostics);
   if (direction < 0) list.reverse();
   if (!list.some((d) => d.file === from?.file)) return list[0] ?? null;
-  const { file, line, lineCount } = from!;
-  // The file may have become shorter since the build.
-  const lineOf = (d: Diagnostic) => Math.min(d.line, lineCount);
+  const { file, line } = from!;
   const ahead = list.find((d) => d.file === file && (lineOf(d) - line) * direction > 0);
   if (ahead) return ahead;
   return list[list.map((d) => d.file).lastIndexOf(file) + 1] ?? list[0];
@@ -55,18 +55,23 @@ export function hasProblems(): boolean {
 export function stepToProblem(direction: 1 | -1): void {
   const file = activeFile()?.relPath;
   const line = currentCursorLine();
-  const lineCount = getActiveEditorView()?.state.doc.lines ?? Infinity;
-  const at = file && line ? { file, line, lineCount } : null;
-  const problem = nextProblem(lastResult()?.diagnostics ?? [], at, direction);
+  const at = file && line ? { file, line } : null;
+  const problem = nextProblem(
+    lastResult()?.diagnostics ?? [],
+    at,
+    direction,
+    currentProblemLine,
+  );
   if (!problem) {
     // Nothing has a line to go to, so the list is all there is to show.
     revealCompileErrors();
     return;
   }
+  const shownLine = problem.file === file ? currentProblemLine(problem) : problem.line;
   setCurrentProblem(problem);
   requestLogsTab(problem.severity === "error" ? "errors" : "warnings");
   if (paneTier() === "one") setActivePane("editor");
-  requestGotoSource(problem.file, problem.line);
+  requestGotoProblem(problem);
 
   const card = document.querySelector("[data-current-problem]");
   if (card && card.getClientRects().length > 0) {
@@ -76,7 +81,7 @@ export function stepToProblem(direction: 1 | -1): void {
   // The list is not on screen, and a jump alone does not say what is wrong.
   const label = problem.severity === "error" ? "Error" : "Warning";
   notifyChoice(
-    `${label} in ${problem.file}, line ${problem.line}`,
+    `${label} in ${problem.file}, line ${shownLine}`,
     problem.message,
     [],
     // Until the next step or the next build.

@@ -1,6 +1,6 @@
 import { batch, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import type { Setter } from "solid-js";
-import type { CompileResult, Project } from "~/adapters/types";
+import type { CompileResult, Diagnostic, Project } from "~/adapters/types";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 
 export interface OpenFile {
@@ -77,6 +77,8 @@ export interface GotoSourceIntent {
   line: number | null;
   /** When set, select these 0-based document offsets instead of the line. */
   range?: { from: number; to: number };
+  /** The problem that is shown. Its mark moved with the edits made since. */
+  problem?: Diagnostic;
 }
 
 const [project, setProject] = createSignal<Project | null>(null);
@@ -168,6 +170,13 @@ export const requestGotoSource = (
 ): void => {
   const rootPath = project()?.rootPath;
   if (rootPath) setGotoSourceIntent({ rootPath, relPath, line, range });
+};
+
+/** Go to what the last build complains about. */
+export const requestGotoProblem = (problem: Diagnostic): void => {
+  const rootPath = project()?.rootPath;
+  if (!rootPath) return;
+  setGotoSourceIntent({ rootPath, relPath: problem.file, line: problem.line, problem });
 };
 
 /** Show a file of a project that is open or about to be. */
