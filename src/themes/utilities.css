@@ -917,9 +917,18 @@ body {
   max-width: 460px;
   max-height: 220px;
   overflow: auto;
-  scrollbar-width: thin;
   padding: 0.55rem 0.7rem;
   font-size: 0.8rem;
+}
+/* Servers write with the headings of a page, which would fill the card. */
+.cm-server-hover :is(h1, h2, h3) {
+  margin: 0.8em 0 0.3em;
+  padding: 0;
+  border: none;
+  font-size: 1em;
+}
+.cm-server-hover hr {
+  margin: 0.7em 0;
 }
 /* The formula at the cursor or the pointer. Nobody clicks it, and it must not
  * get in the way of a click on the line behind it. */

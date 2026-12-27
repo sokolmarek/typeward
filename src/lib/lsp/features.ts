@@ -56,7 +56,7 @@ export function serverFeatures(opts: FeatureOptions, flush: () => void): Extensi
       above: true,
       create: () => {
         const dom = document.createElement("div");
-        dom.className = "cm-server-hover md-preview ai-md select-text";
+        dom.className = "cm-server-hover scroll md-preview ai-md select-text";
         dom.innerHTML = html;
         return { dom };
       },
