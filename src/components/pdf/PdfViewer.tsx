@@ -39,6 +39,7 @@ import {
 import { foldPage, matchRects, type TextMatch } from "~/components/pdf/page-text";
 import { createPdfSearch, textRuns } from "~/components/pdf/pdf-search";
 import { createRenderEngine, type PageSize } from "~/components/pdf/render-engine";
+import { projectOfPdf, readSavedZoom, writeSavedZoom } from "~/components/pdf/saved-zoom";
 import { computeFitScale, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
@@ -183,11 +184,14 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // Unscaled (scale=1) page dimensions in PDF points; placeholder CSS size is
   // these times the current zoom scale. Drives the layout + scrollbar.
   const [pageSizes, setPageSizes] = createSignal<PageSize[]>([]);
-  const initialZoom: ZoomMode = editorSettings().pdfDefaultZoom ?? 110;
+  // A project opens at the zoom it was last read at, else at the default.
+  const startZoom = (path: string | null): ZoomMode =>
+    (path ? readSavedZoom(path) : null) ?? editorSettings().pdfDefaultZoom ?? 110;
   // The zoom *intent*: a numeric percentage, or a fit mode that recomputes
   // `scale` from the container size. `scale` stays the rendering truth.
-  const [zoomMode, setZoomMode] = createSignal<ZoomMode>(initialZoom);
-  const [scale, setScale] = createSignal(typeof initialZoom === "number" ? initialZoom / 100 : 1);
+  const [zoomMode, setZoomMode] = createSignal<ZoomMode>(startZoom(props.path));
+  const seed = untrack(zoomMode);
+  const [scale, setScale] = createSignal(typeof seed === "number" ? seed / 100 : 1);
   // Bumped by a ResizeObserver on the scroll container so fit modes re-apply.
   const [containerSize, setContainerSize] = createSignal(0);
   const scrollBehavior = (): ScrollBehavior =>
@@ -402,7 +406,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     const rect = scrollEl.getBoundingClientRect();
     wheelAnchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     // Numeric mode so a wheel zoom detaches from fit-width/fit-page intent.
-    setZoomMode(next * 100);
+    chooseZoom(next * 100);
   };
 
   // WebKit (WKWebView/Safari) delivers trackpad pinch as proprietary gesture
@@ -427,7 +431,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (next === cur) return;
     const rect = scrollEl.getBoundingClientRect();
     wheelAnchor = { x: g.clientX - rect.left, y: g.clientY - rect.top };
-    setZoomMode(next * 100);
+    chooseZoom(next * 100);
   };
   const onGestureEnd = (e: Event) => {
     e.preventDefault();
@@ -595,6 +599,34 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     zoomAnchorScale = cur;
     setScale(s);
   };
+  let zoomSaveTimer: number | undefined;
+  let saveZoom: (() => void) | undefined;
+  // A choice of the user's, as opposed to the zoom a project starts with. A
+  // wheel zoom arrives in many small steps, so the write waits for the last.
+  const chooseZoom = (mode: ZoomMode) => {
+    setZoomMode(mode);
+    const { path } = props;
+    if (!path) return;
+    saveZoom = () => {
+      window.clearTimeout(zoomSaveTimer);
+      saveZoom = undefined;
+      writeSavedZoom(path, mode);
+    };
+    window.clearTimeout(zoomSaveTimer);
+    zoomSaveTimer = window.setTimeout(saveZoom, 300);
+  };
+  onCleanup(() => saveZoom?.());
+  createEffect(
+    on(
+      () => props.path,
+      (path, before) => {
+        if (!path || (before && projectOfPdf(before) === projectOfPdf(path))) return;
+        saveZoom?.();
+        setZoomMode(startZoom(path));
+      },
+      { defer: true },
+    ),
+  );
   // Resolve zoomMode → scale. Numeric applies directly; fit modes compute from
   // the container + current page and re-apply on container resize / doc reload.
   // currentPage is read untracked so scrolling across differently-sized pages
@@ -1139,7 +1171,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         onFocusPages={focusPages}
         scale={scale()}
         zoomMode={zoomMode()}
-        onZoom={setZoomMode}
+        onZoom={chooseZoom}
         searchOpen={search.active()}
         onToggleSearch={() => (search.active() ? closeSearch() : openSearch())}
         hasOutline={outline().length > 0}
