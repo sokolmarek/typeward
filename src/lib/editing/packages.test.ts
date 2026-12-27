@@ -143,12 +143,16 @@ describe("adding a package", () => {
   it("types into the editor that shows the main file", async () => {
     memoryFs.put("/A/main.tex", main);
     openFile({ path: "/A/main.tex", relPath: "main.tex", content: main, dirty: false });
-    const view = new EditorView({ state: EditorState.create({ doc: main }) });
+    const view = new EditorView({
+      state: EditorState.create({ doc: main }),
+      parent: document.body,
+    });
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     setActiveEditorView(view);
     await addPackages(["graphicx"]);
     expect(view.state.doc.toString()).toBe(wanted.replaceAll("\r", ""));
     expect(view.state.selection.main.head).toBe(view.state.doc.length);
+    expect(view.hasFocus).toBe(true);
     expect(memoryFs.text("/A/main.tex")).toBe(main);
     view.destroy();
   });

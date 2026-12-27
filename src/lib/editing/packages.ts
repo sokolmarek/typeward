@@ -119,6 +119,9 @@ export async function addPackages(names: readonly string[]): Promise<void> {
       };
       await saveOpenFile(p, { ...file, content, dirty: true });
     }
+    // The button that asked for this is gone, and with it the focus. What was
+    // inserted still has a caption or a name selected to be typed over.
+    view?.focus();
     notifySuccess(`${relPath} now loads ${what}`);
   } catch (e) {
     notifyError(`Couldn't add ${what}`, describeIpcError(e));
