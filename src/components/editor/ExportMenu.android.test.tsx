@@ -68,6 +68,26 @@ describe("exporting on a tablet", () => {
     expect(h.toasts).toEqual([]);
   });
 
+  it.each([
+    // The pane of a tablet held upright, and one with room for the menu.
+    { pane: [680, 891], button: 721, left: 688, width: 195 },
+    { pane: [1000, 1430], button: 1147, left: 1147, width: 260 },
+  ])("keeps the menu inside a preview pane at $pane", async ({ pane, button, left, width }) => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const bar = this.getAttribute("role") === "toolbar";
+      return (bar ? { left: pane[0], right: pane[1] } : { left: button, right: button }) as DOMRect;
+    });
+    render(() => (
+      <div role="toolbar">
+        <ExportMenu pdfPath="/p/thesis/build/main.pdf" />
+      </div>
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const { style } = await screen.findByRole("menu");
+    expect(button + parseFloat(style.left)).toBe(left);
+    expect(parseFloat(style.width)).toBe(width);
+  });
+
   it("shares the PDF under the name of the project", async () => {
     await choose(/^Share PDF/);
     await waitFor(() => expect(h.shared).toEqual(["/p/thesis | build/main.pdf | My thesis.pdf"]));

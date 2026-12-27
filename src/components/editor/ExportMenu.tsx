@@ -61,6 +61,7 @@ function washedTint(token: string): [number, number, number] | undefined {
 }
 
 const MENU_WIDTH = 260;
+const MENU_GAP = 8;
 
 export const ExportMenu: Component<{
   pdfPath: string | null;
@@ -77,13 +78,18 @@ export const ExportMenu: Component<{
   let rootRef: HTMLDivElement | undefined;
   installDismiss(() => rootRef, open, () => setOpen(false));
   useMenuOpenFocus(open, () => rootRef);
-  const [menuShift, setMenuShift] = createSignal(0);
+  const [place, setPlace] = createSignal({ left: 0, width: MENU_WIDTH });
   const onTrigger = () => {
     setError(null);
-    // The preview pane cuts off what sticks out of the window, and a narrow pane
-    // leaves the button too close to the edge for the menu to open to the right.
-    const left = rootRef?.getBoundingClientRect().left ?? 0;
-    setMenuShift(Math.min(0, window.innerWidth - left - MENU_WIDTH - 16));
+    // The preview pane cuts off what sticks out of it, and a narrow pane has no
+    // room for the whole menu to the right of its button. The toolbar is as wide
+    // as the pane.
+    const button = rootRef?.getBoundingClientRect().left ?? 0;
+    const pane = rootRef?.closest("[role=toolbar]")?.getBoundingClientRect();
+    const start = (pane?.left ?? 0) + MENU_GAP;
+    const end = (pane?.right ?? window.innerWidth) - MENU_GAP;
+    const width = Math.min(MENU_WIDTH, end - start);
+    setPlace({ left: Math.min(0, end - button - width), width });
     setOpen((v) => !v);
   };
 
@@ -322,8 +328,8 @@ export const ExportMenu: Component<{
           onKeyDown={(e) => handleMenuKeydown(e, rootRef, () => setOpen(false))}
           class="glass absolute top-full z-50 mt-1 rounded-xl"
           style={{
-            width: `${MENU_WIDTH}px`,
-            left: `${menuShift()}px`,
+            width: `${place().width}px`,
+            left: `${place().left}px`,
             padding: "var(--ui-pad-section)",
             background: "var(--color-popover-bg)",
           }}
