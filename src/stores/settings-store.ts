@@ -779,6 +779,24 @@ export function hydrateSettings(s: ipc.AppSettings): void {
   for (const f of FIELDS) f.hydrate(s);
 }
 
+/**
+ * Move the projects folder. Goes to disk right away instead of through the
+ * debounced save: Rust checks the path and may refuse it, and a refused value in
+ * the signal would keep the save retrying forever.
+ *
+ * The write carries every other setting along, so it has to obey the same rule
+ * as the debounced one: nothing is written until the saved settings are known.
+ */
+export async function saveProjectsRoot(path: string): Promise<void> {
+  if (!settingsLoaded() || settingsLoadFailed()) {
+    throw new Error(
+      "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.",
+    );
+  }
+  await ipc.saveSettings({ ...buildSettings(), projectsRoot: path });
+  setProjectsRoot(path);
+}
+
 function hasTauriIpc(): boolean {
   if (typeof window === "undefined") return false;
   return (
@@ -842,7 +860,7 @@ createRoot(() => {
         if (isPreviewWindow) return;
         notifyError(
           "Couldn't load your settings",
-          `Typeward is using default settings for now. Your saved settings are untouched, and changes you make will not be saved until they load. Reason: ${describeIpcError(e)}`,
+          `Typeward is using default settings for now. Your saved settings are untouched. Changes you make before they load are not saved. Reason: ${describeIpcError(e)}`,
           { label: "Retry", run: () => void loadPersisted() },
         );
         return;

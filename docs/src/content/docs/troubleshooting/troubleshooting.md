@@ -269,7 +269,7 @@ See [Install on Linux](/getting-started/install-linux/).
 
 ### Settings went back to their defaults
 
-If a **Couldn't load your settings** toast is on screen, your settings are still on disk. Another program, often antivirus or a backup tool, is holding `settings.json`, so Typeward runs on defaults and saves no settings until it can read the file. Close that program or wait a moment, then select **Retry** in the toast. If you dismissed the toast, restart Typeward.
+If a **Couldn't load your settings** toast is on screen, your settings are still on disk. Another program, often antivirus or a backup tool, is holding `settings.json`, so Typeward runs on defaults until it can read the file. Changes you make to settings before that are not saved. Close that program or wait a moment, then select **Retry** in the toast. If you dismissed the toast, restart Typeward.
 
 Without that toast, Typeward could not parse `settings.json` after a torn write or a bad hand edit, so it started from defaults. Your old values are still readable, because Typeward renames the unreadable file to `settings.json.corrupt` in the same folder before resetting. If that rename cannot be done at all, Typeward refuses to reset and leaves the original file alone.
 

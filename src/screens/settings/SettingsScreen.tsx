@@ -46,18 +46,17 @@ import {
   type EditorKeybindings,
   type EditorSettings,
   type LineHeightMode,
-  buildSettings,
   compileEngine,
   editorSettings,
   historyMaxVersions,
   integrationsSettings,
   projectsRoot,
   latchDensityChoice,
+  saveProjectsRoot,
   setCompileEngine,
   setEditorSettings,
   setHistoryMaxVersions,
   setIntegrationsSettings,
-  setProjectsRoot,
   setUiScale,
   setUpdatesCheckAutomatically,
   uiScale,
@@ -1013,12 +1012,7 @@ const ProjectsFilesPanel: Component = () => {
       return;
     }
     try {
-      // Pre-flight through save_settings: the Rust boundary validates the new
-      // root (absolute path under Documents) and widens the fs runtime scope.
-      // Committing the signal first would leave the store's reactive save
-      // retry-looping on a rejected path, so the signal only moves on success.
-      await ipc.saveSettings({ ...buildSettings(), projectsRoot: picked });
-      setProjectsRoot(picked);
+      await saveProjectsRoot(picked);
     } catch (e) {
       notifyError("Couldn't change the projects folder", describeIpcError(e));
     }
