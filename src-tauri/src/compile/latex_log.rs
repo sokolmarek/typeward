@@ -187,6 +187,9 @@ struct FileStack<'a> {
     /// Openings beyond [`MAX_STACK`], counted so that closings stay in step.
     overflow: usize,
     located: HashMap<OpenFile, Option<Place>>,
+    /// The answer of [`Self::current`] until the next opening or closing. A log
+    /// can hold a hundred thousand reports about the same place.
+    innermost: Option<Place>,
 }
 
 impl<'a> FileStack<'a> {
@@ -196,12 +199,14 @@ impl<'a> FileStack<'a> {
             open: Vec::new(),
             overflow: 0,
             located: HashMap::new(),
+            innermost: None,
         }
     }
 
     fn clear(&mut self) {
         self.open.clear();
         self.overflow = 0;
+        self.innermost = None;
     }
 
     /// The innermost open file, or the main file when none is known. Not
@@ -210,16 +215,18 @@ impl<'a> FileStack<'a> {
         if found.is_full(severity) {
             return self.sources.fallback();
         }
-        for open in self.open.iter().rev().flatten() {
-            let located = self
-                .located
-                .entry(open.clone())
-                .or_insert_with(|| self.sources.locate(open));
-            if let Some(found) = located {
-                return found.clone();
-            }
+        if let Some(place) = &self.innermost {
+            return place.clone();
         }
-        self.sources.fallback()
+        let (sources, located) = (self.sources, &mut self.located);
+        let place = self.open.iter().rev().flatten().find_map(|open| {
+            located
+                .entry(open.clone())
+                .or_insert_with(|| sources.locate(open))
+                .clone()
+        });
+        let place = place.unwrap_or_else(|| sources.fallback());
+        self.innermost.insert(place).clone()
     }
 
     /// Feeds one line through the stack. File names that contain parentheses
@@ -228,6 +235,7 @@ impl<'a> FileStack<'a> {
         let mut rest = line;
         while let Some(at) = rest.find(['(', ')']) {
             let closing = rest.as_bytes()[at] == b')';
+            self.innermost = None;
             rest = &rest[at + 1..];
             if closing {
                 if self.overflow > 0 {
@@ -645,6 +653,18 @@ fn digits_after(s: &str, marker: &str) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::compile::test_dir;
+
+    #[test]
+    fn a_report_repeated_all_through_a_log_stays_cheap() {
+        let mut log = String::from("(main.tex\n");
+        log.push_str(&"(a word\n".repeat(500));
+        log.push_str(&"LaTeX Warning: Citation `a' undefined on input line 3.\n".repeat(200_000));
+        let root = std::env::temp_dir();
+        let started = std::time::Instant::now();
+        assert_eq!(parse_latex_log(&log, "main.tex", Some(&root)).len(), 1);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 10, "took {took:?}");
+    }
 
     #[test]
     fn parse_latex_log_flags_errors_and_warnings() {

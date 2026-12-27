@@ -39,9 +39,16 @@ pub(super) fn scan(source: &[char], context: &Context) -> Vec<Glyph> {
 /// itself goes no deeper than 256 into brackets.
 const MAX_DEPTH: usize = 1000;
 
+/// The parser calls itself for every `else if` and does not count these calls.
+/// No document has nearly as many, whether as code or as a word.
+const MAX_ELSE: usize = 2000;
+
 /// The syntax tree of `source`, or nothing when it is too deep to walk. A sum of
 /// ten thousand numbers nests as deep, and a stack overflow ends the whole app.
 pub fn parse(source: &str) -> Option<SyntaxNode> {
+    if source.matches("else").nth(MAX_ELSE).is_some() {
+        return None;
+    }
     let root = typst_syntax::parse(source);
     let mut deepest = 0;
     let mut ahead = vec![(&root, 1)];
@@ -299,6 +306,24 @@ mod tests {
 
     fn words(source: &str) -> Vec<String> {
         words_in(source, Syntax::Typst, &["cs"])
+    }
+
+    #[test]
+    fn a_chain_of_conditions_too_long_for_the_parser_is_left_alone() {
+        let chain = |n: usize| format!("#{}{{}}", "if a {} else ".repeat(n));
+        assert!(super::parse(&chain(50)).is_some());
+        assert!(super::parse(&chain(50_000)).is_none());
+    }
+
+    #[test]
+    fn the_longest_chain_that_is_parsed_fits_the_stack_of_a_worker_thread() {
+        let source = format!("#{}{{}}", "if a {} else ".repeat(super::MAX_ELSE));
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || drop(super::parse(&source)))
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]

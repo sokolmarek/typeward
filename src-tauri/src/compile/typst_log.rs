@@ -166,6 +166,35 @@ error: cannot add integer and string
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_place_on_another_computer_is_never_looked_up() {
+        use super::super::on_volume_of;
+        let project = Path::new(r"\\?\C:\thesis");
+        for printed in [
+            r"\\host\share\a.typ",
+            "//host/share/a.typ",
+            r"\\?\UNC\host\share\a.typ",
+            r"\\.\pipe\a",
+        ] {
+            assert!(!on_volume_of(project, &project.join(printed)), "{printed}");
+        }
+        for printed in ["a.typ", r"..\a.typ", "/a.typ", r"D:\a.typ", r"\\?\D:\a.typ"] {
+            assert!(on_volume_of(project, &project.join(printed)), "{printed}");
+        }
+        // A project on a share is on that share, however it is written.
+        let project = Path::new(r"\\?\UNC\Server\Work\thesis");
+        assert!(on_volume_of(project, &project.join("a.typ")));
+        assert!(on_volume_of(
+            project,
+            Path::new(r"\\server\work\thesis\a.typ")
+        ));
+        assert!(!on_volume_of(
+            project,
+            Path::new(r"\\other\work\thesis\a.typ")
+        ));
+    }
+
     #[test]
     fn typst_location_parsing_survives_a_windows_drive_letter() {
         // Peeled from the right, so `C:` is not mistaken for a line number.

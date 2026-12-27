@@ -88,9 +88,31 @@ impl Diagnostic {
 /// when it leads out of the project or to nothing. `root` is canonical. The
 /// result has the spelling on disk, which the document may write differently.
 fn project_file(root: &Path, printed: &str) -> Option<String> {
-    let file = root.join(printed).canonicalize().ok()?;
+    let file = root.join(printed);
+    if !on_volume_of(root, &file) {
+        return None;
+    }
+    let file = file.canonicalize().ok()?;
     let rel = file.strip_prefix(root).ok().filter(|_| file.is_file())?;
     Some(rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// Whether looking for `file` stays on this computer, or on the network share
+/// the project itself is on. A document decides what a compiler prints, and
+/// asking Windows about `\\host\share` signs in to that host.
+fn on_volume_of(root: &Path, file: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let share = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => {
+                Some((host.to_ascii_lowercase(), share.to_ascii_lowercase()))
+            }
+            _ => Some(Default::default()),
+        },
+        _ => None,
+    };
+    share(file).is_none_or(|wanted| share(root) == Some(wanted))
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {

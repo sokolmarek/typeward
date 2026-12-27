@@ -27,7 +27,7 @@ fn single_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(\\(?:labelcpageref|labelcref|lcnamecrefs?|name[cC]refs?|[cC]pageref|[vV]pageref|[aA]utoref|autopageref|[nN]ameref|pageref|eqref|subref|fullref|zcpageref|zcref|label|[cC]ref|[vV]ref|ref)\*?(?:\[[^\]]*\]){0,2}\{)([^{}]*)(\})",
+            r"(\\(?:labelcpageref|labelcref|lcnamecrefs?|name[cC]refs?|[cC]pageref|[vV]pageref|[aA]utoref|autopageref|[nN]ameref|pageref|eqref|subref|fullref|zcpageref|zcref|label|[cC]ref|[vV]ref|ref)\*?(?:\[[^\]]{0,300}\]){0,2}\{)([^{}]*)(\})",
         )
         .expect("single label command regex")
     })
@@ -40,7 +40,7 @@ fn range_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(\\(?:[cC]refrange|[cC]pagerefrange|[vV]refrange|vpagerefrange)\*?(?:\[[^\]]*\]){0,2})(\{[^{}]*\})(\{[^{}]*\})",
+            r"(\\(?:[cC]refrange|[cC]pagerefrange|[vV]refrange|vpagerefrange)\*?(?:\[[^\]]{0,300}\]){0,2})(\{[^{}]*\})(\{[^{}]*\})",
         )
         .expect("range label command regex")
     })
@@ -212,6 +212,8 @@ fn valid_key(key: &str) -> bool {
 
 const MAX_FILES: usize = 2000;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// All of them are in memory together, so that a rename can be all or nothing.
+const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const TEX_EXTS: &[&str] = &["tex", "ltx", "cls", "sty", "def", "clo"];
 
 fn is_tex(path: &Path) -> bool {
@@ -236,8 +238,9 @@ fn read_sources(root: &Path) -> Result<Sources, String> {
     let mut sources = Sources::default();
     let files =
         crate::integrations::templates::collect_project_files(root).map_err(|e| e.to_string())?;
+    let mut total = 0;
     for path in files.into_iter().filter(|p| is_tex(p)) {
-        if sources.files.len() >= MAX_FILES {
+        if sources.files.len() >= MAX_FILES || total > MAX_TOTAL_BYTES {
             sources.truncated = true;
             break;
         }
@@ -247,7 +250,10 @@ fn read_sources(root: &Path) -> Result<Sources, String> {
         let rel = rel.to_string_lossy().replace('\\', "/");
         let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
         match small.then(|| std::fs::read_to_string(&path)) {
-            Some(Ok(content)) => sources.files.push((path, rel, content)),
+            Some(Ok(content)) => {
+                total += content.len() as u64;
+                sources.files.push((path, rel, content));
+            }
             _ => sources.unread.push(rel),
         }
     }
@@ -360,6 +366,15 @@ mod tests {
 
     fn rn(content: &str, old: &str, new: &str) -> (String, usize) {
         rename_key_in_content(content, old, new)
+    }
+
+    #[test]
+    fn options_that_never_close_do_not_slow_a_rename_down() {
+        let source = r"\ref[\ref{k}\crefrange[\crefrange{k}{l}".repeat(20_000);
+        let started = std::time::Instant::now();
+        assert_eq!(rn(&source, "k", "m").1, 40_000);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 20, "took {took:?}");
     }
 
     #[test]

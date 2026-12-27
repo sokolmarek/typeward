@@ -180,20 +180,22 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern")
 }
 
+// Options stop at a backslash. Otherwise every unclosed bracket is followed to
+// the end of the file, once for each command behind it.
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| regex(r"(?m)(^|[^\\])%.*$"));
 static CLASS: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\\(?:documentclass|LoadClass)\s*\[([^\]]*)\]"));
+    LazyLock::new(|| regex(r"\\(?:documentclass|LoadClass)\s*\[([^\]\\]*)\]"));
 static BABEL: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"\\(?:usepackage|RequirePackage)\s*\[([^\]]*)\]\s*\{[^}]*\bbabel\b[^}]*\}")
+    regex(r"\\(?:usepackage|RequirePackage)\s*\[([^\]\\]*)\]\s*\{[^}]*\bbabel\b[^}]*\}")
 });
 static BABEL_PROVIDE: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"\\babelprovide\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}"));
+    LazyLock::new(|| regex(r"\\babelprovide\s*(?:\[([^\]\\]*)\])?\s*\{([^}]*)\}"));
 static POLYGLOSSIA: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"\\set(default|main|other)languages?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}")
+    regex(r"\\set(default|main|other)languages?\s*(?:\[([^\]\\]*)\])?\s*\{([^}]*)\}")
 });
 static LATEX_FILES: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"\\(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}",
+        r"\\(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]\\]*\])?\s*\{([^}]*)\}",
     )
 });
 
@@ -453,6 +455,16 @@ pub fn read_start(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn options_that_never_close_do_not_slow_the_search_down() {
+        let source = r"\input[\input{a}\setmainlanguage[\babelprovide[".repeat(20_000);
+        let started = std::time::Instant::now();
+        latex_languages(&source);
+        assert!(LATEX_FILES.captures_iter(&source).count() >= 20_000);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 10, "took {took:?}");
+    }
 
     #[test]
     fn babel_options_name_the_languages_and_the_last_is_the_main_one() {

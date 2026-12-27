@@ -334,6 +334,8 @@ impl Scanner<'_> {
         self.closing = vec![0; self.src.len()];
         let mut open = Vec::new();
         let mut at = 0;
+        // Behind it no address can end, so none is searched to the end.
+        let last_close = self.src.iter().rposition(|c| *c == '}').unwrap_or(0);
         while at < self.src.len() {
             match self.src[at] {
                 '\\' => {
@@ -349,6 +351,7 @@ impl Scanner<'_> {
                     let name = self.command_name(at + 1);
                     let end = at + 1 + name.chars().count();
                     if (is_address_command(&name) || name == "href")
+                        && end < last_close
                         && self.src.get(end) == Some(&'{')
                         && let Some(len) = self.src[end..].iter().position(|c| *c == '}')
                     {
@@ -975,11 +978,13 @@ impl Scanner<'_> {
         match self.peek(0) {
             Some('{') => self.skip_group(),
             Some(delimiter) if !delimiter.is_whitespace() => {
-                let line_end = self.line_end(self.at);
-                let close = self.src[self.at + 1..line_end.max(self.at + 1)]
-                    .iter()
-                    .position(|c| *c == delimiter);
-                self.at = close.map_or(line_end, |i| self.at + i + 2);
+                // It ends at its delimiter, or at the latest with the line.
+                let code = &self.src[self.at + 1..];
+                let len = code.iter().position(|c| *c == delimiter || *c == '\n');
+                self.at += 1 + len.unwrap_or(code.len());
+                if self.peek(0) == Some(delimiter) {
+                    self.at += 1;
+                }
             }
             _ => {}
         }
@@ -1023,12 +1028,12 @@ impl Scanner<'_> {
 /// Whether an argument reads like a phrase: two words next to each other, and
 /// nothing that only code has.
 fn looks_like_prose(content: &[char]) -> bool {
-    if content.contains(&'=') {
+    let beginning = &content[..content.len().min(500)];
+    if beginning.contains(&'=') {
         return false;
     }
     // Letters in the word before, 0 when something else stood there.
     let mut previous = 0;
-    let beginning = &content[..content.len().min(500)];
     for part in beginning.split(|c| c.is_whitespace()) {
         if part.is_empty() {
             continue;
@@ -1062,6 +1067,29 @@ mod tests {
 
     fn german(source: &str) -> Vec<String> {
         words_in(source, Syntax::Latex, &["de"])
+    }
+
+    #[test]
+    fn a_hostile_file_takes_no_longer_than_its_size() {
+        for (part, end) in [
+            (r"\url{", ""),
+            (r"\verb||", ""),
+            (r"\verb|", ""),
+            (r"\x{aa bb ", "}"),
+        ] {
+            let source = part.repeat(150_000) + &end.repeat(150_000);
+            let started = std::time::Instant::now();
+            words(&source);
+            let took = started.elapsed();
+            assert!(took.as_secs() < 10, "{part} took {took:?}");
+        }
+    }
+
+    #[test]
+    fn inline_code_ends_at_its_delimiter_or_with_the_line() {
+        assert_eq!(words(r"před \verb|kód| po"), ["před", "po"]);
+        assert_eq!(words("před \\verb|kód\npo"), ["před", "po"]);
+        assert_eq!(words(r"před \verb|kód"), ["před"]);
     }
 
     #[test]

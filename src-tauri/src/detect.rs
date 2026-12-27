@@ -262,7 +262,12 @@ pub(crate) async fn version_line(exe: &std::path::Path) -> Option<String> {
     const LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
     const OUTPUT_CAP: usize = 64 * 1024;
 
-    let args = ["--version".to_string()];
+    let mut args = vec!["--version".to_string()];
+    // latexmk runs the configuration it finds in the working folder before it
+    // looks at the option, and anyone may write to a shared temp folder.
+    if exe.file_stem().is_some_and(|s| s == "latexmk") {
+        args.insert(0, "-norc".into());
+    }
     let cwd = std::env::temp_dir();
     let output = crate::compile::run_bounded(exe, &args, &cwd, LIMIT, OUTPUT_CAP, None, None)
         .await
@@ -277,6 +282,27 @@ pub(crate) async fn version_line(exe: &std::path::Path) -> Option<String> {
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn latexmk_is_asked_for_its_version_without_reading_settings() {
+        let dir = std::env::temp_dir().join(format!("typeward-version-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Prints the options it was given.
+        let (name, body) = if cfg!(windows) {
+            ("latexmk.cmd", "@echo %*\r\n")
+        } else {
+            ("latexmk", "#!/bin/sh\necho \"$@\"\n")
+        };
+        let exe = dir.join(name);
+        std::fs::write(&exe, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(version_line(&exe).await.unwrap(), "-norc --version");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[cfg(unix)]
     #[test]
