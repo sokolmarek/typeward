@@ -59,8 +59,8 @@ pub use device::*;
 #[cfg(target_os = "android")]
 mod device {
     use std::path::{Path, PathBuf};
-    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
     use std::time::Duration;
 
     use serde::{Deserialize, Serialize};
@@ -154,6 +154,20 @@ mod device {
         Ok(file)
     }
 
+    /// Held while a picker is open. Tauri keeps one place for the answer, so a
+    /// second picker, from a double tap for one, takes the answer of the first,
+    /// and whoever asked first waits forever.
+    static PICKER: Mutex<()> = Mutex::new(());
+
+    /// `None` when a picker is already open.
+    fn only_picker() -> Option<MutexGuard<'static, ()>> {
+        match PICKER.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     #[derive(Clone, Copy, Deserialize)]
     #[serde(rename_all = "lowercase")]
     pub enum PickKind {
@@ -171,6 +185,9 @@ mod device {
         multiple: bool,
     ) -> Result<Vec<String>, String> {
         tokio::task::spawn_blocking(move || {
+            let Some(picker) = only_picker() else {
+                return Ok(Vec::new());
+            };
             let dialog = app.dialog().file();
             let (dialog, max_bytes) = match kind {
                 PickKind::Any => (dialog, crate::commands::MAX_IMPORT_FILE_BYTES),
@@ -197,6 +214,7 @@ mod device {
             } else {
                 dialog.blocking_pick_file().into_iter().collect()
             };
+            drop(picker);
             if picked.len() > crate::commands::MAX_IMPORT_FILES {
                 return Err(format!(
                     "too many files in one import (max {})",
@@ -229,7 +247,7 @@ mod device {
     }
 
     /// Ask where to save a copy of a project file and write it there. `false`
-    /// means that the user picked no place.
+    /// means that the user picked no place, or that a picker was already open.
     #[tauri::command]
     pub async fn export_file(
         app: AppHandle,
@@ -244,6 +262,9 @@ mod device {
         }
         tokio::task::spawn_blocking(move || {
             let source = outgoing(&project_root, &rel_path)?;
+            let Some(picker) = only_picker() else {
+                return Ok(false);
+            };
             let name = received_name(&name);
             // Android numbers a second copy before the extension only when it
             // knows the type. Otherwise the user gets a "thesis.pdf (1)".
@@ -255,6 +276,7 @@ mod device {
                 .add_filter(&*extension, &[&*extension])
                 .set_file_name(&name)
                 .blocking_save_file();
+            drop(picker);
             let Some(FilePath::Url(uri)) = dest else {
                 return Ok(false);
             };
