@@ -207,4 +207,110 @@ describe("render engine", () => {
     expect(canvasHost.childNodes).toHaveLength(0);
     expect(textHost.childNodes).toHaveLength(0);
   });
+
+  it("builds the text again when a recompile lands while it was being read", async () => {
+    const gate = deferred<void>();
+    pdf.docs.push(
+      { pages: [{ ...page("first"), textGate: gate }] },
+      { pages: [page("second")] },
+    );
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    const { textHost } = mountPage(1);
+    await flush();
+    files["a.pdf"] = 1;
+    await engine.load("a.pdf");
+    await flush();
+    gate.resolve();
+    await flush();
+    expect(textHost.textContent).toBe("second");
+  });
+
+  it("reads a page's text again after a failed read", async () => {
+    const gate = deferred<void>();
+    pdf.docs.push({ pages: [{ ...page("words"), textGate: gate }] });
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    const failing = engine.textContent(1);
+    gate.reject(new Error("worker busy"));
+    await expect(failing).rejects.toThrow("worker busy");
+    pdf.docs[0]!.pages[0]!.textGate = undefined;
+    await expect(engine.textContent(1)).resolves.toMatchObject({ text: "words" });
+  });
+
+  it("stops the spinner and drops the document when the path is cleared mid-load", async () => {
+    pdf.docs.push({ pages: [page("1")] }, { pages: [page("1")], gate: deferred() });
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    files["a.pdf"] = 1;
+    const pending = engine.load("a.pdf");
+    await flush();
+    engine.clear();
+    expect(loading).toBe(false);
+    expect(sizes).toEqual([]);
+    expect(engine.hasDocument()).toBe(false);
+    pdf.docs[1]!.gate!.resolve();
+    await pending;
+    expect(sizes).toEqual([]);
+    expect(pdf.destroyed.sort()).toEqual([0, 1]);
+  });
+
+  it("keeps the last good pages when a recompiled PDF cannot be read", async () => {
+    vi.useFakeTimers();
+    pdf.docs.push({ pages: [page("good")] }, { pages: [], broken: true });
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    const { canvasHost, textHost } = mountPage(1);
+    await flush();
+    files["a.pdf"] = 1;
+    const reload = engine.load("a.pdf");
+    await vi.runAllTimersAsync();
+    await reload;
+    expect(sizes).toHaveLength(1);
+    expect(canvasHost.childNodes).toHaveLength(1);
+    expect(textHost.textContent).toBe("good");
+    expect(loading).toBe(false);
+    expect(error).toMatch(/previous version/i);
+  });
+
+  it("tries a recompiled PDF once more before giving up on it", async () => {
+    vi.useFakeTimers();
+    pdf.docs.push(
+      { pages: [page("good")] },
+      { pages: [], broken: true },
+      { pages: [page("new"), page("new 2")] },
+    );
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    files["a.pdf"] = 1;
+    const reload = engine.load("a.pdf");
+    await flush();
+    files["a.pdf"] = 2; // the writer finished
+    await vi.runAllTimersAsync();
+    await reload;
+    expect(sizes).toHaveLength(2);
+    expect(error).toBeNull();
+  });
+
+  it("blanks the pane when a document that was never shown cannot be read", async () => {
+    pdf.docs.push({ pages: [page("a")] }, { pages: [], broken: true });
+    files["a.pdf"] = 0;
+    files["b.pdf"] = 1;
+    await engine.load("a.pdf");
+    await engine.load("b.pdf");
+    expect(sizes).toEqual([]);
+    expect(error).toMatch(/invalid pdf/i);
+  });
+
+  it("releases a document that finishes opening after the viewer is gone", async () => {
+    pdf.docs.push({ pages: [page("late")], gate: deferred() });
+    files["a.pdf"] = 0;
+    const pending = engine.load("a.pdf");
+    await flush();
+    engine.dispose();
+    pdf.docs[0]!.gate!.resolve();
+    await pending;
+    expect(sizes).toEqual([]);
+    expect(pdf.destroyed).toEqual([0]);
+  });
 });

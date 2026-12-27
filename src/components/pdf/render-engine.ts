@@ -52,9 +52,10 @@ interface PageSlot {
   textLayer: Pdfjs.TextLayer | null;
   /** loadGen the current text layer belongs to (stale ones get rebuilt). */
   textGen: number;
-  /** A build is mid-flight (between the getTextContent await and assignment);
-   *  serializes builds so a concurrent call can't create a duplicate layer. */
-  textBuilding: boolean;
+  /** loadGen of the build in flight, or null. Serializes builds, so a second
+   *  call can't create a duplicate layer. Holds the generation because a build
+   *  for the previous document must not block the one for the current. */
+  textBuildingGen: number | null;
 }
 
 export interface RenderEngine {
@@ -75,6 +76,9 @@ export interface RenderEngine {
   textContent(pageNum: number): Promise<TextContent | null>;
   dispose(): void;
 }
+
+/** Wait before reading a recompiled PDF a second time. */
+const RELOAD_RETRY_MS = 600;
 
 const isCancellation = (e: unknown): boolean =>
   !!e &&
@@ -128,8 +132,13 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
   const textContent = (n: number): Promise<TextContent | null> => {
     let p = textContentCache.get(n);
     if (!p) {
-      p = getPage(n).then((pg) => (pg ? pg.getTextContent() : null));
-      textContentCache.set(n, p);
+      const read = getPage(n).then((pg) => (pg ? pg.getTextContent() : null));
+      p = read;
+      textContentCache.set(n, read);
+      // A failed read must not answer for this page until the next recompile.
+      read.catch(() => {
+        if (textContentCache.get(n) === read) textContentCache.delete(n);
+      });
     }
     return p;
   };
@@ -200,72 +209,54 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     if (!slot || !slot.textHost || !docRef) return;
     const gen = loadGen;
     const s = scale();
-    const page = await getPage(pageNum);
-    if (
-      !page ||
-      gen !== loadGen ||
-      !slots.has(pageNum) ||
-      !visible.has(pageNum) ||
-      !slot.textHost
-    ) {
-      return;
-    }
-    const viewport = page.getViewport({ scale: s });
-    if (slot.textLayer && slot.textGen === gen) {
-      slot.textLayer.update({ viewport });
-      return;
-    }
-    // `slot.textLayer` isn't assigned until after the getTextContent await, so a
-    // second concurrent call (intersection + zoom / recompile fast-path) would
-    // slip past the null check above and build a duplicate layer into the same
-    // host, leaking the first. Serialize builds per slot, the analogue of
-    // renderPage cancelling its in-flight task at entry.
-    if (slot.textBuilding) return;
-    slot.textBuilding = true;
+    const wanted = () =>
+      gen === loadGen && slots.get(pageNum) === slot && visible.has(pageNum);
+    let building = false;
     try {
+      const page = await getPage(pageNum);
+      if (!page || !wanted()) return;
+      const viewport = page.getViewport({ scale: s });
+      if (slot.textLayer && slot.textGen === gen) {
+        slot.textLayer.update({ viewport });
+        return;
+      }
+      // `slot.textLayer` isn't assigned until after the text await, so a second
+      // concurrent call (intersection + zoom / recompile fast-path) would slip
+      // past the null check above and build a duplicate layer into the same
+      // host, leaking the first.
+      if (slot.textBuildingGen === gen) return;
+      slot.textBuildingGen = gen;
+      building = true;
       slot.textLayer?.cancel();
       slot.textLayer = null;
       slot.textHost.replaceChildren();
-      let textSource;
-      try {
-        textSource = await page.getTextContent();
-      } catch {
-        return;
-      }
+      const text = await textContent(pageNum);
       // The page may have scrolled out (canvas released) during the await:
       // don't build a live text layer over an unrendered page.
-      if (
-        gen !== loadGen ||
-        !slots.has(pageNum) ||
-        !visible.has(pageNum) ||
-        !slot.textHost
-      ) {
-        return;
-      }
+      if (!text || !wanted()) return;
       const tl = new pdfjs.TextLayer({
-        textContentSource: textSource,
+        textContentSource: text,
         container: slot.textHost,
         viewport,
       });
       slot.textLayer = tl;
       slot.textGen = gen;
-      try {
-        await tl.render();
-      } catch {
-        return; // cancelled (superseded / torn down)
-      }
-      if (gen !== loadGen || !slots.has(pageNum) || !visible.has(pageNum)) {
+      await tl.render();
+      if (!wanted()) {
         tl.cancel();
-        slot.textHost?.replaceChildren();
-        if (slot.textLayer === tl) slot.textLayer = null;
+        // Only its own spans: a newer build may already fill this host.
+        if (slot.textLayer === tl) clearTextLayer(slot);
         return;
       }
       // A zoom during the build left the baked per-span --scale-x at the old
       // scale: re-layout to the current one.
       const cur = scale();
       if (cur !== s) tl.update({ viewport: page.getViewport({ scale: cur }) });
+    } catch {
+      // Cancelled, or the page could not be read: the page stays readable as
+      // an image, and the next visit or recompile tries again.
     } finally {
-      slot.textBuilding = false;
+      if (building && slot.textBuildingGen === gen) slot.textBuildingGen = null;
     }
   };
 
@@ -288,6 +279,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       slot.canvas = null;
     }
     slot.renderedScale = null;
+    textContentCache.delete(pageNum);
     // Release the page's re-fetchable operator-list cache (not the proxy
     // itself) to bound memory on a long scroll through a large doc. pdf.js
     // no-ops this while a render is in flight and rebuilds it on the next
@@ -335,89 +327,127 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     opts.onPages(sizes, change);
   };
 
-  const load = async (path: string) => {
-    const gen = ++loadGen;
-    opts.onLoading(true);
-    opts.onError(null);
-    let task: Pdfjs.PDFDocumentLoadingTask | null = null;
+  /**
+   * Open a document and fetch every page proxy, or null when a newer load took
+   * over. Page proxies are cheap (no rasterization); having them all gives
+   * every placeholder its true size, so the scrollbar and the scroll math are
+   * correct before a single canvas is drawn.
+   */
+  const open = async (path: string, gen: number) => {
+    const bytes = await opts.readFile(path);
+    if (gen !== loadGen) return null;
+    const buf = new Uint8Array(bytes.byteLength);
+    buf.set(bytes);
+    const task = pdfjs.getDocument({ data: buf });
+    // Until the caller wires it up, nobody else owns the task: destroy it on
+    // every way out, or its document and worker leak on each failed load.
+    let handedOver = false;
     try {
-      const bytes = await opts.readFile(path);
-      if (gen !== loadGen) return;
-      const buf = new Uint8Array(bytes.byteLength);
-      buf.set(bytes);
-      task = pdfjs.getDocument({ data: buf });
       const doc = await task.promise;
-      if (gen !== loadGen) {
-        task.destroy();
-        return;
-      }
-      // Page proxies are cheap (no rasterization); fetching them up front gives
-      // every placeholder its true size so the scrollbar + scroll math are
-      // correct before a single canvas is drawn. Deliberately done BEFORE any
-      // teardown of the mounted canvases: the old document must stay visible
-      // through the worker round-trip or every recompile flashes white.
+      if (gen !== loadGen) return null;
       const proxies = await Promise.all(
         Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)),
       );
-      if (gen !== loadGen) {
-        task.destroy();
-        return;
-      }
-      const dims = proxies.map((p) => {
-        const vp = p.getViewport({ scale: 1 });
-        return { w: vp.width, h: vp.height };
-      });
-      const prevTask = taskRef;
-      taskRef = task;
-      docRef = doc;
-      pageProxies.clear();
-      textContentCache.clear();
-      proxies.forEach((p, i) => pageProxies.set(i + 1, p));
+      if (gen !== loadGen) return null;
+      handedOver = true;
+      return { task, doc, proxies };
+    } finally {
+      if (!handedOver) void task.destroy();
+    }
+  };
 
-      const prev = pageSizes;
-      const samePath = path === lastLoadedPath;
-      const sameLayout =
-        samePath &&
-        dims.length === prev.length &&
-        dims.every((d, i) => d.w === prev[i].w && d.h === prev[i].h);
-      if (sameLayout) {
-        // Recompile fast path: identical page geometry, so the viewer keeps
-        // its rows AND the mounted canvases.
-        refreshVisible(gen);
-      } else if (samePath && prev.length > 0) {
-        // Recompile with a changed layout (a page-count shift is the common
-        // case). Update the rows IN PLACE instead of tearing the column down:
-        // reusing the previous size object wherever dims are unchanged keeps
-        // <For> from unmounting those rows, so their slots and canvases,
-        // and the scroll container itself, survive. Only rows whose size
-        // actually changed (plus appended/removed tail) remount.
-        setPages(
-          dims.map((d, i) => {
-            const p = prev[i];
-            return p && p.w === d.w && p.h === d.h ? p : d;
-          }),
-          "patched",
-        );
-        refreshVisible(gen);
-      } else {
-        resetSlots();
-        setPages(dims, "replaced");
+  /** Swap the opened document in. The previous one stays on screen until here. */
+  const adopt = (
+    path: string,
+    gen: number,
+    { task, doc, proxies }: NonNullable<Awaited<ReturnType<typeof open>>>,
+  ) => {
+    const dims = proxies.map((p) => {
+      const vp = p.getViewport({ scale: 1 });
+      return { w: vp.width, h: vp.height };
+    });
+    const prevTask = taskRef;
+    taskRef = task;
+    docRef = doc;
+    pageProxies.clear();
+    textContentCache.clear();
+    proxies.forEach((p, i) => pageProxies.set(i + 1, p));
+
+    const prev = pageSizes;
+    const samePath = path === lastLoadedPath;
+    const sameLayout =
+      samePath &&
+      dims.length === prev.length &&
+      dims.every((d, i) => d.w === prev[i].w && d.h === prev[i].h);
+    if (sameLayout) {
+      // Recompile fast path: identical page geometry, so the viewer keeps
+      // its rows AND the mounted canvases.
+      refreshVisible(gen);
+    } else if (samePath && prev.length > 0) {
+      // Recompile with a changed layout (a page-count shift is the common
+      // case). Update the rows IN PLACE instead of tearing the column down:
+      // reusing the previous size object wherever dims are unchanged keeps
+      // <For> from unmounting those rows, so their slots and canvases,
+      // and the scroll container itself, survive. Only rows whose size
+      // actually changed (plus appended/removed tail) remount.
+      setPages(
+        dims.map((d, i) => {
+          const p = prev[i];
+          return p && p.w === d.w && p.h === d.h ? p : d;
+        }),
+        "patched",
+      );
+      refreshVisible(gen);
+    } else {
+      resetSlots();
+      setPages(dims, "replaced");
+    }
+    perfMeasure("pdf-reload-to-doc", "pdf-reload", `pages=${dims.length}`);
+    perfMeasure("compile-to-pdf-doc", "compile", `pages=${dims.length}`, 900_000);
+    lastLoadedPath = path;
+    void prevTask?.destroy();
+  };
+
+  /** Let go of the document and its pages. */
+  const release = () => {
+    lastLoadedPath = null;
+    resetSlots();
+    pageProxies.clear();
+    textContentCache.clear();
+    docRef = null;
+    void taskRef?.destroy();
+    taskRef = null;
+    setPages([], "replaced");
+  };
+
+  const load = async (path: string) => {
+    const gen = ++loadGen;
+    const reload = path === lastLoadedPath && pageSizes.length > 0;
+    opts.onLoading(true);
+    opts.onError(null);
+    try {
+      let opened;
+      try {
+        opened = await open(path, gen);
+      } catch (e) {
+        if (!reload || gen !== loadGen) throw e;
+        // The engine may still be writing the file it just told us about.
+        await new Promise((r) => setTimeout(r, RELOAD_RETRY_MS));
+        if (gen !== loadGen) return;
+        opened = await open(path, gen);
       }
-      perfMeasure("pdf-reload-to-doc", "pdf-reload", `pages=${dims.length}`);
-      perfMeasure("compile-to-pdf-doc", "compile", `pages=${dims.length}`, 900_000);
-      lastLoadedPath = path;
-      prevTask?.destroy();
+      if (opened) adopt(path, gen, opened);
     } catch (e) {
-      // A task created but never wired into taskRef has no other owner:
-      // destroy it here or its document + dedicated worker leak on every
-      // failed load (e.g. getPage rejecting on a truncated PDF).
-      if (task && taskRef !== task) task.destroy();
       if (gen !== loadGen) return;
-      // PDF.js throws this when an in-flight render is replaced by a newer
-      // one: expected during quick recompile sequences, not a failure.
-      if (isCancellation(e)) return;
-      opts.onError(describeIpcError(e));
-      setPages([], "replaced");
+      const reason = describeIpcError(e);
+      if (reload) {
+        opts.onError(
+          `The new PDF could not be read, so this is still the previous version. ${reason}`,
+        );
+      } else {
+        release();
+        opts.onError(reason);
+      }
     } finally {
       if (gen === loadGen) opts.onLoading(false);
     }
@@ -425,11 +455,10 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
 
   const clear = () => {
     ++loadGen;
-    lastLoadedPath = null;
-    resetSlots();
-    pageProxies.clear();
-    textContentCache.clear();
-    setPages([], "replaced");
+    release();
+    // The load this interrupts no longer reports its own end.
+    opts.onLoading(false);
+    opts.onError(null);
   };
 
   return {
@@ -446,7 +475,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
         textHost: null,
         textLayer: null,
         textGen: 0,
-        textBuilding: false,
+        textBuildingGen: null,
       };
       slots.set(pageNum, slot);
       return () => {
@@ -482,11 +511,12 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     },
     textContent,
     dispose() {
+      ++loadGen;
       for (const slot of slots.values()) {
         slot.task?.cancel();
         slot.textLayer?.cancel();
       }
-      taskRef?.destroy();
+      void taskRef?.destroy();
     },
   };
 }
