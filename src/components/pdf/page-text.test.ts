@@ -40,6 +40,17 @@ describe("search in page text", () => {
       .toHaveLength(1);
   });
 
+  it("finds a word whose grave accent is a glyph of its own", () => {
+    // What LaTeX's default font encoding makes of "Voilà un" and "très".
+    const runs = [{ str: "Voil`" }, { str: "a un tr`" }, line("es")];
+    expect(found(runs, "voila un")).toHaveLength(1);
+    expect(found(runs, "voilà")).toHaveLength(1);
+    expect(found(runs, "très")).toHaveLength(1);
+    // In a listing the same character is meant.
+    expect(found([line("run `make` now")], "`make`")).toEqual(["`make`"]);
+    expect(found([line("run `make`"), line("then")], "make` then")).toHaveLength(1);
+  });
+
   it("matches ligatures, typographic quotes and dashes with plain typing", () => {
     expect(found([line("the ﬁrst eﬃcient “proof” doesn’t")], "first")).toEqual(["ﬁrst"]);
     expect(found([line("the ﬁrst eﬃcient “proof” doesn’t")], "efficient")).toEqual(["eﬃcient"]);

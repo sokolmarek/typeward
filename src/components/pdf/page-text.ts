@@ -66,6 +66,7 @@ const WHITESPACE = /\s/u;
 const MARKS = /\p{M}/gu;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const LOWERCASE = /\p{Ll}/u;
+const STARTS_WITH_LETTER = /^\p{L}/u;
 
 /** Case is kept: whether it counts is decided per query. */
 function foldChar(ch: string): string {
@@ -100,7 +101,12 @@ export function foldPage(runs: readonly Pick<TextRun, "str" | "hasEOL">[]): Fold
   let lineEnded = false;
   for (let r = 0; r < runs.length; r++) {
     const { str, hasEOL } = runs[r]!;
-    for (let i = 0; i < str.length; ) {
+    // LaTeX's default encoding sets a grave accent with the plain backtick, just
+    // before its letter. Anywhere else a backtick is a backtick.
+    const grave =
+      !hasEOL && str.endsWith("`") && STARTS_WITH_LETTER.test(runs[r + 1]?.str ?? "");
+    const end = grave ? str.length - 1 : str.length;
+    for (let i = 0; i < end; ) {
       const ch = String.fromCodePoint(str.codePointAt(i)!);
       if (lineEnded && !WHITESPACE.test(ch)) {
         lineEnded = false;
