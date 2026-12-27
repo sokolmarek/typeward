@@ -151,6 +151,13 @@ export type DeltaChange =
   | { kind: "added" | "modified"; file: RemoteFile }
   | { kind: "removed"; relPath: string; id?: string };
 
+/** What must still be true on the server for an upload to go through. */
+export type UploadPrecondition =
+  /** Nothing exists at the path yet. */
+  | { kind: "create" }
+  /** The file is still at the revision the engine last synced. */
+  | { kind: "unchanged"; rev: string };
+
 export interface DeltaResult {
   changes: DeltaChange[];
   /** Opaque cursor to pass into the next `delta()` call. */
@@ -182,21 +189,28 @@ export interface CloudFsProvider extends IntegrationProvider {
   /** Download one file's bytes to the given absolute local path. */
   downloadFile(file: RemoteFile, destAbsPath: string): Promise<void>;
   /**
-   * Upload local bytes to a remote relative path under a root folder.
+   * Current metadata of one remote file, or null when the server has no such
+   * file. Its `rev` must equal what `delta` would report for the same state.
+   */
+  statFile(rootId: string, relPath: string): Promise<RemoteFile | null>;
+  /**
+   * Upload `bytes` to a remote relative path under a root folder.
    *
-   * `expectedRev` is the revision the engine last synced for this path, when it
-   * has one. A provider that can express conditional writes MUST send it (and
-   * surface the precondition failure) so a concurrent remote edit is detected
-   * instead of silently overwritten — an unconditional PUT is a lost update
-   * that echo suppression then hides from the next delta.
+   * The write must not go through when `precondition` no longer holds: throw
+   * `RemoteChangedError` instead, so the engine can keep both versions. An
+   * unconditional write is a lost update that echo suppression then hides from
+   * the next delta.
    */
   uploadFile(
     rootId: string,
     relPath: string,
-    sourceAbsPath: string,
-    expectedRev?: string,
+    bytes: Uint8Array,
+    precondition: UploadPrecondition,
   ): Promise<RemoteFile>;
-  /** Delete a remote file. */
+  /**
+   * Delete a remote file. Throws `RemoteChangedError` when the file is no
+   * longer at `file.rev`.
+   */
   deleteRemoteFile(rootId: string, file: RemoteFile): Promise<void>;
   /** Pull changes since `cursor`. */
   delta(rootId: string, cursor: string | undefined): Promise<DeltaResult>;
@@ -214,14 +228,36 @@ export type SyncPhase =
    *  persistent until the user reconnects. */
   | "disconnected";
 
+/** A file both sides changed, with the version that lost kept beside it. */
+export interface SyncConflict {
+  /** Project-relative path of the file both sides changed. */
+  relPath: string;
+  /** Project-relative path of the `.conflict-*` copy. Unique per conflict. */
+  sidecarRelPath: string;
+  /**
+   * Whose version the copy holds: this device's (`local`) or the server's
+   * (`remote`). `unknown` for a copy found on disk without a record, and once
+   * the file and the copy both hold versions from the server.
+   */
+  sidecarHolds: "local" | "remote" | "unknown";
+  /** No file was left at `relPath`, because the server had deleted it. */
+  originalMissing: boolean;
+  /**
+   * SHA-256 of the server's version, when that is what the conflict left at
+   * `relPath`. A different hash later means the user has edited the file since,
+   * for example to merge by hand, so it is no longer simply "theirs".
+   */
+  originalHash?: string;
+}
+
 export interface SyncStatus {
   phase: SyncPhase;
   /** Last full sync completion, when known. */
   lastSyncAt?: number;
   /** Free-form message for the badge tooltip. */
   message?: string;
-  /** Project-relative paths that hit conflicts on the most recent pass. */
-  conflicts: string[];
+  /** Every conflict the user has not resolved yet. */
+  conflicts: SyncConflict[];
 }
 
 // ----- AI ----------------------------------------------------------------

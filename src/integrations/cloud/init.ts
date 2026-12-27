@@ -8,10 +8,19 @@
 
 import { createEffect, createRoot } from "solid-js";
 
-import { project } from "~/stores/editor-store";
+import * as ipc from "~/ipc";
+import type { SyncConflict } from "~/integrations/types";
+import { sha256Hex } from "~/lib/hash";
+import { recordError } from "~/lib/telemetry";
+import {
+  adoptDiskContent,
+  closeFileByRelPath,
+  openFiles,
+  project,
+} from "~/stores/editor-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
 
-import { SyncEngine, clearSyncStatus, setSyncPhase } from "./core";
+import { SyncEngine, clearSyncStatus, setSyncPhase, type LocalPathChange } from "./core";
 import {
   cloudProviderForAccount,
   readCloudOrigin,
@@ -21,6 +30,8 @@ import {
 
 interface ActiveEngine {
   engine: SyncEngine;
+  provider: CloudProviderId;
+  /** The provider instance's id, which keys the status store. */
   providerId: string;
   projectId: string;
   accountId: string;
@@ -35,6 +46,7 @@ interface EngineTarget {
   rootId: string;
   cacheRoot: string;
   projectsRoot: string;
+  rootFile: string;
 }
 
 /**
@@ -104,6 +116,7 @@ function computeTarget(): EngineTarget | DisconnectedTarget | null {
     rootId: origin.remotePath,
     cacheRoot: proj.rootPath,
     projectsRoot: root,
+    rootFile: proj.rootFile,
   };
 }
 
@@ -121,9 +134,11 @@ async function reconcile(
     return;
   }
   clearDisconnected();
-  // If the same engine is already running for this project, leave it.
+  // If the same engine is already running for this project, leave it. The effect
+  // re-runs on every project or settings change, and a restart would drop the
+  // uploads still waiting for their debounce.
   if (
-    active?.providerId === target.accountRef.provider &&
+    active?.provider === target.accountRef.provider &&
     active.projectId === target.projectId &&
     active.accountId === target.accountRef.accountId &&
     active.rootId === target.rootId &&
@@ -141,9 +156,12 @@ async function reconcile(
     rootId: target.rootId,
     projectsRoot: target.projectsRoot,
     cacheRoot: target.cacheRoot,
+    rootFile: target.rootFile,
+    onPulled: notifyPulled,
   });
   active = {
     engine,
+    provider: target.accountRef.provider,
     providerId: provider.id,
     projectId: target.projectId,
     accountId: target.accountRef.accountId,
@@ -166,6 +184,76 @@ async function reconcile(
 export function notifyLocalSave(cacheRoot: string, relPaths: string[]): void {
   if (!active || active.cacheRoot !== cacheRoot || relPaths.length === 0) return;
   active.engine.queuePush(relPaths);
+}
+
+/**
+ * Tell sync about files that were created, imported, renamed, moved, duplicated
+ * or deleted outside the save path. A folder path stands for everything in it,
+ * and a rename is its old path in `removed` plus its new one in `changed`: the
+ * old name leaves the server only after the new one has arrived there.
+ *
+ * Call it after the change is on disk. No-ops for projects that do not sync.
+ */
+export function notifyLocalPathsChanged(rootPath: string, change: LocalPathChange): void {
+  if (!active || active.cacheRoot !== rootPath) return;
+  void active.engine.queueLocalChanges(change);
+}
+
+export type CloudPullListener = (rootPath: string, relPaths: string[]) => void;
+
+let pullListener: CloudPullListener | null = null;
+
+/**
+ * Register the one listener that hears which project files a sync pass wrote,
+ * replaced or removed on disk. Buffers of those files hold older text by then.
+ * Check `rootPath`: a pass that was running while its project closed still
+ * reports what it had written.
+ */
+export function setCloudPullListener(listener: CloudPullListener | null): void {
+  pullListener = listener;
+}
+
+function notifyPulled(rootPath: string, relPaths: string[]): void {
+  try {
+    pullListener?.(rootPath, relPaths);
+  } catch (e) {
+    // The files are in place, so the pass itself did not fail.
+    recordError("cloud-sync", "the pull listener failed", e);
+  }
+}
+
+/**
+ * Settle a conflict of the open project: keep the file as it is, or replace it
+ * with the conflict copy. Open tabs follow the disk, or the next save would
+ * bring the discarded version back.
+ */
+export async function resolveCloudConflict(
+  conflict: SyncConflict,
+  keep: "original" | "copy",
+): Promise<void> {
+  const current = active;
+  if (!current) throw new Error("Sync is not running for this project.");
+
+  const affected =
+    keep === "copy" ? [conflict.relPath, conflict.sidecarRelPath] : [conflict.sidecarRelPath];
+  const unsaved = openFiles().find((f) => f.dirty && affected.includes(f.relPath));
+  if (unsaved) {
+    throw new Error(`"${unsaved.relPath}" has unsaved changes. Save or close it, then try again.`);
+  }
+
+  await current.engine.resolveConflict(conflict.sidecarRelPath, keep);
+
+  closeFileByRelPath(conflict.sidecarRelPath);
+  const tab = openFiles().find((f) => f.relPath === conflict.relPath);
+  if (keep === "original" || !tab) return;
+  try {
+    const content = await ipc.readProjectTextFile(current.cacheRoot, conflict.relPath);
+    adoptDiskContent(tab.path, content, await sha256Hex(content));
+  } catch (e) {
+    // The conflict is settled. Saving the old tab still meets the check for a
+    // file that changed on disk, which keeps the version chosen here.
+    recordError("cloud-conflict", `reloading ${conflict.relPath} failed`, e);
+  }
 }
 
 function showDisconnected(target: DisconnectedTarget): void {

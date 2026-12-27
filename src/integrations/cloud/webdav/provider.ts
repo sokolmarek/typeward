@@ -13,7 +13,7 @@
  * relative to `rootId` (what the sync cache mirrors).
  */
 
-import { readFile, writeFile } from "@tauri-apps/plugin-fs";
+import { writeFile } from "@tauri-apps/plugin-fs";
 
 import { describeIpcError } from "~/lib/errors";
 
@@ -24,11 +24,14 @@ import type {
   ProviderStatus,
   RemoteFile,
   RemoteFolder,
+  UploadPrecondition,
 } from "~/integrations/types";
 
+import { RemoteChangedError } from "../core/remote-changed";
 import { CLOUD_PROJECTS_FOLDER } from "../core/remote-root";
 
 import {
+  type PutCondition,
   type WebdavAccount,
   type WebdavEntry,
   webdavDelete,
@@ -43,6 +46,12 @@ import {
  * server that omits `getetag`, so the diff still detects content changes. */
 function revOf(e: Pick<WebdavEntry, "etag" | "size" | "lastModified">): string {
   return e.etag ?? `s:${e.size ?? 0}:m:${e.lastModified ?? ""}`;
+}
+
+/** True for a revision `revOf` made up. The server never issued it, so sending
+ * it as `If-Match` would make every later write of the file fail. */
+function isSyntheticRev(rev: string): boolean {
+  return /^s:\d+:m:/.test(rev);
 }
 
 function trimSlashes(s: string): string {
@@ -64,14 +73,10 @@ function stripRoot(idUnderBase: string, rootId: string): string {
 }
 
 /** Rust surfaces a non-2xx as `WebdavError::Status { status, detail }`, which
- * crosses the bridge as its Display string — so the code is matched textually. */
-function isPreconditionFailed(err: unknown): boolean {
-  return /\b412\b/.test(describeIpcError(err));
-}
-
-/** 404 from a PROPFIND on the projects folder just means nothing is there yet. */
-function isNotFound(err: unknown): boolean {
-  return /\b404\b/.test(describeIpcError(err));
+ * crosses the bridge as its Display string. Match the code where that string
+ * puts it: `detail` is server text and may contain any number. */
+function hasStatus(err: unknown, status: number): boolean {
+  return describeIpcError(err).startsWith(`server returned ${status}:`);
 }
 
 /**
@@ -129,6 +134,65 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
     }
   };
 
+  const toRemoteFile = (e: WebdavEntry, rootId: string): RemoteFile => ({
+    id: e.relPath,
+    relPath: stripRoot(e.relPath, rootId),
+    rev: revOf(e),
+    size: e.size,
+    modifiedAt: e.lastModified,
+  });
+
+  const stat = async (rootId: string, relPath: string): Promise<RemoteFile | null> => {
+    const id = joinUnderBase(rootId, relPath);
+    try {
+      const { entries } = await webdavPropfind(account, id, 0);
+      const entry = entries.find((e) => !e.isDir);
+      return entry ? toRemoteFile({ ...entry, relPath: id }, rootId) : null;
+    } catch (err) {
+      if (hasStatus(err, 404)) return null;
+      throw err;
+    }
+  };
+
+  /**
+   * The revision of a file we just uploaded, for a server that does not report
+   * one. A different size means someone else has written since, so their
+   * revision must not be recorded as ours; unknown makes the engine compare.
+   */
+  const revAfterUpload = async (
+    rootId: string,
+    relPath: string,
+    size: number,
+  ): Promise<string | undefined> => {
+    const file = await stat(rootId, relPath).catch(() => null);
+    return file && (file.size === undefined || file.size === size) ? file.rev : undefined;
+  };
+
+  /**
+   * Run a write that may only go through while the file is still at `rev`.
+   *
+   * A strong ETag lets the server decide, atomically. Without one (no ETag at
+   * all, or a weak one, which never matches `If-Match`) the revision is compared
+   * right before an unconditional write. That leaves a short window, but the
+   * alternatives are never writing again or not checking.
+   */
+  const writeIfUnchanged = async <T>(
+    rootId: string,
+    relPath: string,
+    rev: string,
+    write: (ifMatch?: string) => Promise<T>,
+  ): Promise<T> => {
+    if (!isSyntheticRev(rev)) {
+      try {
+        return await write(rev);
+      } catch (err) {
+        if (!hasStatus(err, 412)) throw err;
+      }
+    }
+    if ((await stat(rootId, relPath))?.rev !== rev) throw new RemoteChangedError(relPath);
+    return write();
+  };
+
   return {
     id: `webdav:${account.accountId}`,
     category: "cloud",
@@ -150,7 +214,7 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
       try {
         ({ entries } = await webdavPropfind(account, CLOUD_PROJECTS_FOLDER, 1));
       } catch (err) {
-        if (isNotFound(err)) return [];
+        if (hasStatus(err, 404)) return [];
         throw err;
       }
       return entries
@@ -166,15 +230,8 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
       const files: RemoteFile[] = [];
       const snap: Record<string, string> = {};
       await walk(rootId, (e) => {
-        const rev = revOf(e);
-        snap[e.relPath] = rev;
-        files.push({
-          id: e.relPath,
-          relPath: stripRoot(e.relPath, rootId),
-          rev,
-          size: e.size,
-          modifiedAt: e.lastModified,
-        });
+        snap[e.relPath] = revOf(e);
+        files.push(toRemoteFile(e, rootId));
       });
       return { files, cursor: encodeCursor(snap) };
     },
@@ -190,13 +247,7 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
         if (prev[e.relPath] !== rev) {
           changes.push({
             kind: prev[e.relPath] === undefined ? "added" : "modified",
-            file: {
-              id: e.relPath,
-              relPath: stripRoot(e.relPath, rootId),
-              rev,
-              size: e.size,
-              modifiedAt: e.lastModified,
-            },
+            file: toRemoteFile(e, rootId),
           });
         }
       });
@@ -215,33 +266,37 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
       await writeFile(destAbsPath, res.body);
     },
 
+    statFile: stat,
+
     async uploadFile(
       rootId: string,
       relPath: string,
-      sourceAbsPath: string,
-      expectedRev?: string,
+      bytes: Uint8Array,
+      precondition: UploadPrecondition,
     ): Promise<RemoteFile> {
-      const bytes = await readFile(sourceAbsPath);
-      const idUnderBase = joinUnderBase(rootId, relPath);
-      // Conditional on the revision we last synced: the server rejects the PUT
-      // with 412 if anyone changed the file since, instead of us overwriting
-      // their edit. First upload of a path has no rev and stays unconditional.
-      try {
-        const res = await webdavPut(account, idUnderBase, bytes, expectedRev);
-        return { id: idUnderBase, relPath, rev: res.etag, size: bytes.length };
-      } catch (err) {
-        if (expectedRev && isPreconditionFailed(err)) {
-          throw new Error(
-            `"${relPath}" changed on the server since it was last synced; the upload was skipped so the remote edit isn't overwritten. It will be reconciled on the next pull.`,
-          );
-        }
-        throw err;
-      }
+      const id = joinUnderBase(rootId, relPath);
+      const put = (condition?: PutCondition) => webdavPut(account, id, bytes, condition);
+      const { etag } =
+        precondition.kind === "unchanged"
+          ? await writeIfUnchanged(rootId, relPath, precondition.rev, (ifMatch) =>
+              put(ifMatch === undefined ? undefined : { ifMatch }),
+            )
+          : await put({ ifNoneMatch: true }).catch((err: unknown) => {
+              throw hasStatus(err, 412) ? new RemoteChangedError(relPath) : err;
+            });
+      return {
+        id,
+        relPath,
+        rev: etag ?? (await revAfterUpload(rootId, relPath, bytes.length)),
+        size: bytes.length,
+      };
     },
 
-    async deleteRemoteFile(_rootId: string, file: RemoteFile): Promise<void> {
-      // Same guard on the destructive path: only delete the revision we know.
-      await webdavDelete(account, file.id, file.rev);
+    async deleteRemoteFile(rootId: string, file: RemoteFile): Promise<void> {
+      if (file.rev === undefined) return webdavDelete(account, file.id);
+      await writeIfUnchanged(rootId, file.relPath, file.rev, (ifMatch) =>
+        webdavDelete(account, file.id, ifMatch),
+      );
     },
   };
 }

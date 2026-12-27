@@ -100,6 +100,19 @@ export function providerStateDir(cacheRoot: string, providerId: string): string 
 }
 
 /**
+ * Where bytes land before they are renamed into the project, so a transfer that
+ * dies halfway never leaves a torn file at a real path. Inside `.typeward`, so
+ * neither the watcher nor sync itself ever sees it.
+ */
+export function stagingDir(cacheRoot: string, providerId: string): string {
+  return joinPath(providerStateDir(cacheRoot, providerId), "staging");
+}
+
+export function stagingPath(cacheRoot: string, providerId: string, name: string): string {
+  return joinPath(stagingDir(cacheRoot, providerId), name);
+}
+
+/**
  * Where the state directory sat before provider ids were escaped. The raw id is
  * a legal directory name on macOS and Linux, so installs that synced there
  * already hold their cursor and manifest under it; the engine adopts one before
@@ -108,6 +121,15 @@ export function providerStateDir(cacheRoot: string, providerId: string): string 
  */
 export function legacyProviderStateDir(cacheRoot: string, providerId: string): string {
   return joinPath(cacheRoot, ".typeward", "integrations", providerId);
+}
+
+/**
+ * One spelling per name for disks that ignore letter case (Windows, macOS) or
+ * store accents decomposed (HFS+). Two paths with the same key are one file
+ * there, and two files on Linux.
+ */
+export function pathKey(relPath: string): string {
+  return relPath.normalize("NFC").toLowerCase();
 }
 
 function providerStatePath(cacheRoot: string, providerId: string, fileName: string): string {
