@@ -263,8 +263,8 @@ const ZOTERO_LOCAL_PORT: u16 = 23119;
 const OLLAMA_DEFAULT_PORT: u16 = 11434;
 
 /// The Ollama port from `integrations.ai.ollamaBaseUrl`, when the user pointed
-/// the local AI daemon at a non-default port. Seeded at startup and refreshed on
-/// `save_settings` — settings are not reachable from this module (nor from the
+/// the local AI daemon at a non-default port. Kept current by
+/// `apply_runtime_settings`; settings are not reachable from this module (nor from the
 /// redirect policy, which has no `AppHandle`), so the one value the loopback
 /// allowlist needs is mirrored here.
 static LOCAL_AI_PORT: AtomicU32 = AtomicU32::new(0);

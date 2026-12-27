@@ -920,18 +920,7 @@ pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> CmdResu
         // backend write (e.g. the avatar IPC) can't land in between and be lost.
         let mut settings = settings;
         settings::save_preserving_backend_owned(&app, &mut settings).map_err(err)?;
-        // Keep the clone-destination boundary in sync when the user moves their
-        // projects root. (File IO is gated by the opened-project registry, which
-        // this does not affect.)
-        let root = PathBuf::from(&settings.projects_root);
-        let _ = std::fs::create_dir_all(&root);
-        project::set_projects_root(&root);
-        // ...and the two boundaries seeded from settings at startup: plugin-fs's
-        // runtime path scope and the loopback port the local AI daemon is on.
-        crate::grant_projects_root_fs_scope(&app, &root);
-        crate::integrations::http::set_local_ai_base_url(
-            settings.integrations.ai.ollama_base_url.as_deref(),
-        );
+        crate::apply_runtime_settings(&app, &settings);
         Ok(())
     })
     .await
@@ -945,11 +934,12 @@ pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> CmdResu
 pub async fn reset_settings(app: tauri::AppHandle) -> CmdResult<()> {
     // Writes settings.json (fsync); keep it off the event-loop thread like save_settings.
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
-        settings::save(&app, &Settings::default()).map_err(err)?;
+        let defaults = Settings::default();
+        settings::save(&app, &defaults).map_err(err)?;
         // The defaults clear `profile.avatarPath`, which leaves the copied image
         // itself unreferenced in app data — reset has to drop the file too.
         crate::profile::clear_stored_avatar_files(&app)?;
-        project::set_projects_root(&settings::default_projects_root());
+        crate::apply_runtime_settings(&app, &defaults);
         Ok(())
     })
     .await
