@@ -13,6 +13,7 @@ import {
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
+import { diff } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
@@ -499,29 +500,23 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // CodeMirror's document is LF whatever the file uses.
         const target = toLF(next);
         if (current === target) return;
-        // Replace only the part that differs, so the cursor, the scroll
-        // position and the review anchors outside it stay where they are.
-        const shorter = Math.min(current.length, target.length);
-        let start = 0;
-        while (start < shorter && current[start] === target[start]) start++;
-        let tail = 0;
-        while (
-          tail < shorter - start &&
-          current[current.length - 1 - tail] === target[target.length - 1 - tail]
-        ) {
-          tail++;
-        }
+        // Replace only the parts that differ, so the cursor, the scroll
+        // position and the review anchors outside them stay where they are.
+        // The limits make a rewritten file fall back to coarser parts.
+        const changes = diff(current, target, { scanLimit: 500, timeout: 100 }).map(
+          (c) => ({
+            from: c.fromA,
+            to: c.toA,
+            insert: target.slice(c.fromB, c.toB),
+          }),
+        );
         // Store-driven content replace, not a user edit: flag it so the update
         // listener doesn't echo it back as a dirty-marking change, and keep it
         // out of the undo history.
         applyingExternal = true;
         try {
           view.dispatch({
-            changes: {
-              from: start,
-              to: current.length - tail,
-              insert: target.slice(start, target.length - tail),
-            },
+            changes,
             annotations: Transaction.addToHistory.of(false),
           });
         } finally {
