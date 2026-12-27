@@ -1061,7 +1061,7 @@ const AiProviderRow: Component<{
                   void refetchOllama();
                 }}
               >
-                {ollamaProbe.loading ? "Checking…" : "Check again"}
+                {ollamaProbe.loading ? "Checking…" : "Re-check"}
               </Button>
             </div>
             <div class="flex items-start gap-2">

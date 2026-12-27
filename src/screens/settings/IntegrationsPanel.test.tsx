@@ -89,8 +89,8 @@ describe("the assistant card", () => {
     await fireEvent.click(screen.getByRole("switch"));
     await fireEvent.click(await button("Active"));
     expect(ai().activeProvider).toBeUndefined();
-    await fireEvent.click(await button("Check again"));
-    await button("Check again");
+    await fireEvent.click(await button("Re-check"));
+    await button("Re-check");
     cleanup();
 
     show();
@@ -103,11 +103,11 @@ describe("the assistant card", () => {
     await fireEvent.click(screen.getByRole("switch"));
     await screen.findByText(/Ollama is not running/);
     h.daemons[DEFAULT] = [];
-    await fireEvent.click(await button("Check again"));
+    await fireEvent.click(await button("Re-check"));
     await screen.findByText(/has no models/);
     expect(ai().activeProvider).toBeUndefined();
     h.daemons[DEFAULT] = ["gemma3"];
-    await fireEvent.click(await button("Check again"));
+    await fireEvent.click(await button("Re-check"));
     await waitFor(() => expect(ai().activeProvider).toBe("ollama"));
   });
 
