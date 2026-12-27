@@ -61,18 +61,25 @@ fn trust_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(dir.join("shell-escape-trust.json"))
 }
 
-fn load(path: &Path) -> TrustStore {
+fn read_store(path: &Path) -> std::io::Result<TrustStore> {
     match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-        Err(_) => TrustStore::default(),
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(TrustStore::default()),
+        Err(e) => Err(e),
     }
+}
+
+/// For lookups: a store that cannot be read grants nothing.
+fn load(path: &Path) -> TrustStore {
+    read_store(path).unwrap_or_default()
 }
 
 /// Apply `change` to the store on disk; it is rewritten only when `change`
 /// reports that it changed something.
 fn update(path: &Path, change: impl FnOnce(&mut TrustStore) -> bool) -> Result<(), String> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = load(path);
+    // Not `load`: writing after a failed read would drop every other decision.
+    let mut store = read_store(path).map_err(|e| e.to_string())?;
     if !change(&mut store) {
         return Ok(());
     }
