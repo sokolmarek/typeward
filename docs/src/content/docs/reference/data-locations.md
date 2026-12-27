@@ -76,7 +76,8 @@ That folder holds one file or subfolder per kind of app data.
 | `grammar/dictionary.txt` | Words you added to the [grammar checker](/editor/grammar-checking/) personal dictionary |
 | `grammar/ignored.json` | Grammar suggestions you dismissed |
 | `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json` |
-| `shell-escape-trust.json` | Per-machine [shell-escape approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
+| `shell-escape-trust.json` | Per-machine [shell-escape and latexmkrc approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
+| `latexmk-ignore-rc.pl` | A two-line `latexmk` configuration that tells the `latexmk` run by the `texlab` language server to load no configuration files |
 
 Version history lives here rather than in the project's `.typeward` folder on purpose. It has to survive the case it exists for, which is a project folder that was deleted or overwritten. Keeping it outside the project also keeps it out of git status, cloud sync, and exports.
 

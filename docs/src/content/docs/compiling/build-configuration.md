@@ -1,6 +1,6 @@
 ---
 title: Per-project build configuration
-description: "Every setting in the build menu: engine, recipe, shell-escape approval, SyncTeX, auto-compile, cleanup, and where the compiled PDF lands."
+description: "Every setting in the build menu: engine, recipe, shell-escape and latexmkrc approval, SyncTeX, auto-compile, cleanup, and where the PDF lands."
 ---
 
 This page lists every setting in the build menu, which holds one LaTeX project's own engine, recipe, and compile options. For the compile loop, error reporting, and jumps between source and PDF, see [Compiling LaTeX and reading errors](/compiling/compiling-latex/). Each setting falls back to a global default until the project overrides it.
@@ -10,6 +10,7 @@ This page lists every setting in the build menu, which holds one LaTeX project's
 | **Engine** | The global **Default engine** setting | Selects the engine this project compiles with. |
 | **Recipe** | **Latexmk (auto)** | Sets which programs run, and in what order. |
 | **Shell-escape** | Off | Lets the document run external programs during a compile. |
+| **Project latexmkrc** | Off, and shown only when the project has one | Lets `latexmk` run the project's own configuration file. |
 | **SyncTeX** | On | Generates the sync data forward and inverse search need. |
 | **Stop on first error** | The global setting, which ships on | Halts the compile at the first error. |
 | **Auto-compile on save** | The global setting, which ships off | Recompiles the project after every save. |
@@ -64,6 +65,20 @@ With **Tectonic**, the same grant is what switches the engine out of its hardene
 :::danger[Approved programs run with your permissions]
 Approve shell-escape only for projects whose sources you trust. Every program the document starts runs under your user account.
 :::
+
+## Project latexmkrc
+
+A `latexmkrc` or `.latexmkrc` file configures `latexmk`, and it is a program: `latexmk` runs the code in it before every compile. Typeward therefore leaves out one that comes with a project until you allow it. Your own file, in your home folder, keeps working.
+
+The **Project latexmkrc** toggle appears in the build menu when three things are true: the project carries such a file next to its main file or in the project folder, the recipe is **Latexmk (auto)**, and the engine is one of the **System TeX** engines. Turning it on raises a native confirmation dialog, and the answer covers this project on this machine. It is a separate decision from shell-escape: approving one never approves the other.
+
+While the file is left out, each compile adds a card to the **Info** tab that says so.
+
+:::danger[An approved file runs with your permissions]
+Read the file before you allow it, and allow it only for projects whose sources you trust.
+:::
+
+Typeward forgets both approvals when a project is deleted, and when a new project is created, duplicated, cloned, or imported at the same path.
 
 ## SyncTeX
 

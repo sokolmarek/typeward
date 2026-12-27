@@ -7,6 +7,7 @@ import { Switch } from "~/components/forms/Switch";
 import {
   ENGINES,
   RECIPES,
+  latexmkrcHint,
   usePerProjectBuild,
 } from "~/components/editor/BuildConfigMenu";
 import * as ipc from "~/ipc";
@@ -89,8 +90,15 @@ export const ProjectSettingsDialog: Component = () => {
     { initialValue: [] },
   );
 
-  const { eff, patch, reset, trust, onToggleShellEscape } =
-    usePerProjectBuild(open);
+  const {
+    eff,
+    patch,
+    reset,
+    trust,
+    rcTrust,
+    onToggleShellEscape,
+    onToggleLatexmkrc,
+  } = usePerProjectBuild(open);
 
   const recipeApplies = () => {
     const e = eff()?.engine;
@@ -262,6 +270,16 @@ export const ProjectSettingsDialog: Component = () => {
                 checked={eff()!.shellEscape}
                 onChange={(v) => void onToggleShellEscape(v)}
               />
+              <Show when={rcTrust()}>
+                {(state) => (
+                  <DialogToggle
+                    label="Project latexmkrc"
+                    hint={latexmkrcHint(state())}
+                    checked={state() === "granted"}
+                    onChange={(v) => void onToggleLatexmkrc(v)}
+                  />
+                )}
+              </Show>
               <DialogToggle
                 label="SyncTeX"
                 hint="Forward/inverse search between source and PDF"

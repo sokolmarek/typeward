@@ -65,6 +65,7 @@ The first Tectonic line is what a normal desktop build reports, because the prob
 **System TeX** compiles with the TeX distribution installed on your machine: TeX Live, MacTeX, or MiKTeX.
 
 - Typeward runs `latexmk`, resolved from your `PATH`, which handles reruns, bibliographies, and indices for you.
+- Your own `latexmkrc` in your home folder applies. One that comes with a project does not, until you allow it: see [Project latexmkrc](/compiling/build-configuration/#project-latexmkrc).
 - You get the full CTAN package ecosystem exactly as your distribution provides it, which suits complex documents, journal classes, and anything you previously compiled elsewhere.
 - The `synctex` command-line tool that powers source and PDF jumping comes with these distributions.
 

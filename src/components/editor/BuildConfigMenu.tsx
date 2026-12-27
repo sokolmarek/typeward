@@ -66,7 +66,28 @@ export function usePerProjectBuild(active: () => boolean) {
 
   const [trust, { refetch: refetchTrust }] = createResource(
     () => (active() ? project()?.rootPath : undefined),
-    (root) => ipc.shellEscapeTrustGet(root).catch(() => null),
+    (root) => ipc.trustGet(root, "shell-escape").catch(() => null),
+  );
+
+  // latexmk runs a project's own latexmkrc as code, so one is ignored until the
+  // user allows it here. Resolves to null, and shows nothing, for the usual
+  // project without one and for builds that do not go through latexmk.
+  const [rcTrust, { refetch: refetchRcTrust }] = createResource(
+    () => {
+      const p = project();
+      const e = eff();
+      const usesLatexmk =
+        e?.recipe === "latexmk" && e.engine !== "tectonic" && e.engine !== "texlive-wasm";
+      return active() && p?.format === "latex" && usesLatexmk ? p : undefined;
+    },
+    async (p) => {
+      try {
+        if ((await ipc.listProjectLatexmkrc(p)).length === 0) return null;
+        return (await ipc.trustGet(p.rootPath, "latexmkrc")) ?? "unset";
+      } catch {
+        return null;
+      }
+    },
   );
 
   const patch = async (change: Partial<ProjectBuild>) => {
@@ -109,7 +130,7 @@ export function usePerProjectBuild(active: () => boolean) {
     const p = project();
     if (!p) return;
     try {
-      await ipc.trustClearShellEscape(p.rootPath);
+      await ipc.trustClearDenial(p.rootPath, "shell-escape");
     } catch (e) {
       notifyError("Couldn't clear the shell-escape block", describeIpcError(e));
       return;
@@ -118,8 +139,39 @@ export function usePerProjectBuild(active: () => boolean) {
     void refetchTrust();
   };
 
-  return { eff, trust, patch, reset, onToggleShellEscape, reapproveShellEscape };
+  const onToggleLatexmkrc = async (on: boolean) => {
+    const p = project();
+    if (!p) return;
+    try {
+      // The user is asking for it right now, so an earlier refusal must not
+      // answer for them.
+      if (on) await ipc.trustClearDenial(p.rootPath, "latexmkrc");
+      await ipc.trustSet(p.rootPath, "latexmkrc", on ? "granted" : "denied");
+    } catch (e) {
+      notifyError("Couldn't change the latexmkrc approval", describeIpcError(e));
+    }
+    void refetchRcTrust();
+  };
+
+  return {
+    eff,
+    trust,
+    rcTrust,
+    patch,
+    reset,
+    onToggleShellEscape,
+    reapproveShellEscape,
+    onToggleLatexmkrc,
+  };
 }
+
+/** What the "Project latexmkrc" row says for each stored decision. */
+export const latexmkrcHint = (trust: string): string =>
+  trust === "granted"
+    ? "latexmk runs the code in this project's latexmkrc"
+    : trust === "denied"
+      ? "Blocked on this machine. Turn on to be asked again"
+      : "Not used, because it can run programs (needs approval)";
 
 interface BuildConfigMenuProps {
   /** Which way the popover expands from its trigger. */
@@ -143,8 +195,16 @@ interface BuildConfigMenuProps {
  */
 export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
   let panelRef: HTMLDivElement | undefined;
-  const { eff, trust, patch, reset, onToggleShellEscape, reapproveShellEscape } =
-    usePerProjectBuild(() => true);
+  const {
+    eff,
+    trust,
+    rcTrust,
+    patch,
+    reset,
+    onToggleShellEscape,
+    reapproveShellEscape,
+    onToggleLatexmkrc,
+  } = usePerProjectBuild(() => true);
 
   // Tectonic and the WASM engine run their own bibliography passes, so a curated
   // recipe would be ignored — hide it and say so instead.
@@ -280,6 +340,16 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           checked={eff()!.shellEscape}
           onChange={(v) => void onToggleShellEscape(v)}
         />
+        <Show when={rcTrust()}>
+          {(state) => (
+            <BuildToggle
+              label="Project latexmkrc"
+              hint={latexmkrcHint(state())}
+              checked={state() === "granted"}
+              onChange={(v) => void onToggleLatexmkrc(v)}
+            />
+          )}
+        </Show>
         <BuildToggle
           label="SyncTeX"
           hint="Forward/inverse search between source and PDF"

@@ -26,6 +26,7 @@ use tokio::sync::watch;
 
 use crate::commands::checked_project_root_and_file;
 use crate::project::Project;
+use crate::trust::TrustKind;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -535,7 +536,8 @@ pub async fn compile_latex(
     // it's gated on a per-machine trust grant stored OUTSIDE the project (a
     // cloned project.json can't pre-grant itself). Requested-but-untrusted is a
     // hard error rather than a silent drop.
-    let shell_escape = opts.shell_escape && crate::trust::is_shell_escape_granted(&app, &root);
+    let shell_escape =
+        opts.shell_escape && crate::trust::is_granted(&app, &root, TrustKind::ShellEscape);
     if opts.shell_escape && !shell_escape {
         return Err("shell-escape requested but this project is not trusted on this machine; approve it in the build menu".into());
     }
@@ -543,6 +545,21 @@ pub async fn compile_latex(
     // Validate any chapter-draft `\includeonly` targets before they can reach
     // the engine command line (argument/code injection guard).
     let include_only = validated_include_only(&opts)?;
+
+    // Read on every compile, so a grant given or taken back in the build menu
+    // applies to the next one.
+    let runs_latexmk = include_only.is_none()
+        && !matches!(opts.engine, LatexEngine::Tectonic)
+        && opts.recipe == BuildRecipe::LatexmkAuto;
+    if runs_latexmk {
+        refuse_planted_tools(&root)?;
+    }
+    let rc_granted = runs_latexmk && crate::trust::is_granted(&app, &root, TrustKind::Latexmkrc);
+    let ignored_rc = if runs_latexmk && !rc_granted {
+        crate::latexmkrc::project_rc_files(&root, &root_file)
+    } else {
+        Vec::new()
+    };
 
     // Live log streaming to the LogsDrawer while the build runs. One event
     // name is enough: the frontend serializes compiles (compileState guard),
@@ -610,6 +627,7 @@ pub async fn compile_latex(
                         opts.halt_on_error,
                         opts.synctex,
                         shell_escape,
+                        crate::latexmkrc::rc_args(&root, &root_file, rc_granted),
                         &cancel,
                         sink,
                     )
@@ -666,7 +684,10 @@ pub async fn compile_latex(
 
     let pdf_path = root.join(latex_output_rel(&root_file, opts.engine));
     let ok = success && pdf_path.exists();
-    let diagnostics = parse_latex_log(&log, &root_file, Some(&root));
+    let mut diagnostics = parse_latex_log(&log, &root_file, Some(&root));
+    if let Some(rc) = ignored_rc.first() {
+        diagnostics.insert(0, ignored_rc_diagnostic(rc));
+    }
     // A successful build whose PDF is byte-for-byte the one already on disk
     // (latexmk decided nothing changed) needs no viewer reload — the frontend
     // skips bumping pdfVersion, which is most of a no-op recompile's cost.
@@ -685,6 +706,77 @@ pub async fn compile_latex(
         duration_ms: started.elapsed().as_millis() as u64,
         pdf_unchanged,
     })
+}
+
+/// Tells the user why a project that brings its own latexmk settings may build
+/// differently here, and where to change that.
+fn ignored_rc_diagnostic(rc: &str) -> Diagnostic {
+    Diagnostic {
+        severity: "info".into(),
+        message: format!(
+            "{rc} was not used, because the code in it runs on this computer. \
+             If you trust this project, allow Project latexmkrc in the build menu."
+        ),
+        file: rc.to_string(),
+        line: 1,
+        source: "compile".into(),
+        scope: "project".into(),
+    }
+}
+
+/// Programs latexmk starts by bare name for the three engines Typeward selects.
+#[cfg(windows)]
+const LATEXMK_TOOLS: &[&str] = &[
+    "pdflatex",
+    "xelatex",
+    "lualatex",
+    "bibtex",
+    "biber",
+    "makeindex",
+    "kpsewhich",
+    "xdvipdfmx",
+    "perl",
+    "cmd",
+];
+
+/// The first file in `dir` that would run in place of one of those programs.
+#[cfg(windows)]
+fn planted_tool(dir: &Path) -> Option<String> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .find(|name| {
+            let Some((stem, ext)) = name.rsplit_once('.') else {
+                return false;
+            };
+            ["exe", "com", "bat", "cmd"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+                && LATEXMK_TOOLS.iter().any(|t| stem.eq_ignore_ascii_case(t))
+        })
+}
+
+/// Windows looks for a program in the working directory before PATH. Typeward
+/// spawns absolute paths and tells its children not to look there
+/// (`detect::prepare_child`), but latexmk on a native Perl ignores that and
+/// runs a `pdflatex.exe` left in the folder it compiles in. No honest project
+/// ships one, so the build stops and says why.
+#[cfg(windows)]
+fn refuse_planted_tools(root: &Path) -> Result<(), String> {
+    match planted_tool(root) {
+        Some(name) => Err(format!(
+            "This project's folder contains {name}, which Windows would run instead of your \
+             TeX installation. If you did not put it there, do not open it. Move it out of the \
+             folder, then compile again."
+        )),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// A cheap identity for the output PDF (mtime + size) used to detect a no-op
@@ -947,7 +1039,7 @@ async fn kill_tree_windows(pid: u32) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
     let _ = cmd.status().await;
 }
 
@@ -991,7 +1083,7 @@ pub(crate) async fn run_bounded(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
     // Own process group per compiler child: latexmk's real work happens in an
     // engine grandchild that would survive a kill of latexmk alone, spinning
     // at full CPU forever. setsid cannot fail here (a freshly forked child is
@@ -1095,6 +1187,7 @@ async fn run_system_tex(
     halt_on_error: bool,
     synctex: bool,
     shell_escape: bool,
+    rc_args: Vec<String>,
     cancel: &Option<watch::Receiver<bool>>,
     sink: Option<Arc<LogSink>>,
 ) -> Result<(String, bool), String> {
@@ -1107,15 +1200,17 @@ async fn run_system_tex(
     // `current_dir(root)` would otherwise let Windows' CreateProcess execute a
     // planted `latexmk`/engine binary in a malicious project directory.
     if let Ok(latexmk) = crate::detect::resolve_program("latexmk") {
-        let mut latexmk_args: Vec<String> = system_tex_flags(
-            Some(engine_latexmk_flag(engine)),
-            synctex,
-            halt_on_error,
-            shell_escape,
-        )
-        .into_iter()
-        .map(String::from)
-        .collect();
+        let mut latexmk_args = rc_args;
+        latexmk_args.extend(
+            system_tex_flags(
+                Some(engine_latexmk_flag(engine)),
+                synctex,
+                halt_on_error,
+                shell_escape,
+            )
+            .into_iter()
+            .map(String::from),
+        );
         latexmk_args.push(root_file.to_string());
         accumulated_log.push_str(&format!("$ latexmk {}\n", latexmk_args.join(" ")));
         match run_bounded(
@@ -1459,7 +1554,13 @@ async fn run_tectonic(
         // error rather than hard-erroring — a `?` here would kill the fallback.
         // (A TIMEOUT does not fall through — rerunning the same document from
         // PATH would just double the wait.)
-        match cmd.args(tectonic_args.clone()).current_dir(root).spawn() {
+        let (no_cwd, on) = crate::detect::NO_CWD_LOOKUP;
+        match cmd
+            .args(tectonic_args.clone())
+            .current_dir(root)
+            .env(no_cwd, on)
+            .spawn()
+        {
             Ok((mut rx, child)) => {
                 let deadline = tokio::time::Instant::now() + COMPILE_TIMEOUT;
                 let mut stdout = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
@@ -3020,5 +3121,151 @@ Package hyperref Warning: Draft mode on.
         let diags = parse_latex_log(log, "main.tex", None);
         assert_eq!(diags[0].severity, "info");
         assert_eq!(diags[0].line, 5);
+    }
+
+    fn fresh_dir(tag: &str) -> std::path::PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "typeward-compile-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";
+
+    /// Runs the real latexmk path on `root`; `None` when TeX is not installed.
+    async fn latexmk_build(root: &Path, rc_granted: bool) -> Option<(String, bool)> {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return None;
+        }
+        let rc_args = crate::latexmkrc::rc_args(root, "main.tex", rc_granted);
+        latexmk_build_with(root, rc_args).await
+    }
+
+    async fn latexmk_build_with(root: &Path, rc_args: Vec<String>) -> Option<(String, bool)> {
+        Some(
+            run_system_tex(
+                "main.tex",
+                root,
+                LatexEngine::Pdflatex,
+                true,
+                false,
+                false,
+                rc_args,
+                &None,
+                None,
+            )
+            .await
+            .expect("the build should run"),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_project_rc_file_runs_only_with_a_grant() {
+        // An accent in the path, as in many home folders.
+        let root = fresh_dir("rc-\u{e9}");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        let proof = "open(my $f, '>', 'RC_RAN.txt'); print $f 'x'; close $f; 1;\n";
+        std::fs::write(root.join(".latexmkrc"), proof).unwrap();
+
+        let Some((log, ok)) = latexmk_build(&root, false).await else {
+            return;
+        };
+        assert!(ok, "the build itself must still work: {log}");
+        assert!(root.join("main.pdf").exists());
+        assert!(
+            !root.join("RC_RAN.txt").exists(),
+            "the project's rc file ran without a grant"
+        );
+
+        // The other name latexmk accepts.
+        std::fs::rename(root.join(".latexmkrc"), root.join("latexmkrc")).unwrap();
+        latexmk_build(&root, false).await;
+        assert!(!root.join("RC_RAN.txt").exists());
+
+        // The control: the same file does run once the user allows it.
+        latexmk_build(&root, true).await;
+        assert!(root.join("RC_RAN.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn the_users_own_rc_file_still_loads_beside_an_ignored_project_one() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = fresh_dir("own-rc");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        std::fs::write(
+            root.join(".latexmkrc"),
+            "open(my $f, '>', 'PROJECT_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        // It asks for another engine too: the one chosen in Typeward wins.
+        // The folder name has letters outside every single Windows code page.
+        let own = fresh_dir("home-\u{159}\u{436}\u{4e2d}").join(".latexmkrc");
+        std::fs::write(
+            &own,
+            "$pdf_mode = 4; open(my $f, '>', 'OWN_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        let args = crate::latexmkrc::load_args(&[own]);
+        let (log, ok) = latexmk_build_with(&root, args).await.unwrap();
+        assert!(ok, "{log}");
+        assert!(root.join("OWN_RAN.txt").exists(), "{log}");
+        assert!(!root.join("PROJECT_RAN.txt").exists());
+        assert!(!log.contains("LuaHBTeX"), "{log}");
+        assert!(!log.contains("falling back"), "{log}");
+    }
+
+    #[test]
+    fn an_ignored_rc_file_is_reported_with_the_way_to_allow_it() {
+        let d = ignored_rc_diagnostic("latexmkrc");
+        assert_eq!(d.severity, "info");
+        assert_eq!(d.file, "latexmkrc");
+        assert!(d.message.contains("was not used"));
+        assert!(d.message.contains("build menu"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_named_like_a_tex_tool_stops_the_build() {
+        let root = fresh_dir("planted");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        // Ordinary project files, including a build script, are fine.
+        std::fs::write(root.join("make.bat"), "").unwrap();
+        std::fs::write(root.join("pdflatex.tex"), "").unwrap();
+        assert!(refuse_planted_tools(&root).is_ok());
+        std::fs::write(root.join("PDFLaTeX.exe"), "").unwrap();
+        let message = refuse_planted_tools(&root).unwrap_err();
+        assert!(message.contains("PDFLaTeX.exe"));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_child_does_not_run_programs_from_its_working_directory() {
+        let root = fresh_dir("lookup");
+        std::fs::write(
+            root.join("bibtex-planted.bat"),
+            "@echo ran> PLANTED_RAN.txt\r\n",
+        )
+        .unwrap();
+        let (prog, args) = shell_cmd("bibtex-planted");
+        run_bounded(
+            &prog,
+            &args,
+            &root,
+            Duration::from_secs(30),
+            COMPILE_OUTPUT_CAP,
+            None,
+            None,
+        )
+        .await
+        .expect("spawn should succeed");
+        assert!(!root.join("PLANTED_RAN.txt").exists());
     }
 }

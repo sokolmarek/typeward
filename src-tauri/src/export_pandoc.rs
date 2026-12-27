@@ -150,7 +150,7 @@ fn build_pandoc_args(from: &str, to: &str, out: &str, root_file: String) -> Vec<
 fn require_pandoc_typst(pandoc: &Path) -> Result<(), String> {
     let mut cmd = Command::new(pandoc);
     cmd.arg("--version");
-    crate::detect::hide_console(&mut cmd);
+    crate::detect::prepare_child(&mut cmd);
     let output = cmd
         .output()
         .map_err(|e| format!("pandoc spawn failed: {e}"))?;

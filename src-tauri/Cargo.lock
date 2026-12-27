@@ -8218,6 +8218,7 @@ dependencies = [
  "trash",
  "url",
  "which",
+ "windows-sys 0.61.2",
  "zip 9.10.1",
 ]
 

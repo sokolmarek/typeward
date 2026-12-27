@@ -22,6 +22,7 @@ mod index;
 mod install_kind;
 mod integrations;
 mod ipc_guard;
+mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
 mod profile;
@@ -315,9 +316,10 @@ pub fn run() {
         commands::import_files_into_project,
         commands::move_project_path,
         commands::reveal_project_path,
-        trust::shell_escape_trust_get,
-        trust::shell_escape_trust_set,
-        trust::trust_clear_shell_escape,
+        trust::trust_get,
+        trust::trust_set,
+        trust::trust_clear_denial,
+        latexmkrc::list_project_latexmkrc,
         todo_scan::scan_project_todos,
         index::index_project,
         index::unindex_project,

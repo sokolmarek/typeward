@@ -140,7 +140,18 @@ async fn start_lsp_impl(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
+    if bin == "texlab"
+        && !crate::trust::is_granted(
+            app,
+            std::path::Path::new(&args.project_root),
+            crate::trust::TrustKind::Latexmkrc,
+        )
+    {
+        // No guard, no server: completion is not worth running unapproved code.
+        let (name, value) = crate::latexmkrc::ignore_rc_files_env(app).map_err(LspError::Io)?;
+        cmd.env(name, value);
+    }
     let mut child = cmd.spawn()?;
 
     let stdin = child
