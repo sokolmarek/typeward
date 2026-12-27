@@ -13,18 +13,32 @@ import {
   CheckCircle2,
   ChevronsDown,
   ChevronsUp,
+  Copy,
   Info,
+  Save,
   SpellCheck,
   Terminal,
   XCircle,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
-import { compileState, lastResult, liveLog, requestGotoSource } from "~/stores/editor-store";
+import type { Diagnostic } from "~/adapters/types";
+import { effectiveBuild } from "~/adapters/latex/build-config";
+import { Button } from "~/components/primitives/Button";
+import {
+  compileState,
+  lastResult,
+  liveLog,
+  project,
+  requestGotoSource,
+} from "~/stores/editor-store";
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
+import { diagnosticHelp } from "~/lib/diagnostic-help";
+import { currentProblem } from "~/lib/problem-nav";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
+import { errorText, notifyError, notifySuccess } from "~/lib/toast";
 import { touchAffordances } from "~/stores/viewport-store";
 import { GrammarProblemsPanel } from "./GrammarProblemsPanel";
 
@@ -305,6 +319,31 @@ const TabBody: Component<{ tab: LogsTabId }> = (props) => (
  *  pane (one giant text node re-laid-out per update). */
 const MAX_LOG_LINES = 5000;
 
+async function copyLog(): Promise<void> {
+  try {
+    const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
+    await writeText(lastResult()?.log ?? "");
+    notifySuccess("Log copied");
+  } catch (e) {
+    notifyError("Couldn't copy the log", errorText(e));
+  }
+}
+
+async function saveLog(): Promise<void> {
+  const text = lastResult()?.log ?? "";
+  try {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeFile } = await import("@tauri-apps/plugin-fs");
+    const dest = await save({
+      defaultPath: `${project()?.name ?? "project"}-build.log`,
+      filters: [{ name: "Log file", extensions: ["log", "txt"] }],
+    });
+    if (dest) await writeFile(dest, new TextEncoder().encode(text));
+  } catch (e) {
+    notifyError("Couldn't save the log", errorText(e));
+  }
+}
+
 const LogsTabBody: Component = () => {
   // While a build runs, show the live stream (Rust LogSink chunks); after it
   // lands, the result's full (cap-annotated) log takes over.
@@ -338,10 +377,30 @@ const LogsTabBody: Component = () => {
         />
       }
     >
-      <div class="mono select-text p-3 text-xs leading-[1.55] text-fg-2">
+      <Show when={compileState() !== "compiling"}>
+        <div class="flex items-center gap-1 px-2 pt-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            leadingIcon={<Copy size={12} />}
+            onClick={() => void copyLog()}
+          >
+            Copy full log
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            leadingIcon={<Save size={12} />}
+            onClick={() => void saveLog()}
+          >
+            Save log…
+          </Button>
+        </div>
+      </Show>
+      <div class="mono-output select-text p-3 text-xs leading-[1.55] text-fg-2">
         <Show when={view().dropped > 0}>
           <div class="pb-2 italic opacity-70">
-            … {view().dropped} earlier lines hidden — export the log for the full output
+            {view().dropped} earlier lines hidden. Copy or save the log to see all of it.
           </div>
         </Show>
         <For each={view().lines}>
@@ -381,6 +440,10 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
     () => result()?.diagnostics.filter((d) => d.severity === "warning") ?? [],
   );
   const Icon = SEVERITY_ICON[props.severity];
+  const tectonic = createMemo(() => {
+    const p = project();
+    return p?.format === "latex" && effectiveBuild(p).engine === "tectonic";
+  });
 
   return (
     <Show
@@ -400,6 +463,9 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
               icon={<Icon size={12} />}
               title={d.message}
               meta={`${d.file}:${d.line}`}
+              context={d.context}
+              help={diagnosticHelp(d, tectonic())}
+              current={currentProblem() === d}
               onJump={
                 d.file && d.scope !== "external"
                   ? () => requestGotoSource(d.file, d.line)
@@ -428,6 +494,8 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
                   icon={<Icon size={12} />}
                   title={d.message}
                   meta={`${d.file}:${d.line} (external)`}
+                  context={d.context}
+                  help={diagnosticHelp(d, tectonic())}
                 />
               )}
             </For>
@@ -479,9 +547,9 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
               </div>
               <div class="flex-1">
                 <div class="text-sm font-semibold" style={{ color: "var(--color-err)" }}>
-                  Compile failed — see the All logs tab for full output
+                  Compile failed. The All logs tab has the full output.
                 </div>
-                <pre class="mono select-text mt-2 max-h-[120px] overflow-auto whitespace-pre-wrap text-xs text-fg-3 scroll">
+                <pre class="mono-output select-text mt-2 max-h-[120px] overflow-auto whitespace-pre-wrap text-xs text-fg-3 scroll">
                   {result()!.log.slice(-500)}
                 </pre>
               </div>
@@ -506,6 +574,10 @@ const IssueCard: Component<{
   icon: JSX.Element;
   title: string;
   meta: string;
+  context?: Diagnostic["context"];
+  help?: string | null;
+  /** The problem the next/previous commands went to last. */
+  current?: boolean;
   onJump?: () => void;
 }> = (props) => (
   <button
@@ -513,10 +585,12 @@ const IssueCard: Component<{
     disabled={!props.onJump}
     onClick={() => props.onJump?.()}
     title={props.onJump ? "Jump to source" : undefined}
+    aria-current={props.current ? "true" : undefined}
+    data-current-problem={props.current ? "" : undefined}
     class="block w-full rounded-lg p-3 text-left enabled:hover:bg-[var(--color-control-fill-hover)]"
     style={{
       background: "var(--color-control-fill)",
-      border: "1px solid var(--color-control-stroke)",
+      border: `1px solid var(${props.current ? "--color-accent-1" : "--color-control-stroke"})`,
       "border-left": `2px solid ${SEVERITY_FG[props.severity]}`,
     }}
   >
@@ -540,6 +614,14 @@ const IssueCard: Component<{
           </span>
           <span class="mono select-text text-xs text-fg-3">{props.meta}</span>
         </div>
+        <Show when={props.context}>
+          <div class="mono-output select-text mt-1 break-words text-xs text-fg-2">
+            {props.context}
+          </div>
+        </Show>
+        <Show when={props.help}>
+          <div class="select-text mt-1 text-xs leading-relaxed text-fg-2">{props.help}</div>
+        </Show>
       </div>
     </div>
   </button>
@@ -559,7 +641,9 @@ const EmptyTab: Component<{ title: string; body: string }> = (props) => (
 // =================================================================
 
 export const LogsView: Component = () => {
-  const [tab, setTab] = createSignal<LogsTabId>("all");
+  const [tab, setTab] = createSignal<LogsTabId>(
+    compileState() === "error" ? "errors" : "all",
+  );
   const counts = createMemo(tabCounts);
 
   // The preview switch into console mode is owned by the caller (status bar);
