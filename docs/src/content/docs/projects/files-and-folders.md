@@ -86,7 +86,7 @@ Typeward watches the open project's folder for changes made by another editor, a
 
 Two classes of change are ignored: anything under `.typeward/` or `.git/`, and LaTeX auxiliary files such as `.aux`, `.log`, `.out`, `.toc`, and `.synctex.gz`. One latexmk pass would otherwise trigger a full tree refetch and TODO rescan.
 
-Open tabs follow the disk when Typeward pulls from git, and when it notices that another git client switched the branch:
+Open tabs follow the disk too, whether the change came from a git pull in Typeward, another git client, another editor, or a sync client:
 
 - A tab without unsaved edits shows the new text, and your cursor stays in place.
 - A tab with unsaved edits keeps them. A message names the file and offers **Reload**, which takes the version on disk and drops your edits, and **Keep mine**, which saves your version and keeps the other one as a conflict copy.
@@ -94,7 +94,7 @@ Open tabs follow the disk when Typeward pulls from git, and when it notices that
 
 Until you choose, Typeward does not autosave that file. Pressing `Ctrl+S` (`Cmd+S` on macOS) in that tab saves your version; pressing it in another tab leaves the question open. The status bar shows **Not saved** with the file name, and selecting it brings the question back. Your text is kept as a [recovery copy](/projects/autosave-recovery/) in the meantime.
 
-After any other change made outside Typeward, an open tab stays as it is, and the collision is settled at save time. If the file changed on disk after you opened it, your save keeps the newer disk version beside the original:
+A save can come first, before Typeward has noticed the change. It then keeps the newer disk version beside the original:
 
 ```
 <name>.conflict-<timestamp>.<ext>

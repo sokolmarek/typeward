@@ -19,7 +19,6 @@ import {
   onCleanup,
 } from "solid-js";
 
-import { reconcileOpenFilesWithDisk } from "~/commands/actions";
 import * as ipc from "~/ipc";
 import { project } from "~/stores/editor-store";
 import { gitStateVersion } from "~/stores/git-store";
@@ -70,10 +69,6 @@ export const GitStatusBar: Component = () => {
     document.removeEventListener("visibilitychange", onVisibilityChange);
   });
 
-  // Another git client can switch branches under the app, which replaces the
-  // files that open tabs were loaded from.
-  let seen: { root: string; branch: string | null } | null = null;
-
   const [summary] = createResource(
     () =>
       [
@@ -87,11 +82,7 @@ export const GitStatusBar: Component = () => {
         return null;
       }
       try {
-        const status = await ipc.gitStatus(rootPath);
-        const switched = seen?.root === rootPath && seen.branch !== status.branch;
-        seen = { root: rootPath, branch: status.branch };
-        if (switched) void reconcileOpenFilesWithDisk(rootPath);
-        return status;
+        return await ipc.gitStatus(rootPath);
       } catch {
         // Not a git repo, or some transient error. Stop polling and collapse
         // the bar — quieter than a "not a repo" pill, and avoids pointless

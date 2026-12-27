@@ -317,10 +317,11 @@ const comparablePath = (path: string): string =>
   path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /**
- * Bring open tabs in line with files this app just replaced on disk: a git
- * pull, a branch change, a cloud pull. `relPaths` limits the check to those
- * files. Without it a tab keeps the old text, and the next keystroke saves that
- * over the text that was pulled.
+ * Bring open tabs in line with files that were replaced on disk. The watcher
+ * calls this for every change, whoever made it, but only a moment later. Code in
+ * this app that replaces files itself (a git or cloud pull) calls it right away:
+ * until then a tab has the old text, and the next keystroke saves that over the
+ * new one. `relPaths` limits the check to those files.
  *
  * A tab without edits takes the new text. A tab with edits keeps them, stops
  * saving on its own, and asks which version to keep. A tab whose file is gone

@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   running: [] as string[],
   /** Stops that finish only when the test says so. */
   finishStop: [] as (() => void)[],
+  emit: (_: { paths: string[] }) => {},
 }));
 
 vi.mock("~/lib/watcher/client", () => ({
@@ -11,7 +12,10 @@ vi.mock("~/lib/watcher/client", () => ({
     h.running.push(root);
     return {
       projectId,
-      onEvent: () => () => {},
+      onEvent: (handler: (event: { paths: string[] }) => void) => {
+        h.emit = handler;
+        return () => {};
+      },
       stop: () =>
         new Promise<void>((resolve) => {
           h.running.splice(h.running.indexOf(root), 1);
@@ -38,5 +42,19 @@ describe("watcher-store across a project switch", () => {
     // The proof that /B is still held: it can be stopped.
     void stopWatching();
     expect(h.running).toEqual([]);
+  });
+});
+
+describe("watcher-store events", () => {
+  it("names the changed files, or nothing when some may have been missed", async () => {
+    const root = "C:\\Users\\me\\Paper";
+    const heard: (string[] | undefined)[] = [];
+    await startWatching(root, undefined, (relPaths) => heard.push(relPaths));
+
+    h.emit({ paths: [`${root}\\ch\\one.tex`, `${root}\\.typeward\\project.json`] });
+    h.emit({ paths: [`${root}\\.typeward\\project.json`] });
+    h.emit({ paths: [root] });
+
+    expect(heard).toEqual([["ch/one.tex"], undefined]);
   });
 });

@@ -120,7 +120,7 @@ In the sidebar, select **SCM**. The tab appears only when the open project conta
 
 The top bar carries the second git surface: a chip showing the current branch name next to the sync badge. An up chevron and a count mean the branch is ahead of its upstream, and a down chevron and a count mean it is behind. The chip's tooltip reads `Tracking {upstream} · ahead {n} · behind {n}`, or `No upstream configured` when the branch tracks nothing. The chip disappears on projects that are not repositories.
 
-Both the chip and the branch line in the SCM panel are display only. When you switch branches in another git client, Typeward notices on its next refresh and brings your open tabs up to date. See [Open tabs after a pull or a branch switch](#open-tabs-after-a-pull-or-a-branch-switch).
+Both the chip and the branch line in the SCM panel are display only. When you switch branches in another git client, Typeward notices and brings your open tabs up to date. See [Open tabs after a pull or a branch switch](#open-tabs-after-a-pull-or-a-branch-switch).
 
 ## Stage and commit a change
 

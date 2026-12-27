@@ -7,9 +7,7 @@ const h = vi.hoisted(() => ({ branch: null as string | null, inits: 0 }));
 
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
-  const { fakeDisk } = await import("~/test/fake-disk");
   return ipcMock({
-    ...fakeDisk.ipc,
     gitAvailable: () => true,
     gitStatus: async () => {
       if (h.branch === null) throw "repository at /A could not be opened";
@@ -32,41 +30,17 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) })
 
 import { GitStatusBar } from "./GitStatusBar";
 import { initializeRepository } from "~/commands/git-actions";
-import { fakeDisk } from "~/test/fake-disk";
-import { sha256Hex } from "~/lib/hash";
-import { openFile, openFiles, resetTabs, setProject } from "~/stores/editor-store";
+import { setProject } from "~/stores/editor-store";
 
 const projectA: Project = { rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" };
 
-beforeEach(async () => {
+beforeEach(() => {
   h.branch = null;
   h.inits = 0;
-  fakeDisk.reset({ "main.tex": "on main" });
-  resetTabs();
   setProject(projectA);
-  openFile({
-    path: "/A/main.tex",
-    relPath: "main.tex",
-    content: "on main",
-    dirty: false,
-    baseHash: await sha256Hex("on main"),
-  });
 });
 
 describe("the branch pill", () => {
-  it("refreshes open tabs after another program switched the branch", async () => {
-    h.branch = "main";
-    render(() => <GitStatusBar />);
-    await waitFor(() => screen.getByText("main"));
-
-    h.branch = "draft";
-    fakeDisk.files.set("main.tex", "on draft");
-    window.dispatchEvent(new Event("focus"));
-
-    await waitFor(() => screen.getByText("draft"));
-    await waitFor(() => expect(openFiles()[0].content).toBe("on draft"));
-  });
-
   it("appears once the project becomes a repository", async () => {
     render(() => <GitStatusBar />);
     await initializeRepository();

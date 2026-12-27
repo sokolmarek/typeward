@@ -404,7 +404,9 @@ const session = createProjectSession({
     markOpened(p);
     void loadTabs(p, isCurrent);
     void loadThreads(isCurrent);
-    void startWatching(p.rootPath, isCurrent);
+    void startWatching(p.rootPath, isCurrent, (relPaths) => {
+      void reconcileOpenFilesWithDisk(p.rootPath, relPaths);
+    });
     // Labels and citations for local \ref and \cite completion.
     if (p.format === "latex") loadProjectIndex(p.rootPath);
     startLanguageServer(p, isCurrent);
