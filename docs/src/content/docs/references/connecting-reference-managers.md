@@ -128,7 +128,7 @@ The lookup needs an open project, no setup, and no account. Typeward resolves th
 3. Select **Add**, or press `Enter`. The button reads **Fetching…** while the lookup runs.
 4. Select **Insert citation** to put the citation at the cursor of the open file.
 
-The dialog also shows the line that loads the library, because a citation stays undefined until the document contains it. See [How references work](/references/how-references-work/#citations-in-your-document).
+The dialog also shows the line that loads the library, because a citation stays undefined until the document contains it. For LaTeX it shows one line for biblatex and one for BibTeX, and the document needs only the one for the package it uses. See [How references work](/references/how-references-work/#citations-in-your-document).
 
 The input accepts these shapes of identifier, and a `doi:` or `arXiv:` in front of an ID does no harm.
 
@@ -143,13 +143,13 @@ The input accepts these shapes of identifier, and a `doi:` or `arXiv:` in front 
 Typeward reports one of four results:
 
 - **Added smith2024method** when the entry is new.
-- **Already in the library: smith2024method** when the key is already there.
+- **Already in the library: smith2024method** when the paper is already there.
 - **This is not a DOI or an arXiv ID. Examples: 10.1145/3290605.3300479 or 2403.04132.** when the input matches neither shape.
 - **Open a project first.** when no project is open.
 
 If a reference manager did not answer, the dialog says so and keeps the citations it had.
 
-Typeward sends every DOI to `doi.org` with a request for BibTeX, and the registration agency answers with the publisher's own entry. arXiv identifiers from 2022 onward carry an auto-assigned DOI, so Typeward tries `10.48550/arXiv.<id>` first. Older papers fall back to the arXiv API and become a `@misc` entry keyed `arxiv` plus the identifier with the version suffix and every non-alphanumeric character stripped, so `math.GT/0309136` becomes `arxivmathGT0309136`.
+Typeward sends every DOI to `doi.org` with a request for BibTeX, and the registration agency answers with the publisher's own entry. arXiv identifiers from 2022 onward carry an auto-assigned DOI, so Typeward tries `10.48550/arXiv.<id>` first. The answer to such a lookup has a web address for a key, which Typeward replaces with the first author and the year, as in `Chiang_2024`. When another paper in the library has that key, the new one gets a letter after it, as in `Chiang_2024a`. Older papers fall back to the arXiv API and become a `@misc` entry keyed `arxiv` plus the identifier with the version suffix and every non-alphanumeric character stripped, so `math.GT/0309136` becomes `arxivmathGT0309136`.
 
 Typeward appends added entries to `<project>/.typeward/citations/local.bib` and folds them into the aggregated library on the same refresh. They belong to the project rather than to any account, so they survive changing or removing reference managers, and they keep compiling once you are offline. The lookup itself needs the network.
 
