@@ -127,6 +127,8 @@ const PAUSE_MS = 120;
 const followCursor = ViewPlugin.fromClass(
   class {
     private timer: ReturnType<typeof setTimeout> | undefined;
+    /** Goes up when what is being rendered is no longer what is wanted. */
+    private wanted = 0;
     private readonly card = cardOf(null);
     private readonly create = () => ({ dom: this.card });
     /** The formula that was put away with Escape, until the cursor leaves it. */
@@ -142,6 +144,7 @@ const followCursor = ViewPlugin.fromClass(
         this.dismissed = head < from || head > to ? null : { from, to };
       }
       if (update.docChanged || update.selectionSet || update.focusChanged) {
+        this.wanted++;
         clearTimeout(this.timer);
         this.timer = setTimeout(() => void this.refresh(), PAUSE_MS);
       }
@@ -155,7 +158,7 @@ const followCursor = ViewPlugin.fromClass(
     }
 
     private async refresh(): Promise<void> {
-      const { view } = this;
+      const { view, wanted } = this;
       const { state } = view;
       const span = view.hasFocus ? mathAt(state, state.selection.main.head) : null;
       const shown = state.field(shownAtCursor);
@@ -165,7 +168,7 @@ const followCursor = ViewPlugin.fromClass(
         return;
       }
       const formula = await render(view, span);
-      if (view.state !== state) return;
+      if (this.wanted !== wanted) return;
       // Half typed. What was there last says more than an empty space.
       if (!formula) {
         if (shown?.from !== span.from) view.dispatch({ effects: show.of(null) });

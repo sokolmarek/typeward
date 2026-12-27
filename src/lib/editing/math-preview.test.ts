@@ -111,6 +111,26 @@ describe("the preview", () => {
     await vi.waitFor(() => expect(shown()).toBe("h"));
   });
 
+  it("comes up whatever else happens in the editor meanwhile", async () => {
+    const slow = vi.spyOn(await import("~/ipc"), "readProjectTextFile");
+    slow.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return "";
+    });
+    setProject({ rootPath: "/slow", rootFile: "main.tex", format: "latex", name: "B" });
+    edit("$y$");
+    goTo("$y");
+    // Problems from a language server arrive while the project is read.
+    const others = setInterval(() => view.dispatch({ effects: [] }), 5);
+    try {
+      await vi.waitFor(() => expect(shown()).toBe("y"));
+      expect(slow).toHaveBeenCalled();
+    } finally {
+      clearInterval(others);
+      slow.mockRestore();
+    }
+  });
+
   it("numbers nothing and leaves labels out", async () => {
     edit("\\begin{align}\n a &= b \\label{eq:a} \\\\\n c &= d\n\\end{align}");
     goTo("a &");
