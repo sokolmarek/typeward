@@ -1,6 +1,6 @@
 import { Download } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
@@ -9,6 +9,7 @@ import { notifyError } from "~/lib/toast";
 import {
   discardPendingUpdate,
   installPendingUpdate,
+  UnsavedBeforeUpdateError,
   type InstallProgress,
 } from "~/lib/updater";
 import {
@@ -27,6 +28,8 @@ export const UpdateDialog: Component = () => {
   const info = requestUpdateDialog_;
   const [installing, setInstalling] = createSignal(false);
   const [progress, setProgress] = createSignal<InstallProgress | null>(null);
+  // Set while the dialog asks whether to install over files it could not save.
+  const [unsaved, setUnsaved] = createSignal<UnsavedBeforeUpdateError | null>(null);
 
   const close = () => {
     // Don't let a click dismiss it mid-install; the relaunch will take over.
@@ -34,19 +37,23 @@ export const UpdateDialog: Component = () => {
     // Release the plugin's Update handle too, or the Rust-side resource it
     // holds lives until the app exits.
     discardPendingUpdate();
+    setUnsaved(null);
     setRequestUpdateDialog(null);
   };
 
   const install = async () => {
     if (installing()) return;
+    const accepted = unsaved()?.files;
     setInstalling(true);
+    setUnsaved(null);
     setProgress(null);
     try {
-      await installPendingUpdate((p) => setProgress(p));
+      await installPendingUpdate((p) => setProgress(p), accepted);
       // On success the app relaunches into the new version and never returns
       // here; if it somehow does, the dialog just stays until restart.
     } catch (e) {
-      notifyError("Update failed to install", describeIpcError(e));
+      if (e instanceof UnsavedBeforeUpdateError) setUnsaved(e);
+      else notifyError("Update failed to install", describeIpcError(e));
       setInstalling(false);
     }
   };
@@ -81,20 +88,49 @@ export const UpdateDialog: Component = () => {
             </div>
           }
         >
-          <Button variant="ghost" onClick={close}>
-            Later
-          </Button>
-          <Button
-            variant="primary"
-            leadingIcon={<Download class="ui-icon-sm" />}
-            onClick={() => void install()}
+          <Show
+            when={unsaved()}
+            fallback={
+              <>
+                <Button variant="ghost" onClick={close}>
+                  Later
+                </Button>
+                <Button
+                  variant="primary"
+                  leadingIcon={<Download class="ui-icon-sm" />}
+                  onClick={() => void install()}
+                >
+                  Install and relaunch
+                </Button>
+              </>
+            }
           >
-            Install and relaunch
-          </Button>
+            <Button variant="ghost" onClick={() => setUnsaved(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => void install()}>
+              Install anyway
+            </Button>
+          </Show>
         </Show>
       }
     >
-      <Show when={info()}>
+      <Show when={unsaved()}>
+        {(u) => (
+          <div role="alert" class="flex flex-col gap-2 text-sm text-fg-2">
+            <div>Nothing was installed. Typeward could not save:</div>
+            <ul class="mono scroll glass-inset max-h-40 select-text overflow-auto rounded-md px-3 py-2 text-xs text-fg-1">
+              <For each={u().files}>{(rel) => <li>{rel}</li>}</For>
+            </ul>
+            <div>
+              {u().recoverable
+                ? "Cancel to save them yourself first. If you install now, Typeward closes without saving them. It kept a recovery copy of each one and offers it when you open this project again."
+                : "Cancel to save them yourself first. If you install now, Typeward closes and the edits in them are lost."}
+            </div>
+          </div>
+        )}
+      </Show>
+      <Show when={!unsaved() && info()}>
         {(i) => (
           <div class="flex flex-col gap-3">
             <Show
