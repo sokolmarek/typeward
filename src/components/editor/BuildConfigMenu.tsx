@@ -10,7 +10,7 @@ import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { handleListboxKeydown } from "~/lib/listbox-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { project, setProject } from "~/stores/editor-store";
+import { project, updateProject } from "~/stores/editor-store";
 
 type OverrideEngine = NonNullable<ProjectBuild["engine"]>;
 
@@ -75,7 +75,7 @@ export function usePerProjectBuild(active: () => boolean) {
     const next: ProjectBuild = { ...(p.build ?? {}), ...change };
     try {
       const updated = await ipc.setProjectBuild(p.rootPath, next);
-      setProject(updated);
+      updateProject(updated);
     } catch (e) {
       notifyError("Couldn't update build settings", describeIpcError(e));
     }
@@ -86,7 +86,7 @@ export function usePerProjectBuild(active: () => boolean) {
     if (!p) return;
     try {
       const updated = await ipc.setProjectBuild(p.rootPath, null);
-      setProject(updated);
+      updateProject(updated);
     } catch (e) {
       notifyError("Couldn't reset build settings", describeIpcError(e));
     }

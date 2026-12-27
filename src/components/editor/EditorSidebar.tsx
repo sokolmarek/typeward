@@ -1,3 +1,4 @@
+import { joinProjectPath as joinAbs } from "~/lib/project-paths";
 import { describeIpcError } from "~/lib/errors";
 import {
   BookMarked,
@@ -60,7 +61,7 @@ import {
   project,
   remapOpenFilesUnderDir,
   renameOpenFile,
-  setProject,
+  updateProject,
 } from "~/stores/editor-store";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import {
@@ -127,12 +128,6 @@ type FileMenuPayload =
   | { kind: "file"; node: FileNode }
   | { kind: "dir"; node: FileNode }
   | { kind: "empty" };
-
-/** Platform-native join matching EditorScreen's joinPath convention. */
-const joinAbs = (parent: string, rel: string): string => {
-  const sep = parent.includes("\\") ? "\\" : "/";
-  return parent.endsWith(sep) ? parent + rel : parent + sep + rel;
-};
 
 /**
  * Flat list of the project's directories (rel paths, forward slashes) for the
@@ -295,7 +290,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       if (p.rootFile.startsWith(prefix)) {
         const newRoot = `${newRel}/${p.rootFile.slice(prefix.length)}`;
         try {
-          setProject(await ipc.setProjectRootFile(p.rootPath, newRoot));
+          updateProject(await ipc.setProjectRootFile(p.rootPath, newRoot));
         } catch (e) {
           recordError("move-path", `repointing rootFile to ${newRoot} failed`, e);
         }
@@ -305,7 +300,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       renameOpenFile(node.relPath, newRel, joinAbs(p.rootPath, newRel));
       if (p.rootFile === node.relPath) {
         try {
-          setProject(await ipc.setProjectRootFile(p.rootPath, newRel));
+          updateProject(await ipc.setProjectRootFile(p.rootPath, newRel));
         } catch (e) {
           recordError("move-path", `repointing rootFile to ${newRel} failed`, e);
         }

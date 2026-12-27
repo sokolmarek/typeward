@@ -369,6 +369,15 @@ function closeFile(index: number): void {
   }
 }
 
+/**
+ * Take over changed details (name, root file, build options) of the open
+ * project. The answer to a settings IPC can arrive after the user moved on, and
+ * then it must not bring the old project back.
+ */
+function updateProject(updated: Project): void {
+  if (project()?.rootPath === updated.rootPath) setProject(updated);
+}
+
 /** Reset all tabs (used when switching projects). */
 function resetTabs(): void {
   setOpenFiles([]);
@@ -423,4 +432,5 @@ export {
   setProject,
   updateActiveFile,
   updateFileContentByPath,
+  updateProject,
 };
