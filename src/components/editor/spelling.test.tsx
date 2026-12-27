@@ -17,6 +17,7 @@ const backend = vi.hoisted(() => ({
   installed: new Set<string>(),
   chosen: [] as string[],
   offline: false,
+  tablet: false,
 }));
 
 const dictionary = (id: string, name: string, license: string): SpellDictionary => ({
@@ -80,6 +81,10 @@ vi.mock("~/ipc", async () => {
     }),
   });
 });
+vi.mock("~/lib/platform", async (original) => ({
+  ...(await original<typeof import("~/lib/platform")>()),
+  isMobilePlatform: () => backend.tablet,
+}));
 vi.mock("@tauri-apps/plugin-fs", () => ({ readDir: vi.fn(async () => []) }));
 
 const ipc = await import("~/ipc");
@@ -100,6 +105,7 @@ beforeEach(() => {
   backend.installed.clear();
   backend.chosen = [];
   backend.offline = false;
+  backend.tablet = false;
   clearGrammarReports();
   setProject(PROJECT);
   openFile({ path: "/thesis/main.tex", relPath: "main.tex", content: TEXT, dirty: false });
@@ -146,6 +152,25 @@ describe("a document whose language has no dictionary yet", () => {
       }),
     );
     expect(button.disabled).toBe(false);
+  });
+});
+
+describe("a language nobody offers a dictionary for", () => {
+  const notice = "Croatian has no dictionary on this device yet.";
+  beforeEach(() => (backend.chosen = ["hr"]));
+
+  it("leads to the import in Settings", async () => {
+    render(() => <GrammarProblemsPanel />);
+    await screen.findByText(notice);
+    await screen.findByText("Import one in Settings");
+  });
+
+  it("does not on a tablet, which cannot import", async () => {
+    backend.tablet = true;
+    render(() => <GrammarProblemsPanel />);
+    await screen.findByText(notice);
+    await waitFor(() => expect(ipc.spellDictionaries).toHaveBeenCalled());
+    expect(screen.queryByText("Import one in Settings")).toBeNull();
   });
 });
 

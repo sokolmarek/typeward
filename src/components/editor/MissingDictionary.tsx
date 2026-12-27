@@ -1,9 +1,11 @@
 import type { Component } from "solid-js";
-import { For, onMount } from "solid-js";
+import { For, Show, onMount } from "solid-js";
 import { openSettings } from "~/commands/actions";
 import { Button } from "~/components/primitives/Button";
+import { isMobilePlatform } from "~/lib/platform";
 import {
   describeDictionary,
+  dictionaries,
   downloadDictionary,
   isDownloading,
   languageName,
@@ -21,9 +23,11 @@ export const MissingDictionary: Component<{ language: string }> = (props) => {
       <For
         each={offers()}
         fallback={
-          <Button size="sm" onClick={() => openSettings("int-grammar")}>
-            Import one in Settings
-          </Button>
+          <Show when={dictionaries().length > 0 && !isMobilePlatform()}>
+            <Button size="sm" onClick={() => openSettings("int-grammar")}>
+              Import one in Settings
+            </Button>
+          </Show>
         }
       >
         {(offer) => (
