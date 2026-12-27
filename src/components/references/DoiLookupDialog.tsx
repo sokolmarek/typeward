@@ -1,4 +1,5 @@
 import { describeIpcError } from "~/lib/errors";
+import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { Plus } from "lucide-solid";
 import type { Component } from "solid-js";
 import { createSignal, Show } from "solid-js";
@@ -35,7 +36,12 @@ export const DoiLookupDialog: Component = () => {
   const [added, setAdded] = createSignal<{ key: string; isNew: boolean } | null>(null);
   const [problem, setProblem] = createSignal<{ title: string; detail: string } | null>(null);
 
+  // A lookup can outlast the dialog it was started in. What it finds then is no
+  // news for the lookup that has the dialog now.
+  let opening = 0;
+
   const reset = () => {
+    opening++;
     setInput("");
     setBusy(false);
     setError(null);
@@ -72,17 +78,25 @@ export const DoiLookupDialog: Component = () => {
     }
 
     setBusy(true);
+    const mine = opening;
     try {
       const result = await lookupCitation(input());
       const entry = await appendLocalAddition(proj, result.bibtex);
       const problem = refreshProblem(await refreshLibraryBib(proj));
+      if (mine !== opening) {
+        const title = entry.added ? `Added ${entry.key}` : `${entry.key} is already in the library`;
+        if (problem) notifyInfo(title, `${problem.title}. ${problem.detail}`);
+        else notifySuccess(title);
+        return;
+      }
       setAdded({ key: entry.key, isNew: entry.added });
       setProblem(problem);
       setInput("");
     } catch (err) {
-      setError(describeIpcError(err));
+      if (mine === opening) setError(describeIpcError(err));
+      else notifyError("Couldn't add the citation", describeIpcError(err));
     } finally {
-      setBusy(false);
+      if (mine === opening) setBusy(false);
     }
   };
 

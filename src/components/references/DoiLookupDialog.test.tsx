@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootCoreCommands } from "~/commands/boot";
 import { getCommand } from "~/commands/registry";
 import { registerCitationProvider } from "~/integrations/references/registry";
+import { pendingToasts } from "~/lib/toast";
 import type { CitationProvider } from "~/integrations/types";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
@@ -106,6 +107,22 @@ describe("adding a citation by DOI", () => {
     h.answer = async () => "@article{Li_2020, title={New}, DOI={10.1000/li}}";
     await lookUp("10.1000/li");
     await screen.findByText("Li_2020a");
+  });
+
+  it("finishes a lookup after it was closed, and leaves the next one alone", async () => {
+    let answer: (bibtex: string) => void = () => undefined;
+    h.answer = () => new Promise((resolve) => (answer = resolve));
+    await lookUp("10.1000/a");
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await command().run();
+    const field = (await screen.findByLabelText("DOI or arXiv ID")) as HTMLInputElement;
+    await fireEvent.input(field, { target: { value: "10.1000/b" } });
+
+    answer("@article{Late_2020, title={A}, DOI={10.1000/a}}");
+    await waitFor(() => expect(h.disk.get(LIBRARY)).toContain("Late_2020"));
+    await waitFor(() => expect(pendingToasts().map((t) => t.title)).toContain("Added Late_2020"));
+    expect(field.value).toBe("10.1000/b");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("gives an arXiv paper a key that can be cited", async () => {
