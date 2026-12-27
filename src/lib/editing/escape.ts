@@ -2,11 +2,17 @@ const LATEX: Record<string, string> = {
   "\\": "\\textbackslash{}",
   "^": "\\textasciicircum{}",
   "~": "\\textasciitilde{}",
+  // The default font encoding has other characters in these places.
+  "<": "\\textless{}",
+  ">": "\\textgreater{}",
+  "|": "\\textbar{}",
+  // The minus sign of spreadsheets, which pdfLaTeX does not know as text.
+  "−": "$-$",
 };
 
 /** Plain text as LaTeX that prints the same. */
 export const escapeLatex = (text: string): string =>
-  text.replace(/[\\{}%&#_$^~]/g, (char) => LATEX[char] ?? `\\${char}`);
+  text.replace(/[\\{}%&#_$^~<>|−]/g, (char) => LATEX[char] ?? `\\${char}`);
 
 /** Plain text as Typst that prints the same. */
 export const escapeTypst = (text: string): string =>

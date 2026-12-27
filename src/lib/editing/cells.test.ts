@@ -52,7 +52,7 @@ describe("a table from cells", () => {
     Model & Error & Cost \\
     \midrule
     A\_1 \& co & 0.5 & \$3 \\
-    \#2 [x] & −1,200 & 4 \% \\
+    \#2 [x] & $-$1,200 & 4 \% \\
     \bottomrule
   \end{tabular}
   \caption{Caption}
@@ -62,6 +62,13 @@ describe("a table from cells", () => {
     // A bracket right behind a row's end would be taken for its option.
     expect(tableMarkup("latex", [["a", "b"], ["[1]", "c"]], { booktabs: false }).text).toContain(
       "{[}1] & c",
+    );
+  });
+
+  it("prints every character of a cell in LaTeX", () => {
+    const { text } = tableMarkup("latex", [["a<b>|c", "x^2~\\{y}"]], { booktabs: false });
+    expect(text).toContain(
+      "a\\textless{}b\\textgreater{}\\textbar{}c & x\\textasciicircum{}2\\textasciitilde{}\\textbackslash{}\\{y\\}",
     );
   });
 

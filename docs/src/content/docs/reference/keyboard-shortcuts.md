@@ -87,7 +87,7 @@ Typing with several cursors edits every place at once, and one undo takes it bac
 
 | Command | Windows/Linux | macOS |
 | --- | --- | --- |
-| Fold / unfold | `Ctrl+Shift+[` / `Ctrl+Shift+]` | `Cmd+Shift+[` / `Cmd+Shift+]` |
+| Fold / unfold section or block | `Ctrl+Shift+[` / `Ctrl+Shift+]` | `Cmd+Shift+[` / `Cmd+Shift+]` |
 | Fold all / unfold all | `Ctrl+Alt+[` / `Ctrl+Alt+]` | `Cmd+Alt+[` / `Cmd+Alt+]` |
 | Format document | `Shift+Alt+F` | `Shift+Alt+F` |
 
