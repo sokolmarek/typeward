@@ -22,6 +22,7 @@ import {
   renameOpenFile,
   resetCompileState,
   resetTabs,
+  setActiveIndex,
   setCompileState,
   setLastResult,
   setProject,
@@ -86,6 +87,26 @@ describe("a tab that closes or is renamed", () => {
     resetTabs();
     _resetForTests();
     openFile({ path: "/A/a.tex", relPath: "a.tex", content: text, dirty: false });
+  });
+
+  it("hands the keyboard to the editor that takes its place", () => {
+    openFile({ path: "/A/c.tex", relPath: "c.tex", content: "c", dirty: false });
+    show();
+    const editorOf = (content: string) => {
+      const view = getActiveEditorView()!;
+      expect(view.state.doc.toString()).toBe(content);
+      return view.contentDOM;
+    };
+    editorOf("c").focus();
+    setActiveIndex(0);
+    expect(document.activeElement).toBe(editorOf(text));
+    closeFile(0);
+    expect(document.activeElement).toBe(editorOf("c"));
+
+    // Not when it was somewhere else.
+    (document.activeElement as HTMLElement).blur();
+    renameOpenFile("c.tex", "d.tex", "/A/d.tex");
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("can still undo past the rename", () => {

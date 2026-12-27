@@ -14,7 +14,6 @@ import {
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
-import { diff } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
 import {
   Compartment,
@@ -35,8 +34,10 @@ import {
   readLineEndings,
   setLineEndings,
 } from "~/lib/editing/line-endings";
+import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
+import { changesBetween } from "~/lib/editing/replace-text";
 import { severalCursors } from "~/lib/editing/several-cursors";
 import { toLF } from "~/lib/reviews/lines";
 import {
@@ -160,6 +161,9 @@ function stashPut(key: string, entry: StashEntry): void {
     stateStash.delete(oldest);
   }
 }
+
+/** An editor that had the keyboard is gone, and the next one is on its way. */
+let focusLeftBehind = false;
 
 /**
  * Theme tokens are pulled from CSS custom properties so every CodeMirror
@@ -295,6 +299,11 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   const claimActiveView = () => {
     if (!view) return;
     selfActive = true;
+    // Switching tabs or replacing an editor must not take the keyboard away
+    // from someone who is typing.
+    const previous = getActiveEditorView();
+    if (focusLeftBehind || (previous !== view && previous?.hasFocus)) view.focus();
+    focusLeftBehind = false;
     setActiveEditorView(view);
     const head = view.state.selection.main.head;
     const line = view.state.doc.lineAt(head);
@@ -496,6 +505,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
           }
         }),
         lineEndingsOf(() => props.value),
+        definitionOnClick,
         ...(props.extraExtensions ?? []),
     ];
 
@@ -560,7 +570,13 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             scrollTop: mine.scrollDOM.scrollTop,
           });
         }
-        if (getActiveEditorView() === mine) setActiveEditorView(null);
+        if (getActiveEditorView() === mine) {
+          if (mine.hasFocus) {
+            focusLeftBehind = true;
+            queueMicrotask(() => (focusLeftBehind = false));
+          }
+          setActiveEditorView(null);
+        }
         mine.destroy();
       }
     });
@@ -580,23 +596,13 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // CodeMirror's document is LF whatever the file uses.
         const target = toLF(next);
         if (current === target && fileText(view.state) === next) return;
-        // Replace only the parts that differ, so the cursor, the scroll
-        // position and the review anchors outside them stay where they are.
-        // The limits make a rewritten file fall back to coarser parts.
-        const changes = diff(current, target, { scanLimit: 500, timeout: 100 }).map(
-          (c) => ({
-            from: c.fromA,
-            to: c.toA,
-            insert: target.slice(c.fromB, c.toB),
-          }),
-        );
         // Store-driven content replace, not a user edit: flag it so the update
         // listener doesn't echo it back as a dirty-marking change, and keep it
         // out of the undo history.
         applyingExternal = true;
         try {
           view.dispatch({
-            changes,
+            changes: changesBetween(current, target),
             effects: setLineEndings.of(readLineEndings(next)),
             annotations: Transaction.addToHistory.of(false),
           });

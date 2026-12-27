@@ -906,6 +906,21 @@ body {
   background: var(--color-control-fill-hover);
 }
 
+/* What a language server says about the word under the pointer. */
+.cm-tooltip.cm-tooltip-hover {
+  border-radius: 8px;
+  box-shadow: var(--shadow-glass-drop);
+  overflow: hidden;
+}
+.cm-tooltip .cm-server-hover {
+  max-width: 460px;
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.8rem;
+}
+
 /* --- Windows High Contrast (forced-colors) safety net ---
  * WHCM strips backgrounds, so states that read via background wash alone
  * disappear. Give selection/current a non-color cue that survives. This is a

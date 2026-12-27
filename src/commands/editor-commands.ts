@@ -1,7 +1,9 @@
 import type { EditorView } from "@codemirror/view";
+import { lspLanguageForFile } from "~/adapters/languages";
 import type { EditorCommand } from "~/adapters/types";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { activeFile } from "~/stores/editor-store";
+import { canRestartServer, restartServer, serverCapabilities } from "~/stores/lsp-store";
 import { editorSettings } from "~/stores/settings-store";
 import { visualEditing } from "~/stores/visual-store";
 
@@ -43,7 +45,47 @@ const command = (
 const folds = () => import("~/lib/editing/folding");
 const cursors = () => import("@codemirror/commands");
 
+/** The language server of the open file's language, if it has one. */
+const activeServer = () => {
+  const file = activeFile();
+  return file && lspLanguageForFile(file.relPath);
+};
+
 export const EDITOR_COMMANDS: EditorCommand[] = [
+  command(
+    "goToDefinition",
+    "Go to definition",
+    "Open the place where the label, citation or command at the cursor is defined",
+    "F12",
+    async () => (await import("~/lib/editing/definition")).goToDefinition,
+    () => getActiveEditorView() !== null && activeFile() !== null,
+  ),
+  command(
+    "formatDocument",
+    "Format document",
+    "Tidy the layout of the source with the language server",
+    "Alt+Shift+F",
+    async () => (await import("~/lib/editing/format-document")).formatDocument,
+    () => {
+      const server = activeServer();
+      return !!server && sourceShown() && !!serverCapabilities(server)?.documentFormattingProvider;
+    },
+  ),
+  {
+    id: "editor.restartLanguageServer",
+    title: "Restart language server",
+    subtitle: "Start texlab or tinymist again, for example after installing it",
+    group: "Editor",
+    scope: "global",
+    when: () => {
+      const server = activeServer();
+      return !!server && canRestartServer(server);
+    },
+    run: async () => {
+      const server = activeServer();
+      if (server) await restartServer(server);
+    },
+  },
   command(
     "fold",
     "Fold section or block",

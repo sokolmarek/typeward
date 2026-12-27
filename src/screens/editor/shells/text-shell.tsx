@@ -106,6 +106,7 @@ import type { EditorView } from "@codemirror/view";
 import {
   grammarSyntaxForLanguage,
   languageForFile,
+  lspDocumentLanguage,
   lspLanguageForFile,
   previewKindForFile,
 } from "~/adapters/languages";
@@ -158,7 +159,7 @@ import {
 } from "~/commands/actions";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { installSwipeListener } from "~/lib/gestures";
-import { pathToFileUri } from "~/lib/lsp/cm6";
+import { pathToFileUri } from "~/lib/lsp/protocol";
 import { refCiteCompletionExtension } from "~/lib/lsp/ref-cite-completion";
 import { refCiteGotoExtension } from "~/lib/lsp/ref-cite-goto";
 import { refDiagnosticsExtension } from "~/lib/lsp/ref-diagnostics";
@@ -169,7 +170,12 @@ import {
 } from "~/screens/editor/editor-pool";
 import { anchoredMenuEvent } from "~/lib/menu-position";
 import { createSidebarResize } from "~/lib/sidebar-resize";
-import { findSession } from "~/stores/lsp-store";
+import {
+  findSession,
+  restartServer,
+  SERVER_NAMES,
+  serverTrouble,
+} from "~/stores/lsp-store";
 
 // Off means zero grammar UI and zero grammar IPC.
 const grammarActive = () => integrationsSettings().grammar.enabled;
@@ -1015,10 +1021,12 @@ const CenterPane: Component<{
     const f = activeFile();
     if (!f?.path) return null;
     const lspLang = lspLanguageForFile(f.relPath);
-    const lspReady = lspLang ? !!findSession(lspLang) : false;
+    // The session itself, not only that there is one: a background tab must
+    // not keep talking to a server that has been replaced.
+    const server = lspLang ? (findSession(lspLang)?.id ?? 0) : 0;
     const grammarOn = grammarActive();
     const grammarLang = integrationsSettings().grammar.language ?? "";
-    return `${f.path}::a${f.adoptGeneration ?? 0}::${lspReady ? "lsp" : "nolsp"}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
+    return `${f.path}::a${f.adoptGeneration ?? 0}::s${server}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
   });
 
   // --- Editor view pool -----------------------------------------------------
@@ -1280,7 +1288,7 @@ const CenterPane: Component<{
                 const extras = lspSession
                   ? lspSession.document({
                       uri: pathToFileUri(entry.path),
-                      languageId: lang,
+                      languageId: lspDocumentLanguage(entry.relPath),
                     }) ?? []
                   : [];
                 const extrasList = Array.isArray(extras) ? extras : [extras];
@@ -1524,10 +1532,47 @@ const StatusBar: Component = () => {
       </Show>
       <span class="ml-auto flex items-center gap-3">
         <SaveStateIndicator />
+        <LanguageServerIndicator />
         <GrammarProblemsIndicator />
         <CompileIndicator />
       </span>
     </div>
+  );
+};
+
+/** Shown only while the language server of the open file should run and does not. */
+const LanguageServerIndicator: Component = () => {
+  const server = () => {
+    const f = activeFile();
+    return f ? lspLanguageForFile(f.relPath) : null;
+  };
+  const trouble = () => {
+    const s = server();
+    return s ? serverTrouble(s) : undefined;
+  };
+  return (
+    <Switch>
+      <Match when={trouble() === "restarting"}>
+        <span class="inline-flex items-center gap-1.5">
+          <Loader2 size={12} class="animate-spin" />
+          Restarting {SERVER_NAMES[server()!]}
+        </span>
+      </Match>
+      <Match when={trouble() === "stopped"}>
+        <button
+          type="button"
+          onClick={() => void restartServer(server()!)}
+          title="Completion and checks from it are off. Select to start it again."
+          class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+        >
+          <span
+            class="h-1.5 w-1.5 rounded-full"
+            style={{ background: "var(--color-warn)" }}
+          />
+          {SERVER_NAMES[server()!]} stopped, restart
+        </button>
+      </Match>
+    </Switch>
   );
 };
 
