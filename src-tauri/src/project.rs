@@ -834,8 +834,8 @@ pub(crate) fn discover_root_file(root: &Path) -> Result<(String, ProjectFormat),
     };
 
     let tex = with_ext("tex");
-    if tex.iter().any(|n| n == "main.tex") {
-        return Ok(("main.tex".into(), ProjectFormat::Latex));
+    if let Some(main) = tex.iter().find(|n| n.eq_ignore_ascii_case("main.tex")) {
+        return Ok((main.clone(), ProjectFormat::Latex));
     }
     if let Some(found) = main_tex_file(root, tex) {
         return Ok((found, ProjectFormat::Latex));
@@ -1909,6 +1909,10 @@ mod tests {
             "work.tex"
         );
         assert_eq!(pick(&[("a.tex", DOC), ("Thesis.tex", DOC)]), "Thesis.tex");
+        assert_eq!(
+            pick(&[("Appendix.tex", DOC), ("Main.tex", "\\input{body}")]),
+            "Main.tex"
+        );
         // Nothing to go by.
         assert_eq!(pick(&[("b.tex", "x"), ("a.tex", "y")]), "a.tex");
         assert_eq!(pick(&[("abstract.typ", ""), ("main.typ", "")]), "main.typ");
