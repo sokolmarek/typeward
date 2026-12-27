@@ -526,6 +526,32 @@ describe("conflicts", () => {
 });
 
 describe("remote deletions", () => {
+  it("notices when a file uploaded since the last pull was deleted by another device", async () => {
+    const engine = await synced({ "main.tex": "hello" });
+    local.put("notes.tex", "notes");
+    engine.queuePush(["notes.tex"]);
+    await settle(engine);
+    expect(remote.list()).toEqual(["main.tex", "notes.tex"]);
+    remote.delete("notes.tex");
+
+    await engine.pullNow();
+
+    expect(local.list()).toEqual(["main.tex"]);
+  });
+
+  it("keeps a file that the server has but leaves out of its listings", async () => {
+    memoryDav.unlisted.add(`${REMOTE_ROOT}/.latexmkrc`);
+    const engine = await synced({ "main.tex": "hello" });
+    local.put(".latexmkrc", "$pdf_mode = 1;");
+    engine.queuePush([".latexmkrc"]);
+    await settle(engine);
+
+    await engine.pullNow();
+
+    expect(local.text(".latexmkrc")).toBe("$pdf_mode = 1;");
+    expect(status().phase).toBe("idle");
+  });
+
   it("never deletes a local file it has no sync record for", async () => {
     remote.put("main.tex", "x");
     const engine = await startEngine();

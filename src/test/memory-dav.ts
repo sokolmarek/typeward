@@ -36,6 +36,8 @@ class MemoryDav {
    * any `If-Match` fails, as RFC 9110 asks.
    */
   etags: "strong" | "weak" | "none" = "strong";
+  /** Files the server serves but leaves out of folder listings. */
+  unlisted = new Set<string>();
   /** Requests in order, for example `PUT a.tex`. */
   log: string[] = [];
   /** The condition each PUT carried, by path, most recent last. */
@@ -49,6 +51,7 @@ class MemoryDav {
     this.files.clear();
     this.revision = 0;
     this.etags = "strong";
+    this.unlisted.clear();
     this.log = [];
     this.conditions = [];
     this.before = null;
@@ -99,7 +102,7 @@ class MemoryDav {
       const dirs = new Set<string>();
       const entries: DavIpc.WebdavEntry[] = [];
       for (const [path, file] of this.files) {
-        if (!path.startsWith(prefix)) continue;
+        if (!path.startsWith(prefix) || this.unlisted.has(path)) continue;
         const rest = path.slice(prefix.length);
         const slash = rest.indexOf("/");
         if (slash < 0) entries.push(this.entry(path, file));

@@ -830,7 +830,11 @@ export class SyncEngine {
           this.pageFailure !== null &&
           this.pageFailure.cursor === pageCursor &&
           this.pageFailure.attempts >= PULL_PAGE_MAX_ATTEMPTS;
-        const result = await this.provider.delta(this.opts.rootId, this.cursor);
+        const result = await this.provider.delta(
+          this.opts.rootId,
+          this.cursor,
+          Object.keys(this.syncState!.files),
+        );
         for (const change of result.changes) {
           const rel = change.kind === "removed" ? change.relPath : change.file.relPath;
           let normRel: NormalizedRelPath;

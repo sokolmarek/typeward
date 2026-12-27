@@ -212,8 +212,16 @@ export interface CloudFsProvider extends IntegrationProvider {
    * longer at `file.rev`.
    */
   deleteRemoteFile(rootId: string, file: RemoteFile): Promise<void>;
-  /** Pull changes since `cursor`. */
-  delta(rootId: string, cursor: string | undefined): Promise<DeltaResult>;
+  /**
+   * Pull changes since `cursor`. `tracked` are the files the caller believes the
+   * server has. A provider that finds removals by comparing listings has to check
+   * them too: one uploaded after `cursor` and deleted since is in neither listing.
+   */
+  delta(
+    rootId: string,
+    cursor: string | undefined,
+    tracked?: readonly string[],
+  ): Promise<DeltaResult>;
 }
 
 export type SyncPhase =
