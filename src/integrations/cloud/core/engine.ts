@@ -1105,6 +1105,12 @@ export class SyncEngine {
           this.enqueue(mine ? [rel] : [], mine ? [] : [rel]);
           return undefined;
         }
+        if (!mine) {
+          // Nothing may come between the last look at the file and the rename,
+          // or a file created here in that moment would be replaced unseen.
+          await mkdirParents(abs);
+          if (await exists(abs)) continue;
+        }
         if (!mine || this.isUnedited(known, mine)) {
           await this.install(incoming, rel, touched);
           this.noteServerVersion(rel, mine?.hash, theirs.hash);
@@ -1165,9 +1171,7 @@ export class SyncEngine {
     rel: NormalizedRelPath,
     touched: Set<string>,
   ): Promise<void> {
-    const abs = this.abs(rel);
-    await mkdirParents(abs);
-    await rename(incoming, abs);
+    await rename(incoming, this.abs(rel));
     touched.add(rel);
   }
 

@@ -454,6 +454,25 @@ describe("files that change while they are transferred", () => {
     expect(remote.text("main.tex")).toBe("v2");
   });
 
+  it("keeps a file that is created here just as one of that name arrives", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    remote.put("notes.tex", "theirs", NEWER);
+    memoryFs.fail = (op, path) => {
+      if (op === "mkdir" && !path.includes(".typeward")) {
+        memoryFs.fail = null;
+        local.put("notes.tex", "mine");
+      }
+      return undefined;
+    };
+
+    await engine.pullNow();
+    await settle(engine);
+
+    expect(local.text("notes.tex")).toBe("mine");
+    expect(local.list().map((rel) => local.text(rel)).sort()).toEqual(["base", "mine", "theirs"]);
+    expect(status().conflicts).toHaveLength(1);
+  });
+
   it("uploads the newer text right after an upload it was saved during", async () => {
     const engine = await synced({ "main.tex": "v0" });
     local.put("main.tex", "v1");
