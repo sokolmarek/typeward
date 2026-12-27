@@ -36,21 +36,22 @@ export const HistoryPanel: Component = () => {
   const [selected, setSelected] = createSignal<ipc.ProjectHistoryVersion | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  const [versions] = createResource(
+  const [history] = createResource(
     () => {
       const p = project();
       return p ? { root: p.rootPath, gen: historyGen() } : null;
     },
-    async (src) => {
+    // Reading a rejected resource throws, so a failure is part of the value.
+    async (src): Promise<ipc.ProjectHistory & { error?: string }> => {
       try {
         return await ipc.historyListProject(src.root);
       } catch (e) {
         recordError("history-list", "history_list_project failed", e);
-        return [] as ipc.ProjectHistoryVersion[];
+        return { versions: [], setAside: null, error: describeIpcError(e) };
       }
     },
-    { initialValue: [] },
   );
+  const versions = () => history()?.versions ?? [];
 
   // Per-entry change summaries. The list is newest-first, so within a file
   // the next entry is the version this one replaced. The store records bytes,
@@ -188,7 +189,7 @@ export const HistoryPanel: Component = () => {
     <div class="flex h-full flex-col">
       <div class="label-xs flex h-9 flex-shrink-0 items-center justify-between px-3 text-fg-3">
         <span>Project history</span>
-        <Show when={versions().length > 0}>
+        <Show when={versions().length > 0 || history()?.setAside}>
           <button
             type="button"
             title="Clear project history…"
@@ -202,10 +203,39 @@ export const HistoryPanel: Component = () => {
       </div>
 
       <div class="min-h-0 flex-1 overflow-auto scroll px-2 pb-2">
+        <Show when={history()?.error}>
+          {(message) => (
+            <div role="alert" class="px-2 py-3 text-sm leading-relaxed">
+              <p class="text-fg-1">The recorded versions could not be loaded.</p>
+              <p class="mt-1 text-fg-3">{message()}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                class="mt-2"
+                onClick={() => setHistoryGen((n) => n + 1)}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+        </Show>
+        <Show when={history()?.setAside}>
+          {(folder) => (
+            <div class="px-2 py-3 text-sm leading-relaxed text-fg-2">
+              An earlier list of versions was damaged, so Typeward started a new
+              one. The older versions are kept in this folder:
+              <span class="mono mt-1 block select-text break-all text-xs text-fg-3">
+                {folder()}
+              </span>
+            </div>
+          )}
+        </Show>
         <Show
           when={versions().length > 0}
           fallback={
-            <EmptyState text="No versions yet. Typeward records one automatically on save, at most one per file every five minutes." />
+            <Show when={history() && !history()!.error && !history()!.setAside}>
+              <EmptyState text="No versions yet. Typeward records one automatically on save, at most one per file every five minutes." />
+            </Show>
           }
         >
           <For each={groups()}>

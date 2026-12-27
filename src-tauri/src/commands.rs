@@ -4,6 +4,7 @@ use crate::autosave::{self, Snapshot};
 #[cfg(desktop)]
 use crate::detect::{self, EngineProbe};
 use crate::fs_ops;
+use crate::history;
 use crate::project::{self, Project, ProjectBuild, ProjectFormat};
 use crate::settings::{self, Settings};
 
@@ -380,10 +381,23 @@ fn reject_protected_first_component(rel_path: &str) -> CmdResult<()> {
     Ok(())
 }
 
+/// Whether two existing paths are one entry whose names differ only by letter
+/// case, which is how a new name resolves on a file system that ignores case.
+/// Canonical paths carry the name as it is stored, so on one that does not
+/// ignore case two such files stay different.
+fn differs_only_by_case(from: &Path, to: &Path) -> bool {
+    let (Some(a), Some(b)) = (from.file_name(), to.file_name()) else {
+        return false;
+    };
+    a != b
+        && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        && matches!((from.canonicalize(), to.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
 /// Move `from_rel` to `to_rel` within the project. The source must exist and NOT
 /// be a symlink (never follow a planted link); the destination must not already
-/// exist (no silent overwrite). Pure/testable: the command wrapper adds the
-/// registry gate.
+/// exist (no silent overwrite), unless it is the source under a new letter case.
+/// Pure/testable: the command wrapper adds the registry gate.
 fn rename_project_file_op(root: &Path, from_rel: &str, to_rel: &str) -> CmdResult<()> {
     reject_protected_first_component(from_rel)?;
     reject_protected_first_component(to_rel)?;
@@ -396,7 +410,7 @@ fn rename_project_file_op(root: &Path, from_rel: &str, to_rel: &str) -> CmdResul
         return Err("refusing to rename a symlink".to_string());
     }
     let to = project::resolve_project_write_path(root, to_rel).map_err(err)?;
-    if to.symlink_metadata().is_ok() {
+    if to.symlink_metadata().is_ok() && !differs_only_by_case(&from, &to) {
         return Err(format!("destination already exists: {to_rel}"));
     }
     if let Some(parent) = to.parent() {
@@ -407,13 +421,17 @@ fn rename_project_file_op(root: &Path, from_rel: &str, to_rel: &str) -> CmdResul
 
 #[tauri::command]
 pub async fn rename_project_file(
+    app: tauri::AppHandle,
     project_root: String,
     from_rel: String,
     to_rel: String,
 ) -> CmdResult<()> {
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         ensure_registered(&project_root)?;
-        rename_project_file_op(Path::new(&project_root), &from_rel, &to_rel)
+        let root = Path::new(&project_root);
+        rename_project_file_op(root, &from_rel, &to_rel)?;
+        history::follow_rename(&app, root, &from_rel, &to_rel);
+        Ok(())
     })
     .await
     .map_err(err)?
@@ -766,13 +784,17 @@ fn move_project_path_op(root: &Path, from_rel: &str, to_rel_dir: &str) -> CmdRes
 
 #[tauri::command]
 pub async fn move_project_path(
+    app: tauri::AppHandle,
     project_root: String,
     from_rel: String,
     to_rel_dir: String,
 ) -> CmdResult<String> {
     tokio::task::spawn_blocking(move || -> CmdResult<String> {
         ensure_registered(&project_root)?;
-        move_project_path_op(Path::new(&project_root), &from_rel, &to_rel_dir)
+        let root = Path::new(&project_root);
+        let to_rel = move_project_path_op(root, &from_rel, &to_rel_dir)?;
+        history::follow_rename(&app, root, &from_rel, &to_rel);
+        Ok(to_rel)
     })
     .await
     .map_err(err)?
@@ -1105,6 +1127,30 @@ mod tests {
         rename_project_file_op(&root, "a.tex", "chapters/a.tex").unwrap();
         assert!(root.join("chapters").join("a.tex").exists());
         assert!(!root.join("a.tex").exists());
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    // The default file systems of Windows and macOS ignore letter case, so the
+    // new name resolves to the file that is being renamed.
+    #[test]
+    fn rename_can_change_only_the_letter_case() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join("chapters")).unwrap();
+        std::fs::write(root.join("chapters/intro.tex"), "I").unwrap();
+        rename_project_file_op(&root, "chapters/intro.tex", "chapters/Intro.tex").unwrap();
+        rename_project_file_op(&root, "chapters", "Chapters").unwrap();
+        assert_eq!(names_in(&root), ["Chapters"]);
+        assert_eq!(names_in(&root.join("Chapters")), ["Intro.tex"]);
+        // The same name again is still refused.
+        assert!(rename_project_file_op(&root, "Chapters", "Chapters").is_err());
     }
 
     #[cfg(unix)]

@@ -1236,10 +1236,14 @@ export interface ProjectHistoryVersion extends HistoryVersion {
   relPath: string;
 }
 
-/** Every tracked file's versions, newest first across the whole project. */
-export const historyListProject = (
-  projectRoot: string,
-): Promise<ProjectHistoryVersion[]> =>
+export interface ProjectHistory {
+  /** Every tracked file's versions, newest first across the whole project. */
+  versions: ProjectHistoryVersion[];
+  /** Folder with the versions of an earlier history that could not be read. */
+  setAside: string | null;
+}
+
+export const historyListProject = (projectRoot: string): Promise<ProjectHistory> =>
   invoke("history_list_project", { projectRoot });
 
 /** Decompress one recorded version. The hash must belong to this file's history. */
