@@ -112,6 +112,7 @@ pub async fn list_projects(root: Option<String>) -> CmdResult<Vec<project::Proje
 
 #[tauri::command]
 pub async fn create_project(
+    app: tauri::AppHandle,
     name: String,
     format: ProjectFormat,
     parent: Option<String>,
@@ -125,6 +126,7 @@ pub async fn create_project(
             std::fs::create_dir_all(&parent).map_err(err)?;
         }
         let project = project::create_project(&parent, &name, format).map_err(err)?;
+        crate::trust::forget(&app, Path::new(&project.root_path));
         project::register_root(Path::new(&project.root_path));
         Ok(project)
     })
@@ -148,11 +150,12 @@ pub async fn open_project(path: String) -> CmdResult<Project> {
 /// repo) so it shows up in the library and can be opened. Gated to the projects
 /// area like `git_clone`. Returns the detected project.
 #[tauri::command]
-pub async fn import_project_folder(path: String) -> CmdResult<Project> {
+pub async fn import_project_folder(app: tauri::AppHandle, path: String) -> CmdResult<Project> {
     tokio::task::spawn_blocking(move || -> CmdResult<Project> {
         let root = PathBuf::from(&path);
         ensure_registered_or_under_projects_root(&root)?;
         let project = project::import_folder_as_project(&root, None).map_err(err)?;
+        crate::trust::forget(&app, &root);
         project::register_root(Path::new(&project.root_path));
         Ok(project)
     })
@@ -277,10 +280,14 @@ pub async fn rename_project(project_root: String, name: String) -> CmdResult<Pro
 /// dialog. No registry unregister is needed — a trashed folder fails to
 /// canonicalize and drops out of `is_registered_root` naturally.
 #[tauri::command]
-pub async fn delete_project(project_root: String) -> CmdResult<()> {
+pub async fn delete_project(app: tauri::AppHandle, project_root: String) -> CmdResult<()> {
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         ensure_registered(&project_root)?;
-        project::delete_project(Path::new(&project_root)).map_err(err)
+        let root = Path::new(&project_root);
+        // While the folder still exists: the approvals are keyed by its
+        // canonical path.
+        crate::trust::forget(&app, root);
+        project::delete_project(root).map_err(err)
     })
     .await
     .map_err(err)?
@@ -289,6 +296,7 @@ pub async fn delete_project(project_root: String) -> CmdResult<()> {
 /// Duplicate a project into a fresh sibling folder under the projects root.
 #[tauri::command]
 pub async fn duplicate_project(
+    app: tauri::AppHandle,
     project_root: String,
     new_name: Option<String>,
 ) -> CmdResult<Project> {
@@ -303,6 +311,7 @@ pub async fn duplicate_project(
             .ok_or_else(|| "project has no parent directory".to_string())?;
         ensure_under_projects_root(parent)?;
         let (dest, project) = project::duplicate_project(source, new_name).map_err(err)?;
+        crate::trust::forget(&app, &dest);
         project::register_root(&dest);
         Ok(project)
     })
@@ -347,16 +356,15 @@ pub async fn set_project_root_file(project_root: String, rel_path: String) -> Cm
 // cursor, review comments, or VCS internals. The watcher picks the changes up
 // automatically (fsVersion bump → FileTree + TODO scan refresh).
 
-/// Reject a rel path whose first component is a protected sidecar/VCS dir.
-/// Case-insensitive (Windows/macOS fold case) at the first segment — matching
-/// the cloud engine's `.typeward` guard.
+/// Reject a rel path whose first component is, or reaches, a protected
+/// sidecar/VCS dir.
 fn reject_protected_first_component(rel_path: &str) -> CmdResult<()> {
     let first = Path::new(rel_path).components().find_map(|c| match c {
-        std::path::Component::Normal(p) => Some(p.to_string_lossy().to_ascii_lowercase()),
+        std::path::Component::Normal(p) => Some(p.to_string_lossy()),
         _ => None,
     });
     if let Some(first) = first
-        && (first == ".typeward" || first == ".git")
+        && project::is_protected_name(&first)
     {
         return Err(format!("cannot modify protected path: {rel_path}"));
     }
@@ -912,18 +920,7 @@ pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> CmdResu
         // backend write (e.g. the avatar IPC) can't land in between and be lost.
         let mut settings = settings;
         settings::save_preserving_backend_owned(&app, &mut settings).map_err(err)?;
-        // Keep the clone-destination boundary in sync when the user moves their
-        // projects root. (File IO is gated by the opened-project registry, which
-        // this does not affect.)
-        let root = PathBuf::from(&settings.projects_root);
-        let _ = std::fs::create_dir_all(&root);
-        project::set_projects_root(&root);
-        // ...and the two boundaries seeded from settings at startup: plugin-fs's
-        // runtime path scope and the loopback port the local AI daemon is on.
-        crate::grant_projects_root_fs_scope(&app, &root);
-        crate::integrations::http::set_local_ai_base_url(
-            settings.integrations.ai.ollama_base_url.as_deref(),
-        );
+        crate::apply_runtime_settings(&app, &settings);
         Ok(())
     })
     .await
@@ -937,11 +934,12 @@ pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> CmdResu
 pub async fn reset_settings(app: tauri::AppHandle) -> CmdResult<()> {
     // Writes settings.json (fsync); keep it off the event-loop thread like save_settings.
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
-        settings::save(&app, &Settings::default()).map_err(err)?;
+        let defaults = Settings::default();
+        settings::save(&app, &defaults).map_err(err)?;
         // The defaults clear `profile.avatarPath`, which leaves the copied image
         // itself unreferenced in app data — reset has to drop the file too.
         crate::profile::clear_stored_avatar_files(&app)?;
-        project::set_projects_root(&settings::default_projects_root());
+        crate::apply_runtime_settings(&app, &defaults);
         Ok(())
     })
     .await
@@ -956,31 +954,32 @@ pub async fn reset_settings(app: tauri::AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub async fn export_project_zip(project: Project) -> CmdResult<String> {
     let (root, _) = checked_project_root_and_file(&project)?;
-    tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let files = crate::integrations::templates::collect_project_files(&root)
-            .map_err(|e| e.to_string())?;
-        let dest_dir = root.join(".typeward").join("build");
-        std::fs::create_dir_all(&dest_dir).map_err(err)?;
-        let dest = dest_dir.join("source-bundle.zip");
-        let file = std::fs::File::create(&dest).map_err(err)?;
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        for abs in files {
-            let rel = abs
-                .strip_prefix(&root)
-                .map_err(err)?
-                .to_string_lossy()
-                .replace('\\', "/");
-            zip.start_file(rel, options).map_err(err)?;
-            let mut input = std::fs::File::open(&abs).map_err(err)?;
-            std::io::copy(&mut input, &mut zip).map_err(err)?;
-        }
-        zip.finish().map_err(err)?;
-        Ok(dest.to_string_lossy().into_owned())
+    tokio::task::spawn_blocking(move || {
+        export_zip_op(&root).map(|dest| dest.to_string_lossy().into_owned())
     })
     .await
     .map_err(err)?
+}
+
+fn export_zip_op(root: &Path) -> CmdResult<PathBuf> {
+    let files = crate::integrations::templates::collect_export_files(root).map_err(err)?;
+    let dest = project::build_output_path(root, "source-bundle.zip").map_err(err)?;
+    let file = std::fs::File::create(&dest).map_err(err)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for abs in files {
+        let rel = abs
+            .strip_prefix(root)
+            .map_err(err)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        zip.start_file(rel, options).map_err(err)?;
+        let mut input = std::fs::File::open(&abs).map_err(err)?;
+        std::io::copy(&mut input, &mut zip).map_err(err)?;
+    }
+    zip.finish().map_err(err)?;
+    Ok(dest)
 }
 
 // ---------- Autosave / crash recovery -------------------------------------
@@ -1047,6 +1046,8 @@ mod tests {
             ".git/config",
             ".Typeward/x",
             ".GIT/hooks/pre-commit",
+            ".git./config",
+            "GIT~1/config",
         ] {
             assert!(
                 reject_protected_first_component(bad).is_err(),
@@ -1309,5 +1310,81 @@ mod tests {
         // Protected paths are refused on either side.
         assert!(move_project_path_op(&root, ".typeward/project.json", "dest").is_err());
         assert!(move_project_path_op(&root, "b.tex", ".git").is_err());
+    }
+
+    #[test]
+    fn exporting_never_writes_through_a_link_in_the_project() {
+        for linked in [".typeward", ".typeward/build"] {
+            let base = temp_dir();
+            let root = base.join("project");
+            let outside = base.join("outside");
+            std::fs::create_dir_all(root.join(linked).parent().unwrap()).unwrap();
+            std::fs::create_dir_all(outside.join("build")).unwrap();
+            std::fs::write(root.join("main.tex"), "x").unwrap();
+            for victim in ["source-bundle.zip", "build/source-bundle.zip"] {
+                std::fs::write(outside.join(victim), "mine").unwrap();
+            }
+            crate::fs_ops::test_link_dir(&outside, &root.join(linked));
+
+            assert!(export_zip_op(&root).is_err(), "{linked}");
+            for victim in ["source-bundle.zip", "build/source-bundle.zip"] {
+                assert_eq!(
+                    std::fs::read_to_string(outside.join(victim)).unwrap(),
+                    "mine",
+                    "{linked}"
+                );
+            }
+        }
+    }
+
+    fn zip_names(zip: &Path) -> Vec<String> {
+        let archive = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+        let mut names: Vec<String> = archive
+            .file_names()
+            .map(|n| n.unwrap().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_source_bundle_carries_what_the_bibliography_needs() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        std::fs::create_dir_all(root.join(".typeward/history")).unwrap();
+        for (name, content) in [
+            (
+                "main.tex",
+                "\\addbibresource{.typeward/citations/library.bib}",
+            ),
+            ("main.bbl", "supplied"),
+            ("main.aux", "junk"),
+            (".typeward/project.json", "{}"),
+            (".typeward/history/index.json", "{}"),
+            (".typeward/citations/library.bib", "@book{k}"),
+            (".typeward/citations/local.bib", "@book{k}"),
+            (".typeward/citations/notes.txt", "private"),
+        ] {
+            std::fs::write(root.join(name), content).unwrap();
+        }
+        let zip = export_zip_op(&root).unwrap();
+        assert_eq!(
+            zip_names(&zip),
+            [
+                ".typeward/citations/library.bib",
+                ".typeward/citations/local.bib",
+                "main.bbl",
+                "main.tex"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reference_library_no_document_uses_stays_home() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        std::fs::write(root.join("main.tex"), "\\bibliography{refs}").unwrap();
+        std::fs::write(root.join(".typeward/citations/library.bib"), "@book{k}").unwrap();
+        assert_eq!(zip_names(&export_zip_op(&root).unwrap()), ["main.tex"]);
     }
 }

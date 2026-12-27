@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -198,6 +199,10 @@ pub enum ProjectError {
     InvalidBuildEngine(String),
     #[error("invalid build recipe: {0}")]
     InvalidBuildRecipe(String),
+    #[error("{0} is a link to another place, so nothing was written; remove it and try again")]
+    LinkedOutput(String),
+    #[error("the project's .typeward/project.json is larger than 1 MB, so it was not read")]
+    ProjectFileTooLarge,
     #[error("root file extension does not match project format: {0}")]
     InvalidRootFileExtension(String),
 }
@@ -211,6 +216,66 @@ pub fn sidecar_dir(root: &Path) -> PathBuf {
 
 pub fn project_json_path(root: &Path) -> PathBuf {
     sidecar_dir(root).join(PROJECT_JSON)
+}
+
+/// Where a file the app generates for the user goes: `.typeward/build/<name>`,
+/// with the folders created as needed. A cloned project can bring any of these
+/// as a link (a junction needs no privilege on Windows, and both read as a
+/// symlink here), so none of them is followed: writing through one would
+/// overwrite a file outside the project.
+pub fn build_output_path(root: &Path, name: &str) -> Result<PathBuf, ProjectError> {
+    let mut path = root.to_path_buf();
+    for folder in [SIDECAR_DIR, "build"] {
+        path.push(folder);
+        if !refuse_link(&path)?
+            && let Err(e) = fs::create_dir(&path)
+        {
+            // Another export may have been faster.
+            let made_by_another = e.kind() == std::io::ErrorKind::AlreadyExists;
+            if !(made_by_another && refuse_link(&path)?) {
+                return Err(e.into());
+            }
+        }
+    }
+    path.push(name);
+    refuse_link(&path)?;
+    Ok(path)
+}
+
+/// `Ok(true)` when something other than a link is there, `Ok(false)` when
+/// nothing is.
+fn refuse_link(path: &Path) -> Result<bool, ProjectError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(ProjectError::LinkedOutput(path.to_string_lossy().into()))
+        }
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The bibliographies Typeward keeps for a project, in `.typeward/citations/`.
+/// A document can cite from them, so they count as sources although the sidecar
+/// as a whole does not.
+pub fn citation_files(root: &Path) -> Vec<PathBuf> {
+    let mut dir = root.to_path_buf();
+    for folder in [SIDECAR_DIR, "citations"] {
+        dir.push(folder);
+        if !matches!(refuse_link(&dir), Ok(true)) {
+            return Vec::new();
+        }
+    }
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "bib"))
+        .collect();
+    files.sort();
+    files
 }
 
 /// Ensure `.typeward/` is listed in `<root>/.git/info/exclude` so Typeward's
@@ -243,10 +308,20 @@ pub fn ensure_sidecar_git_excluded(root: &Path) {
     let _ = fs::write(&exclude, updated);
 }
 
+/// Real files are a few KB. The folder can come from anywhere, and listing the
+/// library reads every one of them.
+const MAX_PROJECT_JSON: u64 = 1024 * 1024;
+
 /// Read project metadata from `<root>/.typeward/project.json`.
 pub fn read_project(root: &Path) -> Result<Project, ProjectError> {
     let path = project_json_path(root);
-    let bytes = fs::read(path)?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_PROJECT_JSON + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PROJECT_JSON {
+        return Err(ProjectError::ProjectFileTooLarge);
+    }
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
     // Schema evolution degrades gracefully: older files (no `schemaVersion`)
     // are treated as the current schema, and a newer version than we understand
@@ -284,7 +359,23 @@ pub fn write_project(project: &Project) -> Result<(), ProjectError> {
     Ok(())
 }
 
-/// Read-modify-write update of the integrations block. Used after
+/// Change an existing project.json. Every change goes through here: opening a
+/// project already stamps the file while the UI saves other fields, and without
+/// one lock around read and write the later write would restore the old values
+/// of everything else.
+fn update_project(
+    root: &Path,
+    change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
+) -> Result<Project, ProjectError> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut project = read_project(root)?;
+    change(&mut project)?;
+    write_project(&project)?;
+    Ok(project)
+}
+
+/// Update of the integrations block. Used after
 /// `create_project` to attach a cloudOrigin / git binding without
 /// shipping a separate setter for every field. Keeps the rest of the
 /// project shape (rootFile, format, name) untouched.
@@ -292,10 +383,10 @@ pub fn update_project_integrations(
     root: &Path,
     integrations: ProjectIntegrations,
 ) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.integrations = integrations;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.integrations = integrations;
+        Ok(())
+    })
 }
 
 /// Enumerate Typeward projects under `root` (one folder per project).
@@ -375,10 +466,10 @@ fn project_fs_times(project: &Project) -> (Option<i64>, Option<i64>) {
 /// Read-modify-write the project's deadline (`None` clears it). Returns the
 /// updated project. Deadlines are plain ISO dates; the caller validates shape.
 pub fn set_deadline(root: &Path, deadline: Option<String>) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.deadline = deadline;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.deadline = deadline;
+        Ok(())
+    })
 }
 
 const MAX_TAGS: usize = 32;
@@ -432,10 +523,10 @@ pub fn normalize_project_name(name: &str) -> Result<String, ProjectError> {
 
 pub fn set_tags(root: &Path, tags: Vec<String>) -> Result<Project, ProjectError> {
     let tags = normalize_tags(tags)?;
-    let mut project = read_project(root)?;
-    project.tags = tags;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.tags = tags;
+        Ok(())
+    })
 }
 
 pub fn set_space(root: &Path, space: Option<String>) -> Result<Project, ProjectError> {
@@ -447,34 +538,35 @@ pub fn set_space(root: &Path, space: Option<String>) -> Result<Project, ProjectE
         }
         None => None,
     };
-    let mut project = read_project(root)?;
-    project.space = space;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.space = space;
+        Ok(())
+    })
 }
 
 pub fn set_trashed(root: &Path, trashed_at: Option<i64>) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.trashed_at = trashed_at;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.trashed_at = trashed_at;
+        Ok(())
+    })
 }
 
 pub fn set_archived(root: &Path, archived: bool) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.archived = archived;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.archived = archived;
+        Ok(())
+    })
 }
 
 /// Stamp the last-opened time (epoch millis). Writing into `.typeward/` bumps
 /// only the sidecar dir's mtime, not the project folder / root-file mtimes that
 /// drive the modified-sort — so this is safe to call on every open.
 pub fn touch_opened(root: &Path, at_ms: i64) -> Result<(), ProjectError> {
-    let mut project = read_project(root)?;
-    project.last_opened_at = Some(at_ms);
-    write_project(&project)?;
-    Ok(())
+    update_project(root, |project| {
+        project.last_opened_at = Some(at_ms);
+        Ok(())
+    })
+    .map(drop)
 }
 
 const VALID_BUILD_ENGINES: &[&str] = &["pdflatex", "xelatex", "lualatex", "tectonic"];
@@ -501,10 +593,10 @@ pub fn set_build(root: &Path, build: Option<ProjectBuild>) -> Result<Project, Pr
             return Err(ProjectError::InvalidBuildRecipe(recipe.clone()));
         }
     }
-    let mut project = read_project(root)?;
-    project.build = build;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.build = build;
+        Ok(())
+    })
 }
 
 /// Point the project at a different entry file. The path must be a validated,
@@ -517,22 +609,22 @@ pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectErro
     if !resolved.is_file() {
         return Err(ProjectError::NoRootFile);
     }
-    let mut project = read_project(root)?;
-    let expected_ext = match project.format {
-        ProjectFormat::Latex => "tex",
-        ProjectFormat::Typst => "typ",
-    };
-    let ext_ok = Path::new(rel_path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case(expected_ext))
-        .unwrap_or(false);
-    if !ext_ok {
-        return Err(ProjectError::InvalidRootFileExtension(rel_path.to_string()));
-    }
-    project.root_file = rel.to_string_lossy().into_owned();
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        let expected_ext = match project.format {
+            ProjectFormat::Latex => "tex",
+            ProjectFormat::Typst => "typ",
+        };
+        let ext_ok = Path::new(rel_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case(expected_ext))
+            .unwrap_or(false);
+        if !ext_ok {
+            return Err(ProjectError::InvalidRootFileExtension(rel_path.to_string()));
+        }
+        project.root_file = rel.to_string_lossy().into_owned();
+        Ok(())
+    })
 }
 
 /// Rewrite the display name only. Folder rename is deliberately out of scope
@@ -541,10 +633,10 @@ pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectErro
 /// import picker.
 pub fn rename(root: &Path, name: String) -> Result<Project, ProjectError> {
     let name = normalize_project_name(&name)?;
-    let mut project = read_project(root)?;
-    project.name = name;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.name = name;
+        Ok(())
+    })
 }
 
 /// Move a project folder to the OS trash (Recycle Bin / Trash / freedesktop).
@@ -790,6 +882,78 @@ fn sanitize_folder_name(name: &str) -> String {
         .to_string()
 }
 
+/// True for a file or folder name that a file system would take for `.git` or
+/// `.typeward`, not only one spelled that way. Windows drops trailing dots and
+/// spaces, NTFS reads `:` as the start of a stream name and gives long names a
+/// short alias (`GIT~1`), and macOS ignores invisible characters on some
+/// volumes. Every one of those reaches the real folder.
+pub fn is_protected_name(name: &str) -> bool {
+    let visible: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    let base = visible.split(':').next().unwrap_or_default();
+    let base = base.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    if base == ".git" || base == SIDECAR_DIR {
+        return true;
+    }
+    // A short name is up to six characters of the long one and a number, or two
+    // characters and a hash once four names in the folder share the first form.
+    let hashed = |start: &str| {
+        base.strip_prefix(start)
+            .and_then(|rest| rest.split_once('~'))
+            .is_some_and(|(hash, _)| hash.len() == 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    base.split_once('~').is_some_and(|(stem, number)| {
+        !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && (stem == "git" || stem == "typewa" || hashed("gi") || hashed("ty"))
+    })
+}
+
+/// True for a name that Windows does not store as an ordinary file: a device
+/// (`nul.tex` is one too) or a `:` stream.
+#[cfg(desktop)]
+pub(crate) fn is_special_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | "\u{b9}"
+                    | "\u{b2}"
+                    | "\u{b3}"
+            )
+        })
+    };
+    name.contains(':')
+        || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
+        || numbered("COM")
+        || numbered("LPT")
+}
+
+/// True when a name that arrived from outside (a zip, a template) can be created
+/// inside a project as the plain file or folder it claims to be.
+pub fn is_importable_name(name: &str) -> bool {
+    #[cfg(windows)]
+    if is_special_on_windows(name) {
+        return false;
+    }
+    !name.starts_with('-') && !is_protected_name(name)
+}
+
 pub fn validate_project_relative_path(rel_path: &str) -> Result<PathBuf, ProjectError> {
     if rel_path.trim().is_empty() {
         return Err(ProjectError::InvalidRelativePath(rel_path.to_string()));
@@ -897,10 +1061,11 @@ fn projects_root_cell() -> &'static RwLock<Option<PathBuf>> {
 /// Record a project root the user opened. Call ONLY from trusted command paths
 /// (open/list/create/import) that have proven the path is a real project.
 pub fn register_root(root: &Path) {
-    if let Ok(canon) = root.canonicalize()
-        && let Ok(mut set) = opened_roots().write()
-    {
-        set.insert(canon);
+    if let Ok(canon) = root.canonicalize() {
+        opened_roots()
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(canon);
     }
 }
 
@@ -911,8 +1076,8 @@ pub fn is_registered_root(root: &Path) -> bool {
     };
     opened_roots()
         .read()
-        .map(|set| set.contains(&canon))
-        .unwrap_or(false)
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&canon)
 }
 
 /// Canonical registered-root gate. Every command taking a renderer-supplied
@@ -949,18 +1114,18 @@ pub fn require_new_or_registered_root(root: &Path) -> Result<(), ProjectError> {
 /// startup and on settings save).
 pub fn set_projects_root(root: &Path) {
     let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    if let Ok(mut cur) = projects_root_cell().write() {
-        *cur = Some(canon);
-    }
+    *projects_root_cell()
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = Some(canon);
 }
 
 /// True if a not-yet-existing path (e.g. a clone destination) sits under the
 /// configured projects root. The leaf doesn't exist yet, so the nearest
 /// existing ancestor is canonicalized for the prefix check.
 pub fn is_path_under_projects_root(path: &Path) -> bool {
-    let Ok(guard) = projects_root_cell().read() else {
-        return false;
-    };
+    let guard = projects_root_cell()
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let Some(root) = guard.as_ref() else {
         return false;
     };
@@ -1403,5 +1568,181 @@ mod tests {
         // Outside the projects root is rejected (parent escape).
         let outside = temp_dir().join("evil");
         assert!(!is_new_path_under_projects_root(&outside));
+    }
+
+    #[test]
+    fn build_output_goes_into_a_real_folder_only() {
+        let root = temp_dir();
+        let path = build_output_path(&root, "export.html").unwrap();
+        assert_eq!(
+            path,
+            root.join(".typeward").join("build").join("export.html")
+        );
+        assert!(path.parent().unwrap().is_dir());
+
+        let elsewhere = temp_dir();
+        crate::fs_ops::test_link_dir(&elsewhere, &path);
+        assert!(matches!(
+            build_output_path(&root, "export.html"),
+            Err(ProjectError::LinkedOutput(_))
+        ));
+        // A neighbour of the link is unaffected.
+        assert!(build_output_path(&root, "annotated.pdf").is_ok());
+
+        // The general write path does not leave the project either.
+        let root = temp_dir();
+        fs::create_dir_all(root.join(".typeward")).unwrap();
+        crate::fs_ops::test_link_dir(&elsewhere, &root.join(".typeward/build"));
+        assert!(resolve_project_write_path(&root, ".typeward/build/main.pdf").is_err());
+    }
+
+    #[test]
+    fn two_first_exports_at_once_both_get_their_folder() {
+        for _ in 0..50 {
+            let root = temp_dir();
+            let at_once = std::sync::Barrier::new(4);
+            std::thread::scope(|s| {
+                for n in 0..4 {
+                    let (root, at_once) = (&root, &at_once);
+                    s.spawn(move || {
+                        at_once.wait();
+                        build_output_path(root, &format!("{n}.pdf")).unwrap();
+                    });
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn every_spelling_a_file_system_folds_to_a_protected_folder_is_caught() {
+        for name in [
+            ".git",
+            ".GIT",
+            ".git.",
+            ".git. .",
+            ".git ",
+            ".git::$INDEX_ALLOCATION",
+            ".git...:stream",
+            "GIT~1",
+            "git~12",
+            ".typeward",
+            ".TypeWard.",
+            ".typeward:$DATA",
+            "TYPEWA~1",
+            "GI2837~1",
+            "TYE2F0~1",
+            ".g\u{200c}it",
+        ] {
+            assert!(is_protected_name(name), "{name:?}");
+        }
+        for name in [
+            ".gitignore",
+            ".gitattributes",
+            "git",
+            "git~",
+            "git~a",
+            "typeward",
+            "notes~1",
+            "gifted~1",
+            "gi\u{e9}~1",
+            "typing~1",
+            ".git-notes",
+            "main.tex",
+        ] {
+            assert!(!is_protected_name(name), "{name:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_windows_gives_to_devices_and_streams_cannot_be_imported() {
+        for name in [
+            "aux", "aux.tex", "NUL", "con.txt", "Com1.log", "LPT9", "conin$", "nul .tex", "a:b",
+        ] {
+            assert!(!is_importable_name(name), "{name:?}");
+        }
+        for name in [
+            "auxiliary.tex",
+            "com10",
+            "console.log",
+            "main.aux",
+            "commands.tex",
+        ] {
+            assert!(is_importable_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn overlapping_changes_to_one_project_all_survive() {
+        let dir = temp_dir();
+        let created = create_project(&dir, "Test", ProjectFormat::Latex).unwrap();
+        let root = PathBuf::from(&created.root_path);
+        for round in 0..40i64 {
+            let at_once = std::sync::Barrier::new(4);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    at_once.wait();
+                    touch_opened(&root, round).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    set_tags(&root, vec![format!("tag{round}")]).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    set_deadline(&root, Some(format!("2027-01-{:02}", round % 28 + 1))).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    rename(&root, format!("Name {round}")).unwrap();
+                });
+            });
+            let now = read_project(&root).unwrap();
+            assert_eq!(now.last_opened_at, Some(round));
+            assert_eq!(now.tags, [format!("tag{round}")]);
+            assert_eq!(now.deadline, Some(format!("2027-01-{:02}", round % 28 + 1)));
+            assert_eq!(now.name, format!("Name {round}"));
+        }
+    }
+
+    #[test]
+    fn an_oversized_project_file_is_refused_and_does_not_hide_the_others() {
+        let dir = temp_dir();
+        create_project(&dir, "Good", ProjectFormat::Latex).unwrap();
+        let bad = create_project(&dir, "Bad", ProjectFormat::Latex).unwrap();
+        let bad_root = PathBuf::from(&bad.root_path);
+        let path = project_json_path(&bad_root);
+        let padded = fs::read_to_string(&path).unwrap() + &" ".repeat(MAX_PROJECT_JSON as usize);
+        fs::write(&path, padded).unwrap();
+        assert!(matches!(
+            read_project(&bad_root),
+            Err(ProjectError::ProjectFileTooLarge)
+        ));
+        let names: Vec<String> = list_projects(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(names, ["Good"]);
+    }
+
+    #[test]
+    fn a_panic_while_the_project_registry_is_locked_does_not_lock_everyone_out() {
+        let dir = temp_dir();
+        let holder = std::thread::spawn(|| {
+            let _roots = opened_roots().write().unwrap_or_else(|e| e.into_inner());
+            let _root = projects_root_cell()
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            panic!("while holding both locks");
+        });
+        assert!(holder.join().is_err());
+        assert!(opened_roots().is_poisoned());
+
+        register_root(&dir);
+        assert!(require_registered_root(&dir).is_ok());
+        assert!(!is_registered_root(&dir.join("..")));
+        // Only that this answers at all: other tests set the same global.
+        is_path_under_projects_root(&dir);
     }
 }

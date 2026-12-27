@@ -24,6 +24,7 @@ use serde::Serialize;
 use thiserror::Error;
 use zip::ZipArchive;
 
+use crate::fs_ops::StagedDir;
 use crate::project::{self, Project, ProjectFormat};
 
 #[derive(Debug, Error, Serialize)]
@@ -36,7 +37,7 @@ pub enum OverleafError {
     AlreadyExists(String),
     #[error("invalid project name: {0}")]
     InvalidName(String),
-    #[error("zip entry path is unsafe (escapes dest): {0}")]
+    #[error("zip entry path is unsafe: {0}")]
     UnsafeEntry(String),
     #[error("no .tex or .typ file found in the zip (is this an Overleaf export?)")]
     NoRootFile,
@@ -97,23 +98,8 @@ pub async fn overleaf_import_zip(
                 dest.display()
             )));
         }
-        if dest.exists() {
-            return Err(OverleafError::AlreadyExists(dest.to_string_lossy().into()));
-        }
-        fs::create_dir_all(&dest)?;
-
-        extract_zip(Path::new(&zip_path), &dest)?;
-
-        let (root_file, format) = discover_root_file(&dest)?;
-
-        let project = Project {
-            root_path: dest.to_string_lossy().to_string(),
-            root_file,
-            format,
-            name,
-            ..Default::default()
-        };
-        project::write_project(&project)?;
+        let project = import_zip(Path::new(&zip_path), &parent, &dest, name)?;
+        crate::trust::forget(&app, &dest);
         Ok(project)
     })
     .await
@@ -121,6 +107,54 @@ pub async fn overleaf_import_zip(
     // serialized enum would surface as a variant name or raw JSON in the UI.
     .map_err(|e| format!("background task failed: {e}"))?
     .map_err(|e| e.to_string())
+}
+
+fn import_zip(
+    zip_path: &Path,
+    parent: &Path,
+    dest: &Path,
+    name: String,
+) -> Result<Project, OverleafError> {
+    if dest.exists() {
+        return Err(OverleafError::AlreadyExists(dest.to_string_lossy().into()));
+    }
+    let staged = StagedDir::new(parent)?;
+    extract_zip(zip_path, staged.path())?;
+    let content = single_folder(staged.path())?.unwrap_or_else(|| staged.path().to_path_buf());
+    let (root_file, format) = discover_root_file(&content)?;
+    staged.publish(&content, dest)?;
+
+    let project = Project {
+        root_path: dest.to_string_lossy().to_string(),
+        root_file,
+        format,
+        name,
+        ..Default::default()
+    };
+    // Written at its final path, because that is what it records.
+    if let Err(e) = project::write_project(&project) {
+        let _ = fs::remove_dir_all(dest);
+        return Err(e.into());
+    }
+    Ok(project)
+}
+
+/// The one folder that holds everything, when the zip was made by compressing a
+/// project folder rather than its content. `__MACOSX` is macOS metadata that
+/// the Finder adds next to it.
+fn single_folder(dir: &Path) -> Result<Option<PathBuf>, OverleafError> {
+    let mut only = None;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == "__MACOSX" {
+            continue;
+        }
+        if only.is_some() || !entry.file_type()?.is_dir() {
+            return Ok(None);
+        }
+        only = Some(entry.path());
+    }
+    Ok(only)
 }
 
 /// True when plugin-fs's runtime scope covers `path` — the dialog plugin adds
@@ -186,18 +220,24 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), OverleafError> {
     Ok(())
 }
 
-/// Reject `..`, absolute paths, drive prefixes, and root components.
-/// Returns the normalized relative path on success.
+/// Reject `..`, absolute paths, drive prefixes, root components, and any name
+/// that would not land as the plain file or folder it claims to be. Returns the
+/// normalized relative path on success.
 fn sanitize_relative(input: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
+    // Typeward's own source bundle carries the reference library a document
+    // cites from. Only that exact path is let through the sidecar rule.
+    let library = input.parent().filter(|dir| {
+        dir.ends_with(".typeward/citations") && input.extension().is_some_and(|e| e == "bib")
+    });
     for component in input.components() {
         match component {
             Component::Normal(part) => {
-                let value = part.to_string_lossy();
-                if value.starts_with('-')
-                    || value.eq_ignore_ascii_case(".typeward")
-                    || value.eq_ignore_ascii_case(".git")
-                {
+                let is_sidecar_of_library = part == ".typeward"
+                    && library
+                        .and_then(Path::parent)
+                        .is_some_and(|sidecar| sidecar == out.join(part));
+                if !is_sidecar_of_library && !project::is_importable_name(&part.to_string_lossy()) {
                     return None;
                 }
                 out.push(part);
@@ -285,5 +325,183 @@ mod tests {
     #[test]
     fn sanitize_project_name_can_be_empty_for_punctuation_only() {
         assert!(sanitize(" !!! ").is_empty());
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "typeward-zip-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn zip_of(dir: &Path, entries: &[(&str, &str)]) -> PathBuf {
+        use std::io::Write;
+        let path = dir.join("export.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (name, content) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn a_zip_cannot_plant_a_git_or_sidecar_folder_under_another_spelling() {
+        for name in [
+            ".git./config",
+            ".git /config",
+            ".git::$INDEX_ALLOCATION/config",
+            "GIT~1/config",
+            "sub/.Git./config",
+            ".typeward./project.json",
+        ] {
+            let dir = temp_dir("planted");
+            let zip = zip_of(&dir, &[("main.tex", "x"), (name, "[core]")]);
+            let dest = dir.join("project");
+            fs::create_dir_all(&dest).unwrap();
+            assert!(extract_zip(&zip, &dest).is_err(), "{name}");
+            for folder in [".git", "sub/.git", ".typeward"] {
+                assert!(!dest.join(folder).exists(), "{name} created {folder}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_zip_cannot_reach_the_sidecar_through_a_short_name_with_a_hash() {
+        // Once four names share a short form, Windows adds a hash to the next.
+        // The library is the one entry that may create the sidecar folder.
+        let dir = temp_dir("hashed");
+        let zip = zip_of(
+            &dir,
+            &[
+                ("typewardA/x", ""),
+                ("typewardB/x", ""),
+                ("typewardC/x", ""),
+                ("typewardD/x", ""),
+                (".typeward/citations/library.bib", "@book{k}"),
+                ("TYE2F0~1/reviews.json", "planted"),
+            ],
+        );
+        let dest = dir.join("project");
+        fs::create_dir_all(&dest).unwrap();
+        let refused = extract_zip(&zip, &dest).is_err();
+        assert!(!dest.join(".typeward/reviews.json").exists());
+        assert!(refused);
+    }
+
+    /// Everything in the projects folder, so a leftover of any name shows up.
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_import_leaves_nothing_behind_and_can_be_retried() {
+        let zips = temp_dir("retry-zips");
+        let projects = temp_dir("retry-projects");
+        let dest = projects.join("thesis");
+        let no_source: &[(&str, &str)] = &[("notes.txt", "no source here")];
+        let bad_name: &[(&str, &str)] = &[("main.tex", "x"), ("-evil.tex", "x")];
+        for entries in [no_source, bad_name] {
+            let bad = zip_of(&zips, entries);
+            assert!(import_zip(&bad, &projects, &dest, "Thesis".into()).is_err());
+            assert!(listing(&projects).is_empty(), "{:?}", listing(&projects));
+        }
+
+        let good = zip_of(&zips, &[("main.tex", "hello"), ("figures/a.txt", "a")]);
+        let project = import_zip(&good, &projects, &dest, "Thesis".into()).unwrap();
+        assert_eq!(listing(&projects), ["thesis"]);
+        assert_eq!(project.root_file, "main.tex");
+        assert_eq!(fs::read_to_string(dest.join("main.tex")).unwrap(), "hello");
+        assert_eq!(project::read_project(&dest).unwrap().name, "Thesis");
+        // An existing project is never replaced.
+        assert!(import_zip(&good, &projects, &dest, "Thesis".into()).is_err());
+        assert_eq!(listing(&projects), ["thesis"]);
+    }
+
+    #[test]
+    fn a_zip_of_a_whole_folder_imports_its_content() {
+        let zips = temp_dir("folder-zips");
+        let projects = temp_dir("folder-projects");
+        let zip = zip_of(
+            &zips,
+            &[
+                ("thesis/main.tex", "hello"),
+                ("thesis/chapters/one.tex", "one"),
+                ("__MACOSX/thesis/._main.tex", "metadata"),
+            ],
+        );
+        let dest = projects.join("mine");
+        let project = import_zip(&zip, &projects, &dest, "Mine".into()).unwrap();
+        assert_eq!(project.root_file, "main.tex");
+        assert_eq!(
+            fs::read_to_string(dest.join("chapters/one.tex")).unwrap(),
+            "one"
+        );
+        assert_eq!(listing(&dest), [".typeward", "chapters", "main.tex"]);
+        assert_eq!(listing(&projects), ["mine"]);
+    }
+
+    #[test]
+    fn folders_beside_other_content_are_left_alone() {
+        let zips = temp_dir("plain-zips");
+        let projects = temp_dir("plain-projects");
+        let zip = zip_of(&zips, &[("main.typ", "x"), ("figures/a.txt", "a")]);
+        let dest = projects.join("p");
+        let project = import_zip(&zip, &projects, &dest, "P".into()).unwrap();
+        assert_eq!(project.root_file, "main.typ");
+        assert!(dest.join("figures/a.txt").exists());
+    }
+
+    #[test]
+    fn only_the_reference_library_passes_the_sidecar_rule() {
+        for good in [
+            ".typeward/citations/library.bib",
+            "thesis/.typeward/citations/library.bib",
+        ] {
+            assert_eq!(sanitize_relative(Path::new(good)), Some(good.into()));
+        }
+        for bad in [
+            ".typeward/project.json",
+            ".typeward/citations/run.tex",
+            ".typeward/citations/deeper/library.bib",
+            ".typeward/other/library.bib",
+            ".typeward/.typeward/citations/library.bib",
+            ".Typeward/citations/library.bib",
+            ".git/.typeward/citations/library.bib",
+            ".typeward/citations/-x.bib",
+        ] {
+            assert_eq!(sanitize_relative(Path::new(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_source_bundle_imports_with_its_reference_library() {
+        let zips = temp_dir("bundle-zips");
+        let projects = temp_dir("bundle-projects");
+        let zip = zip_of(
+            &zips,
+            &[
+                ("main.tex", "x"),
+                (".typeward/citations/library.bib", "@book{k}"),
+            ],
+        );
+        let dest = projects.join("p");
+        import_zip(&zip, &projects, &dest, "P".into()).unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join(".typeward/citations/library.bib")).unwrap(),
+            "@book{k}"
+        );
+        assert_eq!(project::read_project(&dest).unwrap().name, "P");
     }
 }

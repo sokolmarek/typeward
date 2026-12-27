@@ -1,4 +1,5 @@
 mod autosave;
+mod child_guard;
 mod commands;
 mod compile;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
@@ -22,8 +23,10 @@ mod index;
 mod install_kind;
 mod integrations;
 mod ipc_guard;
+mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
+mod panic_guard;
 mod profile;
 mod project;
 mod rename;
@@ -196,43 +199,16 @@ pub fn run() {
                     settings::set_root_anchor(data);
                 }
             }
-            // Seed the project trust boundary (project.rs) from the configured
-            // projects root before the webview can issue any IPC, so file IO /
-            // compile / git can be gated to the projects area.
             // Mint this install's identity before the webview can issue IPC, so
             // every review comment written this session lands under a settled
             // author id and the reviews sidecar never has to guess.
             if let Err(e) = settings::ensure_local_identity(app.handle()) {
                 eprintln!("[typeward] could not establish the local profile id: {e}");
             }
-            let loaded = settings::load(app.handle()).ok();
-            let projects_root = loaded
-                .as_ref()
-                .map(|s| std::path::PathBuf::from(&s.projects_root))
-                .unwrap_or_else(settings::default_projects_root);
-            // Not silently: on macOS a denied TCC Documents prompt lands here
-            // as PermissionDenied, and every later project operation fails
-            // with an unexplained per-IPC error. The log line is the only
-            // breadcrumb pointing at Privacy & Security → Files and Folders.
-            if let Err(e) = std::fs::create_dir_all(&projects_root) {
-                eprintln!(
-                    "[typeward] cannot create projects root {}: {e} \
-                     (macOS: check System Settings → Privacy & Security → Files and Folders)",
-                    projects_root.display()
-                );
-            }
-            project::set_projects_root(&projects_root);
-            // The capabilities grant plugin-fs only the DEFAULT projects root
-            // statically; a user-moved root is added here at runtime. Nothing
-            // outside the projects subtree is granted by us — tauri-plugin-dialog
-            // adds the paths the user picks in a save/open dialog to this same
-            // runtime scope, which is what keeps exports outside the root working.
-            grant_projects_root_fs_scope(app.handle(), &projects_root);
-            integrations::http::set_local_ai_base_url(
-                loaded
-                    .as_ref()
-                    .and_then(|s| s.integrations.ai.ollama_base_url.as_deref()),
-            );
+            // Before the webview can issue any IPC, so file IO, compile and git
+            // are gated to the projects area from the first command on.
+            let loaded = settings::load(app.handle()).unwrap_or_default();
+            apply_runtime_settings(app.handle(), &loaded);
             // One-shot hygiene: pre-2026-08-13 builds parked a GitHub
             // device-flow PAT in the keyring (git.github.com /
             // x-access-token). The sign-in surface and every read path are
@@ -253,10 +229,7 @@ pub fn run() {
             {
                 use tauri::Manager;
                 if let Some(win) = app.get_webview_window("main") {
-                    let theme = loaded
-                        .as_ref()
-                        .map(|s| s.theme.as_str())
-                        .unwrap_or("daylight");
+                    let theme = loaded.theme.as_str();
                     let theme = if theme == "system" {
                         match win.theme() {
                             Ok(tauri::Theme::Dark) => "lamplight",
@@ -331,9 +304,10 @@ pub fn run() {
         commands::import_files_into_project,
         commands::move_project_path,
         commands::reveal_project_path,
-        trust::shell_escape_trust_get,
-        trust::shell_escape_trust_set,
-        trust::trust_clear_shell_escape,
+        trust::trust_get,
+        trust::trust_set,
+        trust::trust_clear_denial,
+        latexmkrc::list_project_latexmkrc,
         todo_scan::scan_project_todos,
         index::index_project,
         index::unindex_project,
@@ -385,7 +359,6 @@ pub fn run() {
         commands::clear_snapshot,
         commands::list_orphan_snapshots,
         history::history_record,
-        history::history_list,
         history::history_list_project,
         history::history_read_version,
         history::history_restore,
@@ -394,7 +367,6 @@ pub fn run() {
         integrations::credentials::credential_exists,
         integrations::credentials::credential_delete,
         integrations::http::http_request,
-        integrations::http::http_request_bytes,
         integrations::oauth::oauth_begin,
         integrations::oauth::oauth_wait,
         integrations::oauth::oauth_cancel,
@@ -460,17 +432,20 @@ pub fn run() {
                     .reject(ipc_guard::rejection(&command, &label));
                 return true;
             }
-            commands(invoke)
+            panic_guard::dispatch(commands, invoke)
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app_handle, _event| {
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = &event {
+                child_guard::kill_all();
+            }
             // macOS delivers Finder/document opens via Apple Events — never
             // argv — so the bundle.fileAssociations registration is inert
             // there without this handler. Windows/Linux opens arrive through
             // argv (first launch + the single-instance plugin) instead.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &_event
+            if let tauri::RunEvent::Opened { urls } = &event
                 && let Some(path) = urls
                     .iter()
                     .filter_map(|u| u.to_file_path().ok())
@@ -806,12 +781,35 @@ fn first_open_with_path<I: Iterator<Item = String>>(
     })
 }
 
+/// Everything the running app derives from settings.json: the projects trust
+/// boundary (`project.rs`), the plugin-fs and asset scopes, and the loopback
+/// port of the local AI daemon. Called at startup, on every save, and on reset,
+/// so none of them keeps an old value until the next start.
+pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings::Settings) {
+    let root = std::path::Path::new(&settings.projects_root);
+    // Not silently: on macOS a denied TCC Documents prompt lands here as
+    // PermissionDenied, and every later project operation fails with an
+    // unexplained per-IPC error. The log line is the only breadcrumb pointing
+    // at Privacy & Security → Files and Folders.
+    if let Err(e) = std::fs::create_dir_all(root) {
+        eprintln!(
+            "[typeward] cannot create projects root {}: {e} \
+             (macOS: check System Settings → Privacy & Security → Files and Folders)",
+            root.display()
+        );
+    }
+    project::set_projects_root(root);
+    grant_projects_root_fs_scope(app, root);
+    integrations::http::set_local_ai_base_url(settings.integrations.ai.ollama_base_url.as_deref());
+}
+
 /// Grant plugin-fs the configured projects root at runtime. The static
 /// capability scope covers only the default root, so a user-moved root
-/// (validated under Documents at the settings boundary) is added here — and
-/// again from `save_settings` when it changes, so the move takes effect without
-/// a restart.
-pub(crate) fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::path::Path) {
+/// (validated under Documents at the settings boundary) is added here. Nothing
+/// outside the projects subtree is granted by us: tauri-plugin-dialog adds the
+/// paths the user picks in a save/open dialog to this same runtime scope, which
+/// is what keeps exports outside the root working.
+fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::path::Path) {
     use tauri::Manager;
     use tauri_plugin_fs::FsExt;
     // The only failure mode is a path that can't be turned into a glob pattern;

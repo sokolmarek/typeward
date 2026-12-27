@@ -38,7 +38,7 @@ Typeward adds one `.typeward` folder to every project, holding its own bookkeepi
 | `.typeward/ai/conversations/` | [AI assistant](/ai/overview/) chat history, one JSONL file per conversation, newest 30 kept per project |
 | `.typeward/integrations/` | Sync bookkeeping for [cloud-backed projects](/projects/cloud-sync/) only: the poll cursor, `idmap.json`, and `sync-state.json` |
 
-The `.typeward` folder never travels with a project. Typeward excludes it from git through `.git/info/exclude` rather than your own `.gitignore`, and skips it in cloud sync, in zip exports, and in custom templates.
+The `.typeward` folder does not travel with a project. Typeward excludes it from git through `.git/info/exclude` rather than your own `.gitignore`, and skips it in cloud sync, in zip exports, and in custom templates. One exception: a source bundle holds the `.bib` files from `.typeward/citations/` when a document refers to them.
 
 Deleting it loses that bookkeeping, not your documents. A fresh clone or export arrives with no comments, no history of AI chats, and no `library.bib` until you refresh references on the new machine.
 
@@ -75,8 +75,10 @@ That folder holds one file or subfolder per kind of app data.
 | `templates/custom/` | [Custom templates](/projects/templates/) you saved from your own projects, one folder per template |
 | `grammar/dictionary.txt` | Words you added to the [grammar checker](/editor/grammar-checking/) personal dictionary |
 | `grammar/ignored.json` | Grammar suggestions you dismissed |
-| `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json` |
-| `shell-escape-trust.json` | Per-machine [shell-escape approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
+| `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json`. When the index cannot be read, Typeward moves it and its blobs into a `damaged-<time>/` folder beside it and starts a new history |
+| `shell-escape-trust.json` | Per-machine [shell-escape and latexmkrc approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
+| `latexmk-ignore-rc.pl` | A two-line `latexmk` configuration that tells the `latexmk` run by the `texlab` language server to load no configuration files |
+| `latexmk-shell-guard.pl` | Loaded into every `latexmk` compile. It stops a document from running a command through the name of a bibliography, index, or main file |
 
 Version history lives here rather than in the project's `.typeward` folder on purpose. It has to survive the case it exists for, which is a project folder that was deleted or overwritten. Keeping it outside the project also keeps it out of git status, cloud sync, and exports.
 

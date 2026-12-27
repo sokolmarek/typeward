@@ -102,29 +102,27 @@ fn validate_word(raw: &str) -> Result<String, String> {
 }
 
 impl GrammarState {
-    fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, GrammarData>, String> {
-        self.inner
-            .write()
-            .map_err(|_| "grammar state lock poisoned".to_string())
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, GrammarData> {
+        self.inner.write().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Snapshot the plain state needed for a lint pass. Cloned out so the lock
     /// is never held across the `spawn_blocking` that does the actual linting.
     pub fn snapshot(&self, app: &AppHandle) -> Result<(Vec<String>, IgnoredLints), String> {
-        let mut data = self.write()?;
+        let mut data = self.write();
         ensure_loaded(app, &mut data)?;
         Ok((data.words.clone(), data.ignored.clone()))
     }
 
     pub fn list_words(&self, app: &AppHandle) -> Result<Vec<String>, String> {
-        let mut data = self.write()?;
+        let mut data = self.write();
         ensure_loaded(app, &mut data)?;
         Ok(data.words.clone())
     }
 
     pub fn add_word(&self, app: &AppHandle, word: String) -> Result<(), String> {
         let word = validate_word(&word)?;
-        let mut data = self.write()?;
+        let mut data = self.write();
         ensure_loaded(app, &mut data)?;
         if !data.words.iter().any(|w| w == &word) {
             data.words.push(word);
@@ -135,7 +133,7 @@ impl GrammarState {
     }
 
     pub fn remove_word(&self, app: &AppHandle, word: String) -> Result<(), String> {
-        let mut data = self.write()?;
+        let mut data = self.write();
         ensure_loaded(app, &mut data)?;
         let before = data.words.len();
         data.words.retain(|w| w != &word);
@@ -146,7 +144,7 @@ impl GrammarState {
     }
 
     pub fn ignore_hash(&self, app: &AppHandle, hash: u64) -> Result<(), String> {
-        let mut data = self.write()?;
+        let mut data = self.write();
         ensure_loaded(app, &mut data)?;
         data.ignored.ignore_hash(hash);
         write_ignored(app, &data.ignored)?;
@@ -154,7 +152,7 @@ impl GrammarState {
     }
 
     pub fn clear_ignored(&self, app: &AppHandle) -> Result<(), String> {
-        let mut data = self.write()?;
+        let mut data = self.write();
         // Load first. Setting `loaded = true` without reading disk would make
         // every later `ensure_loaded` a no-op over an empty `words`, and the
         // next `add_word` would then persist a one-word file over the user's

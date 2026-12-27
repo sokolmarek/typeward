@@ -162,6 +162,18 @@ To approve it:
 
 The approval is recorded outside the project, so copying or cloning a project never carries its approval along. If you declined once, the toggle's hint reads **Blocked on this machine. Re-approve…**, and selecting that clears the block and prompts again.
 
+### The project's latexmkrc is ignored
+
+The **Info** tab shows a card such as `latexmkrc was not used, because the code in it runs on this computer.`, and the build may differ from the one your co-authors get. A `latexmkrc` is a program that `latexmk` runs, so Typeward asks before it uses one that came with a project.
+
+To allow it, read the file, then turn on **Project latexmkrc** in the build menu and approve the native prompt that follows. See [Per-project build configuration](/compiling/build-configuration/#project-latexmkrc).
+
+### The project folder contains a program named like a TeX tool
+
+On Windows, the compile stops with `This project's folder contains pdflatex.exe, which Windows would run instead of your TeX installation.` The name in the message varies. A document has no reason to ship such a file, and Windows prefers the copy in the working folder over the installed one.
+
+If you did not put the file there, never open it. Move it out of the project folder, then compile again.
+
 ## Source pane and preview pane
 
 ### Completions never appear

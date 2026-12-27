@@ -35,6 +35,9 @@ const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REPLY_BYTES: u64 = 16 * 1024 * 1024;
 
 struct Worker {
+    // Ends the process with the app, however the app ends. The worker also
+    // leaves by itself when its stdin closes.
+    _adopted: Option<crate::child_guard::Adopted>,
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
@@ -78,12 +81,15 @@ fn spawn() -> std::io::Result<Worker> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = cmd.spawn()?;
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(std::io::Error::other("the worker has no pipes"));
     };
     Ok(Worker {
+        _adopted: child.id().map(crate::child_guard::adopt),
         child,
         stdin,
         stdout: BufReader::new(stdout),

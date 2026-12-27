@@ -17,7 +17,7 @@ The threat model in one line: the local user is trusted, but **project content a
 2. For each changed or new command, walk the invariant list in `src-tauri/CLAUDE.md` and decide which apply. The high-frequency ones:
    - Renderer-supplied roots gated through `project::is_registered_root`.
    - Project-relative paths validated, leading-dash components rejected (they become positional args to latexmk/tectonic/typst).
-   - Spawns going through `detect::resolve_program` with an absolute path, never a bare name, and carrying `detect::hide_console`.
+   - Spawns going through `detect::resolve_program` with an absolute path, never a bare name, and carrying `detect::prepare_child`.
    - Writes not following symlinks; text writes through `fs_ops::atomic_write`.
    - Outbound HTTP through `http::outbound_client_builder()`, with the redirect allowlist re-validated per hop.
    - Errors mapped to `String` at the boundary, with no secrets, tokens or response bodies in the message.

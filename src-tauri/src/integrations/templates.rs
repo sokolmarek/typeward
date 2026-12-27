@@ -22,6 +22,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
 
+use crate::fs_ops::StagedDir;
 use crate::project::{self, Project, ProjectFormat};
 
 #[derive(Debug, Error, Serialize)]
@@ -38,6 +39,8 @@ pub enum TemplateError {
     UnsafePath(String),
     #[error("could not resolve {0}")]
     BadPath(String),
+    #[error("too large for a template (the limit is 5000 files and 500 MB)")]
+    TooLarge,
     #[error("project metadata write failed: {0}")]
     ProjectError(String),
 }
@@ -166,48 +169,8 @@ pub async fn template_instantiate(
                 dest.display()
             )));
         }
-        if dest.exists() {
-            return Err(TemplateError::AlreadyExists(dest.to_string_lossy().into()));
-        }
-        fs::create_dir_all(&dest)?;
-
-        // Files explicitly enumerated in the manifest are processed
-        // with their `template` flag honored. Anything else in the
-        // directory (except the manifest itself) is copied verbatim —
-        // gives template authors a quick path to ship `.cls`, images,
-        // and other static assets without listing each one.
-        let explicit_paths: std::collections::HashSet<String> =
-            manifest.files.iter().map(|f| f.path.clone()).collect();
-
-        for file in &manifest.files {
-            let safe = sanitize_relative(&file.path)
-                .ok_or_else(|| TemplateError::UnsafePath(file.path.clone()))?;
-            copy_or_render(&source.dir, &dest, &safe, file.template, &vars)?;
-        }
-
-        for entry in walkdir(&source.dir)? {
-            let rel = entry
-                .strip_prefix(&source.dir)
-                .map_err(|_| TemplateError::BadPath(entry.to_string_lossy().into()))?
-                .to_path_buf();
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if rel_str == "template.json" {
-                continue;
-            }
-            if explicit_paths.contains(&rel_str) {
-                continue;
-            }
-            copy_or_render(&source.dir, &dest, &rel, false, &vars)?;
-        }
-
-        let project = Project {
-            root_path: dest.to_string_lossy().to_string(),
-            root_file: manifest.root_file.clone(),
-            format: manifest.format,
-            name: name.clone(),
-            ..Default::default()
-        };
-        project::write_project(&project)?;
+        let project = instantiate(&source.dir, &manifest, &parent, &dest, name, &vars)?;
+        crate::trust::forget(&app, &dest);
         Ok(project)
     })
     .await
@@ -215,6 +178,62 @@ pub async fn template_instantiate(
     // serialized enum would surface as a variant name or raw JSON in the UI.
     .map_err(|e| format!("background task failed: {e}"))?
     .map_err(|e| e.to_string())
+}
+
+fn instantiate(
+    template_dir: &Path,
+    manifest: &TemplateManifestDoc,
+    parent: &Path,
+    dest: &Path,
+    name: String,
+    vars: &HashMap<String, String>,
+) -> Result<Project, TemplateError> {
+    if dest.exists() {
+        return Err(TemplateError::AlreadyExists(dest.to_string_lossy().into()));
+    }
+    let files = walk_files(template_dir, &|_| true)?;
+    enforce_limits(&files)?;
+    let staged = StagedDir::new(parent)?;
+
+    // Files explicitly enumerated in the manifest are processed
+    // with their `template` flag honored. Anything else in the
+    // directory (except the manifest itself) is copied verbatim, which
+    // gives template authors a quick path to ship `.cls`, images,
+    // and other static assets without listing each one.
+    let explicit_paths: std::collections::HashSet<String> =
+        manifest.files.iter().map(|f| f.path.clone()).collect();
+
+    for file in &manifest.files {
+        let safe = sanitize_relative(&file.path)
+            .ok_or_else(|| TemplateError::UnsafePath(file.path.clone()))?;
+        copy_or_render(template_dir, staged.path(), &safe, file.template, vars)?;
+    }
+
+    for entry in files {
+        let rel = entry
+            .strip_prefix(template_dir)
+            .map_err(|_| TemplateError::BadPath(entry.to_string_lossy().into()))?;
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if rel_str == "template.json" || explicit_paths.contains(&rel_str) {
+            continue;
+        }
+        copy_or_render(template_dir, staged.path(), rel, false, vars)?;
+    }
+    staged.publish(staged.path(), dest)?;
+
+    let project = Project {
+        root_path: dest.to_string_lossy().to_string(),
+        root_file: manifest.root_file.clone(),
+        format: manifest.format,
+        name,
+        ..Default::default()
+    };
+    // Written at its final path, because that is what it records.
+    if let Err(e) = project::write_project(&project) {
+        let _ = fs::remove_dir_all(dest);
+        return Err(e.into());
+    }
+    Ok(project)
 }
 
 /// Directories never captured into a saved template: our own sidecar, VCS
@@ -248,63 +267,7 @@ pub async fn template_save(
         // template's entry point and is re-validated on instantiate).
         project::validate_project_relative_path(&project.root_file)?;
 
-        let raw_id = sanitize(&name);
-        if raw_id.is_empty() {
-            return Err(TemplateError::BadPath(
-                "template name produced an empty id".into(),
-            ));
-        }
-
-        fs::create_dir_all(&custom_root)?;
-        let dest = custom_root.join(&raw_id);
-        if dest.exists() {
-            return Err(TemplateError::AlreadyExists(dest.to_string_lossy().into()));
-        }
-        fs::create_dir_all(&dest)?;
-
-        let mut copied_any = false;
-        for entry in collect_project_files(&src_root)? {
-            let rel = entry
-                .strip_prefix(&src_root)
-                .map_err(|_| TemplateError::BadPath(entry.to_string_lossy().into()))?;
-            let dest_path = dest.join(rel);
-            if let Some(parent) = dest_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&entry, &dest_path)?;
-            copied_any = true;
-        }
-        if !copied_any {
-            let _ = fs::remove_dir_all(&dest);
-            return Err(TemplateError::BadPath(
-                "project has no files to capture".into(),
-            ));
-        }
-
-        let doc = TemplateManifestDoc {
-            id: raw_id.clone(),
-            name: name.clone(),
-            description,
-            format: project.format,
-            tags: Vec::new(),
-            thumbnail: None,
-            root_file: project.root_file.clone(),
-            variables: Vec::new(),
-            files: Vec::new(),
-        };
-        // The on-disk manifest carries the bare id (source is implied by the
-        // directory it lives in). serialize before qualifying the returned id.
-        fs::write(
-            dest.join("template.json"),
-            serde_json::to_string_pretty(&doc)?,
-        )?;
-
-        let mut returned = doc;
-        returned.id = qualify_id(TemplateSource::Custom, &returned.id);
-        Ok(TemplateManifest {
-            doc: returned,
-            source: TemplateSource::Custom,
-        })
+        capture(&src_root, &custom_root, &project, name, description)
     })
     .await
     // Commands reject with a plain Display string (the IPC error contract); a
@@ -313,14 +276,99 @@ pub async fn template_save(
     .map_err(|e| e.to_string())
 }
 
+fn capture(
+    src_root: &Path,
+    custom_root: &Path,
+    project: &Project,
+    name: String,
+    description: String,
+) -> Result<TemplateManifest, TemplateError> {
+    let raw_id = sanitize(&name);
+    if raw_id.is_empty() {
+        return Err(TemplateError::BadPath(
+            "template name produced an empty id".into(),
+        ));
+    }
+    let dest = custom_root.join(&raw_id);
+    if dest.exists() {
+        return Err(TemplateError::AlreadyExists(dest.to_string_lossy().into()));
+    }
+    let files = collect_project_files(src_root)?;
+    if files.is_empty() {
+        return Err(TemplateError::BadPath(
+            "project has no files to capture".into(),
+        ));
+    }
+    enforce_limits(&files)?;
+
+    let staged = StagedDir::new(custom_root)?;
+    for entry in files {
+        let rel = entry
+            .strip_prefix(src_root)
+            .map_err(|_| TemplateError::BadPath(entry.to_string_lossy().into()))?;
+        let dest_path = staged.path().join(rel);
+        if let Some(parent) = dest_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&entry, &dest_path)?;
+    }
+
+    let doc = TemplateManifestDoc {
+        id: raw_id,
+        name,
+        description,
+        format: project.format,
+        tags: Vec::new(),
+        thumbnail: None,
+        root_file: project.root_file.clone(),
+        variables: Vec::new(),
+        files: Vec::new(),
+    };
+    // The on-disk manifest carries the bare id (source is implied by the
+    // directory it lives in). serialize before qualifying the returned id.
+    fs::write(
+        staged.path().join("template.json"),
+        serde_json::to_string_pretty(&doc)?,
+    )?;
+    staged.publish(staged.path(), &dest)?;
+
+    let mut returned = doc;
+    returned.id = qualify_id(TemplateSource::Custom, &returned.id);
+    Ok(TemplateManifest {
+        doc: returned,
+        source: TemplateSource::Custom,
+    })
+}
+
 /// Walk a project root collecting regular files to capture, skipping
 /// sidecar/VCS dirs, symlinks, and LaTeX build artifacts. Shared with the
 /// source-bundle zip export, which wants exactly the same "just the
 /// sources" view of a project.
 pub(crate) fn collect_project_files(root: &Path) -> Result<Vec<PathBuf>, TemplateError> {
-    let mut out = Vec::new();
-    collect_template_walk(root, &mut out, 0)?;
-    Ok(out)
+    walk_files(root, &|name| !is_build_artifact(name))
+}
+
+/// The files the source bundle holds: the project's own files, plus every
+/// `.bbl`, which a paper that ships without its `.bib` cannot do without, plus
+/// the reference library when a document cites from it. A library that nothing
+/// uses is left out, because it can be the user's whole personal collection.
+pub(crate) fn collect_export_files(root: &Path) -> Result<Vec<PathBuf>, TemplateError> {
+    let mut files = walk_files(root, &|name| {
+        !is_build_artifact(name) || name.to_ascii_lowercase().ends_with(".bbl")
+    })?;
+    if files.iter().any(|f| cites_from_library(f)) {
+        files.extend(project::citation_files(root));
+    }
+    Ok(files)
+}
+
+fn cites_from_library(file: &Path) -> bool {
+    const NEEDLE: &[u8] = b".typeward/citations/";
+    let is_source = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["tex", "ltx", "typ", "sty", "cls"].contains(&e));
+    is_source && fs::read(file).is_ok_and(|bytes| bytes.windows(NEEDLE.len()).any(|w| w == NEEDLE))
 }
 
 /// Recursion ceiling for the project walk. A hostile clone can materialize an
@@ -330,8 +378,34 @@ pub(crate) fn collect_project_files(root: &Path) -> Result<Vec<PathBuf>, Templat
 /// No real project nests anywhere near this.
 const MAX_WALK_DEPTH: usize = 64;
 
-fn collect_template_walk(
+/// The same ceilings the zip import has, for the two places that copy a tree
+/// somebody else may have written.
+const MAX_TEMPLATE_FILES: usize = 5_000;
+const MAX_TEMPLATE_BYTES: u64 = 500 * 1024 * 1024;
+
+fn enforce_limits(files: &[PathBuf]) -> Result<(), TemplateError> {
+    let bytes: u64 = files
+        .iter()
+        .filter_map(|f| fs::symlink_metadata(f).ok())
+        .map(|m| m.len())
+        .sum();
+    if files.len() > MAX_TEMPLATE_FILES || bytes > MAX_TEMPLATE_BYTES {
+        return Err(TemplateError::TooLarge);
+    }
+    Ok(())
+}
+
+/// Every regular file under `root` whose name passes `keep`, without following
+/// links and without entering the sidecar, VCS or dependency folders.
+fn walk_files(root: &Path, keep: &dyn Fn(&str) -> bool) -> Result<Vec<PathBuf>, TemplateError> {
+    let mut out = Vec::new();
+    walk(root, keep, &mut out, 0)?;
+    Ok(out)
+}
+
+fn walk(
     dir: &Path,
+    keep: &dyn Fn(&str) -> bool,
     out: &mut Vec<PathBuf>,
     depth: usize,
 ) -> Result<(), TemplateError> {
@@ -342,16 +416,15 @@ fn collect_template_walk(
         let entry = entry?;
         let file_type = entry.file_type()?;
         if file_type.is_symlink() {
-            continue; // never copy through a symlink into a template
+            continue;
         }
         let name = entry.file_name();
-        let name_str = name.to_string_lossy();
         if file_type.is_dir() {
-            if TEMPLATE_SKIP_DIRS.contains(&name_str.as_ref()) {
+            if is_template_internal_segment(&name) {
                 continue;
             }
-            collect_template_walk(&entry.path(), out, depth + 1)?;
-        } else if file_type.is_file() && !is_build_artifact(&name_str) {
+            walk(&entry.path(), keep, out, depth + 1)?;
+        } else if file_type.is_file() && keep(&name.to_string_lossy()) {
             out.push(entry.path());
         }
     }
@@ -560,33 +633,6 @@ fn render(input: &str, vars: &HashMap<String, String>) -> String {
     out
 }
 
-fn walkdir(root: &Path) -> Result<Vec<PathBuf>, TemplateError> {
-    let mut out = Vec::new();
-    walk(root, &mut out)?;
-    Ok(out)
-}
-
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), TemplateError> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let file_type = entry.file_type()?;
-        if file_type.is_symlink() {
-            continue;
-        }
-        if file_type.is_dir() {
-            let name = entry.file_name();
-            if is_template_internal_segment(&name) {
-                continue;
-            }
-            walk(&path, out)?;
-        } else if file_type.is_file() {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
 fn sanitize(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -605,7 +651,8 @@ fn sanitize_relative(input: &str) -> Option<PathBuf> {
     let out = project::validate_project_relative_path(input).ok()?;
     for component in out.components() {
         if let Component::Normal(part) = component
-            && is_template_internal_segment(part)
+            && (is_template_internal_segment(part)
+                || !project::is_importable_name(&part.to_string_lossy()))
         {
             return None;
         }
@@ -618,6 +665,7 @@ fn is_template_internal_segment(part: &std::ffi::OsStr) -> bool {
     TEMPLATE_SKIP_DIRS
         .iter()
         .any(|skip| value.eq_ignore_ascii_case(skip))
+        || project::is_protected_name(&value)
 }
 
 /// Where the bundled templates actually land.
@@ -726,5 +774,106 @@ mod tests {
         assert!(sanitize_relative(".typeward/project.json").is_none());
         assert!(sanitize_relative("nested/.TypeWard/cursor").is_none());
         assert!(sanitize_relative("-shell-escape.tex").is_none());
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "typeward-template-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn manifest(files: Vec<TemplateFile>) -> TemplateManifestDoc {
+        TemplateManifestDoc {
+            id: "t".into(),
+            name: "T".into(),
+            description: String::new(),
+            format: ProjectFormat::Latex,
+            tags: vec![],
+            thumbnail: None,
+            root_file: "main.tex".into(),
+            variables: vec![],
+            files,
+        }
+    }
+
+    #[test]
+    fn a_template_that_fails_halfway_leaves_no_project_behind() {
+        let template = temp_dir("broken");
+        fs::write(template.join("main.tex"), "{{title}}").unwrap();
+        let projects = temp_dir("projects");
+        let dest = projects.join("paper");
+        let vars = HashMap::from([("title".to_string(), "Hello".to_string())]);
+        let main = TemplateFile {
+            path: "main.tex".into(),
+            template: true,
+        };
+        let missing = TemplateFile {
+            path: "missing.cls".into(),
+            template: false,
+        };
+        let broken = manifest(vec![main.clone(), missing]);
+        assert!(instantiate(&template, &broken, &projects, &dest, "P".into(), &vars).is_err());
+        assert!(listing(&projects).is_empty(), "{:?}", listing(&projects));
+
+        let fixed = manifest(vec![main]);
+        instantiate(&template, &fixed, &projects, &dest, "P".into(), &vars).unwrap();
+        assert_eq!(listing(&projects), ["paper"]);
+        assert_eq!(fs::read_to_string(dest.join("main.tex")).unwrap(), "Hello");
+    }
+
+    #[test]
+    fn saving_a_template_is_all_or_nothing_and_size_limited() {
+        let src = temp_dir("source");
+        let custom = temp_dir("custom");
+        fs::write(src.join("main.tex"), "x").unwrap();
+        // Sparse, so the test does not write half a gigabyte.
+        let huge = fs::File::create(src.join("data.bin")).unwrap();
+        huge.set_len(MAX_TEMPLATE_BYTES + 1).unwrap();
+        drop(huge);
+        let project = Project {
+            root_file: "main.tex".into(),
+            ..Default::default()
+        };
+        let save = || capture(&src, &custom, &project, "Mine".into(), String::new());
+        assert!(matches!(save(), Err(TemplateError::TooLarge)));
+        assert!(listing(&custom).is_empty());
+
+        fs::remove_file(src.join("data.bin")).unwrap();
+        assert_eq!(save().unwrap().doc.id, "custom:Mine");
+        assert_eq!(listing(&custom), ["Mine"]);
+        assert_eq!(listing(&custom.join("Mine")), ["main.tex", "template.json"]);
+    }
+
+    #[test]
+    fn a_template_with_a_bottomless_folder_tree_is_cut_off() {
+        let template = temp_dir("deep");
+        fs::write(template.join("main.tex"), "x").unwrap();
+        let mut dir = template.clone();
+        for _ in 0..MAX_WALK_DEPTH + 5 {
+            dir.push("d");
+        }
+        // Windows needs the long-path form for a tree this deep.
+        let long = template.canonicalize().unwrap();
+        fs::create_dir_all(long.join(dir.strip_prefix(&template).unwrap())).unwrap();
+        fs::write(
+            long.join(dir.strip_prefix(&template).unwrap()).join("x"),
+            "x",
+        )
+        .unwrap();
+        assert_eq!(walk_files(&long, &|_| true).unwrap().len(), 1);
     }
 }

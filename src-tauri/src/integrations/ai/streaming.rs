@@ -19,9 +19,10 @@ use thiserror::Error;
 use tokio::sync::oneshot;
 
 use crate::integrations::http::{
-    AuthRef, HttpError, OutboundBody, OutboundRedirect, build_outbound_request,
-    outbound_client_builder,
+    AuthRef, HttpError, OutboundRedirect, build_outbound_request, outbound_client_builder,
+    short_server_text,
 };
+use crate::panic_guard::contain;
 
 const MAX_AI_ERROR_BODY_BYTES: usize = 64 * 1024;
 const MAX_STREAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
@@ -146,9 +147,12 @@ pub async fn ai_stream_start(
     app: AppHandle,
     manager: tauri::State<'_, Arc<AiStreamManager>>,
 ) -> Result<(), String> {
-    ai_stream_start_inner(req, app, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        ai_stream_start_inner(req, app, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn ai_stream_start_inner(
@@ -166,14 +170,14 @@ async fn ai_stream_start_inner(
         &req.url,
         &req.headers,
         req.auth_ref.as_ref(),
-        OutboundBody::Text(&req.body),
+        Some(&req.body),
     )
     .await
     .map_err(ai_error_from_http)?;
 
     let (abort_tx, abort_rx) = oneshot::channel::<()>();
     {
-        let mut handles = manager.handles.lock().expect("ai stream lock");
+        let mut handles = manager.handles.lock().unwrap_or_else(|e| e.into_inner());
         if handles.contains_key(&req.stream_id) {
             return Err(AiError::DuplicateStream(req.stream_id));
         }
@@ -186,11 +190,19 @@ async fn ai_stream_start_inner(
     let manager_arc: Arc<AiStreamManager> = manager.inner().clone();
 
     tokio::spawn(async move {
-        let outcome = run_stream(builder, abort_rx, format, &stream_id, &app_for_task).await;
+        // Contained, because the chat waits for a terminal event.
+        let outcome = contain(run_stream(
+            builder,
+            abort_rx,
+            format,
+            &stream_id,
+            &app_for_task,
+        ))
+        .await;
         manager_arc
             .handles
             .lock()
-            .expect("ai stream lock")
+            .unwrap_or_else(|e| e.into_inner())
             .remove(&stream_id);
 
         let final_event = match outcome {
@@ -228,7 +240,7 @@ pub fn ai_stream_abort(
     if let Some(tx) = manager
         .handles
         .lock()
-        .expect("ai stream lock")
+        .unwrap_or_else(|e| e.into_inner())
         .remove(&stream_id)
     {
         // Dropping the sender alone would fire the task's abort arm; the send is
@@ -272,8 +284,8 @@ async fn run_stream(
     if !status.is_success() {
         let body = read_text_capped(response, MAX_AI_ERROR_BODY_BYTES)
             .await
-            .unwrap_or_else(|e| format!("failed to read error body: {e}"));
-        return Err(format!("status {} body {}", status.as_u16(), body));
+            .unwrap_or_default();
+        return Err(provider_error(status.as_u16(), &body));
     }
 
     let mut stream = response.bytes_stream();
@@ -318,6 +330,27 @@ async fn run_stream(
                 }
             }
         }
+    }
+}
+
+/// What the user sees for a failed request. The body can echo the prompt or the
+/// key, so only the provider's own error message is taken from it.
+fn provider_error(status: u16, body: &str) -> String {
+    if status == 401 {
+        return "The AI provider did not accept the API key (status 401).".into();
+    }
+    let json: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    // Gemini wraps the object in an array, Ollama puts the text directly in
+    // `error`.
+    let error = json.get(0).unwrap_or(&json).get("error");
+    let message = error
+        .and_then(|e| e.get("message").unwrap_or(e).as_str())
+        .map(short_server_text)
+        .unwrap_or_default();
+    if message.is_empty() {
+        format!("The AI provider answered with an error (status {status}).")
+    } else {
+        format!("The AI provider answered with an error (status {status}): {message}")
     }
 }
 
@@ -634,5 +667,55 @@ mod tests {
             ai_error_from_http(HttpError::BlockedUrl("https://evil.test".into())),
             AiError::BlockedRequest(_)
         ));
+    }
+
+    #[test]
+    fn a_provider_error_shows_its_message_and_never_the_body() {
+        let secret = r#""request":{"prompt":"my unpublished thesis"}"#;
+        for (body, message) in [
+            (
+                format!(r#"{{"error":{{"message":"Overloaded","type":"x"}},{secret}}}"#),
+                "Overloaded",
+            ),
+            (
+                format!(r#"[{{"error":{{"code":429,"message":"Quota exceeded"}},{secret}}}]"#),
+                "Quota exceeded",
+            ),
+            (
+                format!(r#"{{"error":"model 'llama9' not found",{secret}}}"#),
+                "model 'llama9' not found",
+            ),
+        ] {
+            let shown = provider_error(429, &body);
+            assert!(shown.contains("429") && shown.contains(message), "{shown}");
+            assert!(!shown.contains("thesis") && !shown.contains('{'), "{shown}");
+        }
+        // Nothing usable in the body: the status alone.
+        for body in [
+            "<html><h1>Bad gateway</h1></html>",
+            "",
+            "{}",
+            "[]",
+            "{\"error\":7}",
+        ] {
+            let shown = provider_error(502, body);
+            assert!(
+                shown.contains("502") && !shown.contains(['<', '{', '[']),
+                "{shown}"
+            );
+        }
+        let long = format!(r#"{{"error":{{"message":"{}"}}}}"#, "é".repeat(5000));
+        assert!(provider_error(400, &long).chars().count() < 300);
+    }
+
+    #[test]
+    fn a_rejected_key_is_not_echoed() {
+        let body = r#"{"error":{"message":"Incorrect API key provided: sk-proj-abcd1234"}}"#;
+        let shown = provider_error(401, body);
+        assert!(
+            shown.contains("401") && shown.contains("API key"),
+            "{shown}"
+        );
+        assert!(!shown.contains("sk-proj"), "{shown}");
     }
 }

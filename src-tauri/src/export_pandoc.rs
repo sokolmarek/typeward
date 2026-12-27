@@ -44,6 +44,10 @@ struct PandocPlan {
 
 #[tauri::command]
 pub async fn export_pandoc(project: Project, format: String) -> Result<String, String> {
+    crate::panic_guard::contain(export_pandoc_inner(project, format)).await
+}
+
+async fn export_pandoc_inner(project: Project, format: String) -> Result<String, String> {
     // The `which` PATH-scan, version probe, and dir creation run off the event
     // loop; the pandoc spawn itself goes through the shared bounded runner.
     let plan = tokio::task::spawn_blocking(move || plan_export(project, &format))
@@ -101,9 +105,8 @@ fn plan_export(project: Project, format: &str) -> Result<PandocPlan, String> {
         }
     };
 
-    let out_dir = root.join(".typeward").join("build");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let out = out_dir.join(format!("export.{to}"));
+    let out = crate::project::build_output_path(&root, &format!("export.{to}"))
+        .map_err(|e| e.to_string())?;
 
     // The spawn (run_bounded) uses current_dir(root) so relative
     // `\input`/`\includegraphics`/image paths resolve, while the program itself
@@ -150,7 +153,7 @@ fn build_pandoc_args(from: &str, to: &str, out: &str, root_file: String) -> Vec<
 fn require_pandoc_typst(pandoc: &Path) -> Result<(), String> {
     let mut cmd = Command::new(pandoc);
     cmd.arg("--version");
-    crate::detect::hide_console(&mut cmd);
+    crate::detect::prepare_child(&mut cmd);
     let output = cmd
         .output()
         .map_err(|e| format!("pandoc spawn failed: {e}"))?;

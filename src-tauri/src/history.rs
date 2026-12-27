@@ -197,10 +197,32 @@ fn read_index(store: &Path) -> Result<HistoryIndex, HistoryError> {
         return Ok(HistoryIndex::default());
     }
     let bytes = fs::read(path)?;
-    // A corrupt index degrades to empty rather than wedging history forever;
-    // writes are atomic so this is a crash-mid-rename edge, not an expected
-    // path.
-    Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+    match serde_json::from_slice(&bytes) {
+        Ok(index) => Ok(index),
+        Err(e) => {
+            let aside = set_damaged_aside(store)?;
+            eprintln!(
+                "history index is damaged ({e}); moved it to {}",
+                aside.display()
+            );
+            Ok(HistoryIndex::default())
+        }
+    }
+}
+
+/// Start over beside a damaged index instead of over it. The blobs go with it:
+/// a new index refers to none of them, so the next sweep would delete every
+/// recorded version. They move first, so a failure in between leaves the
+/// damaged index in place and this runs again.
+fn set_damaged_aside(store: &Path) -> Result<PathBuf, HistoryError> {
+    let aside = store.join(format!("damaged-{}", now_ms()));
+    fs::create_dir_all(&aside)?;
+    let blobs = store.join(BLOBS_DIR);
+    if blobs.is_dir() {
+        fs::rename(&blobs, aside.join(BLOBS_DIR))?;
+    }
+    fs::rename(store.join(INDEX_JSON), aside.join(INDEX_JSON))?;
+    Ok(aside)
 }
 
 fn write_index(store: &Path, index: &HistoryIndex) -> Result<(), HistoryError> {
@@ -353,16 +375,6 @@ fn record_in_store(
     Ok(true)
 }
 
-/// One file's versions, newest first (UI order; the index stores oldest
-/// first).
-fn list_in_store(store: &Path, rel_path: &str) -> Result<Vec<VersionEntry>, HistoryError> {
-    let rel = checked_rel(rel_path)?;
-    let index = read_index(store)?;
-    let mut entries = index.files.get(&rel).cloned().unwrap_or_default();
-    entries.reverse();
-    Ok(entries)
-}
-
 fn read_version_in_store(store: &Path, rel_path: &str, hash: &str) -> Result<String, HistoryError> {
     let rel = checked_rel(rel_path)?;
     let index = read_index(store)?;
@@ -478,28 +490,6 @@ pub async fn history_record(
     .map_err(err)?
 }
 
-#[tauri::command]
-pub async fn history_list(
-    app: AppHandle,
-    project_root: String,
-    rel_path: String,
-) -> Result<Vec<VersionEntry>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Vec<VersionEntry>, String> {
-        let root = PathBuf::from(&project_root);
-        project::require_registered_root(&root).map_err(err)?;
-        let store = store_dir(&app, &root)?;
-        // Readers take the same per-project lock as the writers: a concurrent
-        // record's prune + blob GC can delete the blob between an unlocked
-        // index read and the blob read, surfacing as a raw "file not found"
-        // for a version the list just showed.
-        let lock = project_mutex(&project_id(&root));
-        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        list_in_store(&store, &rel_path).map_err(err)
-    })
-    .await
-    .map_err(err)?
-}
-
 /// One recorded version anywhere in the project — a file's VersionEntry
 /// plus the relative path it belongs to. Powers the project-wide history
 /// popover (newest first across every tracked file).
@@ -558,8 +548,8 @@ pub async fn history_read_version(
         let root = PathBuf::from(&project_root);
         project::require_registered_root(&root).map_err(err)?;
         let store = store_dir(&app, &root)?;
-        // Guard against a concurrent prune (record/restore) deleting the blob
-        // mid-read; those writers hold the same per-project lock.
+        // Readers take the writers' lock too: a concurrent record's prune and
+        // sweep can delete the blob between the index read and the blob read.
         let lock = project_mutex(&project_id(&root));
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         read_version_in_store(&store, &rel_path, &hash).map_err(err)
@@ -646,6 +636,16 @@ mod tests {
 
     fn record(store: &Path, root: &Path, rel: &str, at: i64) -> bool {
         record_in_store(store, root, rel, MAX, false, at, "Test").unwrap()
+    }
+
+    /// One file's versions, newest first (UI order; the index stores oldest
+    /// first).
+    fn list_in_store(store: &Path, rel_path: &str) -> Result<Vec<VersionEntry>, HistoryError> {
+        let rel = checked_rel(rel_path)?;
+        let index = read_index(store)?;
+        let mut entries = index.files.get(&rel).cloned().unwrap_or_default();
+        entries.reverse();
+        Ok(entries)
     }
 
     fn blob_names(store: &Path) -> Vec<String> {
@@ -945,15 +945,31 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_index_degrades_to_empty() {
+    fn a_damaged_index_is_set_aside_with_its_versions() {
         let (root, store) = setup();
         write_file(&root, "main.tex", "v1");
         assert!(record(&store, &root, "main.tex", T0));
+        let v1 = list_in_store(&store, "main.tex").unwrap()[0].hash.clone();
         fs::write(store.join(INDEX_JSON), "{ not json").unwrap();
         assert!(list_in_store(&store, "main.tex").unwrap().is_empty());
         // Recording keeps working from the fresh slate.
         write_file(&root, "main.tex", "v2");
         assert!(record(&store, &root, "main.tex", T0 + FIVE_MIN));
         assert_eq!(list_in_store(&store, "main.tex").unwrap().len(), 1);
+        // Neither the damaged file nor what it pointed to is gone.
+        let aside: Vec<PathBuf> = fs::read_dir(&store)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("damaged-"))
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            fs::read_to_string(aside[0].join(INDEX_JSON)).unwrap(),
+            "{ not json"
+        );
+        assert_eq!(read_blob(&aside[0], &v1).unwrap(), "v1");
     }
 }

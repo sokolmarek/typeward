@@ -22,6 +22,8 @@ pub use host::{CompileJob, compile};
 pub use worker::run as run_worker;
 
 use serde::{Deserialize, Serialize};
+
+use crate::panic_guard::contain;
 use std::path::PathBuf;
 
 /// The argument that turns this executable into the worker.
@@ -61,9 +63,12 @@ pub async fn typst_forward(
 ) -> Result<Option<PagePosition>, String> {
     let root = opened_root(&project_root)?;
     crate::project::validate_project_relative_path(&source_file).map_err(|e| e.to_string())?;
-    Ok(host::forward(&root, &source_file, line)
-        .await
-        .map(|(page, x, y)| PagePosition { page, x, y }))
+    contain(async {
+        Ok(host::forward(&root, &source_file, line)
+            .await
+            .map(|(page, x, y)| PagePosition { page, x, y }))
+    })
+    .await
 }
 
 /// The source line behind a point in that PDF.
@@ -75,9 +80,12 @@ pub async fn typst_inverse(
     y: f64,
 ) -> Result<Option<SourcePosition>, String> {
     let root = opened_root(&project_root)?;
-    Ok(host::inverse(&root, page, x, y)
-        .await
-        .map(|(file, line)| SourcePosition { file, line }))
+    contain(async {
+        Ok(host::inverse(&root, page, x, y)
+            .await
+            .map(|(file, line)| SourcePosition { file, line }))
+    })
+    .await
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -190,19 +190,8 @@ fn plain_path(path: &Path) -> Option<PathBuf> {
             Component::CurDir => {}
             Component::Normal(name) => {
                 let name = name.to_str()?;
-                let stem = name.split('.').next().unwrap_or(name).trim_end();
-                let device = ["con", "prn", "aux", "nul", "conin$", "conout$"]
-                    .iter()
-                    .any(|d| stem.eq_ignore_ascii_case(d))
-                    || (stem.chars().count() == 4
-                        && stem.is_char_boundary(3)
-                        && (stem[..3].eq_ignore_ascii_case("com")
-                            || stem[..3].eq_ignore_ascii_case("lpt"))
-                        && stem[3..].contains(|c: char| {
-                            c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')
-                        }));
-                let odd = device
-                    || name.contains([':', '\\', '<', '>', '"', '|', '?', '*'])
+                let odd = crate::project::is_special_on_windows(name)
+                    || name.contains(['\\', '<', '>', '"', '|', '?', '*'])
                     || name.chars().any(char::is_control)
                     || name.ends_with(['.', ' ']);
                 if odd {

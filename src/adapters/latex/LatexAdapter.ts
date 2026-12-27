@@ -20,14 +20,16 @@ import { requestFindReferences, requestRenameLabel } from "~/commands/palette-st
  * (stored in Rust, outside the project). Returns whether the flag may be used.
  */
 export const ensureShellEscapeTrust = async (project: Project): Promise<boolean> => {
-  const current = await ipc.shellEscapeTrustGet(project.rootPath).catch(() => null);
+  const current = await ipc
+    .trustGet(project.rootPath, "shell-escape")
+    .catch(() => null);
   if (current === "granted") return true;
   if (current === "denied") return false;
-  // The confirmation is owned by Rust (shell_escape_trust_set raises a native
+  // The confirmation is owned by Rust (trust_set raises a native
   // dialog the renderer can't fabricate, then returns the effective decision) —
   // a renderer-side prompt here would double up and, worse, be forgeable.
   const decision = await ipc
-    .shellEscapeTrustSet(project.rootPath, "granted")
+    .trustSet(project.rootPath, "shell-escape", "granted")
     .catch(() => "denied" as const);
   return decision === "granted";
 };

@@ -144,22 +144,32 @@ pub fn resolve_program(name: &str) -> Result<PathBuf, String> {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Suppress the console window for a std subprocess. No-op off Windows.
-pub fn hide_console(cmd: &mut std::process::Command) {
+/// Tells Windows program lookup to skip the working directory. `resolve_program`
+/// covers what we spawn, but the children look up programs too: TeX runs
+/// `bibtex` and `makeindex` by bare name even with shell-escape off, and with
+/// the project as the working directory that would start a `bibtex.exe` planted
+/// there. Read by `cmd.exe` and by the Windows API behind most lookups.
+pub const NO_CWD_LOOKUP: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
+/// Windows safety settings every std subprocess needs: no console window, no
+/// program lookup in the working directory. No-op elsewhere.
+pub fn prepare_child(cmd: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.env(NO_CWD_LOOKUP.0, NO_CWD_LOOKUP.1);
     }
     #[cfg(not(windows))]
     let _ = cmd;
 }
 
-/// Suppress the console window for a tokio subprocess. No-op off Windows.
-pub fn hide_console_async(cmd: &mut tokio::process::Command) {
+/// [`prepare_child`] for a tokio subprocess.
+pub fn prepare_child_async(cmd: &mut tokio::process::Command) {
     #[cfg(windows)]
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.env(NO_CWD_LOOKUP.0, NO_CWD_LOOKUP.1);
     }
     #[cfg(not(windows))]
     let _ = cmd;
@@ -237,7 +247,7 @@ fn run_version(name: &str, exe: &std::path::Path) -> Option<String> {
     };
     let mut cmd = Command::new(exe);
     cmd.arg(flag);
-    hide_console(&mut cmd);
+    prepare_child(&mut cmd);
     let output = cmd.output().ok()?;
     if !output.status.success() && output.stdout.is_empty() {
         return None;

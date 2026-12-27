@@ -64,21 +64,27 @@ impl IndexManager {
 
     fn get(&self, root: &Path) -> Option<ProjectIndex> {
         let key = Self::cache_key(root);
-        self.inner.read().ok()?.get(&key).cloned()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .cloned()
     }
 
     fn put(&self, root: &Path, index: ProjectIndex) {
         let key = Self::cache_key(root);
-        if let Ok(mut map) = self.inner.write() {
-            map.insert(key, index);
-        }
+        self.inner
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, index);
     }
 
     fn evict(&self, root: &Path) {
         let key = Self::cache_key(root);
-        if let Ok(mut map) = self.inner.write() {
-            map.remove(&key);
-        }
+        self.inner
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
     }
 }
 
@@ -408,5 +414,22 @@ mod tests {
         assert_eq!(section_title("\\section{Real}"), Some("Real"));
         assert_eq!(section_title("\\section*{Starred}"), Some("Starred"));
         assert_eq!(section_title("\\sectionmark{running}"), None);
+    }
+
+    #[test]
+    fn the_index_survives_a_panic_while_it_is_locked() {
+        let manager = IndexManager::default();
+        std::thread::scope(|s| {
+            let holder = s.spawn(|| {
+                let _map = manager.inner.write().unwrap();
+                panic!("while holding the lock");
+            });
+            assert!(holder.join().is_err());
+        });
+        let root = std::env::temp_dir();
+        manager.put(&root, ProjectIndex::default());
+        assert!(manager.get(&root).is_some());
+        manager.evict(&root);
+        assert!(manager.get(&root).is_none());
     }
 }

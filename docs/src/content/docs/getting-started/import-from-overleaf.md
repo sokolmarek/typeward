@@ -15,9 +15,10 @@ Where a step happens in Overleaf, the labels belong to Overleaf and can change.
 ## Known limitations
 
 - A zip holds your project source only. Overleaf-side history, comments, and track changes stay on Overleaf.
-- Typeward picks the main file from the top level of the zip or the repository: `main.tex`, else the first top-level `.tex`, else the first top-level `.typ`. Subfolders are never searched.
+- Typeward picks the main file from the top level of the zip or the repository: `main.tex`, else the first top-level `.tex`, else the first top-level `.typ`. Subfolders are never searched. A zip that holds nothing but one folder counts as that folder's content.
 - A zip may hold at most 5,000 entries and expand to at most 500 MB.
-- Typeward rejects symlink entries and any entry whose path would escape the destination folder.
+- Typeward rejects a zip that holds symlinks, a path that would escape the destination folder, or a `.git` folder. It also rejects a `.typeward` folder, apart from the reference library that a source bundle carries. On Windows it also rejects names Windows reserves for devices, such as `aux.tex`.
+- An import that fails leaves nothing behind, so you can correct the zip and import it again under the same name.
 - The destination folder must not already exist, so the same zip never imports twice under the same name.
 - The git bridge belongs to Overleaf's paid plans, and Overleaf decides who can use it. Typeward adds no requirement of its own.
 - Pulls from Overleaf are fast-forward only. When both sides have moved on, the pull fails and the merge needs an outside git client.
@@ -79,7 +80,8 @@ Match what Typeward reports against this table.
 | --- | --- |
 | `Set a projects root in Settings first.` | Set a projects root under **Settings → Projects & files**, then import again |
 | `Paste a repository URL first.` while the **URL** field holds a URL | Set a projects root, which is the missing piece, then clone again |
-| `no .tex or .typ file found in the zip (is this an Overleaf export?)` | Check whether the sources sit one folder deep inside the zip rather than at the top level |
+| `no .tex or .typ file found in the zip (is this an Overleaf export?)` | Check where the sources sit. They can be at the top level, or inside one folder that holds everything |
+| `zip entry path is unsafe: <name>` | Rename or remove that entry in the original project, then make the zip again |
 | `destination already exists: <path>` | Rename the zip or remove that folder, then import again |
 | `zip archive exceeds the import limit (decompression bomb guard)` | Extract the zip into your projects root yourself, then adopt the folder with **Import folder** |
 | The project opens on the wrong file | Pick the right one under **Main file** in the project settings dialog |

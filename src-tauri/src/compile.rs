@@ -25,7 +25,9 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::watch;
 
 use crate::commands::checked_project_root_and_file;
+use crate::panic_guard::contain;
 use crate::project::Project;
+use crate::trust::TrustKind;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -84,10 +86,11 @@ struct CancelRegistration(Option<String>);
 
 impl Drop for CancelRegistration {
     fn drop(&mut self) {
-        if let Some(id) = self.0.take()
-            && let Ok(mut map) = active_compiles().lock()
-        {
-            map.remove(&id);
+        if let Some(id) = self.0.take() {
+            active_compiles()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
         }
     }
 }
@@ -103,7 +106,7 @@ fn register_compile(
     };
     validate_compile_id(&id)?;
     let (tx, rx) = watch::channel(false);
-    let mut map = active_compiles().lock().unwrap();
+    let mut map = active_compiles().lock().unwrap_or_else(|e| e.into_inner());
     // A duplicate would orphan the first registration's cancel handle.
     if map.contains_key(&id) {
         return Err("a compile with this id is already running".into());
@@ -135,7 +138,11 @@ pub(crate) async fn wait_cancelled(rx: &mut Option<watch::Receiver<bool>>) {
 #[tauri::command]
 pub async fn compile_cancel(compile_id: String) -> CmdResult<()> {
     validate_compile_id(&compile_id)?;
-    if let Some(tx) = active_compiles().lock().unwrap().get(&compile_id) {
+    if let Some(tx) = active_compiles()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&compile_id)
+    {
         let _ = tx.send(true);
     }
     Ok(())
@@ -390,31 +397,49 @@ const CLEANABLE_EXTS: &[&str] = &[
 #[tauri::command]
 pub async fn compile_clean(project: Project) -> CmdResult<u32> {
     let (root, root_file) = checked_project_root_and_file(&project)?;
-    tokio::task::spawn_blocking(move || {
-        let mut removed = 0u32;
-        // Two artifact locations, because the engines disagree: latexmk and the
-        // raw engines write `<jobname>.ext` into the CWD (the project root)
-        // while Tectonic writes beside the source. For a root file at the top
-        // level these are the same path; for a nested one they differ, and
-        // cleaning only the source-adjacent set left the real artifacts behind.
-        let mut bases = vec![root.join(&root_file)];
-        let root_level = root.join(latex_output_rel(&root_file, LatexEngine::Pdflatex));
-        if !bases.contains(&root_level) {
-            bases.push(root_level);
-        }
-        for base in &bases {
-            for ext in CLEANABLE_EXTS {
-                let p = base.with_extension(ext);
-                if p.is_file() && std::fs::remove_file(&p).is_ok() {
-                    removed += 1;
-                }
+    tokio::task::spawn_blocking(move || clean_op(&root, &root_file))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn clean_op(root: &Path, root_file: &str) -> u32 {
+    let mut removed = 0u32;
+    // Two artifact locations, because the engines disagree: latexmk and the
+    // raw engines write `<jobname>.ext` into the CWD (the project root)
+    // while Tectonic writes beside the source. For a root file at the top
+    // level these are the same path; for a nested one they differ, and
+    // cleaning only the source-adjacent set left the real artifacts behind.
+    let mut bases = vec![root.join(root_file)];
+    let root_level = root.join(latex_output_rel(root_file, LatexEngine::Pdflatex));
+    if !bases.contains(&root_level) {
+        bases.push(root_level);
+    }
+    let has_bib = project_has_bib(root);
+    for base in &bases {
+        // A .bbl can be the only copy of a bibliography: papers from arXiv ship
+        // it instead of the .bib. It is regenerable only when there is a .bib
+        // and the log shows that a bibliography program ran here.
+        let keep_bbl = !(has_bib && base.with_extension("blg").is_file());
+        for ext in CLEANABLE_EXTS {
+            if *ext == "bbl" && keep_bbl {
+                continue;
+            }
+            let p = base.with_extension(ext);
+            if p.is_file() && std::fs::remove_file(&p).is_ok() {
+                removed += 1;
             }
         }
-        remove_aux_recursive(&root, 0, &mut removed);
-        Ok::<u32, String>(removed)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }
+    remove_aux_recursive(root, 0, &mut removed);
+    removed
+}
+
+fn project_has_bib(root: &Path) -> bool {
+    crate::integrations::templates::collect_project_files(root)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(crate::project::citation_files(root))
+        .any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bib")))
 }
 
 fn remove_aux_recursive(dir: &std::path::Path, depth: u32, removed: &mut u32) {
@@ -524,6 +549,15 @@ pub async fn compile_latex(
     options: Option<BuildOptions>,
     compile_id: Option<String>,
 ) -> CmdResult<CompileResult> {
+    contain(compile_latex_inner(app, project, options, compile_id)).await
+}
+
+async fn compile_latex_inner(
+    app: tauri::AppHandle,
+    project: Project,
+    options: Option<BuildOptions>,
+    compile_id: Option<String>,
+) -> CmdResult<CompileResult> {
     let started = Instant::now();
     let (root, root_file) = checked_project_root_and_file(&project)?;
     let opts = options.unwrap_or_default();
@@ -535,7 +569,8 @@ pub async fn compile_latex(
     // it's gated on a per-machine trust grant stored OUTSIDE the project (a
     // cloned project.json can't pre-grant itself). Requested-but-untrusted is a
     // hard error rather than a silent drop.
-    let shell_escape = opts.shell_escape && crate::trust::is_shell_escape_granted(&app, &root);
+    let shell_escape =
+        opts.shell_escape && crate::trust::is_granted(&app, &root, TrustKind::ShellEscape);
     if opts.shell_escape && !shell_escape {
         return Err("shell-escape requested but this project is not trusted on this machine; approve it in the build menu".into());
     }
@@ -543,6 +578,27 @@ pub async fn compile_latex(
     // Validate any chapter-draft `\includeonly` targets before they can reach
     // the engine command line (argument/code injection guard).
     let include_only = validated_include_only(&opts)?;
+
+    // Read on every compile, so a grant given or taken back in the build menu
+    // applies to the next one.
+    let runs_latexmk = include_only.is_none()
+        && !matches!(opts.engine, LatexEngine::Tectonic)
+        && opts.recipe == BuildRecipe::LatexmkAuto;
+    if runs_latexmk {
+        refuse_planted_tools(&root)?;
+    }
+    let rc_granted = runs_latexmk && crate::trust::is_granted(&app, &root, TrustKind::Latexmkrc);
+    let rc_args = if runs_latexmk {
+        let shell_guard = crate::latexmkrc::shell_guard(&app)?;
+        crate::latexmkrc::rc_args(&root, &root_file, rc_granted, &shell_guard)
+    } else {
+        Vec::new()
+    };
+    let ignored_rc = if runs_latexmk && !rc_granted {
+        crate::latexmkrc::project_rc_files(&root, &root_file)
+    } else {
+        Vec::new()
+    };
 
     // Live log streaming to the LogsDrawer while the build runs. One event
     // name is enough: the frontend serializes compiles (compileState guard),
@@ -610,6 +666,7 @@ pub async fn compile_latex(
                         opts.halt_on_error,
                         opts.synctex,
                         shell_escape,
+                        rc_args,
                         &cancel,
                         sink,
                     )
@@ -666,7 +723,10 @@ pub async fn compile_latex(
 
     let pdf_path = root.join(latex_output_rel(&root_file, opts.engine));
     let ok = success && pdf_path.exists();
-    let diagnostics = parse_latex_log(&log, &root_file, Some(&root));
+    let mut diagnostics = parse_latex_log(&log, &root_file, Some(&root));
+    if let Some(rc) = ignored_rc.first() {
+        diagnostics.insert(0, ignored_rc_diagnostic(rc));
+    }
     // A successful build whose PDF is byte-for-byte the one already on disk
     // (latexmk decided nothing changed) needs no viewer reload — the frontend
     // skips bumping pdfVersion, which is most of a no-op recompile's cost.
@@ -685,6 +745,77 @@ pub async fn compile_latex(
         duration_ms: started.elapsed().as_millis() as u64,
         pdf_unchanged,
     })
+}
+
+/// Tells the user why a project that brings its own latexmk settings may build
+/// differently here, and where to change that.
+fn ignored_rc_diagnostic(rc: &str) -> Diagnostic {
+    Diagnostic {
+        severity: "info".into(),
+        message: format!(
+            "{rc} was not used, because the code in it runs on this computer. \
+             If you trust this project, allow Project latexmkrc in the build menu."
+        ),
+        file: rc.to_string(),
+        line: 1,
+        source: "compile".into(),
+        scope: "project".into(),
+    }
+}
+
+/// Programs latexmk starts by bare name for the three engines Typeward selects.
+#[cfg(windows)]
+const LATEXMK_TOOLS: &[&str] = &[
+    "pdflatex",
+    "xelatex",
+    "lualatex",
+    "bibtex",
+    "biber",
+    "makeindex",
+    "kpsewhich",
+    "xdvipdfmx",
+    "perl",
+    "cmd",
+];
+
+/// The first file in `dir` that would run in place of one of those programs.
+#[cfg(windows)]
+fn planted_tool(dir: &Path) -> Option<String> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .find(|name| {
+            let Some((stem, ext)) = name.rsplit_once('.') else {
+                return false;
+            };
+            ["exe", "com", "bat", "cmd"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+                && LATEXMK_TOOLS.iter().any(|t| stem.eq_ignore_ascii_case(t))
+        })
+}
+
+/// Windows looks for a program in the working directory before PATH. Typeward
+/// spawns absolute paths and tells its children not to look there
+/// (`detect::prepare_child`), but latexmk on a native Perl ignores that and
+/// runs a `pdflatex.exe` left in the folder it compiles in. No honest project
+/// ships one, so the build stops and says why.
+#[cfg(windows)]
+fn refuse_planted_tools(root: &Path) -> Result<(), String> {
+    match planted_tool(root) {
+        Some(name) => Err(format!(
+            "This project's folder contains {name}, which Windows would run instead of your \
+             TeX installation. If you did not put it there, do not open it. Move it out of the \
+             folder, then compile again."
+        )),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// A cheap identity for the output PDF (mtime + size) used to detect a no-op
@@ -865,7 +996,9 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
         match pipe.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                buf.lock().unwrap().append(&chunk[..n]);
+                buf.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .append(&chunk[..n]);
                 if let Some(s) = &sink {
                     s.push(&chunk[..n]);
                 }
@@ -909,7 +1042,7 @@ impl LogSink {
 
     pub(crate) fn push(&self, chunk: &[u8]) {
         let text = {
-            let mut g = self.buf.lock().unwrap();
+            let mut g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
             g.0.push_str(&String::from_utf8_lossy(chunk));
             if g.0.len() < 64 * 1024 && g.1.elapsed() < Duration::from_millis(100) {
                 return;
@@ -922,7 +1055,7 @@ impl LogSink {
 
     pub(crate) fn flush(&self) {
         let text = {
-            let mut g = self.buf.lock().unwrap();
+            let mut g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
             if g.0.is_empty() {
                 return;
             }
@@ -947,7 +1080,7 @@ async fn kill_tree_windows(pid: u32) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
     let _ = cmd.status().await;
 }
 
@@ -991,7 +1124,7 @@ pub(crate) async fn run_bounded(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    crate::detect::hide_console_async(&mut cmd);
+    crate::detect::prepare_child_async(&mut cmd);
     // Own process group per compiler child: latexmk's real work happens in an
     // engine grandchild that would survive a kill of latexmk alone, spinning
     // at full CPU forever. setsid cannot fail here (a freshly forked child is
@@ -1005,6 +1138,7 @@ pub(crate) async fn run_bounded(
         });
     }
     let mut child = cmd.spawn().map_err(err)?;
+    let _ends_with_app = child.id().map(crate::child_guard::adopt);
 
     // Readers run as detached tasks over shared buffers so a timeout can
     // still harvest whatever was captured before the kill. The tail window
@@ -1064,8 +1198,10 @@ pub(crate) async fn run_bounded(
 
     // A lingering reader past the drain grace appends into the zero-cap
     // default left behind by `take`, so its writes stay bounded and ignored.
-    let stdout = std::mem::take(&mut *stdout_buf.lock().unwrap()).finalize();
-    let stderr = std::mem::take(&mut *stderr_buf.lock().unwrap()).finalize();
+    let stdout =
+        std::mem::take(&mut *stdout_buf.lock().unwrap_or_else(|e| e.into_inner())).finalize();
+    let stderr =
+        std::mem::take(&mut *stderr_buf.lock().unwrap_or_else(|e| e.into_inner())).finalize();
     if let Some(s) = &sink {
         s.flush();
     }
@@ -1095,6 +1231,7 @@ async fn run_system_tex(
     halt_on_error: bool,
     synctex: bool,
     shell_escape: bool,
+    rc_args: Vec<String>,
     cancel: &Option<watch::Receiver<bool>>,
     sink: Option<Arc<LogSink>>,
 ) -> Result<(String, bool), String> {
@@ -1107,15 +1244,17 @@ async fn run_system_tex(
     // `current_dir(root)` would otherwise let Windows' CreateProcess execute a
     // planted `latexmk`/engine binary in a malicious project directory.
     if let Ok(latexmk) = crate::detect::resolve_program("latexmk") {
-        let mut latexmk_args: Vec<String> = system_tex_flags(
-            Some(engine_latexmk_flag(engine)),
-            synctex,
-            halt_on_error,
-            shell_escape,
-        )
-        .into_iter()
-        .map(String::from)
-        .collect();
+        let mut latexmk_args = rc_args;
+        latexmk_args.extend(
+            system_tex_flags(
+                Some(engine_latexmk_flag(engine)),
+                synctex,
+                halt_on_error,
+                shell_escape,
+            )
+            .into_iter()
+            .map(String::from),
+        );
         latexmk_args.push(root_file.to_string());
         accumulated_log.push_str(&format!("$ latexmk {}\n", latexmk_args.join(" ")));
         match run_bounded(
@@ -1459,8 +1598,16 @@ async fn run_tectonic(
         // error rather than hard-erroring — a `?` here would kill the fallback.
         // (A TIMEOUT does not fall through — rerunning the same document from
         // PATH would just double the wait.)
-        match cmd.args(tectonic_args.clone()).current_dir(root).spawn() {
+        let (no_cwd, on) = crate::detect::NO_CWD_LOOKUP;
+        match cmd
+            .args(tectonic_args.clone())
+            .current_dir(root)
+            .env(no_cwd, on)
+            .set_process_group(crate::child_guard::OWN_GROUP)
+            .spawn()
+        {
             Ok((mut rx, child)) => {
+                let _ends_with_app = crate::child_guard::adopt(child.pid());
                 let deadline = tokio::time::Instant::now() + COMPILE_TIMEOUT;
                 let mut stdout = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
                 let mut stderr = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
@@ -1921,6 +2068,15 @@ pub enum TypstEngine {
 /// `--diagnostic-format=json` output once it stabilizes.
 #[tauri::command]
 pub async fn compile_typst(
+    app: tauri::AppHandle,
+    project: Project,
+    compile_id: Option<String>,
+    engine: Option<TypstEngine>,
+) -> CmdResult<CompileResult> {
+    contain(compile_typst_inner(app, project, compile_id, engine)).await
+}
+
+async fn compile_typst_inner(
     app: tauri::AppHandle,
     project: Project,
     compile_id: Option<String>,
@@ -3063,5 +3219,243 @@ Package hyperref Warning: Draft mode on.
         let diags = parse_latex_log(log, "main.tex", None);
         assert_eq!(diags[0].severity, "info");
         assert_eq!(diags[0].line, 5);
+    }
+
+    fn fresh_dir(tag: &str) -> std::path::PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "typeward-compile-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";
+
+    fn rc_args(root: &Path, root_file: &str, rc_granted: bool) -> Vec<String> {
+        let shell_guard = crate::latexmkrc::write_shell_guard(&fresh_dir("guard")).unwrap();
+        crate::latexmkrc::rc_args(root, root_file, rc_granted, &shell_guard)
+    }
+
+    /// Runs the real latexmk path on `root`; `None` when TeX is not installed.
+    async fn latexmk_build(root: &Path, rc_granted: bool) -> Option<(String, bool)> {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return None;
+        }
+        latexmk_build_with(root, "main.tex", rc_args(root, "main.tex", rc_granted)).await
+    }
+
+    async fn latexmk_build_with(
+        root: &Path,
+        root_file: &str,
+        rc_args: Vec<String>,
+    ) -> Option<(String, bool)> {
+        Some(
+            run_system_tex(
+                root_file,
+                root,
+                LatexEngine::Pdflatex,
+                true,
+                false,
+                false,
+                rc_args,
+                &None,
+                None,
+            )
+            .await
+            .expect("the build should run"),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_project_rc_file_runs_only_with_a_grant() {
+        // An accent in the path, as in many home folders.
+        let root = fresh_dir("rc-\u{e9}");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        let proof = "open(my $f, '>', 'RC_RAN.txt'); print $f 'x'; close $f; 1;\n";
+        std::fs::write(root.join(".latexmkrc"), proof).unwrap();
+
+        let Some((log, ok)) = latexmk_build(&root, false).await else {
+            return;
+        };
+        assert!(ok, "the build itself must still work: {log}");
+        assert!(root.join("main.pdf").exists());
+        assert!(
+            !root.join("RC_RAN.txt").exists(),
+            "the project's rc file ran without a grant"
+        );
+
+        // The other name latexmk accepts.
+        std::fs::rename(root.join(".latexmkrc"), root.join("latexmkrc")).unwrap();
+        latexmk_build(&root, false).await;
+        assert!(!root.join("RC_RAN.txt").exists());
+
+        // The control: the same file does run once the user allows it.
+        latexmk_build(&root, true).await;
+        assert!(root.join("RC_RAN.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn the_users_own_rc_file_still_loads_beside_an_ignored_project_one() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = fresh_dir("own-rc");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        std::fs::write(
+            root.join(".latexmkrc"),
+            "open(my $f, '>', 'PROJECT_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        // It asks for another engine too: the one chosen in Typeward wins.
+        // The folder name has letters outside every single Windows code page.
+        let own = fresh_dir("home-\u{159}\u{436}\u{4e2d}").join(".latexmkrc");
+        std::fs::write(
+            &own,
+            "$pdf_mode = 4; open(my $f, '>', 'OWN_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        let args = crate::latexmkrc::load_args(&[own]);
+        let (log, ok) = latexmk_build_with(&root, "main.tex", args).await.unwrap();
+        assert!(ok, "{log}");
+        assert!(root.join("OWN_RAN.txt").exists(), "{log}");
+        assert!(!root.join("PROJECT_RAN.txt").exists());
+        assert!(!log.contains("LuaHBTeX"), "{log}");
+        assert!(!log.contains("falling back"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn names_a_document_chooses_never_reach_a_shell_as_code() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = fresh_dir("names");
+        let build = async |file: &str, content: &str| {
+            std::fs::write(root.join(file), content).unwrap();
+            let rc_args = rc_args(&root, file, false);
+            let (log, ok) = latexmk_build_with(&root, file, rc_args).await.unwrap();
+            assert!(!root.join("RAN").exists(), "{file}: {log}");
+            assert!(ok, "{file}: {log}");
+        };
+        // latexmk looks a bibliography up with a command line that holds the
+        // name the document gives it.
+        for (file, name) in [
+            ("dollar.tex", "$(echo>RAN)"),
+            ("backtick.tex", "`echo>RAN`"),
+            ("quote.tex", "x\"&echo>RAN&\"x"),
+            ("dash.tex", "-x&echo>RAN&x"),
+        ] {
+            let tex = format!(
+                r"\documentclass{{article}}\begin{{document}}\cite{{k}}\makeatletter
+                \immediate\write\@auxout{{\string\bibstyle{{plain}}}}
+                \immediate\write\@auxout{{\string\bibdata{{\detokenize{{{name}}}}}}}
+                \@input@{{\jobname.bbl}}\end{{document}}"
+            );
+            build(file, &tex).await;
+        }
+        // The name of the main file is on the command line of every tool.
+        build("`mkdir RAN`.tex", HELLO).await;
+    }
+
+    #[test]
+    fn an_ignored_rc_file_is_reported_with_the_way_to_allow_it() {
+        let d = ignored_rc_diagnostic("latexmkrc");
+        assert_eq!(d.severity, "info");
+        assert_eq!(d.file, "latexmkrc");
+        assert!(d.message.contains("was not used"));
+        assert!(d.message.contains("build menu"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_named_like_a_tex_tool_stops_the_build() {
+        let root = fresh_dir("planted");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        // Ordinary project files, including a build script, are fine.
+        std::fs::write(root.join("make.bat"), "").unwrap();
+        std::fs::write(root.join("pdflatex.tex"), "").unwrap();
+        assert!(refuse_planted_tools(&root).is_ok());
+        std::fs::write(root.join("PDFLaTeX.exe"), "").unwrap();
+        let message = refuse_planted_tools(&root).unwrap_err();
+        assert!(message.contains("PDFLaTeX.exe"));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_child_does_not_run_programs_from_its_working_directory() {
+        let root = fresh_dir("lookup");
+        std::fs::write(
+            root.join("bibtex-planted.bat"),
+            "@echo ran> PLANTED_RAN.txt\r\n",
+        )
+        .unwrap();
+        let (prog, args) = shell_cmd("bibtex-planted");
+        run_bounded(
+            &prog,
+            &args,
+            &root,
+            Duration::from_secs(30),
+            COMPILE_OUTPUT_CAP,
+            None,
+            None,
+        )
+        .await
+        .expect("spawn should succeed");
+        assert!(!root.join("PLANTED_RAN.txt").exists());
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn cleaning_keeps_a_bibliography_nothing_here_can_rebuild() {
+        // The shape of an arXiv download: a .bbl and no .bib.
+        let root = fresh_dir("clean-supplied");
+        for name in ["main.tex", "main.bbl", "main.aux", "main.log", "main.pdf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 2);
+        assert_eq!(file_names(&root), ["main.bbl", "main.pdf", "main.tex"]);
+
+        // A .bib for something else does not make the supplied file ours: no
+        // bibliography program has written a log here.
+        std::fs::write(root.join("talks.bib"), "").unwrap();
+        clean_op(&root, "main.tex");
+        assert!(root.join("main.bbl").exists());
+    }
+
+    #[test]
+    fn cleaning_removes_a_bibliography_that_a_run_produced() {
+        let root = fresh_dir("clean-generated");
+        for name in ["main.tex", "refs.bib", "main.bbl", "main.blg", "main.bcf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 3);
+        assert_eq!(file_names(&root), ["main.tex", "refs.bib"]);
+
+        // The library Typeward assembles counts as a source too.
+        let root = fresh_dir("clean-library");
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        for name in [
+            "main.tex",
+            ".typeward/citations/library.bib",
+            "main.bbl",
+            "main.blg",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 2);
+        assert!(!root.join("main.bbl").exists());
     }
 }

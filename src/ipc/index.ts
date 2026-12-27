@@ -412,22 +412,43 @@ export const setProjectBuild = (
   build: ProjectBuild | null,
 ): Promise<Project> => invoke("set_project_build", { projectRoot, build });
 
-/** Read the per-machine shell-escape trust for a project (`null` = unset). */
-export const shellEscapeTrustGet = (
+/**
+ * The two ways a project can run programs of its own choosing during a compile,
+ * each approved separately: `\write18` in the document, and the Perl in a
+ * `latexmkrc`. Mirrors `TrustKind` in trust.rs.
+ */
+export type TrustKind = "shell-escape" | "latexmkrc";
+export type TrustDecision = "granted" | "denied";
+
+/** Read a per-machine approval for a project (`null` = never decided). */
+export const trustGet = (
   projectRoot: string,
-): Promise<string | null> => invoke("shell_escape_trust_get", { projectRoot });
+  kind: TrustKind,
+): Promise<TrustDecision | null> => invoke("trust_get", { projectRoot, kind });
 
 /**
- * Record shell-escape trust. Denials/revocations apply as asked; a `"granted"`
- * request triggers a NATIVE confirmation dialog in Rust the renderer can't
- * fabricate, so the returned string is the EFFECTIVE decision (`"granted"` only
- * if the user confirmed, else `"denied"`).
+ * Record an approval. Denials/revocations apply as asked; a `"granted"` request
+ * raises a NATIVE confirmation dialog in Rust the renderer can't fabricate, so
+ * the returned value is the EFFECTIVE decision (`"granted"` only if the user
+ * confirmed). A stored denial answers without a dialog: `trustClearDenial`
+ * first to ask again.
  */
-export const shellEscapeTrustSet = (
+export const trustSet = (
   projectRoot: string,
-  grant: "granted" | "denied",
-): Promise<"granted" | "denied"> =>
-  invoke("shell_escape_trust_set", { projectRoot, grant });
+  kind: TrustKind,
+  grant: TrustDecision,
+): Promise<TrustDecision> => invoke("trust_set", { projectRoot, kind, grant });
+
+/**
+ * Clear a stored DENIAL so the trust prompt can run again, the reverse path for
+ * "Blocked on this machine". A stored grant is untouched.
+ */
+export const trustClearDenial = (projectRoot: string, kind: TrustKind): Promise<void> =>
+  invoke("trust_clear_denial", { projectRoot, kind });
+
+/** The latexmkrc files the project carries, project-relative (usually none). */
+export const listProjectLatexmkrc = (project: Project): Promise<string[]> =>
+  invoke("list_project_latexmkrc", { project });
 
 /** "auto" uses an installed `typst` tool, else the engine built into the app. */
 export type TypstEngine = "auto" | "builtin" | "cli";
@@ -1108,12 +1129,6 @@ export const historyRecord = (
   forced = false,
 ): Promise<boolean> => invoke("history_record", { projectRoot, relPath, forced });
 
-/** One file's recorded versions, newest first. */
-export const historyList = (
-  projectRoot: string,
-  relPath: string,
-): Promise<HistoryVersion[]> => invoke("history_list", { projectRoot, relPath });
-
 /** One recorded version anywhere in the project (a HistoryVersion + its file). */
 export interface ProjectHistoryVersion extends HistoryVersion {
   relPath: string;
@@ -1146,10 +1161,3 @@ export const historyRestore = (
 /** Delete one project's entire version history (blobs + index). */
 export const historyClear = (projectRoot: string): Promise<void> =>
   invoke("history_clear", { projectRoot });
-
-/**
- * Clear a stored shell-escape DENIAL so the trust prompt can run again — the
- * reverse path for "Blocked on this machine". A stored grant is untouched.
- */
-export const trustClearShellEscape = (projectRoot: string): Promise<void> =>
-  invoke("trust_clear_shell_escape", { projectRoot });
