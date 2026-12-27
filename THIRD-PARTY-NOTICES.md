@@ -33,8 +33,12 @@ redistributed here in source form. The notable ones and their licenses:
 | Inter, JetBrains Mono (`@fontsource-variable/*`) | SIL Open Font License 1.1 |
 | lucide-solid | ISC |
 | `@typeward/texlive-wasm` (the JS/wasm wrapper package) | MIT |
-| `harper-core`, `harper-tex`, `harper-typst` (grammar engine) | Apache-2.0 |
-| `typst`, `typst-pdf`, `typst-layout`, `typst-ide`, `typst-kit` (built-in Typst compiler) | Apache-2.0 |
+| `harper-core` (English spelling and grammar) | Apache-2.0 |
+| `spellbook` (spelling with Hunspell dictionaries) | MPL-2.0 |
+| `encoding_rs` | (Apache-2.0 OR MIT) AND BSD-3-Clause |
+| `unicode-normalization` | MIT OR Apache-2.0 |
+| `pulldown-cmark` | MIT |
+| `typst`, `typst-syntax`, `typst-pdf`, `typst-layout`, `typst-ide`, `typst-kit` (built-in Typst compiler) | Apache-2.0 |
 | Libertinus Serif, New Computer Modern (`typst-assets`) | SIL Open Font License 1.1, GUST Font License 1.0 |
 | DejaVu Sans Mono (`typst-assets`) | Bitstream Vera and Arev font licenses |
 | `git2` (Rust bindings) | MIT OR Apache-2.0 |
@@ -54,8 +58,16 @@ no MIT option, so Apache-2.0 governs it. Apache-2.0 imposes nothing that
 conflicts with MIT, but it does carry obligations MIT does not: preserve the
 license and any NOTICE file with redistributions, state significant changes,
 and accept its patent grant and the termination clause attached to it. PDF.js
-and the `harper-*` and `typst*` crates are Apache-2.0 on the same footing. DOMPurify
+and the `harper-core` and `typst*` crates are Apache-2.0 on the same footing. DOMPurify
 is taken under its Apache-2.0 option.
+
+`spellbook` is MPL-2.0, which covers its own files and asks that their source stay
+available. It is used unmodified, and upstream at
+https://github.com/helix-editor/spellbook is the corresponding source.
+
+No spelling dictionary is distributed with Typeward. The app downloads one from
+the LibreOffice collection when the user asks for it, names its license first, and
+keeps the license and the source next to the files.
 
 The desktop builds embed the fonts the Typst compiler falls back to. They come
 from the `typst-assets` crate, whose `NOTICE` file holds the copyright notices

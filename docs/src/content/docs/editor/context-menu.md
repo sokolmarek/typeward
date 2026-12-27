@@ -25,6 +25,10 @@ Typeward runs **Cut**, **Copy**, and **Paste** through its own clipboard integra
 
 If an action fails, Typeward shows a toast reading `Couldn't run "<label>"` with the item's label filled in.
 
+## Spelling and grammar
+
+On an underlined problem, the menu starts with the corrections for it, then **Add to dictionary** for an unknown word, then **Ignore**. See [Spelling and grammar](/editor/grammar-checking/).
+
 ## AI actions
 
 Once the AI assistant is on, a fifth group of items appears at the end of the menu. The assistant is off until you turn it on in **Settings → Integrations → AI providers**, and while it is off that group does not exist. Nothing else in the menu depends on it.

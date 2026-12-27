@@ -84,7 +84,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 ### Optional assistance
 
 - [AI assistant](/ai/overview/): off until you turn it on in **Settings**. With it off, no AI code path runs and Typeward makes no AI request.
-- [Grammar and spell checking](/editor/grammar-checking/): on-device checking with Harper, off until you turn it on in **Settings**. It runs inside the app, and no text leaves your machine.
+- [Spelling and grammar](/editor/grammar-checking/): spelling in the language of your document and grammar in English, off until you turn it on in **Settings**. The check runs inside the app, and no text leaves your machine.
 
 ## Known limitations
 

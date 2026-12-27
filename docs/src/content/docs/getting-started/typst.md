@@ -90,7 +90,7 @@ Typeward parses the human-readable output rather than a structured format, so th
 
 ## Editor support
 
-The source pane treats `.typ` files as Typst throughout: highlighting, the **Outline**, the format toolbar, comments, grammar checking, and word counts all use the Typst dialect. The highlighter is a compact one rather than a full Typst parser. It colors comments, strings, math runs, headings, function and variable hashes, emphasis, and brackets.
+The source pane treats `.typ` files as Typst throughout: highlighting, the **Outline**, the format toolbar, comments, the spelling check, and word counts all use the Typst dialect. The highlighter is a compact one rather than a full Typst parser. It colors comments, strings, math runs, headings, function and variable hashes, emphasis, and brackets.
 
 ### tinymist
 
@@ -139,7 +139,7 @@ Citations use Typst's `@key` syntax. Picking an entry in the **Refs** tab writes
 
 The aggregated bibliography lands in the project's `.typeward` folder, at `.typeward/citations/library.bib`. Typeward never edits your document to load it, so the `#bibliography` call that points at that file is yours to write. See [How references work](/references/how-references-work/).
 
-[Grammar and spell checking](/editor/grammar-checking/) parses `.typ` files with a Typst-aware parser, so code and markup are skipped and only prose is checked.
+[Spelling and grammar](/editor/grammar-checking/) reads `.typ` files as Typst, so code and markup are left out and only prose is checked. The language comes from `#set text(lang: "cs")` in the main file.
 
 ## Exports
 

@@ -76,7 +76,7 @@ A `.md` file gets Markdown syntax highlighting, and **Outline** lists the headin
 
 The **Refs** tab inserts the project's citation syntax, not the file's. In a LaTeX project it writes `\cite{key}` even into a `.md` file, and in a Typst project it writes `@key`. See [How references work](/references/how-references-work/).
 
-Grammar checking is off until you turn it on. Once on, it covers Markdown and parses the file as Markdown rather than as plain text. See [Grammar and spell checking](/editor/grammar-checking/).
+The spelling and grammar check is off until you turn it on. Once on, it covers Markdown files too, and leaves out code and web addresses. See [Spelling and grammar](/editor/grammar-checking/).
 
 ## See also
 

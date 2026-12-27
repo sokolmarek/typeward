@@ -3,7 +3,7 @@ title: AI assistant
 description: "An optional AI assistant, off by default: local Ollama chat and editor actions, with credentials in the OS keyring and nothing sent until you ask."
 ---
 
-This page explains what the AI assistant does, what turns it on, and what leaves your machine when you use it. Typeward can connect the editor to an AI provider that you configure and pay for yourself, and the assistant is off until you turn it on. For an on-device checker that flags one issue at a time instead, see [Grammar and spell checking](/editor/grammar-checking/).
+This page explains what the AI assistant does, what turns it on, and what leaves your machine when you use it. Typeward can connect the editor to an AI provider that you configure and pay for yourself, and the assistant is off until you turn it on. For an on-device checker that flags one issue at a time instead, see [Spelling and grammar](/editor/grammar-checking/).
 
 ## The master switch
 
@@ -132,9 +132,9 @@ If the selection changed while the action ran, **Replace** disables itself and s
 
 **Explain this** and **Ask about selection** route into the chat pane instead, opening it. **Explain this** sends one visible message immediately, so what you see in the transcript is what was sent. **Ask about selection** quotes the selection into the composer, one `> ` prefix per line, and sends nothing until you add your question.
 
-### Comparison with Harper grammar checking
+### Comparison with the spelling and grammar check
 
-**Fix grammar & style** is a rewrite by a language model, not a checker. Typeward also ships Harper, which runs on your machine with no network access and is likewise off until you turn it on. Harper flags deterministic issues in place, and the AI action rewrites a passage through your provider. Neither replaces the other. See [Grammar and spell checking](/editor/grammar-checking/).
+**Fix grammar & style** is a rewrite by a language model, not a checker. Typeward also has a spelling and grammar check, which runs on your machine and is likewise off until you turn it on. It marks single problems in place, and the AI action rewrites a passage through your provider. Neither replaces the other. See [Spelling and grammar](/editor/grammar-checking/).
 
 ## What a request contains
 
@@ -177,4 +177,4 @@ Transform and continue actions add a fixed system prompt that pins the reply to 
 
 - [Privacy and network behavior](/reference/privacy-and-network/)
 - [Editor context menu](/editor/context-menu/)
-- [Grammar and spell checking](/editor/grammar-checking/)
+- [Spelling and grammar](/editor/grammar-checking/)
