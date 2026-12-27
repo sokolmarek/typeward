@@ -69,6 +69,15 @@ const [requestFindReferencesSignal, setRequestFindReferencesInternal] = createSi
 const [symbolsOpen, setSymbolsOpen] = createSignal(false);
 export { setSymbolsOpen, symbolsOpen };
 
+/** Goes up whenever the symbol palette is asked for, also while it is open and
+ *  somebody works in the text beside it. */
+const [symbolsAsked, setSymbolsAsked] = createSignal(0);
+export { symbolsAsked };
+export const openSymbols = (): void => {
+  setSymbolsOpen(true);
+  setSymbolsAsked((n) => n + 1);
+};
+
 /**
  * "Please open the History sidebar tab" intent. Raised by the
  * `core.fileHistory` command; the editor shell owns the sidebar tab state and

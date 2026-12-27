@@ -9,11 +9,12 @@ import {
   createSelector,
   createSignal,
   createUniqueId,
+  on,
   onCleanup,
   untrack,
 } from "solid-js";
 import { activeFormattingLanguage } from "~/commands/format-actions";
-import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
+import { setSymbolsOpen, symbolsAsked, symbolsOpen } from "~/commands/palette-store";
 import { Switch } from "~/components/forms/Switch";
 import { IconButton } from "~/components/primitives/IconButton";
 import { renderMath } from "~/lib/editing/math-render";
@@ -167,6 +168,17 @@ export const SymbolPalette: Component = () => {
   });
   onCleanup(() => setSymbolsOpen(false));
 
+  createEffect(
+    on(
+      symbolsAsked,
+      () => {
+        input?.focus();
+        input?.select();
+      },
+      { defer: true },
+    ),
+  );
+
   const insert = (symbol: MathSymbol) => {
     const view = getActiveEditorView();
     const lang = activeFormattingLanguage();
@@ -228,11 +240,16 @@ export const SymbolPalette: Component = () => {
       gutter={8}
       overflowPadding={12}
       slide
+      // Next to the line it writes in, except where neither side has room for its
+      // least height: there it is better on top of the line than cut off.
+      overlap={window.innerHeight < 540}
     >
       <Popover.Portal>
         <Popover.Content
           ref={content}
-          class="glass z-50 flex max-w-[calc(100vw-24px)] flex-col rounded-lg text-fg-1 outline-none"
+          // Save and Compile go on working from the search field.
+          data-editor-shell
+          class="glass z-50 flex max-h-[var(--kb-popper-content-available-height)] min-h-[240px] max-w-[calc(100vw-24px)] flex-col rounded-lg text-fg-1 outline-none"
           classList={{ "w-[468px]": touchAffordances(), "w-[388px]": !touchAffordances() }}
           // Opaque, unlike a menu: it often lies over the page of the preview,
           // and dark letters showing through are easy to take for a symbol.
@@ -317,7 +334,7 @@ export const SymbolPalette: Component = () => {
             id={`${id}-list`}
             role="listbox"
             aria-label="Symbols"
-            class="scroll h-[260px] overflow-y-auto overflow-x-hidden px-2 pb-2"
+            class="scroll min-h-0 flex-[0_1_260px] overflow-y-auto overflow-x-hidden px-2 pb-2"
           >
             <For
               each={sections()}

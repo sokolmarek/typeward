@@ -23,6 +23,8 @@ vi.mock("~/ipc", async () => {
   });
 });
 
+import { EDITOR_COMMANDS } from "~/commands/editor-commands";
+import { claimedBy } from "~/commands/keyboard";
 import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
 import { pendingToasts } from "~/lib/toast";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
@@ -98,6 +100,28 @@ describe("the symbol palette", () => {
     open("main.tex", "");
     press("Enter");
     expect(symbolsOpen()).toBe(true);
+  });
+
+  it("takes the keyboard back from the text when it is asked for again", async () => {
+    open("main.tex", "");
+    fireEvent.click(screen.getByRole("switch", { name: "Keep open" }));
+    type("alpha");
+    view.focus();
+    await EDITOR_COMMANDS.find((c) => c.id === "editor.insertSymbol")!.run();
+    expect(document.activeElement).toBe(search());
+    // Selected, so that typing starts a new search.
+    expect(search().selectionEnd! - search().selectionStart!).toBe(5);
+  });
+
+  it("leaves the shortcuts of the editor working", () => {
+    open("main.tex", "");
+    const save = { id: "x", title: "X", shortcut: "Mod+S", scope: "editor" as const, run: () => {} };
+    let claim: unknown;
+    const listen = (e: KeyboardEvent) => (claim = claimedBy(e, [save]));
+    window.addEventListener("keydown", listen);
+    fireEvent.keyDown(search(), { key: "s", ctrlKey: true });
+    window.removeEventListener("keydown", listen);
+    expect(claim).toBe(save);
   });
 
   it("starts with what was used last", () => {

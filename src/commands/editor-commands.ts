@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { activeFormattingLanguage } from "~/commands/format-actions";
-import { setSymbolsOpen } from "~/commands/palette-store";
+import { openSymbols } from "~/commands/palette-store";
 import { lspLanguageForFile } from "~/adapters/languages";
 import type { EditorCommand } from "~/adapters/types";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -86,7 +86,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     "Insert symbol",
     "Find a Greek letter, an arrow, an operator or another character by its name",
     "Mod+Shift+S",
-    async () => () => setSymbolsOpen(true),
+    async () => openSymbols,
     () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
   ),
   {
