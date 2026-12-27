@@ -36,6 +36,7 @@ mod settings;
 #[cfg(desktop)]
 mod synctex;
 mod tex;
+mod text_encoding;
 mod themes;
 mod todo_scan;
 mod trust;
@@ -327,6 +328,8 @@ pub fn run() {
         rename::find_project_references,
         reviews::list_review_shards,
         commands::read_project_text_file,
+        text_encoding::preview_text_encoding,
+        text_encoding::convert_text_copy,
         commands::read_project_binary_file,
         commands::write_project_text_file,
         commands::write_project_binary_file,

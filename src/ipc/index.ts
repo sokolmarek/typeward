@@ -142,6 +142,31 @@ export const readProjectTextFile = (
 ): Promise<string> =>
   invoke("read_project_text_file", { projectRoot, relPath });
 
+/** How a file that is not UTF-8 reads in one encoding. */
+export interface EncodingPreview {
+  /** WHATWG name in lower case, for example `windows-1252`. */
+  encoding: string;
+  /** The first lines with more than ASCII in them. */
+  lines: string[];
+  /** Whether every byte has a meaning in this encoding. */
+  fits: boolean;
+}
+
+/** Without an encoding, the most likely one is used. */
+export const previewTextEncoding = (
+  projectRoot: string,
+  relPath: string,
+  encoding?: string,
+): Promise<EncodingPreview> =>
+  invoke("preview_text_encoding", { projectRoot, relPath, encoding: encoding ?? null });
+
+/** Save a UTF-8 copy beside the file. Resolves to the path of the copy. */
+export const convertTextCopy = (
+  projectRoot: string,
+  relPath: string,
+  encoding: string,
+): Promise<string> => invoke("convert_text_copy", { projectRoot, relPath, encoding });
+
 /**
  * Read raw bytes for a project-relative file. The WASM compile provider
  * pulls figure assets (`.png`/`.jpg`/`.pdf`) through this so

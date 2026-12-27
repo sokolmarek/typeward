@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   disk: new Map<string, string>(),
   /** Reads that wait until the test lets them through. */
   heldReads: new Map<string, Promise<void>>(),
+  /** Files in an older encoding. */
+  notUtf8: new Set<string>(),
   lockedForWriting: new Set<string>(),
   snapshots: new Map<string, string>(),
   orphans: new Map<string, unknown[]>(),
@@ -33,6 +35,7 @@ vi.mock("~/ipc", async () => {
     }),
     readProjectTextFile: vi.fn(async (root: string, rel: string) => {
       await h.heldReads.get(at(root, rel));
+      if (h.notUtf8.has(at(root, rel))) throw "This file is not saved as UTF-8 text";
       const text = h.disk.get(at(root, rel));
       if (text === undefined) throw NOT_FOUND;
       return text;
@@ -125,6 +128,7 @@ import { previewMode, setPreviewMode } from "~/stores/ui-store";
 import { markVisualPaused, visualPaused } from "~/stores/visual-store";
 import {
   closeProject,
+  fileToConvert,
   flushSavedTabs,
   openProject,
   openProjectFile,
@@ -169,6 +173,7 @@ beforeEach(async () => {
   localStorage.clear();
   for (const m of [h.disk, h.heldReads, h.snapshots, h.orphans]) m.clear();
   h.lockedForWriting.clear();
+  h.notUtf8.clear();
   h.servers.length = h.watchers.length = 0;
   h.compile = null;
   h.disk.set("/A/main.tex", "A main");
@@ -451,6 +456,32 @@ describe("tabs from last time", () => {
     await until(() => expect(tabsReady()).toBe(true));
     expect(activeFile()?.relPath).toBe("main.tex");
     expect([...tabs()].sort()).toEqual(["ch/one.tex", "ch/two.tex", "main.tex"]);
+  });
+});
+
+describe("a file that is not UTF-8", () => {
+  it("is offered for conversion instead of failing", async () => {
+    await opened("/A");
+    const before = pendingToasts().length;
+    h.notUtf8.add("/A/ch/one.tex");
+
+    expect(await openProjectFile("ch/one.tex")).toBe(false);
+
+    expect(fileToConvert()).toBe("ch/one.tex");
+    expect(pendingToasts()).toHaveLength(before);
+    expect(tabs()).toEqual(["main.tex"]);
+    await opened("/B");
+    expect(fileToConvert()).toBeNull();
+  });
+
+  it("is named, with the way to convert it, when it is the main file", async () => {
+    h.notUtf8.add("/A/main.tex");
+    await opened("/A");
+    const toast = pendingToasts().at(-1)!;
+    expect(toast.title).toBe(`Couldn't open "main.tex"`);
+    expect(fileToConvert()).toBeNull();
+    toast.actions![0].run();
+    expect(fileToConvert()).toBe("main.tex");
   });
 });
 

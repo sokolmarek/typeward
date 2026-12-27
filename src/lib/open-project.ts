@@ -9,7 +9,7 @@ import {
   saveAllDirtyFiles,
 } from "~/commands/actions";
 import * as ipc from "~/ipc";
-import { describeIpcError, isNotFoundError } from "~/lib/errors";
+import { describeIpcError, isNotFoundError, isNotUtf8Error } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
 import { joinProjectPath } from "~/lib/project-paths";
 import {
@@ -84,6 +84,10 @@ async function readTab(p: Project, relPath: string): Promise<OpenFile> {
   };
 }
 
+/** The file the user is asked about because the editor cannot read its encoding. */
+const [fileToConvert, setFileToConvert] = createSignal<string | null>(null);
+export { fileToConvert, setFileToConvert };
+
 /** Show a file of the open project. Resolves to whether it is in front now. */
 export async function openProjectFile(relPath: string): Promise<boolean> {
   const p = project();
@@ -102,9 +106,25 @@ export async function openProjectFile(relPath: string): Promise<boolean> {
     openFile(file);
     return true;
   } catch (e) {
-    if (stillHere()) notifyError("Couldn't open file", describeIpcError(e));
+    if (!stillHere()) return false;
+    if (isNotUtf8Error(e)) setFileToConvert(relPath);
+    else notifyError("Couldn't open file", describeIpcError(e));
     return false;
   }
+}
+
+/** Report a tab that could not be opened with its project. */
+function reportUnreadableTab(p: Project, relPath: string, e: unknown): void {
+  const convert = () => {
+    if (project()?.rootPath === p.rootPath) setFileToConvert(relPath);
+  };
+  notifyError(
+    `Couldn't open "${relPath}"`,
+    `${describeIpcError(e).replace(/\.$/, "")}.`,
+    isNotUtf8Error(e)
+      ? { label: "Convert a copy…", run: convert }
+      : undefined,
+  );
 }
 
 // ----- Tabs of the last session ---------------------------------------------
@@ -152,7 +172,7 @@ async function loadTabs(p: Project, isCurrent: () => boolean): Promise<void> {
       } catch (e) {
         // Deleted or renamed since last time, which needs no message.
         if (isCurrent() && !isNotFoundError(e)) {
-          notifyError(`Couldn't open "${tab.file}"`, describeIpcError(e));
+          reportUnreadableTab(p, tab.file, e);
         }
         return null;
       }
@@ -167,7 +187,7 @@ async function loadTabs(p: Project, isCurrent: () => boolean): Promise<void> {
         tab: { file: p.rootFile, line: 1, col: 1 },
       });
     } catch (e) {
-      if (isCurrent()) notifyError("Couldn't open file", describeIpcError(e));
+      if (isCurrent()) reportUnreadableTab(p, p.rootFile, e);
     }
     if (!isCurrent()) return;
   }
@@ -398,6 +418,7 @@ const session = createProjectSession({
     resetProjectUi();
     clearVisualPopover();
     setOrphanSnapshots([]);
+    setFileToConvert(null);
     if (gotoSourceIntent()?.rootPath === project()?.rootPath) clearGotoSource();
   },
   start: (p, isCurrent) => {

@@ -80,6 +80,18 @@ The compile always runs on the main file, and the engine reads the children from
 
 With many files open, `Ctrl+P` (`Cmd+P` on macOS) jumps between them by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
 
+## Open a file in an older text encoding
+
+Typeward edits UTF-8 text only. Older LaTeX documents and exported `.bib` files are often saved in another encoding, such as Latin-1 or Windows-1250. When you open one, the **This file is not UTF-8** dialog offers to convert a copy.
+
+1. Read the lines under **Encoding of the original**. They come from your file and contain accented letters.
+2. If a letter is wrong, select another encoding until the lines read correctly.
+3. Select **Save a UTF-8 copy**. Typeward writes the copy beside the original, for example `intro-utf8.tex`, and opens it.
+
+The original file never changes. To use the copy in your document, change `\input` or `\include` to the new name, or rename both files. If the document sets an encoding, as in `\usepackage[latin1]{inputenc}`, change the option to `utf8`.
+
+The TODO scan and the label and citation index read such files without a conversion. Version history and label renames leave them out.
+
 ## Work with changes made outside Typeward
 
 Typeward watches the open project's folder for changes made by another editor, a git checkout, or a sync client. When a file appears, disappears, or changes, the file tree, quick-open index, TODO scan, label and citation index, and main-file picker refresh on their own.

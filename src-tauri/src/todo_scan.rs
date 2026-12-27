@@ -63,7 +63,7 @@ fn scan(root: &Path) -> Vec<TodoItem> {
             Ok(meta) if meta.len() <= MAX_FILE_BYTES => {}
             _ => continue,
         }
-        let content = match std::fs::read_to_string(&path) {
+        let content = match crate::text_encoding::read_for_scan(&path) {
             Ok(c) => c,
             Err(_) => continue,
         };
@@ -184,6 +184,17 @@ mod tests {
         );
         // Code before an unescaped % is ignored; the keyword must be in-comment.
         assert_eq!(scan_line("tex", "\\section{TODO list}"), None);
+    }
+
+    #[test]
+    fn a_file_in_an_older_encoding_is_scanned_too() {
+        let root = std::env::temp_dir().join(format!("typeward-todo-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("old.tex"), b"% TODO v\xe9rifier").unwrap();
+        let found = scan(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "v\u{e9}rifier");
     }
 
     #[test]

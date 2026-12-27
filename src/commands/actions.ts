@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, isNotUtf8Error } from "~/lib/errors";
 import { notifyChoice, notifyError, notifyInfo } from "~/lib/toast";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import type { EditorAdapter, Project, ProjectFormat } from "~/adapters/types";
@@ -260,8 +260,8 @@ async function writeBufferWithConflictGuard(p: Project, file: OpenFile): Promise
   // Hashed before the write, so the buffer turns clean and gets its new base
   // hash in one step.
   const hash = await sha256Hex(file.content);
-  await preserveConflictingDiskCopy(p, file);
   try {
+    await preserveConflictingDiskCopy(p, file);
     await ipc.writeProjectTextFile(p.rootPath, file.relPath, file.content);
   } catch (e) {
     recordError("save-failed", `write_project_text_file failed for ${file.relPath}`, e);
@@ -280,8 +280,17 @@ async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<
   let disk: string;
   try {
     disk = await ipc.readProjectTextFile(p.rootPath, file.relPath);
-  } catch {
-    // File missing on disk (fresh create / deleted) — normal write path.
+  } catch (e) {
+    if (isNotUtf8Error(e)) {
+      // Replaced by another program since it was opened. Its text cannot be
+      // compared, and a copy of the bytes is the only way not to lose it.
+      const copy = await ipc.duplicateProjectFile(p.rootPath, file.relPath);
+      notifyError(
+        "Overwrote newer changes on disk",
+        `"${file.relPath}" had been replaced by a file that is not UTF-8. That version was preserved as "${copy}".`,
+      );
+    }
+    // Otherwise it is missing (never saved, or deleted): the normal write path.
     return;
   }
   if (disk === file.content) return;

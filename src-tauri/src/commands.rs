@@ -7,6 +7,7 @@ use crate::fs_ops;
 use crate::history;
 use crate::project::{self, Project, ProjectBuild, ProjectFormat};
 use crate::settings::{self, Settings};
+use crate::text_encoding;
 
 /// Convert any error into a String at the command boundary so Tauri's bridge
 /// can serialize it cleanly. Domain modules keep their own typed errors.
@@ -68,6 +69,12 @@ pub(crate) fn checked_project_root_and_file(project: &Project) -> CmdResult<(Pat
         return Err(format!("entry file not found: {}", entry.display()));
     }
     Ok((root, rel))
+}
+
+/// The bytes of a file the editor may open, up to the size it accepts.
+pub(crate) fn read_text_bytes(path: &Path) -> CmdResult<Vec<u8>> {
+    ensure_read_size(path, MAX_PROJECT_TEXT_READ_BYTES)?;
+    std::fs::read(path).map_err(err)
 }
 
 fn ensure_read_size(path: &Path, max_bytes: u64) -> CmdResult<()> {
@@ -612,6 +619,19 @@ fn collision_free_rel(root: &Path, dir_rel: &str, file_name: &str) -> String {
     }
 }
 
+/// A free name beside `rel_path`, for a file made from it: `suffix` goes behind
+/// the stem.
+pub(crate) fn free_sibling_rel(root: &Path, rel_path: &str, suffix: &str) -> CmdResult<String> {
+    let rel = project::validate_project_relative_path(rel_path).map_err(err)?;
+    let stem = rel.file_stem().unwrap_or_default().to_string_lossy();
+    let name = match rel.extension() {
+        Some(ext) => format!("{stem}{suffix}.{}", ext.to_string_lossy()),
+        None => format!("{stem}{suffix}"),
+    };
+    let dir = rel.parent().unwrap_or(Path::new("")).to_string_lossy();
+    Ok(collision_free_rel(root, &dir.replace('\\', "/"), &name))
+}
+
 /// Copy OS-absolute files (drag-drop / file picker) into a project directory.
 /// This is the one place absolute source paths are legitimate: dropped/picked
 /// paths live outside the fs plugin's runtime scope, so the copy must happen
@@ -846,7 +866,7 @@ pub async fn read_project_text_file(project_root: String, rel_path: String) -> C
         let path = project::resolve_existing_project_path(Path::new(&project_root), &rel_path)
             .map_err(err)?;
         ensure_read_size(&path, MAX_PROJECT_TEXT_READ_BYTES)?;
-        fs_ops::read_text(&path).map_err(err)
+        text_encoding::read_utf8(&path).map_err(err)
     })
     .await
     .map_err(err)?
