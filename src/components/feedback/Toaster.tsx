@@ -158,14 +158,14 @@ export const Toaster: Component = () => {
         class="scroll"
         style={{
           position: "fixed",
-          bottom: "16px",
+          bottom: "calc(16px + var(--safe-bottom))",
           right: "16px",
           "z-index": "9999",
           display: "flex",
           "flex-direction": "column",
           gap: "8px",
           width: "min(380px, calc(100vw - 32px))",
-          "max-height": "100vh",
+          "max-height": "calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom))",
           margin: "0",
           padding: "0",
           "list-style": "none",

@@ -30,9 +30,9 @@ export const Dialog: Component<DialogProps> = (props) => {
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
       <KDialog.Portal>
         <KDialog.Overlay class="fixed inset-0 z-40 bg-[var(--color-overlay-scrim)] backdrop-blur-sm data-[expanded]:animate-in data-[expanded]:fade-in" />
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-6">
+        <div class="safe-overlay fixed inset-0 z-50 flex items-center justify-center p-6">
           <KDialog.Content
-            class={`glass rounded-xl ${props.widthClass ?? "w-[480px]"} max-h-[90vh] overflow-hidden flex flex-col`}
+            class={`glass rounded-xl ${props.widthClass ?? "w-[480px]"} max-h-full overflow-hidden flex flex-col`}
             // Near-opaque like every other floating surface (palette, menus,
             // tooltips): bare .glass fill is a ~4% film whose legibility
             // hangs entirely on backdrop-filter compositing — the stacked

@@ -46,6 +46,7 @@ import {
   type LeftTab,
 } from "~/components/editor/EditorSidebar";
 import { FormatToolbar } from "~/components/editor/FormatToolbar";
+import { KeyRow } from "~/components/editor/KeyRow";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
 import { PaneSwitcher } from "~/components/layout/PaneSwitcher";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
@@ -143,6 +144,7 @@ import {
   paneTier,
   setActivePane,
   setLogsSheetOpen,
+  softKeyboardOpen,
   touchAffordances,
 } from "~/stores/viewport-store";
 import {
@@ -1433,8 +1435,15 @@ const CenterPane: Component<{
         </Show>
       </div>
 
-      <Show when={!focusMode()}>
-        <StatusBar />
+      <Show
+        when={softKeyboardOpen()}
+        fallback={
+          <Show when={!focusMode()}>
+            <StatusBar />
+          </Show>
+        }
+      >
+        <KeyRow />
       </Show>
 
       {/* The visual-mode edit popover — the one surface where LaTeX source

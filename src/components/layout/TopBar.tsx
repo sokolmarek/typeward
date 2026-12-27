@@ -40,7 +40,7 @@ interface TopBarProps {
 export const TopBar: Component<TopBarProps> = (props) => {
   return (
     <div
-      class="glass relative flex h-[52px] items-center border-b border-glass-stroke px-4"
+      class="glass safe-bar relative flex h-[52px] items-center border-b border-glass-stroke px-4"
       style={{ background: "var(--color-topbar-bg)" }}
     >
       {/* Centered slot. On the Projects screen (search prop present) this is the
@@ -114,7 +114,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
           container: it's absolutely positioned over the bar's full height, so
           its invisible box otherwise swallows clicks on the search field's
           right end at narrower window widths; children re-enable. */}
-      <div class="pointer-events-none absolute right-4 top-0 flex h-full items-center gap-2 [&>*]:pointer-events-auto">
+      <div class="pointer-events-none absolute bottom-0 right-4 flex h-[52px] items-center gap-2 [&>*]:pointer-events-auto">
         <GitStatusBar />
         <SyncStatusBadge />
         {/* Inline fg-2 keeps the chrome tint the ghost variant's text

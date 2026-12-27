@@ -109,6 +109,25 @@ export const setSelectionRange = (from: number, to: number): void => {
 };
 
 /**
+ * Type `text` at the cursor as a keyboard would, so that brackets close and
+ * completion opens the way they do for a typed character.
+ */
+export const typeText = (text: string): void => {
+  const view = _view;
+  if (!view) return;
+  const { from, to } = view.state.selection.main;
+  const insert = () =>
+    view.state.update(view.state.replaceSelection(text), {
+      userEvent: "input.type",
+      scrollIntoView: true,
+    });
+  // Through the instance: this store is in the boot bundle, CodeMirror is not.
+  const handlers = view.state.facet((view.constructor as typeof EditorView).inputHandler);
+  if (handlers.some((handle) => handle(view, from, to, text, insert))) return;
+  view.dispatch(insert());
+};
+
+/**
  * Replace the document range `[from, to)` with `text`, select the inserted
  * text's end, and scroll it into view. Offsets are clamped to the document.
  * The AI action dialog's Replace goes through here after its stale-selection
