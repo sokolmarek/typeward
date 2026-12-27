@@ -1,6 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -96,6 +96,63 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ))
 }
 
+/// A folder that is filled out of sight and moved into place only when it is
+/// complete, so a failure halfway never leaves a half-written project under the
+/// name the user asked for (which would also block every retry). Removed with
+/// its content on drop.
+pub struct StagedDir {
+    dir: PathBuf,
+}
+
+impl StagedDir {
+    /// `parent` must be the parent of the final folder, so that the move is a
+    /// rename on one volume.
+    pub fn new(parent: &Path) -> io::Result<Self> {
+        fs::create_dir_all(parent)?;
+        loop {
+            let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = parent.join(format!(".typeward-new-{}-{nonce}", std::process::id()));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self { dir }),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Move `content`, the staged folder or a folder inside it, to `dest`.
+    pub fn publish(&self, content: &Path, dest: &Path) -> io::Result<()> {
+        if dest.symlink_metadata().is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} already exists", dest.display()),
+            ));
+        }
+        // On Windows a virus scanner still reading one of the new files makes
+        // the rename fail, and with many files that takes a while to clear.
+        let mut last = rename_replacing(content, dest);
+        for _ in 0..10 {
+            match &last {
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    last = rename_replacing(content, dest);
+                }
+                _ => break,
+            }
+        }
+        last
+    }
+}
+
+impl Drop for StagedDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
@@ -128,7 +185,6 @@ pub(crate) fn test_link_dir(target: &Path, link: &Path) {
 #[cfg(test)]
 mod portable_tests {
     use super::*;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static TEST_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -191,7 +247,6 @@ mod portable_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static TEST_COUNTER: AtomicU32 = AtomicU32::new(0);

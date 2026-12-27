@@ -83,6 +83,8 @@ Saving copies the project's files as they sit on disk, and skips:
 `main.pdf` is not on that skip list, so it is copied into the template along with your sources. Delete it from the saved template folder unless you want every new project starting with a stale PDF.
 :::
 
+A template can hold at most 5,000 files and 500 MB. A larger project stops with `too large for a template (the limit is 5000 files and 500 MB)`, and nothing is saved.
+
 A saved template has no variables. The capture records concrete file contents rather than placeholders, so the gallery's second step shows only **Project name** for it and the files are copied through unchanged.
 
 ### Find your custom templates on disk

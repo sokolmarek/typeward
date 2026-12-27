@@ -24,6 +24,7 @@ use serde::Serialize;
 use thiserror::Error;
 use zip::ZipArchive;
 
+use crate::fs_ops::StagedDir;
 use crate::project::{self, Project, ProjectFormat};
 
 #[derive(Debug, Error, Serialize)]
@@ -36,7 +37,7 @@ pub enum OverleafError {
     AlreadyExists(String),
     #[error("invalid project name: {0}")]
     InvalidName(String),
-    #[error("zip entry path is unsafe (escapes dest): {0}")]
+    #[error("zip entry path is unsafe: {0}")]
     UnsafeEntry(String),
     #[error("no .tex or .typ file found in the zip (is this an Overleaf export?)")]
     NoRootFile,
@@ -97,23 +98,8 @@ pub async fn overleaf_import_zip(
                 dest.display()
             )));
         }
-        if dest.exists() {
-            return Err(OverleafError::AlreadyExists(dest.to_string_lossy().into()));
-        }
-        fs::create_dir_all(&dest)?;
-
-        extract_zip(Path::new(&zip_path), &dest)?;
-
-        let (root_file, format) = discover_root_file(&dest)?;
-
-        let project = Project {
-            root_path: dest.to_string_lossy().to_string(),
-            root_file,
-            format,
-            name,
-            ..Default::default()
-        };
-        project::write_project(&project)?;
+        let project = import_zip(Path::new(&zip_path), &parent, &dest, name)?;
+        crate::trust::forget(&app, &dest);
         Ok(project)
     })
     .await
@@ -121,6 +107,54 @@ pub async fn overleaf_import_zip(
     // serialized enum would surface as a variant name or raw JSON in the UI.
     .map_err(|e| format!("background task failed: {e}"))?
     .map_err(|e| e.to_string())
+}
+
+fn import_zip(
+    zip_path: &Path,
+    parent: &Path,
+    dest: &Path,
+    name: String,
+) -> Result<Project, OverleafError> {
+    if dest.exists() {
+        return Err(OverleafError::AlreadyExists(dest.to_string_lossy().into()));
+    }
+    let staged = StagedDir::new(parent)?;
+    extract_zip(zip_path, staged.path())?;
+    let content = single_folder(staged.path())?.unwrap_or_else(|| staged.path().to_path_buf());
+    let (root_file, format) = discover_root_file(&content)?;
+    staged.publish(&content, dest)?;
+
+    let project = Project {
+        root_path: dest.to_string_lossy().to_string(),
+        root_file,
+        format,
+        name,
+        ..Default::default()
+    };
+    // Written at its final path, because that is what it records.
+    if let Err(e) = project::write_project(&project) {
+        let _ = fs::remove_dir_all(dest);
+        return Err(e.into());
+    }
+    Ok(project)
+}
+
+/// The one folder that holds everything, when the zip was made by compressing a
+/// project folder rather than its content. `__MACOSX` is macOS metadata that
+/// the Finder adds next to it.
+fn single_folder(dir: &Path) -> Result<Option<PathBuf>, OverleafError> {
+    let mut only = None;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == "__MACOSX" {
+            continue;
+        }
+        if only.is_some() || !entry.file_type()?.is_dir() {
+            return Ok(None);
+        }
+        only = Some(entry.path());
+    }
+    Ok(only)
 }
 
 /// True when plugin-fs's runtime scope covers `path` — the dialog plugin adds
@@ -327,5 +361,73 @@ mod tests {
                 assert!(!dest.join(folder).exists(), "{name} created {folder}");
             }
         }
+    }
+
+    /// Everything in the projects folder, so a leftover of any name shows up.
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_import_leaves_nothing_behind_and_can_be_retried() {
+        let zips = temp_dir("retry-zips");
+        let projects = temp_dir("retry-projects");
+        let dest = projects.join("thesis");
+        let no_source: &[(&str, &str)] = &[("notes.txt", "no source here")];
+        let bad_name: &[(&str, &str)] = &[("main.tex", "x"), ("-evil.tex", "x")];
+        for entries in [no_source, bad_name] {
+            let bad = zip_of(&zips, entries);
+            assert!(import_zip(&bad, &projects, &dest, "Thesis".into()).is_err());
+            assert!(listing(&projects).is_empty(), "{:?}", listing(&projects));
+        }
+
+        let good = zip_of(&zips, &[("main.tex", "hello"), ("figures/a.txt", "a")]);
+        let project = import_zip(&good, &projects, &dest, "Thesis".into()).unwrap();
+        assert_eq!(listing(&projects), ["thesis"]);
+        assert_eq!(project.root_file, "main.tex");
+        assert_eq!(fs::read_to_string(dest.join("main.tex")).unwrap(), "hello");
+        assert_eq!(project::read_project(&dest).unwrap().name, "Thesis");
+        // An existing project is never replaced.
+        assert!(import_zip(&good, &projects, &dest, "Thesis".into()).is_err());
+        assert_eq!(listing(&projects), ["thesis"]);
+    }
+
+    #[test]
+    fn a_zip_of_a_whole_folder_imports_its_content() {
+        let zips = temp_dir("folder-zips");
+        let projects = temp_dir("folder-projects");
+        let zip = zip_of(
+            &zips,
+            &[
+                ("thesis/main.tex", "hello"),
+                ("thesis/chapters/one.tex", "one"),
+                ("__MACOSX/thesis/._main.tex", "metadata"),
+            ],
+        );
+        let dest = projects.join("mine");
+        let project = import_zip(&zip, &projects, &dest, "Mine".into()).unwrap();
+        assert_eq!(project.root_file, "main.tex");
+        assert_eq!(
+            fs::read_to_string(dest.join("chapters/one.tex")).unwrap(),
+            "one"
+        );
+        assert_eq!(listing(&dest), [".typeward", "chapters", "main.tex"]);
+        assert_eq!(listing(&projects), ["mine"]);
+    }
+
+    #[test]
+    fn folders_beside_other_content_are_left_alone() {
+        let zips = temp_dir("plain-zips");
+        let projects = temp_dir("plain-projects");
+        let zip = zip_of(&zips, &[("main.typ", "x"), ("figures/a.txt", "a")]);
+        let dest = projects.join("p");
+        let project = import_zip(&zip, &projects, &dest, "P".into()).unwrap();
+        assert_eq!(project.root_file, "main.typ");
+        assert!(dest.join("figures/a.txt").exists());
     }
 }
