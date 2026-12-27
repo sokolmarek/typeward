@@ -55,6 +55,7 @@ import {
   setSelectionRange,
 } from "~/stores/editor-view-store";
 import { isTabletViewport, logsSheetOpen } from "~/stores/viewport-store";
+import { isTauriMobile } from "~/lib/platform";
 import { TextShell } from "./shells/text-shell";
 import { DropImport } from "~/components/editor/DropImport";
 import { adapterFor, compileActiveProject, openSettings } from "~/commands/actions";
@@ -271,6 +272,23 @@ const EditorScreen: Component = () => {
       })();
     });
   });
+
+  // A project that opens, or comes back from Settings, is there to be written
+  // in. Nothing has the focus then, because the card or button that led here is
+  // gone. On a tablet it would bring up the keyboard unasked.
+  createEffect(
+    on(
+      () => attached() && tabsReady() && project()?.rootPath,
+      (root) => {
+        if (!root || isTauriMobile()) return;
+        // The editor mounts in the same round of effects, after this one.
+        queueMicrotask(() => {
+          const { activeElement } = document;
+          if (!activeElement || activeElement === document.body) getActiveEditorView()?.focus();
+        });
+      },
+    ),
+  );
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">

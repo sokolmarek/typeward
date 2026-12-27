@@ -146,6 +146,17 @@ describe("handleKeydown — editor scope gating", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("fires with no focus anywhere only while the editor is on screen", () => {
+    const run = vi.fn();
+    const cmds = [makeCmd({ shortcut: "Mod+Enter", scope: "editor", run })];
+    handleKeydown(keyEvent({ key: "Enter", ctrlKey: true }, document.body), cmds);
+    expect(run).not.toHaveBeenCalled();
+
+    el("div", { "data-editor-shell": "" });
+    handleKeydown(keyEvent({ key: "Enter", ctrlKey: true }, document.body), cmds);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("fires a global command regardless of focus context", () => {
     const run = vi.fn();
     const cmd = makeCmd({ shortcut: "Mod+K", scope: "global", run });

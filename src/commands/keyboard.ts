@@ -7,7 +7,8 @@ import type { EditorCommand } from "~/adapters/types";
  * Decides whether an "editor"-scoped shortcut should fire. The user has the
  * editor focused if either:
  *   - the active element is inside a CodeMirror surface (`.cm-content`), OR
- *   - the active element is inside the editor screen layout (`[data-editor-shell]`)
+ *   - the active element is inside the editor screen layout (`[data-editor-shell]`), OR
+ *   - nothing has the focus while that layout is on screen
  *
  * We don't want Mod+Enter compiling while the user types in a Settings
  * field, so editor-scoped commands check this gate.
@@ -16,14 +17,12 @@ const editorHasFocus = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) return false;
   if (target.closest(".cm-content")) return true;
   if (target.closest("[data-editor-shell]")) return true;
-  // Fallback for keys hitting the body when no input is focused (e.g.,
-  // right after a click on the editor pane).
   const active = document.activeElement;
-  if (active instanceof Element) {
-    if (active.closest(".cm-content")) return true;
-    if (active.closest("[data-editor-shell]")) return true;
+  // A click on a page of the PDF, or whatever had the focus is gone.
+  if (!active || active === document.body) {
+    return document.querySelector("[data-editor-shell]") !== null;
   }
-  return false;
+  return !!active.closest(".cm-content, [data-editor-shell]");
 };
 
 /**

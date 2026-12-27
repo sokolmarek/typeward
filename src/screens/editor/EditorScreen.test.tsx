@@ -161,6 +161,25 @@ describe("EditorScreen", () => {
     expect(getCommand("editor.closeTab")).toBeDefined();
   });
 
+  it("is ready to type in when it opens, unless something else has the keyboard", async () => {
+    const inEditor = () => !!document.activeElement?.closest(".cm-content");
+    go(route("/A"));
+    await until(() => expect(inEditor()).toBe(true));
+    go("/settings");
+    await until(() => expect(inEditor()).toBe(false));
+    go(route("/A"));
+    await until(() => expect(inEditor()).toBe(true));
+
+    const palette = document.createElement("input");
+    document.body.append(palette);
+    palette.focus();
+    go(route("/B"));
+    await showsEditorOf("/B");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(palette);
+    palette.remove();
+  });
+
   it("keeps the keyboard in the editor when a jump opens another file", async () => {
     go(route("/A"));
     await showsEditorOf("/A");
