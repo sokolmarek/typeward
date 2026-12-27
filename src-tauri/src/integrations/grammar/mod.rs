@@ -366,6 +366,9 @@ impl Checker {
 
         if let Some(dialect) = dialect {
             let only_english = tags.iter().all(|t| languages::base(t) == "en");
+            if let Some(rules) = &mut self.rules {
+                rules.make_room_for(paragraphs.len());
+            }
             let started = Instant::now();
             for (paragraph, tally) in paragraphs.iter().zip(&tallies) {
                 let english = tally.is_english() || (only_english && !tally.is_foreign());
@@ -1020,7 +1023,13 @@ mod tests {
     #[test]
     fn a_check_out_of_time_goes_on_the_next_time() {
         let text = "We saw the the first.\n\nWe saw the the second.\n\nWe saw the the third.";
-        let mut checker = Checker::default();
+        // It gets there even if the file has more paragraphs than are remembered.
+        let mut rules = Rules::new(Dialect::American);
+        rules.limit = 1;
+        let mut checker = Checker {
+            rules: Some(rules),
+            ..Default::default()
+        };
         let words = HashSet::new();
         let ignored = Ignored::default();
         let request = || Request {

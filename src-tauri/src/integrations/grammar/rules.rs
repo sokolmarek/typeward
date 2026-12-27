@@ -34,6 +34,7 @@ pub struct Rules {
     dictionary: Arc<FstDictionary>,
     linter: LintGroup,
     remembered: HashMap<u64, Arc<Vec<Finding>>>,
+    pub(super) limit: usize,
 }
 
 fn build_linter(dictionary: &Arc<FstDictionary>, dialect: Dialect) -> LintGroup {
@@ -57,11 +58,21 @@ impl Rules {
             linter: build_linter(&dictionary, dialect),
             dictionary,
             remembered: HashMap::new(),
+            limit: MAX_REMEMBERED,
         }
     }
 
     pub fn dialect(&self) -> Dialect {
         self.dialect
+    }
+
+    /// Forget what was found so far once it is far more than this file needs. A
+    /// smaller limit would let a check that has to be continued lose its own
+    /// results on the way, and so never end.
+    pub fn make_room_for(&mut self, paragraphs: usize) {
+        if self.remembered.len() > self.limit.max(2 * paragraphs) {
+            self.remembered.clear();
+        }
     }
 
     pub fn remembered(&self, paragraph: &[char]) -> Option<Arc<Vec<Finding>>> {
@@ -78,9 +89,6 @@ impl Rules {
             self.linter = build_linter(&self.dictionary, self.dialect);
             Vec::new()
         }));
-        if self.remembered.len() >= MAX_REMEMBERED {
-            self.remembered.clear();
-        }
         self.remembered.insert(key(paragraph), findings.clone());
         findings
     }
