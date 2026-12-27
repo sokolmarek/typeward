@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   parseLatexLog: vi.fn(),
   compileCancel: vi.fn(),
   runTex: vi.fn(),
+  runTool: vi.fn(),
   offerLatexPackages: vi.fn(),
 }));
 
@@ -19,7 +20,7 @@ vi.mock("~/ipc", () => mocks);
 vi.mock("~/stores/latex-packages-store", () => ({ offerLatexPackages: mocks.offerLatexPackages }));
 vi.mock("./texlive-wasm-engine", () => ({
   runTex: mocks.runTex,
-  runTool: vi.fn(),
+  runTool: mocks.runTool,
   dropEngine: vi.fn(),
 }));
 
@@ -85,6 +86,18 @@ describe("compileWithTexliveWasm", () => {
     const result = await compileWithTexliveWasm(project());
     expect(result).toMatchObject({ ok: false, outputPath: undefined });
     expect(mocks.writeProjectBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it("gives Biber a name without accents and puts the list where LaTeX looks", async () => {
+    mocks.runTex.mockImplementation(async (_args, files: Map<string, Uint8Array>) =>
+      run({ "práce.pdf": "%PDF", "práce.bcf": "<bcf/>" }, { log: [...files.keys()].join() }),
+    );
+    mocks.runTool.mockResolvedValue(run({ "biber.bbl": "entries" }));
+    const { log } = await compileWithTexliveWasm({ ...project(), rootFile: "práce.tex" });
+    const [id, args, files] = mocks.runTool.mock.calls[0] as [string, string[], Map<string, Uint8Array>];
+    expect([id, args.at(-1)]).toEqual(["biber", "biber"]);
+    expect(files.has("biber.bcf")).toBe(true);
+    expect(log).toContain("práce.bbl");
   });
 
   it("offers the packages when a document needs one", async () => {

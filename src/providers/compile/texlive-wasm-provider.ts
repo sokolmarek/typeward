@@ -118,7 +118,9 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       async tex(files, pass) {
         for (let round = 1; ; round++) {
           appendLiveLog(`pdfLaTeX, run ${pass}\n`);
-          const args = ["-interaction=nonstopmode"];
+          // Without -8bit this engine writes every accented letter as `^^c3^^a9`,
+          // and then BibTeX, Biber and makeindex find no such file, entry or word.
+          const args = ["-interaction=nonstopmode", "-8bit"];
           // A run that looks for missing files goes on after the first one, to
           // report as many as it can.
           if (build.stopOnFirstError && !searching) args.push("-halt-on-error");
@@ -143,7 +145,13 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       },
       async biber(name, files) {
         appendLiveLog(`Biber ${name}\n`);
-        return runTool("biber", ["/biber/bin/biber", "--noconf", name], files, new Map(), signal);
+        // It cannot open a file whose name on the command line has an accent.
+        const renamed = new Map(files).set("biber.bcf", files.get(`${name}.bcf`)!);
+        const args = ["/biber/bin/biber", "--noconf", "biber"];
+        const result = await runTool("biber", args, renamed, new Map(), signal);
+        const list = result.outputs.get("biber.bbl");
+        if (list) result.outputs.set(`${name}.bbl`, list);
+        return result;
       },
       async makeindex(idx, files) {
         appendLiveLog(`makeindex ${idx}\n`);
