@@ -66,7 +66,32 @@ Some rows depend on the file type, the platform, or how the source pane treats a
 - `Tab` never indents. It moves keyboard focus out of the source pane, which keeps the app navigable without a mouse. `Ctrl+[` and `Ctrl+]` indent instead. **Toggle tab-focus mode** forces `Tab` to move focus even where the source pane would otherwise capture it.
 - macOS also honors the Emacs-style `Ctrl` shortcuts (`Ctrl+A`, `Ctrl+E`, `Ctrl+K`, and the rest) that come with the platform keymap.
 - On macOS, `` Alt+` `` and `Alt+I` also request completions, alongside `Ctrl+Space`.
-- The source pane keeps a single selection, so multiple cursors never appear. The usual add-cursor and select-occurrence keys move that one selection instead of adding a cursor.
+
+### Several cursors
+
+Typing with several cursors edits every place at once, and one undo takes it back.
+
+| Command | Windows/Linux | macOS |
+| --- | --- | --- |
+| Add cursor above / below | `Ctrl+Alt+Up` / `Ctrl+Alt+Down` | `Cmd+Alt+Up` / `Cmd+Alt+Down` |
+| Select next occurrence | `Ctrl+D` | `Cmd+D` |
+| Select all occurrences | `Ctrl+Shift+L` | `Cmd+Shift+L` |
+| Add a cursor with the mouse | `Alt+click` | `Alt+click` |
+| Select a column with the mouse | `Shift+Alt+drag` | `Shift+Alt+drag` |
+
+- `Esc` returns to a single cursor.
+- Visual editing mode keeps one cursor, so none of these apply there.
+- `Ctrl+D` belongs to the Vim or Emacs bindings while one of them is on. The command still runs from the palette.
+
+### Folding and layout
+
+| Command | Windows/Linux | macOS |
+| --- | --- | --- |
+| Fold / unfold | `Ctrl+Shift+[` / `Ctrl+Shift+]` | `Cmd+Shift+[` / `Cmd+Shift+]` |
+| Fold all / unfold all | `Ctrl+Alt+[` / `Ctrl+Alt+]` | `Cmd+Alt+[` / `Cmd+Alt+]` |
+| Format document | `Shift+Alt+F` | `Shift+Alt+F` |
+
+**Format document** needs a running language server that formats. See [Language servers](/editor/autocomplete-and-snippets/#language-servers), and for folding, [Fold sections and blocks](/editor/search-and-navigation/#fold-sections-and-blocks).
 
 ## Navigation
 
@@ -90,7 +115,7 @@ Tabs, search, and jumps each carry a condition:
 
 - The tab keys are registered only while a project is open. Tab switching uses the literal `Ctrl` key on macOS as well, because `Cmd+Tab` belongs to the macOS app switcher.
 - Search runs on the open file. **Go to file**, `Ctrl+P` (`Cmd+P` on macOS), moves between files by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
-- **Go to definition** works on `\ref`-family and `\cite` keys in LaTeX files. `Ctrl+click` (`Cmd+click` on macOS) on the key does the same thing, and a click that resolves nothing keeps its normal behavior. See [Labels, references, and navigation](/editor/latex-navigation/).
+- **Go to definition** works on `\ref`-family and `\cite` keys in LaTeX files, and on whatever else a running language server knows. `Ctrl+click` (`Cmd+click` on macOS) does the same thing, and a click that resolves nothing keeps its normal behavior. See [Labels, references, and navigation](/editor/latex-navigation/).
 - In visual editing mode, `Ctrl+F` opens a simplified find panel over the rendered text, because the standard panel searches raw source you can no longer see. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` closes it. A counter shows the position, and visual mode has no replace. Typing `$` in visual mode opens the math popover rather than inserting a dollar sign.
 
 ## Compile and preview
@@ -126,13 +151,13 @@ The popover prints its hint as the literal string "Mod+Enter to add"; read `Mod`
 
 With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label.
 
-The groups are **Navigation**, **Project**, **File**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, and **AI**. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
+The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, and **AI**. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
 
 Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 
-Many commands have no shortcut at all and run from the palette only. They include **Save project as template**, **Project history**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
+Many commands have no shortcut at all and run from the palette only. They include **Save project as template**, **Project history**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
 
 ## macOS menu bar
 
@@ -169,7 +194,7 @@ Typeward has no per-command remapping. **Settings → Keyboard** lists the appli
 
 Typeward generates that list from the same command registry the palette and the shortcuts read, so the list cannot drift from the tables on this page. Format commands appear in it while a project of the matching format is open.
 
-The panel adds one row that is a mouse gesture rather than a shortcut, **Jump to source**. A double-click anywhere on the preview pane, or a `Shift+click`, jumps the source pane to that line.
+The panel adds four rows that are mouse gestures rather than shortcuts: **Add a cursor**, **Select a column**, **Follow a definition**, and **Jump to source**. For the last one, a double-click anywhere on the preview pane, or a `Shift+click`, jumps the source pane to that line.
 
 ## See also
 

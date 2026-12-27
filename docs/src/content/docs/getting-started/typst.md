@@ -99,6 +99,9 @@ Typeward starts tinymist, the Typst language server, when a Typst project opens 
 - Completion as you type
 - Diagnostics as squiggles in the source pane
 - Document symbols for the **Outline**
+- Documentation of the function under the pointer
+- Go to definition with `F12` or `Ctrl+click` (`Cmd+click` on macOS), across files
+- **Format document** with `Shift+Alt+F`
 
 Completion in a Typst project comes from tinymist or not at all. If the binary is missing, the source pane continues without it. There is no error, no notification, and no setting to switch it on: presence on `PATH` is the only control.
 

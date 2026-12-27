@@ -93,8 +93,9 @@ The card subtitle reads "Behaviour of the source pane." The app uses the British
 | **Line numbers** | On | Shows the line-number gutter. |
 | **Highlight active line** | On | Tints the line the cursor is on. |
 | **Autocomplete** | On | "Built-in word/snippet completion. Language-server completion is unaffected." |
-| **Bracket matching** | On | "Highlight the matching bracket at the cursor." |
-| **Auto-close brackets** | On | "Insert the closing bracket/quote automatically." |
+| **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
+| **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
+| **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
 | **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings." |
 | **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
 | **Spell & grammar check** | Off | The same switch as **Harper** under **Grammar**. The hint says "Powered by Harper. Configure it under Settings → Integrations → Grammar." |

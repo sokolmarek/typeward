@@ -93,6 +93,23 @@ When a language server is running for the file, texlab for LaTeX or tinymist for
 
 A file with no headings shows **No headings in this file.** File types with no heading structure, such as `.bib`, `.txt`, and `.json`, show **Outline unavailable for this file type.**
 
+## Fold sections and blocks
+
+A section, an environment, or a Typst heading or block that spans several lines can be folded to its first line. Rest the pointer on the line numbers and select the arrow beside the line, or use the keyboard:
+
+- `Ctrl+Shift+[` (`Cmd+Shift+[` on macOS) folds what the cursor is in, and `Ctrl+Shift+]` (`Cmd+Shift+]` on macOS) unfolds it.
+- `Ctrl+Alt+[` and `Ctrl+Alt+]` (`Cmd+Alt+[` and `Cmd+Alt+]` on macOS) fold and unfold the whole file.
+
+Folding changes nothing in the file. A jump to a folded place, from the **Outline**, a search, or an error, opens the fold. Folds stay as they are while you switch tabs. Visual editing mode has no folds.
+
+## Edit in several places at once
+
+- `Ctrl+D` (`Cmd+D` on macOS) selects the word at the cursor, and each further press adds its next occurrence. `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS) selects all of them.
+- `Ctrl+Alt+Up` and `Ctrl+Alt+Down` (`Cmd+Alt+Up` and `Cmd+Alt+Down` on macOS) add a cursor on the line above or below.
+- `Alt+click` adds a cursor, and dragging with `Shift+Alt` held selects a column.
+
+Whatever you type goes to every cursor. `Esc` returns to one. See [Keyboard shortcuts](/reference/keyboard-shortcuts/#several-cursors).
+
 ## Move between tabs
 
 - `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle forward and backward through the open tabs, wrapping at the ends. Both use the literal `Ctrl` key on macOS as well, because `Cmd+Tab` belongs to the operating system app switcher.

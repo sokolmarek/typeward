@@ -1936,6 +1936,24 @@ const ShortcutsPanel: Component = () => {
         )}
       </For>
       <Row
+        label="Add a cursor"
+        hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
+      >
+        <KbdHint shortcut="Alt" size="md" />
+      </Row>
+      <Row
+        label="Select a column"
+        hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
+      >
+        <KbdHint shortcut="Shift+Alt" size="md" />
+      </Row>
+      <Row
+        label="Follow a definition"
+        hint="Click a label, a citation, or another name in the source while you hold the key."
+      >
+        <KbdHint shortcut="Mod" size="md" />
+      </Row>
+      <Row
         label="Jump to source"
         hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."
       >

@@ -180,7 +180,7 @@ If you did not put the file there, never open it. Move it out of the project fol
 
 ### Completions never appear
 
-Typeward starts a language server when a project opens: `texlab` for LaTeX, `tinymist` for Typst. Both are resolved from your `PATH`, and both fail silently. No toast appears and no setting turns them on, because presence on the `PATH` Typeward sees is the only switch.
+Typeward starts a language server when a project opens: `texlab` for LaTeX, `tinymist` for Typst. Both are resolved from your `PATH`, and a missing one is passed over silently. No toast appears and no setting turns them on, because presence on the `PATH` Typeward sees is the only switch.
 
 So the symptom is an absence. If completion beyond `\ref` and `\cite` never appears, the server is missing from the `PATH` Typeward sees.
 
@@ -188,17 +188,20 @@ To restore full completion:
 
 1. Install `texlab` for a LaTeX project, or `tinymist` for a Typst project.
 2. Confirm that the server runs in a terminal.
-3. Restart Typeward.
+3. Run **Restart language server** from the command palette. If the server had never been found before, a message names the reason when it still does not start.
+4. Restart Typeward if your `PATH` has changed, because a running app keeps the old one.
 
 If the server stays invisible after a restart, see [Typeward cannot see a tool you installed](/troubleshooting/troubleshooting/#typeward-cannot-see-a-tool-you-installed).
 
 In a LaTeX project, a great deal keeps working without any server, because it comes from Typeward's own project index rather than from the language server:
 
 - Uncapped `\ref` and `\cite` completion, with section and bibliography titles
-- Jump to definition and hover previews
+- Jump to definition and hover previews for labels and citations
 - The `Reference to undefined label "<key>"` and `Label "<key>" is defined more than once` warnings
 
-See [Labels, references, and navigation](/editor/latex-navigation/). A Typst project has no such index, so `tinymist` is the only source of completion there. Compiling, preview, and [visual editing for LaTeX](/editor/visual-editing/) never need a language server.
+See [Labels, references, and navigation](/editor/latex-navigation/). A Typst project has no such index, so `tinymist` is the only source of completion there.
+
+A server that was running and crashed is a different case. The status bar says that it is restarting, and after repeated crashes a message offers **Restart**. Compiling, preview, and [visual editing for LaTeX](/editor/visual-editing/) never need a language server.
 
 ### Double-clicking the PDF does not jump to the source
 

@@ -9,7 +9,7 @@ Open a LaTeX project before you start. Typeward builds its index and registers t
 
 ## Known limitations
 
-- Typst projects build no index, so key completion, jumping, hover previews, the two label warnings, **Find references**, and **Rename label** are LaTeX-only. Typst projects get their completion and diagnostics from tinymist.
+- Typst projects build no index, so key completion, the built-in jumps and hover previews, the two label warnings, **Find references**, and **Rename label** are LaTeX-only. Typst projects get completion, diagnostics, jumps, and hover documentation from tinymist.
 - Completion, hover previews, jumping, and the two label warnings run only in the files the editor treats as LaTeX: `.tex` and `.bib`. Class and style files (`.cls`, `.sty`, `.def`, and `.clo`) open as plain text, so none of that runs inside them.
 - The scan skips the project's `.typeward` folder, so a citation key that exists only in the generated `.typeward/citations/library.bib` never completes, and `Ctrl+click` (`Cmd+click` on macOS) does not jump to it. Insert those keys from the **Refs** tab. They still resolve when the document compiles. See [How references work](/references/how-references-work/).
 - The scan stops at 2000 files, 8 MB per file, and 50,000 entries.
@@ -35,7 +35,7 @@ This completion is always on in LaTeX projects, with or without texlab. The **Au
 
 The lookup runs locally in memory, so the jump lands immediately. Typeward intercepts the modified click only when the key resolves, so on prose or an unknown key `Ctrl+click` still places the cursor as usual. A label typed moments ago in the active file resolves right away, and a citation key resolves once Typeward has scanned its `.bib` file.
 
-Go to definition has no command palette entry. The click and `F12` are the whole surface.
+With texlab attached, the same click and `F12` also follow your own commands and `\input` paths. **Go to definition** is in the command palette as well.
 
 ## Preview a target on hover
 
@@ -95,14 +95,15 @@ With texlab attached, Typeward drops these two warnings, because texlab ships it
 
 ## Work with texlab attached
 
-None of the features on this page come from a language server. Attaching texlab adds to key completion and replaces the two label warnings, and it leaves everything else on this page alone.
+None of the features on this page need a language server. Attaching texlab adds to key completion, jumps, and hover previews, replaces the two label warnings, and leaves everything else on this page alone.
 
 | Feature | With texlab attached |
 | --- | --- |
 | Key completion | The built-in index still serves `\ref` and `\cite` keys, and texlab adds commands and environments. |
 | Completion list length | The index list stays uncapped, where texlab caps its own completion lists at 50 items. |
 | Undefined and duplicate label warnings | The texlab diagnostics replace both index warnings. |
-| Go to definition, hover previews, **Find references**, and **Rename label** | Unchanged, because none of them uses the language server. |
+| Go to definition and hover previews | The built-in index still answers for `\ref` and `\cite` keys, and texlab adds commands, packages, and file paths. |
+| **Find references** and **Rename label** | Unchanged, because neither uses the language server. |
 
 Without texlab, everything on this page still works in full. For what texlab adds beyond keys, see [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
@@ -126,7 +127,7 @@ Rest the pointer on a `\ref` key whose `\label` you know exists. The tooltip's l
 ## If it does not work
 
 1. Check the file extension. Completion, hover previews, and jumping run in `.tex` and `.bib` files only.
-2. Check the project format. Typst projects build no index, so none of these features appear.
+2. Check the project format. Typst projects build no index, so only what tinymist offers appears there.
 3. Read the toast. Both `Open a LaTeX file to find references.` and `Place the cursor on a \label or \ref to find its references.` name the condition that failed.
 
 ## See also
