@@ -54,6 +54,9 @@ zip = { version = "9.10", default-features = false, features = ["deflate"] }
 # Already compiled transitively through zip's `deflate` feature, so promoting
 # it to a direct dep adds zero compile weight.
 flate2 = "1"
+# Reads package archives: Typst Universe (typst_engine/packages.rs) and the full
+# LaTeX set (latex_packages). Already in the graph through the updater.
+tar = { version = "0.4", default-features = false }
 
 # PDF annotation export (E7). `lopdf` edits existing PDFs (appends `/Annot`
 # objects to a page's `/Annots`); `pdf-writer` is create-only and can't reopen a
@@ -114,8 +117,6 @@ typst-ide = "=0.15.1"
 typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
 typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
-# Reads Typst Universe package archives. Already in the graph through the updater.
-tar = { version = "0.4", default-features = false }
 
 # Compile-timeout tree kill (compile.rs): each compiler child is setsid'd into
 # its own process group so the deadline can SIGKILL latexmk together with the

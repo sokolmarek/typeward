@@ -34,6 +34,9 @@ mod reviews;
 mod settings;
 #[cfg(desktop)]
 mod synctex;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), allow(dead_code))]
+mod tablet_latex;
 mod themes;
 mod todo_scan;
 mod trust;
@@ -273,6 +276,9 @@ pub fn run() {
             integrations::ai::streaming::AiStreamManager::default(),
         ));
 
+    #[cfg(mobile)]
+    let builder = builder.manage(tablet_latex::packages::LatexPackages::default());
+
     // The LSP child-process manager backs only the desktop texlab/tinymist
     // commands; mobile uses no language servers.
     #[cfg(desktop)]
@@ -332,6 +338,24 @@ pub fn run() {
         #[cfg(not(target_os = "ios"))]
         typst_engine::typst_inverse,
         compile::compile_cancel,
+        #[cfg(mobile)]
+        tablet_latex::project_files::latex_project_files,
+        #[cfg(mobile)]
+        tablet_latex::synctex::synctex_forward,
+        #[cfg(mobile)]
+        tablet_latex::synctex::synctex_inverse,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_status,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_install,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_cancel,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_delete,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_needed,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_read,
         #[cfg(desktop)]
         synctex::synctex_forward,
         #[cfg(desktop)]
