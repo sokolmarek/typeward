@@ -1136,8 +1136,10 @@ const CenterPane: Component<{
     const view = getActiveEditorView();
     const f = activeFile();
     if (!view || !f) return;
-    // The menu has what the tooltip over a problem offers.
+    // The menu has what the tooltip over a problem offers. Closing covers only the
+    // open ones: one that is about to open stops when the pointer leaves.
     view.dispatch({ effects: closeHoverTooltips });
+    view.dom.dispatchEvent(new MouseEvent("mouseleave"));
     // Keyboard-delivered contextmenu events carry no usable position — anchor
     // at the caret instead of the window corner (menu-position's element-rect
     // fallback would put it at the pane edge, far from the selection).
