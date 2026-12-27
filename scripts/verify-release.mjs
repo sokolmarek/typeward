@@ -14,6 +14,11 @@
 //   npm run verify:release
 //   node scripts/verify-release.mjs --port 9340 --project "Test"
 //   node scripts/verify-release.mjs --attach          # already-running app
+//   node scripts/verify-release.mjs --seed            # fresh machine (CI)
+//
+// --seed finishes the first-run screen and creates its own project through the
+// UI. It refuses to run against a library that already has projects in it, so it
+// can never write into someone's real work.
 //
 // The debugger is exposed through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, which
 // the WebView2 loader reads on its own. It does NOT need the `devtools` Cargo
@@ -39,8 +44,10 @@ const flag = (name) => process.argv.includes(`--${name}`);
 
 const PORT = Number(arg("port", "9340"));
 const EXE = arg("exe", join(repo, "src-tauri", "target", "release", "typeward.exe"));
-const PROJECT = arg("project", null);
 const ATTACH = flag("attach");
+const SEED = flag("seed");
+const SEED_NAME = "Release check";
+const PROJECT = arg("project", SEED ? SEED_NAME : null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (process.platform !== "win32") {
@@ -162,8 +169,40 @@ const check = (name, pass, detail) => {
 await send("Runtime.enable");
 await send("Log.enable");
 
+/** Clicks the smallest visible button whose text or label matches exactly. */
+const clickButton = (label) =>
+  evaluate(`(() => {
+    const want = ${JSON.stringify(label)};
+    const name = (e) => (e.getAttribute("aria-label") || e.innerText || "").replace(/\\s+/g, " ").trim();
+    const hit = [...document.querySelectorAll("button,[role=button]")]
+      .filter((e) => e.getBoundingClientRect().width > 0)
+      .filter((e) => name(e) === want || name(e).startsWith(want + " "))
+      .sort((a, b) => name(a).length - name(b).length)[0];
+    hit?.click();
+    return Boolean(hit);
+  })()`);
+
+async function seedProject() {
+  if (await waitFor(`location.pathname === "/onboarding"`, 5000)) {
+    if (!(await clickButton("Skip setup"))) throw new Error("no Skip setup button on the first-run screen");
+    if (!(await waitFor(`location.pathname !== "/onboarding"`))) throw new Error("first-run screen did not close");
+  }
+  await evaluate(`location.assign("/projects")`);
+  await sleep(2000);
+  if (!(await waitFor(`/\\b0 projects\\b/.test(document.body.innerText)`, 8000))) {
+    throw new Error("the library is not empty; --seed only runs on a fresh install");
+  }
+  if (!(await clickButton("New project"))) throw new Error("no New project button");
+  if (!(await waitFor(`!!document.querySelector("[role=dialog] input")`))) throw new Error("New project dialog did not open");
+  await evaluate(`document.querySelector("[role=dialog] input:not([type=radio]):not([type=date])").focus()`);
+  await send("Input.insertText", { text: SEED_NAME });
+  if (!(await clickButton("Create"))) throw new Error("no Create button");
+  if (!(await waitFor(`!!document.querySelector(".cm-content")`))) throw new Error("the new project did not open");
+}
+
 let exitCode = 0;
 try {
+  if (SEED) await seedProject();
   await evaluate(`location.assign("/projects")`);
   await sleep(2000);
   const listed = await waitFor(`document.body.innerText.length > 20`);
