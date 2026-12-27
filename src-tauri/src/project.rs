@@ -894,12 +894,17 @@ pub fn is_protected_name(name: &str) -> bool {
     if base == ".git" || base == SIDECAR_DIR {
         return true;
     }
-    // A short name keeps up to six characters of the long one, and fewer when
-    // Windows has to add a hash.
+    // A short name is up to six characters of the long one and a number, or two
+    // characters and a hash once four names in the folder share the first form.
+    let hashed = |start: &str| {
+        base.strip_prefix(start)
+            .and_then(|rest| rest.split_once('~'))
+            .is_some_and(|(hash, _)| hash.len() == 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
     base.split_once('~').is_some_and(|(stem, number)| {
         !number.is_empty()
             && number.bytes().all(|b| b.is_ascii_digit())
-            && (stem == "git" || stem == "typewa")
+            && (stem == "git" || stem == "typewa" || hashed("gi") || hashed("ty"))
     })
 }
 
@@ -1601,6 +1606,8 @@ mod tests {
             ".TypeWard.",
             ".typeward:$DATA",
             "TYPEWA~1",
+            "GI2837~1",
+            "TYE2F0~1",
             ".g\u{200c}it",
         ] {
             assert!(is_protected_name(name), "{name:?}");
@@ -1613,6 +1620,9 @@ mod tests {
             "git~a",
             "typeward",
             "notes~1",
+            "gifted~1",
+            "gi\u{e9}~1",
+            "typing~1",
             ".git-notes",
             "main.tex",
         ] {

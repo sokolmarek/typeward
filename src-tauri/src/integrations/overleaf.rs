@@ -372,6 +372,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_zip_cannot_reach_the_sidecar_through_a_short_name_with_a_hash() {
+        // Once four names share a short form, Windows adds a hash to the next.
+        // The library is the one entry that may create the sidecar folder.
+        let dir = temp_dir("hashed");
+        let zip = zip_of(
+            &dir,
+            &[
+                ("typewardA/x", ""),
+                ("typewardB/x", ""),
+                ("typewardC/x", ""),
+                ("typewardD/x", ""),
+                (".typeward/citations/library.bib", "@book{k}"),
+                ("TYE2F0~1/reviews.json", "planted"),
+            ],
+        );
+        let dest = dir.join("project");
+        fs::create_dir_all(&dest).unwrap();
+        let refused = extract_zip(&zip, &dest).is_err();
+        assert!(!dest.join(".typeward/reviews.json").exists());
+        assert!(refused);
+    }
+
     /// Everything in the projects folder, so a leftover of any name shows up.
     fn listing(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
