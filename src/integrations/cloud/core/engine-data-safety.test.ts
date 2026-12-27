@@ -838,6 +838,18 @@ describe("remote deletions", () => {
     expect(status().phase).toBe("idle");
   });
 
+  it("keeps a file that the server listed before and still has", async () => {
+    const engine = await synced({ "main.tex": "hello", "notes.tex": "notes" });
+    memoryDav.unlisted.add(`${REMOTE_ROOT}/notes.tex`);
+
+    await engine.pullNow();
+    expect(local.text("notes.tex")).toBe("notes");
+
+    remote.delete("notes.tex");
+    await engine.pullNow();
+    expect(local.list()).toEqual(["main.tex"]);
+  });
+
   it.each([" draft.tex", "fig/plot.png "])("keeps %j, whose name has a space at the edge", async (name) => {
     const engine = await synced({ "main.tex": "hello", [name]: "text" });
 
