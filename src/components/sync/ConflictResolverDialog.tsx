@@ -217,7 +217,6 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
         <For each={view()?.choices ?? []}>
           {(choice) => (
             <Button
-              variant="ghost"
               size="sm"
               disabled={props.busy}
               onClick={() =>

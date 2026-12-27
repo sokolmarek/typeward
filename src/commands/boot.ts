@@ -16,6 +16,9 @@ import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
 import { notifyError, notifySuccess } from "~/lib/toast";
+import { syncProjectNow } from "~/integrations/cloud/commands";
+import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
+import { runningEngine } from "~/integrations/cloud/init";
 import { refreshLibraryBib } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
 import {
@@ -138,6 +141,23 @@ const CORE_COMMANDS: EditorCommand[] = [
     when: () => gitAvailable() && project() !== null,
     run: () => {
       void initializeRepository();
+    },
+  },
+  {
+    id: "cloud.syncNow",
+    title: "Sync now",
+    subtitle: "Get changes from the cloud server and send yours",
+    group: "Project",
+    scope: "global",
+    when: () => runningEngine() !== null,
+    run: async () => {
+      await syncProjectNow();
+      const status = [...allSyncStatuses().values()][0];
+      if (!status) return;
+      if (status.conflicts.length > 0) setSyncDialog("conflicts");
+      else if (status.heldDeletions.length > 0) setSyncDialog("missing-files");
+      else if (status.phase === "idle") notifySuccess("Synced", "This project is up to date.");
+      else notifyError("Couldn't sync everything", status.message);
     },
   },
   {

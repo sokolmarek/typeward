@@ -1,25 +1,25 @@
 /**
- * TopBar sync status indicator. Aggregates per-(provider, project)
- * sync states from the engine's status store and surfaces one pill with
- * the worst current phase (conflict > error > disconnected > offline >
- * pulling/pushing > idle).
+ * Sync state of the open cloud project: a pill in the top bar, and a panel with
+ * the details, the last sync and what the user can do about it.
  *
- * Hidden entirely when no cloud-backed projects are currently being
- * tracked, so users without cloud sync see no chrome. A cloud-bound project
- * whose engine can't start still registers a "disconnected" entry — the
- * badge must never vanish while the user believes syncing is on.
+ * Absent when nothing syncs, so users without cloud sync see no chrome. A cloud
+ * project whose engine can't start still has a "disconnected" status: the badge
+ * must never vanish while the user believes syncing is on.
  */
 
-import { AlertTriangle, Check, Cloud, CloudOff, Loader2, X } from "lucide-solid";
+import { Popover } from "@kobalte/core/popover";
+import { AlertTriangle, Cloud, CloudOff, Loader2, RefreshCw, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { Match, Show, Switch, createMemo, createSignal } from "solid-js";
 
 import { openSettings } from "~/commands/actions";
-import { notifyError } from "~/components/feedback/Toaster";
-import { allSyncStatuses, conflictResolverIntent } from "~/integrations/cloud/core";
-import type { SyncPhase } from "~/integrations/types";
-
-import { ConflictResolverDialog } from "./ConflictResolverDialog";
+import { Button } from "~/components/primitives/Button";
+import { syncProjectNow } from "~/integrations/cloud/commands";
+import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
+import { readCloudOrigin } from "~/integrations/cloud/registry";
+import type { SyncPhase, SyncStatus } from "~/integrations/types";
+import { absoluteStamp, relativeTime } from "~/lib/time";
+import { project } from "~/stores/editor-store";
 
 const PHASE_RANK: Record<SyncPhase, number> = {
   conflict: 6,
@@ -31,128 +31,27 @@ const PHASE_RANK: Record<SyncPhase, number> = {
   idle: 1,
 };
 
-interface Aggregated {
-  phase: SyncPhase;
-  count: number;
-  conflicts: number;
-  /** Free-form detail from the worst status, surfaced on error click. */
-  message?: string;
-}
+type Tone = "err" | "warn" | "active" | "calm";
 
-export const SyncStatusBadge: Component = () => {
-  const [resolverOpen, setResolverOpen] = createSignal(false);
-
-  // The engine's conflict toast carries a Resolve action; it raises this
-  // intent instead of importing the dialog (engine code stays component-free).
-  createEffect(
-    on(
-      conflictResolverIntent,
-      (gen) => {
-        if (gen > 0) setResolverOpen(true);
-      },
-      { defer: true },
-    ),
-  );
-
-  const aggregate = createMemo<Aggregated | null>(() => {
-    const all = Array.from(allSyncStatuses().values());
-    if (all.length === 0) return null;
-    let worst: SyncPhase = "idle";
-    let conflicts = 0;
-    for (const s of all) {
-      if (PHASE_RANK[s.phase] > PHASE_RANK[worst]) worst = s.phase;
-      conflicts += s.conflicts.length;
-    }
-    const message = all.find((s) => s.phase === worst && s.message)?.message;
-    return { phase: worst, count: all.length, conflicts, message };
-  });
-
-  const clickable = (agg: Aggregated): boolean =>
-    agg.conflicts > 0 || agg.phase === "error" || agg.phase === "disconnected";
-
-  return (
-    <>
-      <Show when={aggregate()}>
-        {(agg) => (
-          <button
-            type="button"
-            class="lift flex items-center gap-1.5 rounded-md px-2 py-1 text-xs disabled:cursor-default"
-            disabled={!clickable(agg())}
-            onClick={() => {
-              if (agg().conflicts > 0) setResolverOpen(true);
-              else if (agg().phase === "disconnected") {
-                // Reconnecting happens in Settings → Cloud storage.
-                openSettings("int-cloud");
-              } else if (agg().phase === "error")
-                notifyError("Sync error", agg().message ?? "A cloud sync operation failed.");
-            }}
-            style={{
-              background:
-                agg().phase === "conflict" || agg().phase === "error"
-                  ? "color-mix(in srgb, var(--color-err) 14%, transparent)"
-                  : agg().phase === "disconnected"
-                    ? "color-mix(in srgb, var(--color-warn) 14%, transparent)"
-                    : agg().phase === "pulling" || agg().phase === "pushing"
-                      ? "color-mix(in srgb, var(--color-accent-1) 14%, transparent)"
-                      : "var(--color-control-fill)",
-              color:
-                agg().phase === "conflict" || agg().phase === "error"
-                  ? "var(--color-err)"
-                  : agg().phase === "disconnected"
-                    ? "var(--color-warn)"
-                    : agg().phase === "pulling" || agg().phase === "pushing"
-                      ? "var(--color-accent-1)"
-                      : "var(--color-fg-2)",
-            }}
-            title={
-              agg().conflicts > 0
-                ? `${agg().conflicts} unresolved conflict${agg().conflicts === 1 ? "" : "s"} (click to resolve)`
-                : agg().phase === "error"
-                  ? `${agg().message ?? "Sync error"} (click for details)`
-                  : agg().phase === "disconnected"
-                    ? `${agg().message ?? "Sync is off"} (click to open Settings)`
-                    : agg().phase === "offline"
-                      ? `${agg().message ?? "Can't reach the cloud"} (retrying automatically)`
-                      : `${agg().count} cloud-backed project${agg().count === 1 ? "" : "s"}`
-            }
-          >
-            <PhaseIcon phase={agg().phase} />
-            {/* Not a live region: the poll loop flips pulling/idle every
-               minute, which would spam screen readers indefinitely. */}
-            <span>{labelFor(agg().phase, agg().conflicts)}</span>
-          </button>
-        )}
-      </Show>
-      <ConflictResolverDialog open={resolverOpen()} onOpenChange={setResolverOpen} />
-    </>
-  );
+const TONE_COLOR: Record<Tone, string> = {
+  err: "var(--color-err)",
+  warn: "var(--color-warn)",
+  active: "var(--color-accent-1)",
+  calm: "var(--color-fg-2)",
 };
 
-const PhaseIcon: Component<{ phase: SyncPhase }> = (props) => (
-  <>
-    <Show when={props.phase === "idle"}>
-      <Cloud class="ui-icon-sm" />
-    </Show>
-    <Show when={props.phase === "pulling" || props.phase === "pushing"}>
-      <Loader2 class="ui-icon-sm animate-spin" />
-    </Show>
-    <Show when={props.phase === "conflict"}>
-      <AlertTriangle class="ui-icon-sm" />
-    </Show>
-    <Show when={props.phase === "error"}>
-      <X class="ui-icon-sm" />
-    </Show>
-    <Show when={props.phase === "offline" || props.phase === "disconnected"}>
-      <CloudOff class="ui-icon-sm" />
-    </Show>
-    <Show when={false}>
-      <Check class="ui-icon-sm" />
-    </Show>
-  </>
-);
+const files = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
 
-function labelFor(phase: SyncPhase, conflicts: number): string {
-  if (conflicts > 0) return `${conflicts} conflict${conflicts === 1 ? "" : "s"}`;
+function toneOf(status: SyncStatus): Tone {
+  if (status.conflicts.length > 0 || status.phase === "error") return "err";
+  if (status.heldDeletions.length > 0 || status.phase === "disconnected") return "warn";
+  return status.phase === "pulling" || status.phase === "pushing" ? "active" : "calm";
+}
+
+function labelFor({ phase, conflicts, heldDeletions }: SyncStatus): string {
+  if (conflicts.length > 0) return files(conflicts.length, "conflict", "conflicts");
+  if (heldDeletions.length > 0) return files(heldDeletions.length, "file missing", "files missing");
   switch (phase) {
     case "pulling":
       return "Pulling…";
@@ -164,10 +63,184 @@ function labelFor(phase: SyncPhase, conflicts: number): string {
       return "Offline, will retry";
     case "disconnected":
       return "Sync off";
-    case "conflict":
-      return "Conflict";
-    case "idle":
     default:
       return "Synced";
   }
 }
+
+export const SyncStatusBadge: Component = () => {
+  const [open, setOpen] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+
+  // One project syncs at a time. While one is replaced by the next there can be
+  // two entries for a moment.
+  const status = createMemo<SyncStatus | undefined>(
+    () => [...allSyncStatuses().values()].sort((a, b) => PHASE_RANK[b.phase] - PHASE_RANK[a.phase])[0],
+  );
+  const origin = () => {
+    const p = project();
+    return p && readCloudOrigin(p);
+  };
+
+  const syncNow = async () => {
+    setBusy(true);
+    try {
+      await syncProjectNow();
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** The dialog takes the focus, so the panel has to be gone first. */
+  const leaveFor = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <Show when={status()}>
+      {(s) => (
+        <Popover open={open()} onOpenChange={setOpen} placement="bottom-end" gutter={6}>
+          {/* Not a live region: the poll loop flips pulling/idle every minute,
+              which would spam screen readers indefinitely. */}
+          <Popover.Trigger
+            class="lift flex items-center gap-1.5 rounded-md px-2 py-1 text-xs"
+            title="Cloud sync"
+            style={{
+              color: TONE_COLOR[toneOf(s())],
+              background:
+                toneOf(s()) === "calm"
+                  ? "var(--color-control-fill)"
+                  : `color-mix(in srgb, ${TONE_COLOR[toneOf(s())]} 14%, transparent)`,
+            }}
+          >
+            <StatusIcon status={s()} />
+            <span>{labelFor(s())}</span>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              class="glass z-50 flex w-[320px] max-w-[calc(100vw-16px)] flex-col gap-3 rounded-xl p-3.5 text-sm text-fg-2 outline-none"
+              style={{ background: "var(--color-popover-bg)" }}
+            >
+              <div class="flex flex-col gap-0.5">
+                <Popover.Title class="text-sm font-semibold text-fg-1">Cloud sync</Popover.Title>
+                <Show when={origin()}>
+                  {(o) => (
+                    <div class="select-text break-words text-xs text-fg-3">
+                      <span class="mono">{o().remotePath}</span> on {o().accountId}
+                    </div>
+                  )}
+                </Show>
+              </div>
+
+              <Show when={s().conflicts.length > 0}>
+                <div class="flex flex-col items-start gap-2">
+                  <p>
+                    {files(s().conflicts.length, "file", "files")} changed both here and on the
+                    server. Choose which version to keep.
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => leaveFor(() => setSyncDialog("conflicts"))}
+                  >
+                    Resolve conflicts…
+                  </Button>
+                </div>
+              </Show>
+
+              <Show when={s().heldDeletions.length > 0}>
+                <div class="flex flex-col items-start gap-2">
+                  <p>
+                    {files(s().heldDeletions.length, "file is", "files are")} missing from this
+                    project, and still on the server.
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => leaveFor(() => setSyncDialog("missing-files"))}
+                  >
+                    Decide what happens…
+                  </Button>
+                </div>
+              </Show>
+
+              <StatusText status={s()} />
+
+              <div class="flex items-center justify-between gap-2 border-t border-glass-stroke pt-3">
+                <span class="text-xs text-fg-3">
+                  <Show when={s().lastSyncAt} fallback="Not synced since the project was opened">
+                    {(at) => (
+                      <span title={absoluteStamp(at())}>Last synced {relativeTime(at())}</span>
+                    )}
+                  </Show>
+                </span>
+                <Show
+                  when={s().phase !== "disconnected"}
+                  fallback={
+                    <Button size="sm" onClick={() => leaveFor(() => openSettings("int-cloud"))}>
+                      Open Settings
+                    </Button>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    loading={busy()}
+                    leadingIcon={<RefreshCw class="ui-icon-sm" />}
+                    onClick={() => void syncNow()}
+                  >
+                    Sync now
+                  </Button>
+                </Show>
+              </div>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover>
+      )}
+    </Show>
+  );
+};
+
+/** What the state means, beyond the word on the pill. */
+const StatusText: Component<{ status: SyncStatus }> = (props) => {
+  const settled = () =>
+    props.status.conflicts.length + props.status.heldDeletions.length === 0;
+  return (
+    <Switch>
+      <Match when={props.status.phase === "offline"}>
+        <div class="flex flex-col gap-1.5">
+          <p>The server can't be reached. Your changes stay on this device for now.</p>
+          <p class="select-text break-words text-xs text-fg-3">{props.status.message}</p>
+        </div>
+      </Match>
+      <Match when={props.status.message}>
+        <p class="select-text break-words">{props.status.message}</p>
+      </Match>
+      <Match when={props.status.phase === "pulling"}>
+        <p>Getting changes from the server…</p>
+      </Match>
+      <Match when={props.status.phase === "pushing"}>
+        <p>Sending your changes to the server…</p>
+      </Match>
+      <Match when={props.status.phase === "idle" && settled()}>
+        <p>This device and the server have the same files.</p>
+      </Match>
+    </Switch>
+  );
+};
+
+const StatusIcon: Component<{ status: SyncStatus }> = (props) => (
+  <Switch fallback={<Cloud class="ui-icon-sm" />}>
+    <Match when={props.status.conflicts.length + props.status.heldDeletions.length > 0}>
+      <AlertTriangle class="ui-icon-sm" />
+    </Match>
+    <Match when={props.status.phase === "pulling" || props.status.phase === "pushing"}>
+      <Loader2 class="ui-icon-sm animate-spin" />
+    </Match>
+    <Match when={props.status.phase === "error"}>
+      <X class="ui-icon-sm" />
+    </Match>
+    <Match when={props.status.phase === "offline" || props.status.phase === "disconnected"}>
+      <CloudOff class="ui-icon-sm" />
+    </Match>
+  </Switch>
+);
