@@ -501,6 +501,103 @@ describe("files that change while they are transferred", () => {
   });
 });
 
+describe("a write that reached the server although its answer was lost", () => {
+  /** The next request of this kind is carried out, but reported as failed. */
+  function loseAnswerTo(method: "PUT" | "DELETE") {
+    memoryDav.after = (request) => {
+      if (!request.startsWith(`${method} `)) return;
+      memoryDav.after = null;
+      throw new Error("network error: connection reset");
+    };
+  }
+
+  /** `edit` reaches the server unnoticed, then the file holds `next` here. */
+  async function lostUpload(engine: Awaited<ReturnType<typeof startEngine>>, next: string) {
+    loseAnswerTo("PUT");
+    local.put("main.tex", "edit");
+    engine.queuePush(["main.tex"]);
+    await settle(engine);
+    expect(remote.text("main.tex")).toBe("edit");
+    local.put("main.tex", next);
+    engine.queuePush(["main.tex"]);
+  }
+
+  it("is no conflict with the text typed since", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    await lostUpload(engine, "edit, continued");
+    await engine.pullNow();
+    await settle(engine, 20_000);
+
+    expect(remote.text("main.tex")).toBe("edit, continued");
+    expect(local.list()).toEqual(["main.tex"]);
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it("does not bring back an edit that was undone since", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    await lostUpload(engine, "base");
+    await engine.pullNow();
+    await settle(engine, 20_000);
+
+    expect(local.text("main.tex")).toBe("base");
+    expect(remote.text("main.tex")).toBe("base");
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it.each(["edit, continued", "base"])("is still known after a restart (%s)", async (next) => {
+    const engine = await synced({ "main.tex": "base" });
+    await lostUpload(engine, next);
+    await closeProject(engine);
+
+    await startEngine();
+
+    expect(local.text("main.tex")).toBe(next);
+    expect(remote.text("main.tex")).toBe(next);
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it("does not bring back the old name of a file that was renamed since", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    await lostUpload(engine, "edit");
+    local.delete("main.tex");
+    local.put("thesis.tex", "edit");
+    await engine.queueLocalChanges({ removed: ["main.tex"], changed: ["thesis.tex"] });
+    await settle(engine, 20_000);
+
+    expect(local.list()).toEqual(["thesis.tex"]);
+    expect(remote.list()).toEqual(["thesis.tex"]);
+  });
+
+  it("keeps the other device's text and the undone state when both follow", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    await lostUpload(engine, "base");
+    remote.put("main.tex", "their edit", NEWER);
+    await engine.pullNow();
+    await settle(engine, 20_000);
+
+    const kept = local.list().map((rel) => local.text(rel));
+    expect(kept.sort()).toEqual(["base", "their edit"]);
+    expect(status().conflicts).toHaveLength(1);
+  });
+
+  it("does not delete a file that was restored after its deletion", async () => {
+    const engine = await synced({ "main.tex": "base", "notes.tex": "notes" });
+    loseAnswerTo("DELETE");
+    local.delete("notes.tex");
+    await engine.queueLocalChanges({ removed: ["notes.tex"] });
+    await settle(engine);
+    expect(remote.list()).toEqual(["main.tex"]);
+
+    // Back out of the system trash.
+    local.put("notes.tex", "notes");
+    await engine.pullNow();
+    await settle(engine, 20_000);
+
+    expect(local.text("notes.tex")).toBe("notes");
+    expect(remote.text("notes.tex")).toBe("notes");
+  });
+});
+
 describe("conflicts", () => {
   it("reports a conflict when the server's version replaces a local edit", async () => {
     const engine = await synced({ "main.tex": "base" });

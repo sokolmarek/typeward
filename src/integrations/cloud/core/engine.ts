@@ -171,7 +171,17 @@ interface SyncStateManifest {
    * still offered after a restart. Optional for the same reason.
    */
   conflicts?: Record<string, SyncConflict>;
+  /**
+   * What the server may hold because of us: the hash of each upload that failed,
+   * or `DELETED`, by path. A connection can break after the server did its work
+   * and before we hear so. Meeting one of these states later is not a change made
+   * by another device. Optional for the same reason.
+   */
+  unconfirmed?: Record<string, string[]>;
 }
+
+/** Stands for a deletion among the `unconfirmed` content hashes. */
+const DELETED = "deleted";
 
 export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -322,7 +332,7 @@ export class SyncEngine {
       try {
         const local = await readLocalFile(this.abs(known.relPath));
         if (!local) missing.push(known.relPath);
-        else if (local.hash !== known.hash) uploads.push(known.relPath);
+        else if (!this.isUnedited(known, local)) uploads.push(known.relPath);
       } catch {
         // Unreadable right now: let the push try, retry, and say so on the badge.
         uploads.push(known.relPath);
@@ -745,7 +755,7 @@ export class SyncEngine {
       // the next start finds it, together with a possible new name.
       if (!local) return false;
       const known = this.syncState!.files[rel];
-      if (known?.hash === local.hash) return true;
+      if (this.isUnedited(known, local)) return true;
       if (!known || known.rev) {
         try {
           const uploaded = await this.provider.uploadFile(
@@ -759,7 +769,10 @@ export class SyncEngine {
           if ((await readLocalFile(this.abs(rel)))?.hash !== local.hash) this.queuePush([rel]);
           return true;
         } catch (err) {
-          if (!(err instanceof RemoteChangedError)) throw err;
+          if (!(err instanceof RemoteChangedError)) {
+            await this.noteUnconfirmed(rel, local.hash);
+            throw err;
+          }
         }
       }
       await this.settleWithRemote(rel, touched);
@@ -795,7 +808,10 @@ export class SyncEngine {
           await this.forget(rel);
           return;
         } catch (err) {
-          if (!(err instanceof RemoteChangedError)) throw err;
+          if (!(err instanceof RemoteChangedError)) {
+            await this.noteUnconfirmed(rel, DELETED);
+            throw err;
+          }
         }
       }
       await this.settleWithRemote(rel, touched);
@@ -1027,11 +1043,17 @@ export class SyncEngine {
     if (!known) return undefined;
     const abs = this.abs(rel);
     const local = await readLocalFile(abs);
+    if (local && this.mayBeOurs(rel, DELETED)) {
+      // We deleted it there, and it has been restored here since.
+      await this.forget(rel);
+      this.enqueue([rel]);
+      return undefined;
+    }
     let conflict: SyncConflict | undefined;
     // After a rename that only changed letter case, this disk has one file for
     // the deleted name and the new one.
     if (local && !(await this.isRespelled(rel))) {
-      if (local.hash === known.hash) {
+      if (this.isUnedited(known, local)) {
         await remove(abs);
       } else {
         // Moved, not copied, so an edit saved this very moment moves along.
@@ -1076,13 +1098,14 @@ export class SyncEngine {
           await this.recordSynced(rel, file, theirs);
           return undefined;
         }
-        if (known && theirs.hash === known.hash) {
-          // Only the revision moved. The change made here still has to go up.
+        if (theirs.hash === known?.hash || this.mayBeOurs(rel, theirs.hash)) {
+          // Only the revision moved, or an upload of ours got there after all.
+          // The change made here since still has to go up.
           await this.recordSynced(rel, file, theirs);
           this.enqueue(mine ? [rel] : [], mine ? [] : [rel]);
           return undefined;
         }
-        if (!mine || mine.hash === known?.hash) {
+        if (!mine || this.isUnedited(known, mine)) {
           await this.install(incoming, rel, touched);
           this.noteServerVersion(rel, mine?.hash, theirs.hash);
           await this.recordSynced(rel, file, theirs);
@@ -1325,14 +1348,39 @@ export class SyncEngine {
       size: content.bytes.byteLength,
       mtimeMs: content.mtimeMs,
     };
-    // Whatever was to be retried for this path is older than this.
+    // Whatever was to be retried or confirmed for this path is older than this.
     delete state.pendingRetries?.[rel];
+    delete state.unconfirmed?.[rel];
     await this.persistSyncState();
+  }
+
+  /** Remember a write that failed without telling whether the server did it. */
+  private async noteUnconfirmed(rel: NormalizedRelPath, result: string): Promise<void> {
+    const results = ((this.syncState!.unconfirmed ??= {})[rel] ??= []);
+    if (results.includes(result)) return;
+    results.push(result);
+    // Failing to store this must not hide why the write itself failed.
+    await this.persistSyncState().catch(() => {});
+  }
+
+  /** Whether the server may be in this state because of us. */
+  private mayBeOurs(rel: string, result: string): boolean {
+    return this.syncState!.unconfirmed?.[rel]?.includes(result) ?? false;
+  }
+
+  /**
+   * Whether the local file is what the server had at the last sync. While a write
+   * is unconfirmed the server may be ahead of that record, and then going back to
+   * the old content is an edit too.
+   */
+  private isUnedited(known: SyncedFileState | undefined, local: LocalFile): boolean {
+    return known?.hash === local.hash && !this.syncState!.unconfirmed?.[known.relPath];
   }
 
   private async forget(rel: NormalizedRelPath): Promise<void> {
     delete this.syncState!.files[rel];
     delete this.syncState!.pendingRetries?.[rel];
+    delete this.syncState!.unconfirmed?.[rel];
     await this.persistSyncState();
   }
 
