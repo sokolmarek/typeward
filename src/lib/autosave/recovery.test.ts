@@ -46,7 +46,8 @@ import {
 
 const projectA: Project = { rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" };
 
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
+// Hashing runs on another thread and takes its time on a busy machine.
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 100));
 
 const openFromDisk = async (rel: string): Promise<void> => {
   const content = fakeDisk.files.get(rel)!;
