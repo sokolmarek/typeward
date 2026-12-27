@@ -50,6 +50,8 @@ const [streamingConversationId, setStreamingConversationId] = createSignal<strin
 const [chatError, setChatError] = createSignal<string | null>(null);
 /** Composer draft — in the store so "Ask about selection" can prefill it. */
 const [chatDraft, setChatDraft] = createSignal("");
+/** One-shot: the composer takes the focus and clears it. */
+const [chatFocusRequested, setChatFocusRequested] = createSignal(false);
 /** Composer attachments (full payloads; stubbed at persistence time). */
 const [pendingAttachments, setPendingAttachments] = createSignal<ChatAttachment[]>([]);
 
@@ -452,6 +454,7 @@ export {
   activeConversationId,
   abortActiveAiStream,
   chatDraft,
+  chatFocusRequested,
   chatError,
   chatStreaming,
   chatStreamingText,
@@ -465,6 +468,7 @@ export {
   selectConversation,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
   setPendingAttachments,
   stopChatStream,
   streamingConversationId,

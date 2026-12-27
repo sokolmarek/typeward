@@ -45,6 +45,7 @@ describe("what a model puts around its reply", () => {
   it("drops a code fence around the whole reply", () => {
     expect(bareReply("```latex\n\\section{A}\nText.\n```")).toBe("\\section{A}\nText.");
     expect(bareReply("\n~~~\nText.\n~~~\n")).toBe("Text.");
+    expect(bareReply("```latex\n\\section{A}\nTe")).toBe("\\section{A}\nTe");
     expect(bareReply("<think>\nHmm.\n</think>\n\nText.").trim()).toBe("Text.");
   });
 

@@ -41,6 +41,7 @@ export function endOfLines(doc: string, range: TextRange): number {
 
 const THOUGHTS_RE = /^\s*<think>[\s\S]*?<\/think>/;
 const FENCED_RE = /^\s*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?\1\s*$/;
+const OPEN_FENCE_RE = /^\s*(`{3,}|~{3,})[^\n]*\n(?![\s\S]*\n\1)/;
 
 /**
  * The bare text of a reply. Local models like to wrap it in a code fence and
@@ -50,7 +51,8 @@ export function bareReply(reply: string): string {
   const text = reply.replace(THOUGHTS_RE, "");
   const fenced = text.match(FENCED_RE);
   const wrapsAll = fenced && !fenced[2].split("\n").some((l) => l.startsWith(fenced[1]));
-  return wrapsAll ? fenced[2] : text;
+  // A reply that ended early has only the first line of the fence.
+  return wrapsAll ? fenced[2] : text.replace(OPEN_FENCE_RE, "");
 }
 
 /**

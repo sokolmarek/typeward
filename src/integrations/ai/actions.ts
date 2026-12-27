@@ -23,6 +23,7 @@ import {
   chatStreaming,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
 } from "~/stores/ai-chat-store";
 import { activeFile, lastResult } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -199,6 +200,7 @@ export function runAiAction(id: AiActionId): void {
       setChatDraft((draft) =>
         [draft.trimEnd(), quoteForDraft(ctx.selection)].filter(Boolean).join("\n\n"),
       );
+      setChatFocusRequested(true);
       return;
     }
     const [user] = buildActionMessages(def, ctx);

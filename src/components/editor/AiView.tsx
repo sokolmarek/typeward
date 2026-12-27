@@ -53,6 +53,7 @@ import {
   activeConversation,
   activeConversationId,
   chatDraft,
+  chatFocusRequested,
   chatError,
   chatStreaming,
   chatStreamingText,
@@ -65,6 +66,7 @@ import {
   selectConversation,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
   setPendingAttachments,
   stopChatStream,
   streamingConversationId,
@@ -84,6 +86,21 @@ export const AiView: Component = () => {
   const [modelsError, setModelsError] = createSignal(false);
   let scrollEl: HTMLDivElement | undefined;
   let fileInput: HTMLInputElement | undefined;
+  let composer: HTMLTextAreaElement | undefined;
+
+  // The question goes here. With the focus still in the editor, typing it would
+  // replace the selected text. Delayed because the menu or the palette that
+  // started the action gives the focus back to the editor as it closes.
+  createEffect(() => {
+    if (!chatFocusRequested()) return;
+    setChatFocusRequested(false);
+    setTimeout(() => {
+      if (!composer) return;
+      composer.focus();
+      composer.setSelectionRange(composer.value.length, composer.value.length);
+      composer.scrollTop = composer.scrollHeight;
+    });
+  });
 
   // Load this project's conversations on mount AND whenever the project changes
   // under a still-mounted pane (a project switch leaves TextShell/AiView
@@ -393,6 +410,7 @@ export const AiView: Component = () => {
             </button>
           </Show>
           <textarea
+            ref={composer}
             value={chatDraft()}
             onInput={(e) => setChatDraft(e.currentTarget.value)}
             onPaste={onPaste}
@@ -405,7 +423,7 @@ export const AiView: Component = () => {
             placeholder={activeProviderId() ? "Ask the assistant…" : "Configure a provider first"}
             rows={2}
             disabled={!activeProviderId()}
-            class="min-h-[40px] flex-1 resize-none rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-50"
+            class="max-h-40 min-h-[40px] flex-1 resize-none [field-sizing:content] rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-50"
           />
           <Show
             when={chatStreaming()}
