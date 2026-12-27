@@ -54,7 +54,7 @@ The source pane is the text editor itself. Each part of it has its own guide:
 - [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): completion from the built-in project index and from the optional language servers, plus the insert templates behind the format toolbar.
 - [Labels, references, and navigation](/editor/latex-navigation/): `Ctrl+click` (`Cmd+click` on macOS) or `F12` jumps from a `\ref` or `\cite` to its definition, plus hover previews, warnings for undefined and duplicate labels, and a project-wide label rename.
 - [Search, replace, and navigation](/editor/search-and-navigation/): find and replace with `Ctrl+F` (`Cmd+F` on macOS), go to file with `Ctrl+P` (`Cmd+P` on macOS), the command palette with `Ctrl+K` (`Cmd+K` on macOS), and the **Outline**.
-- [Grammar and spell checking](/editor/grammar-checking/): local Harper checks with one-click fixes, off until you turn them on.
+- [Spelling and grammar](/editor/grammar-checking/): a check on your own machine in the language of your document, off until you turn it on.
 - [Editor context menu](/editor/context-menu/): what right-clicking offers in the source pane.
 - [Focus mode and keybindings](/editor/focus-and-vim/): `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) hides the surrounding regions, and the **Keybindings** setting switches the source pane to Vim or Emacs bindings.
 - [Themes and appearance](/editor/themes/): how the editor looks.
@@ -75,13 +75,13 @@ When the active tab is a Markdown file, the pane switches to a live [Markdown pr
 
 The logs panel holds the compile output. The **Layout** menu gives it two positions. **In preview panel**, the default, makes it a tab next to the PDF, and **Bottom drawer** puts it in a strip under the source pane.
 
-Either position carries five tabs, most of them badged with a count: **All logs**, **Errors**, **Warnings**, **Info**, and **Grammar**. The **Grammar** tab lists spelling and grammar findings while checking is on. Typeward parses errors and warnings from the raw log into clickable cards. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+Either position carries five tabs, most of them badged with a count: **All logs**, **Errors**, **Warnings**, **Info**, and **Spelling**. The **Spelling** tab lists spelling and grammar problems while the check is on. Typeward parses errors and warnings from the raw log into clickable cards. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 ## Status bar
 
 The status bar shows the cursor position, the active file's language, and its encoding. In LaTeX projects it also carries a pill naming the effective engine, for example **pdfLaTeX**, which opens the same build menu as the sidebar footer's **Engine** pill. Two indicators sit at its end:
 
-- The grammar indicator counts current spelling and grammar problems, for example **3 problems**. It appears only while **Spell & grammar check** is on and something is flagged, and selecting it opens the **Grammar** logs tab. See [Grammar and spell checking](/editor/grammar-checking/).
+- The spelling indicator counts spelling and grammar problems, for example **3 problems**, or says why the file is not checked, for example **No Czech dictionary**. It appears only while the check is on, and selecting it opens the **Spelling** tab. See [Spelling and grammar](/editor/grammar-checking/).
 - The compile indicator shows the last compile's duration in milliseconds. Select it to compile again, or to open the errors after a failure. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 ## Layout and what persists

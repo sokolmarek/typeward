@@ -89,7 +89,14 @@ import {
   LINE_HEIGHT_VALUES,
 } from "~/stores/settings-store";
 import { harperLinter } from "~/lib/grammar/cm6";
-import { clearGrammarDiagnostics, grammarTotalCount } from "~/stores/grammar-store";
+import { recheckSoon } from "~/lib/grammar/issues";
+import { languageName } from "~/stores/dictionary-store";
+import {
+  clearGrammarReports,
+  grammarReports,
+  grammarTotalCount,
+  isUnchecked,
+} from "~/stores/grammar-store";
 import { asGrammarDialect } from "~/ipc";
 import { reviewExtension, syncThreadsToView } from "~/lib/reviews/cm6";
 import {
@@ -101,13 +108,13 @@ import {
   requestThreadPanel,
 } from "~/stores/review-store";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
-import type { EditorView } from "@codemirror/view";
+import { closeHoverTooltips, type EditorView } from "@codemirror/view";
 import {
-  grammarSyntaxForLanguage,
   isVisualEligibleFile,
   languageForFile,
   lspLanguageForFile,
   previewKindForFile,
+  proseSyntaxForFile,
 } from "~/adapters/languages";
 import {
   markVisualPaused,
@@ -126,8 +133,8 @@ import {
   focusMode,
   previewDetached,
   previewMode,
-  requestLogsTab,
   revealCompileErrors,
+  revealLogs,
   setCenterSplit,
   hideConsoleAfterErrors,
   setPreviewMode,
@@ -244,13 +251,13 @@ export const TextShell: Component<{
   // intent is consumed there (components/editor/HistoryMenu.tsx).
 
   // The grammar linter mirrors its results into a cross-file store (read by
-  // the Logs Grammar tab). Drop them when grammar is switched off or the
+  // the Logs panel and the status bar). Drop them when grammar is switched off or the
   // project changes, so stale entries from another project/session never show.
   let lastGrammarRoot: string | undefined;
   createEffect(() => {
     const root = project()?.rootPath;
     const grammarOn = grammarActive();
-    if (!grammarOn || root !== lastGrammarRoot) clearGrammarDiagnostics();
+    if (!grammarOn || root !== lastGrammarRoot) clearGrammarReports();
     lastGrammarRoot = root;
   });
 
@@ -1133,6 +1140,10 @@ const CenterPane: Component<{
     const view = getActiveEditorView();
     const f = activeFile();
     if (!view || !f) return;
+    // The menu has what the tooltip over a problem offers. Closing covers only the
+    // open ones: one that is about to open stops when the pointer leaves.
+    view.dispatch({ effects: closeHoverTooltips });
+    view.dom.dispatchEvent(new MouseEvent("mouseleave"));
     // Keyboard-delivered contextmenu events carry no usable position — anchor
     // at the caret instead of the window corner (menu-position's element-rect
     // fallback would put it at the pane edge, far from the selection).
@@ -1149,7 +1160,8 @@ const CenterPane: Component<{
         return;
       }
     }
-    editorMenu.openAt(e, buildEditorMenuContext(view, f.path, f.relPath));
+    const at = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined;
+    editorMenu.openAt(e, buildEditorMenuContext(view, f.path, f.relPath, at));
   };
 
   return (
@@ -1305,10 +1317,12 @@ const CenterPane: Component<{
                 // Read once per pooled view: a grammar toggle / LSP attach mints
                 // a new editorKey, so a fresh entry (with fresh extras) replaces
                 // this one — computing at entry creation is correct.
-                const grammarExt = grammarActive()
+                const syntax = proseSyntaxForFile(entry.relPath);
+                const grammarExt = grammarActive() && syntax
                   ? [
                       harperLinter({
-                        syntax: grammarSyntaxForLanguage(lang),
+                        projectRoot: project()?.rootPath ?? null,
+                        syntax,
                         file: entry.relPath,
                         dialect: asGrammarDialect(
                           integrationsSettings().grammar.language,
@@ -1363,12 +1377,14 @@ const CenterPane: Component<{
                   on(
                     isActive,
                     (active) => {
-                      if (active && reviewView()) {
+                      const view = reviewView();
+                      if (active && view) {
                         perfMeasure(
                           "tab-switch-to-editor",
                           "tab-switch",
                           entry.relPath,
                         );
+                        recheckSoon(view);
                       }
                     },
                     { defer: true },
@@ -1534,30 +1550,33 @@ const StatusBar: Component = () => {
 };
 
 const GrammarProblemsIndicator: Component = () => {
-  const enabled = () => grammarActive();
-  const count = () => grammarTotalCount();
-  const onClick = () => {
-    if (consolePosition() === "pdf-tab") {
-      setPreviewMode("console");
-      queueMicrotask(() => requestLogsTab("grammar"));
-    } else {
-      requestLogsTab("grammar");
-    }
+  // Why the active file is not checked comes before what is wrong elsewhere.
+  const gap = () => {
+    const report = grammarReports().get(activeFile()?.relPath ?? "");
+    if (!report || !isUnchecked(report)) return null;
+    return report.unclear
+      ? "Language not clear"
+      : `No ${languageName(report.languages[0])} dictionary`;
   };
+  const problems = () => {
+    const count = grammarTotalCount();
+    return count > 0 ? `${count} problem${count === 1 ? "" : "s"}` : null;
+  };
+  const label = () => gap() ?? problems();
   return (
-    <Show when={enabled() && count() > 0}>
+    <Show when={grammarActive() && label()}>
       <button
         type="button"
-        onClick={onClick}
-        title="Show grammar problems"
-        class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+        onClick={() => revealLogs("grammar")}
+        title="Show spelling and grammar problems"
+        class="lift inline-flex items-center gap-1.5 whitespace-nowrap text-fg-3 hover:text-fg-2"
       >
         <span
           class="h-1.5 w-1.5 rounded-full"
-          style={{ background: "var(--color-warn)" }}
+          style={{ background: gap() ? "var(--color-info)" : "var(--color-warn)" }}
         />
         <SpellCheck size={12} />
-        {count()} problem{count() === 1 ? "" : "s"}
+        {label()}
       </button>
     </Show>
   );

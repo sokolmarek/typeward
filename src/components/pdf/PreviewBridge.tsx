@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import {
   adoptExistingPreview,
+  closePreviewWindow,
   listenPreviewUp,
   sendPreviewScroll,
   sendPreviewState,
@@ -82,6 +83,14 @@ export const PreviewBridge: Component = () => {
       },
       { defer: true },
     ),
+  );
+
+  // Showing the logs can take the preview back into the main window. The other
+  // window would stay behind with a page that no longer updates.
+  createEffect(
+    on(previewDetached, (detached, was) => {
+      if (was && !detached) void closePreviewWindow();
+    }),
   );
 
   const handleUp = (m: PreviewUp) => {

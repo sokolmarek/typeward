@@ -1,5 +1,5 @@
 /**
- * Integrations settings panel: References / Cloud / AI / Grammar cards.
+ * Integrations settings panel: References / Cloud / AI / Spelling and grammar cards.
  * (Git has no card — it rides the user's own git setup and auto-enables on
  * repo detection.) One scrollable panel rather than sub-routing, so users
  * can see what's wired up in one place.
@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { Show, createResource, createSignal, For } from "solid-js";
+import { Show, createMemo, createResource, createSignal, For, onMount } from "solid-js";
 
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
@@ -41,8 +41,18 @@ import {
 import { refreshAvailability } from "~/integrations/references/availability";
 import { citationProviders } from "~/integrations/references/registry";
 import { connectWebdav, disconnectWebdav } from "~/integrations/cloud/webdav";
+import {
+  describeDictionary,
+  dictionaries,
+  downloadDictionary,
+  importDictionary,
+  isDownloading,
+  refreshDictionaries,
+  removeDictionary,
+} from "~/stores/dictionary-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { isMobilePlatform } from "~/lib/platform";
 import { notifySuccess } from "~/lib/toast";
 import * as ipc from "~/ipc";
 
@@ -1014,7 +1024,7 @@ async function probeProvider(
 }
 
 // =================================================================
-// Grammar card
+// Spelling and grammar card
 // =================================================================
 
 const DIALECT_LABELS: Record<ipc.GrammarDialect, string> = {
@@ -1045,7 +1055,8 @@ const GrammarCard: Component = () => {
   const [words, { refetch: refetchWords }] = createResource(async () => {
     try {
       return await ipc.grammarListWords();
-    } catch {
+    } catch (e) {
+      notifyError("Couldn't read your personal dictionary", describeIpcError(e));
       return [] as string[];
     }
   });
@@ -1065,9 +1076,9 @@ const GrammarCard: Component = () => {
     setClearing(true);
     try {
       await ipc.grammarClearIgnored();
-      notifySuccess("Ignored lints cleared", "Previously dismissed suggestions will show again.");
+      notifySuccess("Ignored problems restored", "They show again the next time a file is checked.");
     } catch (e) {
-      notifyError("Couldn't reset ignored lints", errorText(e));
+      notifyError("Couldn't restore the ignored problems", errorText(e));
     } finally {
       setClearing(false);
     }
@@ -1075,25 +1086,27 @@ const GrammarCard: Component = () => {
 
   return (
     <Card
-      title="Grammar"
-      subtitle="Local Harper grammar + spell check. Runs in-process via the Rust crate: zero network, all on-device. LaTeX commands and Typst code are skipped automatically; diagnostics surface as squiggles with one-click fixes."
+      title="Spelling and grammar"
+      subtitle="Underlines misspelled words in the language of your document, and grammar and style problems in English. Everything is checked on this device. Commands, math and code are left out."
     >
-      <ProviderRow
-        name="Harper"
-        hint="Rust-native English grammar engine. Underlines spelling, grammar, and style issues with quick-fix suggestions."
-        status={grammar().enabled ? "ready" : "unconfigured"}
-        controls={<Switch checked={grammar().enabled} onChange={toggle} />}
-      >
+      <div class="px-5 py-4">
+        <Switch
+          label="Check spelling and grammar"
+          description="The language comes from the main file of each project. To choose it yourself, open Project settings in the editor."
+          checked={grammar().enabled}
+          onChange={toggle}
+        />
         <Show when={grammar().enabled}>
           <div class="mt-4 flex flex-col gap-3">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">English dialect</div>
+                <div class="text-sm font-medium text-fg-1">English variety</div>
                 <div class="text-xs text-fg-3">
-                  Spelling and usage rules follow the selected variety.
+                  For documents that do not name one themselves.
                 </div>
               </div>
               <select
+                aria-label="English variety"
                 value={grammar().language ?? "en-US"}
                 onChange={(e) => setDialect(e.currentTarget.value)}
                 class="glass-inset h-8 rounded-md px-2.5 text-sm text-fg-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
@@ -1108,6 +1121,8 @@ const GrammarCard: Component = () => {
               </select>
             </div>
 
+            <Dictionaries />
+
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium text-fg-1">
@@ -1115,7 +1130,7 @@ const GrammarCard: Component = () => {
                   {(words()?.length ?? 0) === 1 ? "word" : "words"}
                 </div>
                 <div class="text-xs text-fg-3">
-                  Words you added via "Add to dictionary" are never flagged.
+                  Words you added with "Add to dictionary". They are right in every language.
                 </div>
               </div>
               <Button
@@ -1161,9 +1176,9 @@ const GrammarCard: Component = () => {
 
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">Ignored suggestions</div>
+                <div class="text-sm font-medium text-fg-1">Ignored problems</div>
                 <div class="text-xs text-fg-3">
-                  Restore every lint you dismissed with "Ignore".
+                  Show every problem again that you dismissed with "Ignore".
                 </div>
               </div>
               <Button
@@ -1173,15 +1188,110 @@ const GrammarCard: Component = () => {
                 onClick={() => void resetIgnored()}
                 disabled={clearing()}
               >
-                Reset ignored lints
+                Restore
               </Button>
             </div>
           </div>
         </Show>
-      </ProviderRow>
+      </div>
     </Card>
   );
 };
+
+/** Hunspell dictionaries: English is built in, every other language needs one. */
+const Dictionaries: Component = () => {
+  onMount(() => void refreshDictionaries());
+  const [adding, setAdding] = createSignal(false);
+  const installed = createMemo(() => dictionaries().filter((d) => d.installed));
+  const offers = createMemo(() => dictionaries().filter((d) => !d.installed));
+
+  return (
+    <div>
+      <div class="flex items-center justify-between gap-4">
+        <div class="min-w-0">
+          <div class="text-sm font-medium text-fg-1">Dictionaries</div>
+          <div class="text-xs text-fg-3">
+            Every language except English needs one. For English it is optional and adds
+            more words.
+          </div>
+        </div>
+        <div class="flex flex-shrink-0 gap-2">
+          {/* Mobile file dialogs return handles, not paths next to each other. */}
+          <Show when={!isMobilePlatform()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8"
+              onClick={() => void importDictionary()}
+            >
+              Import from disk
+            </Button>
+          </Show>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="h-8"
+            aria-expanded={adding()}
+            onClick={() => setAdding((v) => !v)}
+          >
+            {adding() ? "Done" : "Add"}
+          </Button>
+        </div>
+      </div>
+      <Show when={installed().length > 0 || adding()}>
+        <ul class="glass-inset scroll mt-2 max-h-72 overflow-y-auto rounded-md p-1">
+          <For each={installed()}>
+            {(d) => (
+              <DictionaryRow dictionary={d}>
+                <button
+                  type="button"
+                  aria-label={`Remove ${d.name}`}
+                  title="Remove"
+                  class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
+                  onClick={() => void removeDictionary(d)}
+                >
+                  <X class="ui-icon-sm" />
+                </button>
+              </DictionaryRow>
+            )}
+          </For>
+          <Show when={adding()}>
+            <For each={offers()}>
+              {(d) => (
+                <DictionaryRow dictionary={d}>
+                  <Button
+                    size="sm"
+                    aria-label={`Download ${d.name}`}
+                    loading={isDownloading(d.id)}
+                    onClick={() => void downloadDictionary(d)}
+                  >
+                    Download
+                  </Button>
+                </DictionaryRow>
+              )}
+            </For>
+            <li class="px-2 py-1.5 text-xs text-fg-3">
+              Downloads come from the LibreOffice dictionary collection on GitHub.
+            </li>
+          </Show>
+        </ul>
+      </Show>
+    </div>
+  );
+};
+
+const DictionaryRow: Component<{
+  dictionary: ipc.SpellDictionary;
+  children: JSX.Element;
+}> = (props) => (
+  <li class="flex items-center justify-between gap-3 rounded px-2 py-1.5 hover:bg-[var(--color-control-fill)]">
+    <div class="min-w-0">
+      <div class="truncate text-sm text-fg-1">{props.dictionary.name}</div>
+      <div class="text-xs text-fg-3">{describeDictionary(props.dictionary)}</div>
+    </div>
+    {props.children}
+  </li>
+);
 
 // =================================================================
 // Shared layout

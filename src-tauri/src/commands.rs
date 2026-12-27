@@ -328,6 +328,21 @@ pub async fn set_project_build(
     .map_err(err)?
 }
 
+/// Choose the languages the spelling of a project is checked in. Empty leaves it
+/// to the document.
+#[tauri::command]
+pub async fn set_project_languages(
+    project_root: String,
+    languages: Vec<String>,
+) -> CmdResult<Project> {
+    tokio::task::spawn_blocking(move || -> CmdResult<Project> {
+        ensure_registered(&project_root)?;
+        project::set_languages(Path::new(&project_root), languages).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
 /// Repoint the project's entry file (root-file picker / rename-the-root-file
 /// flow). Existence + extension-match + `write_project` revalidation live in
 /// `project::set_root_file`.
@@ -679,7 +694,7 @@ fn import_files_op(
 /// `drop_allow` from the backend's own drag-drop event) or picked in a file
 /// dialog (the dialog plugin adds each picked path to plugin-fs's runtime
 /// scope). Either proves a real user gesture the renderer cannot fabricate.
-fn user_designated_source(app: &tauri::AppHandle, path: &Path) -> bool {
+pub(crate) fn user_designated_source(app: &tauri::AppHandle, path: &Path) -> bool {
     use tauri_plugin_fs::FsExt;
     crate::drop_allow::is_allowed(path)
         || app

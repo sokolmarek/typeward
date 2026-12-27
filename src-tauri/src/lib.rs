@@ -267,6 +267,7 @@ pub fn run() {
         .manage(index::IndexManager::default())
         .manage(integrations::oauth::OauthManager::default())
         .manage(integrations::grammar::GrammarState::default())
+        .manage(integrations::grammar::CheckerState::default())
         .manage(std::sync::Arc::new(
             integrations::ai::streaming::AiStreamManager::default(),
         ));
@@ -298,6 +299,7 @@ pub fn run() {
         commands::delete_project,
         commands::duplicate_project,
         commands::set_project_build,
+        commands::set_project_languages,
         commands::set_project_root_file,
         commands::rename_project_file,
         commands::delete_project_path,
@@ -412,6 +414,11 @@ pub fn run() {
         integrations::grammar::grammar_list_words,
         integrations::grammar::grammar_ignore_lint,
         integrations::grammar::grammar_clear_ignored,
+        integrations::spell::spell_dictionaries,
+        integrations::spell::spell_download_dictionary,
+        integrations::spell::spell_import_dictionary,
+        integrations::spell::spell_remove_dictionary,
+        integrations::spell::spell_suggest,
         integrations::templates::templates_list,
         integrations::templates::template_instantiate,
         integrations::templates::template_save,

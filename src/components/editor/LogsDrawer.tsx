@@ -3,8 +3,8 @@
  * 7921+). Lives below the three-pane editor area and houses build output and
  * parsed diagnostics. Collapsible to a 36px header strip when minimized.
  *
- * Five tabs — All logs / Errors / Warnings / Info / Grammar — each icon + name
- * + counter only (no subheadings). The same tab set + bodies back both the
+ * Five tabs (all logs, errors, warnings, info, spelling and grammar), each icon
+ * + name + counter only (no subheadings). The same tab set + bodies back both the
  * drawer and the in-preview `LogsView` variant.
  */
 
@@ -61,7 +61,7 @@ const TABS: LogsTabDef[] = [
   { id: "errors", label: "Errors", icon: XCircle },
   { id: "warnings", label: "Warnings", icon: AlertTriangle },
   { id: "info", label: "Info", icon: Info },
-  { id: "grammar", label: "Grammar", icon: SpellCheck },
+  { id: "grammar", label: "Spelling", icon: SpellCheck },
 ];
 
 function diagCount(severity: DiagSeverity): number {

@@ -34,6 +34,7 @@ Every feature in this table is off, or unconfigured, until you set it up. Your f
 | Git | The HTTPS remote you configured (`github.com`, `git.overleaf.com`, GitLab, a self-hosted host) | Only when you clone, fetch, pull, or push | Repository contents, and whatever credential your own git credential helper hands over for that host. Typeward stores no git credentials. |
 | Tectonic package fetches | Tectonic's own package bundle | Only when you compile with the Tectonic engine and it needs a package it has not cached | A package request from the Tectonic subprocess. Nothing about your files. |
 | Typst package downloads | `packages.typst.org` | Only when the built-in Typst compiler meets an `@preview` package that is not on your machine yet, and never with **Compile offline** on | The name and version of the package. Nothing about your files. |
+| Spelling dictionaries | `raw.githubusercontent.com` | Only when you select **Download** for a dictionary | A request for the two files of that dictionary, from the LibreOffice collection. Nothing about your files. |
 | Update check | `github.com` | About ten seconds after launch while **Check automatically** is on, and whenever you select **Check now**. | Nothing beyond the request itself. No account, no install identifier, no version report. |
 
 Each of those features has a page that covers its setup and behavior in full: [How references work](/references/how-references-work/), [Connecting Zotero, Mendeley, and DOI lookup](/references/connecting-reference-managers/), [Cloud sync with WebDAV](/projects/cloud-sync/), and [Git in Typeward](/projects/git/).
@@ -112,7 +113,7 @@ None of the following has a network path, connected or not, configured or not.
 - Editing, [visual editing](/editor/visual-editing/), and [autocomplete](/editor/autocomplete-and-snippets/).
 - [Compiling LaTeX](/compiling/compiling-latex/) with a TeX distribution on your machine, and Typst compiles that need no new package.
 - [PDF preview](/preview/pdf-preview/), SyncTeX jumps, and [Markdown preview](/preview/markdown-preview/).
-- [Grammar and spell checking](/editor/grammar-checking/), which runs Harper in process on your machine and is off until you turn it on.
+- [Spelling and grammar](/editor/grammar-checking/), which run inside the app and are off until you turn them on. Only getting a dictionary needs a connection, and no text is sent for it.
 - The `texlab` and `tinymist` language servers, which are local processes started from your `PATH` and speak to Typeward over pipes.
 - [Version history](/projects/version-history/), [autosave and crash recovery](/projects/autosave-recovery/), [project templates](/projects/templates/), and [themes](/editor/themes/).
 - Your settings. `settings.json` is a local file, and nothing about it is uploaded or synchronized.
@@ -126,6 +127,8 @@ The window Typeward renders its interface in cannot reach the internet. Its cont
 ### Host allowlist
 
 The requests Typeward itself makes go through one HTTP client in Rust with a fixed host allowlist. Typeward checks the initial URL and re-checks every redirect hop, up to ten hops. The list is exactly `api.zotero.org`, `doi.org`, `api.crossref.org`, `data.crossref.org`, `data.crosscite.org`, `data.datacite.org`, `export.arxiv.org`, `api.mendeley.com`, `generativelanguage.googleapis.com`, `api.openai.com`, and `api.anthropic.com`. Any other host is refused with `blocked outbound URL`.
+
+Dictionary downloads use the same client. Their addresses are fixed in the app down to one revision of the collection, no redirect is followed, and Typeward compares every file with a checksum before it keeps it.
 
 ### Loopback traffic
 

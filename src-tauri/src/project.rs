@@ -57,6 +57,10 @@ pub struct Project {
     /// the global compile settings. Additive; validated on write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<ProjectBuild>,
+    /// Languages to check the spelling in, as tags such as `cs` or `pt-BR`, the
+    /// main one first. Empty means the ones the document declares. Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
 }
 
 /// Per-project LaTeX build configuration. Every field is optional so an
@@ -205,6 +209,10 @@ pub enum ProjectError {
     InvalidBuildEngine(String),
     #[error("invalid build recipe: {0}")]
     InvalidBuildRecipe(String),
+    #[error("{0} is not a language code")]
+    InvalidLanguage(String),
+    #[error("a project can have at most {0} languages")]
+    TooManyLanguages(usize),
     #[error("{0} is a link to another place, so nothing was written; remove it and try again")]
     LinkedOutput(String),
     #[error("the project's .typeward/project.json is larger than 1 MB, so it was not read")]
@@ -605,6 +613,26 @@ pub fn set_build(root: &Path, build: Option<ProjectBuild>) -> Result<Project, Pr
     })
 }
 
+const MAX_LANGUAGES: usize = 8;
+
+/// Set the languages the spelling is checked in, or leave them to the document
+/// with an empty list.
+pub fn set_languages(root: &Path, languages: Vec<String>) -> Result<Project, ProjectError> {
+    if languages.len() > MAX_LANGUAGES {
+        return Err(ProjectError::TooManyLanguages(MAX_LANGUAGES));
+    }
+    if let Some(bad) = languages
+        .iter()
+        .find(|tag| !crate::integrations::spell::languages::is_valid_tag(tag))
+    {
+        return Err(ProjectError::InvalidLanguage(bad.clone()));
+    }
+    update_project(root, |project| {
+        project.languages = languages;
+        Ok(())
+    })
+}
+
 /// Point the project at a different entry file. The path must be a validated,
 /// existing project-relative file whose extension matches the project format
 /// (`tex` for LaTeX, `typ` for Typst) so the picker can't retarget compile at an
@@ -721,6 +749,7 @@ pub fn duplicate_project(
         last_opened_at: None,
         integrations,
         build: source.build.clone(),
+        languages: source.languages.clone(),
     };
     write_project(&project)?;
     Ok((dest, project))
@@ -1539,6 +1568,30 @@ mod tests {
 
         // Traversal / dash-flag names are rejected by the shared validator.
         assert!(set_root_file(root, "../outside.tex").is_err());
+    }
+
+    #[test]
+    fn set_languages_keeps_the_choice_and_refuses_what_is_no_language() {
+        let dir = temp_dir();
+        let project = create_project(&dir, "Languages", ProjectFormat::Latex).unwrap();
+        let root = Path::new(&project.root_path);
+        assert!(project.languages.is_empty());
+
+        set_languages(root, vec!["cs".into(), "pt-BR".into()]).unwrap();
+        assert_eq!(read_project(root).unwrap().languages, ["cs", "pt-BR"]);
+
+        for bad in ["../cs", "CS", ""] {
+            assert!(matches!(
+                set_languages(root, vec![bad.into()]).unwrap_err(),
+                ProjectError::InvalidLanguage(_)
+            ));
+        }
+        assert!(set_languages(root, vec!["cs".into(); 9]).is_err());
+
+        set_languages(root, Vec::new()).unwrap();
+        let raw = fs::read_to_string(project_json_path(root)).unwrap();
+        assert!(!raw.contains("languages"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

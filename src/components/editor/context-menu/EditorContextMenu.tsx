@@ -1,11 +1,22 @@
+import type { EditorView } from "@codemirror/view";
+import { BookPlus, EyeOff, SpellCheck } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createResource } from "solid-js";
 import {
   ContextMenu,
   ContextMenuItem,
   ContextMenuSeparator,
 } from "~/components/primitives/ContextMenu";
 import { describeIpcError } from "~/lib/errors";
+import {
+  addToDictionary,
+  applyReplacement,
+  ignoreIssue,
+  liveIssues,
+  replacementLabel,
+  suggestionsFor,
+  type LiveIssue,
+} from "~/lib/grammar/issues";
 import { notifyError } from "~/lib/toast";
 import { registerBaseEditorMenuActions } from "./base-actions";
 import { editorMenuGroups, type EditorMenuContext } from "./registry";
@@ -26,8 +37,18 @@ export const EditorContextMenu: Component<{
   onClose: () => void;
 }> = (props) => {
   const groups = editorMenuGroups(props.ctx);
+  const { view, at } = props.ctx;
+  const issue = liveIssues(view).find(({ from, to }) => from <= at && at <= to);
   return (
     <ContextMenu x={props.x} y={props.y} onClose={props.onClose} widthPx={220}>
+      <Show when={issue}>
+        {(live) => (
+          <>
+            <IssueActions live={live()} view={view} onClose={props.onClose} />
+            <ContextMenuSeparator />
+          </>
+        )}
+      </Show>
       <For each={groups}>
         {(group, gi) => (
           <>
@@ -60,5 +81,71 @@ export const EditorContextMenu: Component<{
         )}
       </For>
     </ContextMenu>
+  );
+};
+
+/** What to do about the spelling or grammar issue the menu was opened on. */
+const IssueActions: Component<{
+  live: LiveIssue;
+  view: EditorView;
+  onClose: () => void;
+}> = (props) => {
+  // Read now: the props are gone once the menu has closed.
+  const { view, live: { issue, from, to } } = props;
+  const { word } = issue;
+  let group!: HTMLDivElement;
+  const [suggestions] = createResource(() => suggestionsFor(issue));
+
+  // The placeholder takes its focus along when the suggestions replace it. It has
+  // the focus so that Enter does not teach the dictionary a wrong word.
+  createEffect(() => {
+    if (suggestions()?.length && document.activeElement === document.body) {
+      group.querySelector<HTMLElement>('[role="menuitem"]')!.focus();
+    }
+  });
+
+  const choose = (act: () => void) => () => {
+    props.onClose();
+    act();
+  };
+
+  return (
+    <div ref={group} role="group" aria-label={issue.message}>
+      <For
+        each={suggestions()}
+        fallback={
+          <Show when={word}>
+            <ContextMenuItem
+              label={suggestions.loading ? "Looking for suggestions…" : "No suggestions"}
+              pending
+              onClick={() => {}}
+            />
+          </Show>
+        }
+      >
+        {(suggestion) => (
+          <ContextMenuItem
+            icon={SpellCheck}
+            label={replacementLabel(suggestion)}
+            onClick={choose(() => {
+              applyReplacement(view, from, to, suggestion);
+              view.focus();
+            })}
+          />
+        )}
+      </For>
+      <Show when={word}>
+        <ContextMenuItem
+          icon={BookPlus}
+          label="Add to dictionary"
+          onClick={choose(() => void addToDictionary(word!))}
+        />
+      </Show>
+      <ContextMenuItem
+        icon={EyeOff}
+        label="Ignore"
+        onClick={choose(() => void ignoreIssue(issue))}
+      />
+    </div>
   );
 };

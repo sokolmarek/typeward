@@ -17,7 +17,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Fast-forward**: a git pull that moves your branch forward onto commits that already continue from it, with no merge commit. Typeward pulls fast-forward only. A pull stops with an error once the histories have diverged, so resolve those pulls in another git client. See [Git in Typeward](/projects/git/).
 
-**Harper**: the grammar and spelling checker built into Typeward. It runs on your machine inside the app itself, and it parses LaTeX, Typst, and Markdown so that commands and code are not flagged as prose. Harper is off until you turn it on. See [Grammar and spell checking](/editor/grammar-checking/).
+**Harper**: the open-source library behind the English half of the spelling and grammar check. It runs on your machine inside the app itself. Spelling in other languages uses Hunspell dictionaries. See [Spelling and grammar](/editor/grammar-checking/).
 
 **Language server**: a background program Typeward runs to supply completion, diagnostics, and document symbols as you type. texlab serves LaTeX and tinymist serves Typst. Both run entirely on your machine, and both are optional, because compiling, preview, and LaTeX reference navigation work without one. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 

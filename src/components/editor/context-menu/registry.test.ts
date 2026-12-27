@@ -21,6 +21,7 @@ const ctx = (over: Partial<EditorMenuContext> = {}): EditorMenuContext => ({
   selectionText: "",
   from: 0,
   to: 0,
+  at: 0,
   ...over,
 });
 

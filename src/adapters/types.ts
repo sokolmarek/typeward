@@ -48,6 +48,11 @@ export interface Project {
    * global compile settings. Persisted; validated on write.
    */
   build?: ProjectBuild;
+  /**
+   * Languages to check spelling in, as BCP-47 tags with the main one first.
+   * Absent reads them from the main file.
+   */
+  languages?: string[];
 }
 
 /** Per-project LaTeX build config; every field optional (unset = global default). */

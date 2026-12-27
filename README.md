@@ -90,8 +90,9 @@ roadmap.
       always one click away.
 - [x] **Language servers.** texlab for LaTeX and tinymist for Typst, if they
       are on your PATH: completion, diagnostics, hover, go-to-definition.
-- [x] **Grammar checking on device.** Harper runs in-process in Rust; no text
-      leaves the machine. Off by default, enabled in Settings.
+- [x] **Spelling and grammar on device.** Spelling in the language of your
+      document with Hunspell dictionaries, grammar in English with Harper. Runs
+      in-process in Rust; no text leaves the machine. Off by default.
 - [x] **Markdown preview.** Open a `.md` file and the right pane renders it
       with KaTeX math, sandboxed and sanitized.
 - [x] **Version history and recovery.** Saves are snapshotted into a local,
