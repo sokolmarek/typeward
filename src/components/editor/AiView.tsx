@@ -234,6 +234,13 @@ export const AiView: Component = () => {
     void addImages(files);
   };
 
+  // Send and Stop take each other's place, and the focus would go with the one
+  // that leaves.
+  const pressed = (action: () => void) => () => {
+    action();
+    composer?.focus();
+  };
+
   const send = () => {
     if (chatStreaming() || !activeProviderId()) return;
     const text = chatDraft();
@@ -432,7 +439,7 @@ export const AiView: Component = () => {
               <button
                 type="button"
                 disabled={!activeProviderId() || !chatDraft().trim()}
-                onClick={send}
+                onClick={pressed(send)}
                 class="lift flex h-8 items-center gap-1.5 rounded-lg accent-grad px-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Send size={12} stroke-width={2.2} />
@@ -442,7 +449,7 @@ export const AiView: Component = () => {
           >
             <button
               type="button"
-              onClick={stopChatStream}
+              onClick={pressed(stopChatStream)}
               class="lift flex h-8 items-center gap-1.5 rounded-lg bg-[var(--color-danger-fill)] px-2.5 text-sm font-semibold text-white"
             >
               <Square size={12} stroke-width={2.2} />

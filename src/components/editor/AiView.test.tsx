@@ -1,7 +1,9 @@
 import { EditorView } from "@codemirror/view";
-import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAiAction } from "~/integrations/ai/actions";
+import type { ChatOptions } from "~/integrations/types";
+import { setChatDraft } from "~/stores/ai-chat-store";
 import { openFile } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
@@ -21,12 +23,29 @@ vi.mock("~/integrations/ai/registry", () => ({
     id: "ollama",
     displayName: "Ollama (local)",
     models: async () => [{ id: "m", displayName: "m", supportsStreaming: true }],
+    chat: async function* (_: unknown, opts: ChatOptions) {
+      yield { delta: "One" };
+      await new Promise((resolve) => opts.signal?.addEventListener("abort", resolve));
+    },
   }),
 }));
 vi.mock("~/integrations/ai/capabilities", () => ({ modelSupportsImages: async () => false }));
 
 describe("the composer", () => {
   afterEach(cleanup);
+
+  it("keeps the focus when Send and Stop take each other's place", async () => {
+    setChatDraft("Why?");
+    const { getByPlaceholderText, findByText } = render(() => <AiView />);
+    const composer = getByPlaceholderText("Ask the assistant…");
+    for (const name of ["Send", "Stop"]) {
+      const button = await findByText(name);
+      button.focus();
+      fireEvent.click(button);
+      await waitFor(() => expect(button.isConnected).toBe(false));
+      expect(document.activeElement).toBe(composer);
+    }
+  });
 
   it("has the focus after asking about the selection, so typing does not replace it", async () => {
     const settings = integrationsSettings();
