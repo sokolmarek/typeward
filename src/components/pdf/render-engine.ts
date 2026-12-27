@@ -24,6 +24,36 @@ type RenderTask = ReturnType<Pdfjs.PDFPageProxy["render"]>;
 export type TextContent = Awaited<ReturnType<Pdfjs.PDFPageProxy["getTextContent"]>>;
 export type TextItem = Extract<TextContent["items"][number], { str: string }>;
 
+/**
+ * A TeX installation without outline fonts embeds bitmap ones, which name no
+ * characters. pdf.js then reports the raw codes of TeX's T1 encoding, and its
+ * quotes, dashes and ligatures sit on control codes no text has otherwise:
+ * unmapped, "file" could not be found, copied or matched to its comment.
+ */
+const T1_CONTROLS: Record<string, string> = {
+  "\x10": "\u201c",
+  "\x11": "\u201d",
+  "\x12": "\u201e",
+  "\x13": "\u00ab",
+  "\x14": "\u00bb",
+  "\x15": "\u2013",
+  "\x16": "\u2014",
+  "\x19": "\u0131",
+  "\x1b": "ff",
+  "\x1c": "fi",
+  "\x1d": "fl",
+  "\x1e": "ffi",
+  "\x1f": "ffl",
+};
+const legible = (content: TextContent): TextContent => {
+  for (const it of content.items) {
+    if ("str" in it) {
+      it.str = it.str.replace(/[\x10-\x1f]/g, (c) => T1_CONTROLS[c] ?? c);
+    }
+  }
+  return content;
+};
+
 /** Unscaled (scale 1) page dimensions in PDF points. */
 export interface PageSize {
   w: number;
@@ -146,7 +176,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
 
   const extractText = async (n: number): Promise<TextContent | null> => {
     const pg = await getPage(n);
-    return pg ? await pg.getTextContent() : null;
+    return pg ? legible(await pg.getTextContent()) : null;
   };
 
   // Per-load text-content cache: getTextContent is a worker round-trip, and

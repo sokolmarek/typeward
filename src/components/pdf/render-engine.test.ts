@@ -317,4 +317,13 @@ describe("render engine", () => {
     expect(sizes).toEqual([]);
     expect(pdf.destroyed).toEqual([0]);
   });
+
+  it("reads the letters a bitmap TeX font only gives codes for", async () => {
+    pdf.docs.push({ pages: [page("the \x1crst \x10e\x1ecient\x11 \x1ble")] });
+    files["a.pdf"] = 0;
+    await engine.load("a.pdf");
+    const letters = "the first \u201cefficient\u201d ffle";
+    expect((await engine.readText(1))!.items).toEqual([{ str: letters }]);
+    expect((await engine.textContent(1))!.items).toEqual([{ str: letters }]);
+  });
 });
