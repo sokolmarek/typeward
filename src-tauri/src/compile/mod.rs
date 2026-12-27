@@ -6,6 +6,7 @@
 //! `artifacts` the files it leaves behind, `cancel` the Stop button, and
 //! `process` the bounded runner every external tool goes through.
 
+use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -81,6 +82,15 @@ impl Diagnostic {
             context: None,
         }
     }
+}
+
+/// A path a compiler printed as the project-relative path of that file, or None
+/// when it leads out of the project or to nothing. `root` is canonical. The
+/// result has the spelling on disk, which the document may write differently.
+fn project_file(root: &Path, printed: &str) -> Option<String> {
+    let file = root.join(printed).canonicalize().ok()?;
+    let rel = file.strip_prefix(root).ok().filter(|_| file.is_file())?;
+    Some(rel.to_string_lossy().replace('\\', "/"))
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {

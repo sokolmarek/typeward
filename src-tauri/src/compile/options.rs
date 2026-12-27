@@ -106,7 +106,13 @@ impl Default for BuildOptions {
 /// `\`, `{`, `}`, `$`, `%`, `#`, `~`, `^`, `&`, or a leading `-` would be code
 /// injection or argument injection, not a filename. (Mirrors the leading-dash
 /// rule in the security invariants; documented there.)
-pub(super) fn validated_include_only(opts: &BuildOptions) -> Result<Option<Vec<String>>, String> {
+///
+/// The path of the main file becomes TeX code in such a build as well, so it
+/// must be free of the same bytes.
+pub(super) fn validated_include_only(
+    opts: &BuildOptions,
+    root_file: &str,
+) -> Result<Option<Vec<String>>, String> {
     let Some(raw) = &opts.include_only else {
         return Ok(None);
     };
@@ -120,19 +126,28 @@ pub(super) fn validated_include_only(opts: &BuildOptions) -> Result<Option<Vec<S
         if n.starts_with('-')
             || n.starts_with('/')
             || n.contains("..")
-            || n.bytes().any(|b| {
-                matches!(
-                    b,
-                    b'\\' | b'{' | b'}' | b'$' | b'%' | b'#' | b'~' | b'^' | b'&' | b'"'
-                ) || b.is_ascii_control()
-            })
-            || n.contains(':')
+            || n.contains(['\\', ':'])
+            || !safe_in_tex(n)
         {
             return Err(format!("unsafe \\includeonly target: {n}"));
         }
         out.push(n.to_string());
     }
+    if !safe_in_tex(root_file) {
+        return Err(format!(
+            "Chapter drafts do not work with {root_file} as the main file, because its path \
+             contains a character that has a meaning in TeX. Rename it, then try again."
+        ));
+    }
     Ok(Some(out))
+}
+
+/// Free of bytes that TeX does not take literally. A backslash counts only as
+/// the Windows folder separator, which never reaches TeX.
+fn safe_in_tex(path: &str) -> bool {
+    !path
+        .bytes()
+        .any(|b| b"{}$%#~^&\"".contains(&b) || b.is_ascii_control())
 }
 
 /// The positional/input arguments an engine pass takes. Normally just the root
@@ -150,9 +165,12 @@ pub(super) fn engine_input_args(
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| root_file.to_string());
             let list = names.join(",");
+            // The engine runs in the project folder, which is not where a main
+            // file in a subfolder is.
+            let path = root_file.replace('\\', "/");
             vec![
                 format!("-jobname={stem}"),
-                format!("\\includeonly{{{list}}}\\input{{{stem}}}"),
+                format!("\\includeonly{{{list}}}\\input{{{path}}}"),
             ]
         }
         _ => vec![root_file.to_string()],
@@ -222,6 +240,16 @@ pub enum TypstEngine {
     Cli,
 }
 
+/// Arguments for one run of the installed `typst`. Without a root it takes the
+/// folder of the main file and refuses everything above it, so a main file in a
+/// subfolder could not import from the rest of the project. The built-in engine
+/// and the language server use the project folder too.
+pub(super) fn typst_args(root_file: &str) -> Vec<String> {
+    ["compile", "--root", ".", root_file]
+        .map(String::from)
+        .to_vec()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,7 +276,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            validated_include_only(&ok).unwrap(),
+            validated_include_only(&ok, "main.tex").unwrap(),
             Some(vec!["chapters/ch010".into(), "chapters/ch011".into()])
         );
         // Empty / whitespace-only collapses to None (a full build).
@@ -256,7 +284,7 @@ mod tests {
             include_only: Some(vec!["".into(), "   ".into()]),
             ..Default::default()
         };
-        assert_eq!(validated_include_only(&empty).unwrap(), None);
+        assert_eq!(validated_include_only(&empty, "main.tex").unwrap(), None);
         // Every TeX-special byte, traversal, absolute, colon, and leading dash
         // is rejected — these would be code or argument injection.
         for bad in [
@@ -277,8 +305,16 @@ mod tests {
                 include_only: Some(vec![bad.into()]),
                 ..Default::default()
             };
-            assert!(validated_include_only(&o).is_err(), "should reject {bad:?}");
+            assert!(
+                validated_include_only(&o, "main.tex").is_err(),
+                "should reject {bad:?}"
+            );
         }
+        // The main file is spliced into the same argument.
+        assert!(validated_include_only(&ok, "src/thesis.tex").is_ok());
+        assert!(validated_include_only(&ok, "a}\\input{b.tex").is_err());
+        assert!(validated_include_only(&ok, "50%.tex").is_err());
+        assert!(validated_include_only(&BuildOptions::default(), "50%.tex").is_ok());
     }
 
     #[test]
@@ -298,7 +334,21 @@ mod tests {
         assert_eq!(args[0], "-jobname=main");
         assert_eq!(
             args[1],
-            "\\includeonly{chapters/ch010,chapters/ch011}\\input{main}"
+            "\\includeonly{chapters/ch010,chapters/ch011}\\input{main.tex}"
+        );
+        // A main file in a subfolder is found from the project folder.
+        for root_file in ["src/thesis.tex", "src\\thesis.tex"] {
+            let args = engine_input_args(root_file, &names);
+            assert_eq!(args[0], "-jobname=thesis");
+            assert!(args[1].ends_with("\\input{src/thesis.tex}"));
+        }
+    }
+
+    #[test]
+    fn typst_may_read_the_whole_project() {
+        assert_eq!(
+            typst_args("chapters/main.typ"),
+            ["compile", "--root", ".", "chapters/main.typ"]
         );
     }
 

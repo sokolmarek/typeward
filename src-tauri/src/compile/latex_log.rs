@@ -96,7 +96,8 @@ type Place = (String, String);
 /// Where the names in a log lead.
 pub(super) struct Sources<'a> {
     entry: &'a str,
-    root: Option<(&'a Path, PathBuf)>,
+    /// Canonical. None when there is no opened project to check names against.
+    root: Option<PathBuf>,
     /// The project folder that relative names start from. TeX distributions run
     /// in the project root, Tectonic works from the folder of the main file.
     base: &'a str,
@@ -104,7 +105,7 @@ pub(super) struct Sources<'a> {
 
 impl<'a> Sources<'a> {
     pub(super) fn new(entry: &'a str, root: Option<&'a Path>, base: &'a str) -> Self {
-        let root = root.map(|r| (r, r.canonicalize().unwrap_or_else(|_| r.to_path_buf())));
+        let root = root.map(|r| r.canonicalize().unwrap_or_else(|_| r.to_path_buf()));
         Self { entry, root, base }
     }
 
@@ -115,17 +116,11 @@ impl<'a> Sources<'a> {
     /// The project file a relative name stands for. TeX leaves out the `.tex`
     /// that the document left out.
     pub(super) fn project_file(&self, name: &str) -> Option<String> {
-        let (root, _) = self.root.as_ref()?;
-        let name = name.replace('\\', "/");
-        let name = name.strip_prefix("./").unwrap_or(&name);
-        let rel = if self.base.is_empty() {
-            name.to_string()
-        } else {
-            format!("{}/{name}", self.base)
-        };
-        [rel.clone(), format!("{rel}.tex")].into_iter().find(|rel| {
-            crate::project::resolve_existing_project_path(root, rel).is_ok_and(|p| p.is_file())
-        })
+        let root = self.root.as_ref()?;
+        let path = Path::new(self.base).join(name);
+        let path = path.to_string_lossy();
+        super::project_file(root, &path)
+            .or_else(|| super::project_file(root, &format!("{path}.tex")))
     }
 
     /// The `(file, scope)` pair for an open file (see [`Diagnostic::scope`]).
@@ -140,11 +135,8 @@ impl<'a> Sources<'a> {
 
         let name = open.spaced.as_deref().unwrap_or(&open.name);
         if name.starts_with('/') || name.as_bytes().get(1) == Some(&b':') {
-            let inside = self.root.as_ref().and_then(|(_, canonical)| {
-                let file = Path::new(name).canonicalize().ok()?;
-                let rel = file.strip_prefix(canonical).ok()?;
-                Some(rel.to_string_lossy().replace('\\', "/"))
-            });
+            let root = self.root.as_ref();
+            let inside = root.and_then(|root| super::project_file(root, name));
             return Some(inside.map_or_else(|| external(name), project));
         }
         if self.root.is_none() {

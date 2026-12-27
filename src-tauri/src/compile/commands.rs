@@ -12,7 +12,8 @@ use super::latex::{
 use super::latex_log::parse_latex_log;
 use super::latex_output::{FinishedBuild, latex_diagnostics};
 use super::options::{
-    BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline, validated_include_only,
+    BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline, typst_args,
+    validated_include_only,
 };
 use super::process::{LogSink, merge_io, run_bounded};
 use super::typst_log::parse_typst_log;
@@ -113,7 +114,7 @@ async fn compile_latex_inner(
 
     // Validate any chapter-draft `\includeonly` targets before they can reach
     // the engine command line (argument/code injection guard).
-    let include_only = validated_include_only(&opts)?;
+    let include_only = validated_include_only(&opts, &root_file)?;
 
     // Read on every compile, so a grant given or taken back in the build menu
     // applies to the next one.
@@ -293,8 +294,8 @@ async fn compile_typst_inner(
     })?;
 
     let mut log = String::new();
-    log.push_str(&format!("$ typst compile {}\n", root_file));
-    let args = vec!["compile".to_string(), root_file.clone()];
+    let args = typst_args(&root_file);
+    log.push_str(&format!("$ typst {}\n", args.join(" ")));
     let output = run_bounded(
         &typst,
         &args,
@@ -323,7 +324,12 @@ async fn compile_typst_inner(
 
     let pdf_path = root.join(replace_ext(&root_file, "pdf"));
     let ok = success && pdf_path.exists();
-    let diagnostics = parse_typst_log(&log, &root_file);
+    let (log, diagnostics) = tokio::task::spawn_blocking(move || {
+        let diagnostics = parse_typst_log(&log, &root_file, &root);
+        (log, diagnostics)
+    })
+    .await
+    .map_err(err)?;
 
     Ok(CompileResult {
         ok,

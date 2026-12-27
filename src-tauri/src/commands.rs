@@ -58,7 +58,10 @@ pub(crate) fn checked_project_root_and_file(project: &Project) -> CmdResult<(Pat
         .canonicalize()
         .map_err(err)?;
     let rel = project::validate_project_relative_path(&project.root_file).map_err(err)?;
-    let rel = rel.to_string_lossy().into_owned();
+    // Everything that shows this path or compares it with a tab uses `/`.
+    let rel = rel
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
     let entry = project::resolve_existing_project_path(&root, &rel).map_err(err)?;
     if !entry.exists() {
         return Err(format!("entry file not found: {}", entry.display()));

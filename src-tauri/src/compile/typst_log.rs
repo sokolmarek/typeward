@@ -20,65 +20,60 @@ fn split_typst_location(s: &str) -> Option<(String, u32)> {
     Some((head.to_string(), last_num))
 }
 
-/// The `┌─ file:line:col` (or `--> file:line:col`) line codespan prints
-/// directly under a Typst diagnostic.
+/// The place a line names: `┌─ file:line:col` below a message, or the end of
+/// `while calling ... at file:line:col` further down, which older versions
+/// print as another `┌─`.
 fn parse_typst_location(line: &str) -> Option<(String, u32)> {
-    let rest = line
-        .split_once("┌─")
-        .or_else(|| line.split_once("-->"))
-        .map(|(_, r)| r)?;
-    split_typst_location(rest)
+    let place = match line.split_once("┌─").or_else(|| line.split_once("-->")) {
+        Some((_, place)) => place,
+        None => line.strip_prefix("while ")?.rsplit_once(" at ")?.1,
+    };
+    split_typst_location(place)
 }
 
-/// Lines like `error: ...` and `warning: ...` are surfaced as Diagnostics.
+/// Lists the errors and warnings with their hints, in the wording of the
+/// built-in engine.
 ///
-/// The line number must be a SOURCE line, never the log line index — the Issues
-/// tab feeds it straight to `requestGotoSource`, so a log index would jump the
-/// editor to an unrelated place on every Typst failure. Typst prints the real
-/// position on the codespan location line right under each diagnostic; that is
-/// what gets attached here, with line 1 as the honest fallback when a
-/// diagnostic carries no location (matching the LaTeX parser's convention).
-pub(super) fn parse_typst_log(log: &str, entry: &str) -> Vec<Diagnostic> {
+/// The line is always a source line, never a line of the output: the Issues tab
+/// jumps to it. An error inside a package belongs to the place in the project
+/// that led there, which Typst prints further down.
+pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagnostic> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut out: Vec<Diagnostic> = Vec::new();
-    // Index of the diagnostic still waiting for its location line, if any.
-    let mut pending: Option<usize> = None;
+    // Whether the last one still waits for its place in the project.
+    let mut unplaced = false;
     for line in log.lines() {
-        let trimmed = line.trim();
-        if let Some(idx) = pending
-            && let Some((file, src_line)) = parse_typst_location(trimmed)
-        {
-            let d = &mut out[idx];
-            d.line = src_line;
-            // Typst is spawned with `current_dir(root)`, so a relative path it
-            // prints is already project-relative and usable for click-to-jump;
-            // an absolute one (a package or an out-of-project include) is not,
-            // so the entry file stays the anchor there.
-            if !Path::new(&file).is_absolute() {
-                d.file = file.replace('\\', "/");
-                d.scope = "project".into();
-            }
-            pending = None;
+        if let Some((severity @ ("error" | "warning"), message)) = line.split_once(':') {
+            out.push(Diagnostic {
+                source: "typst".into(),
+                ..Diagnostic::for_entry(severity, message.trim(), entry)
+            });
+            unplaced = true;
             continue;
         }
-        let (severity, rest) = if let Some(rest) = trimmed.strip_prefix("error:") {
-            ("error", rest.trim())
-        } else if let Some(rest) = trimmed.strip_prefix("warning:") {
-            ("warning", rest.trim())
-        } else if let Some(rest) = trimmed.strip_prefix("hint:") {
-            ("info", rest.trim())
-        } else {
+        let Some(d) = out.last_mut() else {
             continue;
         };
-        out.push(Diagnostic {
-            severity: severity.into(),
-            message: rest.to_string(),
-            file: entry.to_string(),
-            line: 1,
-            source: "typst".into(),
-            scope: "root-fallback".into(),
-            context: None,
-        });
-        pending = Some(out.len() - 1);
+        let line = line.trim();
+        if let Some(hint) = line
+            .strip_prefix("= ")
+            .unwrap_or(line)
+            .strip_prefix("hint:")
+        {
+            d.message.push_str(&format!(" Hint: {}.", hint.trim()));
+        } else if unplaced && let Some((file, number)) = parse_typst_location(line) {
+            if let Some(file) = super::project_file(&root, &file) {
+                d.file = file;
+                d.line = number;
+                d.scope = "project".into();
+                unplaced = false;
+            } else if file.starts_with('@') && d.scope != "external" {
+                // `@preview/name:version/path/in/it.typ`
+                let package: Vec<&str> = file.splitn(3, '/').take(2).collect();
+                d.message.push_str(&format!(" (in {})", package.join("/")));
+                d.scope = "external".into();
+            }
+        }
     }
     out
 }
@@ -86,34 +81,89 @@ pub(super) fn parse_typst_log(log: &str, entry: &str) -> Vec<Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compile::COMPILE_TIMEOUT;
+    use crate::compile::{COMPILE_TIMEOUT, test_dir};
+
+    fn project() -> std::path::PathBuf {
+        let root = test_dir("typst-log");
+        std::fs::create_dir_all(root.join("chapters")).unwrap();
+        for file in ["main.typ", "chapters/intro.typ"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        root
+    }
+
+    fn summary(diags: &[Diagnostic]) -> Vec<String> {
+        diags
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} {}:{} {} {}",
+                    d.severity, d.file, d.line, d.scope, d.message
+                )
+            })
+            .collect()
+    }
+
+    /// What typst 0.15.1 printed for small documents. `{root}` stands for the
+    /// project folder, which it prints in full on Windows.
+    const REAL_OUTPUT: &str = "\
+error: can only be used when context is known
+  ┌─ {root}main.typ:3:1
+  │
+3 │ #counter(page).display()
+  │  ^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = hint: try wrapping this in a `context` expression
+  = hint: the `context` expression should wrap everything that depends on this function
+
+warning: unknown font family: nosuch font
+  ┌─ {root}chapters{sep}intro.typ:1:12
+  │
+1 │ #text(font: \"Nosuch Font\")[x]
+  │             ^^^^^^^^^^^^^
+
+error: cannot add integer and string
+  ┌─ @preview/broken:1.0.0/lib.typ:2:2
+  │
+2 │   x + \"a\"
+  │   ^^^^^^^
+
+  while calling `boom` at {root}main.typ:2:1
+    boom(1)
+
+error: cannot add integer and string
+  ┌─ @preview/broken:1.0.0/lib.typ:2:2
+  │
+";
 
     #[test]
-    fn typst_diagnostics_take_the_line_from_the_location_line() {
-        // The line must be a SOURCE line: the Issues tab feeds it straight to
-        // click-to-jump. Reporting the log line index sent the cursor somewhere
-        // unrelated on every Typst failure.
-        let log = "\
-error: unknown variable: foo
-   ┌─ main.typ:42:5
-   │
-warning: this is deprecated
-   ┌─ chapters/intro.typ:7:1
-";
-        let diags = parse_typst_log(log, "main.typ");
-        assert_eq!(diags.len(), 2);
-        assert_eq!(diags[0].line, 42);
-        assert_eq!(diags[0].file, "main.typ");
-        assert_eq!(diags[1].line, 7);
-        assert_eq!(diags[1].file, "chapters/intro.typ");
+    fn real_output_leads_to_the_project_file_and_keeps_its_hints() {
+        let root = project();
+        let expected = [
+            "error main.typ:3 project can only be used when context is known \
+             Hint: try wrapping this in a `context` expression. \
+             Hint: the `context` expression should wrap everything that depends on this function.",
+            "warning chapters/intro.typ:1 project unknown font family: nosuch font",
+            "error main.typ:2 project cannot add integer and string (in @preview/broken:1.0.0)",
+            "error main.typ:1 external cannot add integer and string (in @preview/broken:1.0.0)",
+        ];
+        let folder = root.canonicalize().unwrap();
+        let sep = std::path::MAIN_SEPARATOR_STR;
+        let folder = format!("{}{sep}", folder.display());
+        for printed in [folder.as_str(), ""] {
+            let log = REAL_OUTPUT.replace("{root}", printed).replace("{sep}", sep);
+            assert_eq!(summary(&parse_typst_log(&log, "main.typ", &root)), expected);
+        }
     }
 
     #[test]
-    fn typst_diagnostic_without_a_location_falls_back_to_line_one() {
-        let diags = parse_typst_log("error: failed to load package\n", "main.typ");
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].line, 1);
-        assert_eq!(diags[0].file, "main.typ");
+    fn a_place_outside_the_project_is_not_offered() {
+        let root = project();
+        let log = "error: file not found\n  ┌─ ../elsewhere.typ:7:1\n";
+        assert_eq!(
+            summary(&parse_typst_log(log, "main.typ", &root)),
+            ["error main.typ:1 root-fallback file not found"]
+        );
     }
 
     #[test]
@@ -131,31 +181,12 @@ warning: this is deprecated
     }
 
     #[test]
-    fn parse_typst_log_picks_up_error_and_warning_lines() {
-        let log = "  error: undefined variable `x`\nnote: at main.typ:3:1\nwarning: unused parameter\nrandom line\n";
-        let diags = parse_typst_log(log, "main.typ");
-        assert_eq!(diags.len(), 2);
-        assert_eq!(diags[0].severity, "error");
-        assert!(diags[0].message.contains("undefined variable"));
-        assert_eq!(diags[1].severity, "warning");
-        assert_eq!(diags[0].source, "typst");
-    }
-
-    #[test]
-    fn parse_typst_log_flags_hints_as_info() {
-        let log = "error: unknown variable\nhint: did you mean `x`?\n";
-        let diags = parse_typst_log(log, "main.typ");
-        assert_eq!(diags.iter().filter(|d| d.severity == "info").count(), 1);
-        assert_eq!(diags.iter().filter(|d| d.severity == "error").count(), 1);
-    }
-
-    #[test]
     fn typst_timeout_line_parses_as_an_error_diagnostic() {
         let log = format!(
             "\nerror: typst timed out after {} minutes; build aborted\n",
             COMPILE_TIMEOUT.as_secs() / 60
         );
-        let diags = parse_typst_log(&log, "main.typ");
+        let diags = parse_typst_log(&log, "main.typ", &project());
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].severity, "error");
         assert!(diags[0].message.contains("timed out"));
