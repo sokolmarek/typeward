@@ -164,9 +164,11 @@ The approval is recorded outside the project, so copying or cloning a project ne
 
 ### The project's latexmkrc is ignored
 
-The **Info** tab shows a card such as `latexmkrc was not used, because the code in it runs on this computer.`, and the build may differ from the one your co-authors get. A `latexmkrc` is a program that `latexmk` runs, so Typeward asks before it uses one that came with a project.
+The **Info** tab, or the **Warnings** tab after a failed build, shows a card such as `latexmkrc was not used, because the code in it runs on this computer.`, and the build may differ from the one your co-authors get. A `latexmkrc` is a program that `latexmk` runs, so Typeward asks before it uses one that came with a project.
 
 The card says `it changed after you allowed it` when you approved an earlier version of the file.
+
+It says `latexmk did not run on this computer` when you allowed the file, but Typeward had to run the engine directly. Install `latexmk` together with Perl, then compile again. The **All logs** tab shows what `latexmk` said.
 
 To allow it, read the file, then turn on **Project latexmkrc** in the build menu and approve the native prompt that follows. See [Per-project build configuration](/compiling/build-configuration/#project-latexmkrc).
 

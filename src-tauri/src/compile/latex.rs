@@ -21,21 +21,46 @@ use super::process::{
 };
 use super::{COMPILE_OUTPUT_CAP, COMPILE_TIMEOUT, Diagnostic};
 
+/// Why the latexmk settings of a project had no effect on a build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RcIgnored {
+    NotAllowed,
+    ChangedSinceAllowed,
+    /// Allowed, but the engine was run without latexmk.
+    LatexmkDidNotRun,
+}
+
+impl RcIgnored {
+    /// `log` is what the build printed.
+    pub(super) fn reason(decision: Option<&str>, log: &str) -> Option<Self> {
+        match decision {
+            // Its greeting comes before anything it does with the document.
+            Some("granted") => (!log.contains("Latexmk: ")).then_some(RcIgnored::LatexmkDidNotRun),
+            Some("changed") => Some(RcIgnored::ChangedSinceAllowed),
+            _ => Some(RcIgnored::NotAllowed),
+        }
+    }
+}
+
 /// Tells the user why a project that brings its own latexmk settings may build
-/// differently here, and where to change that.
-pub(super) fn ignored_rc_diagnostic(rc: &str, changed: bool) -> Diagnostic {
+/// differently here, and where to change that. A warning after a failed build,
+/// which the missing settings may well explain.
+pub(super) fn ignored_rc_diagnostic(rc: &str, why: RcIgnored, built: bool) -> Diagnostic {
     Diagnostic {
-        severity: "info".into(),
-        message: if changed {
-            format!(
+        severity: if built { "info" } else { "warning" }.into(),
+        message: match why {
+            RcIgnored::ChangedSinceAllowed => format!(
                 "{rc} was not used, because it changed after you allowed it. \
                  Read it, then allow Project latexmkrc again in the build menu."
-            )
-        } else {
-            format!(
+            ),
+            RcIgnored::NotAllowed => format!(
                 "{rc} was not used, because the code in it runs on this computer. \
                  If you trust this project, allow Project latexmkrc in the build menu."
-            )
+            ),
+            RcIgnored::LatexmkDidNotRun => format!(
+                "{rc} was not used, because latexmk did not run on this computer. \
+                 It has to be installed, and it needs Perl. The full log shows what it said."
+            ),
         },
         file: rc.to_string(),
         line: 1,
@@ -879,16 +904,39 @@ mod tests {
 
     #[test]
     fn an_ignored_rc_file_is_reported_with_the_way_to_allow_it() {
+        let changed = RcIgnored::reason(Some("changed"), "").unwrap();
         assert!(
-            ignored_rc_diagnostic("latexmkrc", true)
+            ignored_rc_diagnostic("latexmkrc", changed, true)
                 .message
                 .contains("changed after you allowed it")
         );
-        let d = ignored_rc_diagnostic("latexmkrc", false);
+        let refused = RcIgnored::reason(None, "Latexmk: This is Latexmk").unwrap();
+        assert_eq!(
+            ignored_rc_diagnostic("latexmkrc", refused, false).severity,
+            "warning"
+        );
+        let d = ignored_rc_diagnostic("latexmkrc", refused, true);
         assert_eq!(d.severity, "info");
         assert_eq!(d.file, "latexmkrc");
         assert!(d.message.contains("was not used"));
         assert!(d.message.contains("build menu"));
+    }
+
+    #[test]
+    fn an_allowed_rc_file_is_missed_only_when_latexmk_did_not_run() {
+        let ran = "$ latexmk -pdf main.tex\nRc files read:\n  latexmkrc\n\
+                   Latexmk: This is Latexmk, John Collins, 8 April 2026. Version 4.88.\n";
+        assert_eq!(RcIgnored::reason(Some("granted"), ran), None);
+        for log in [
+            "$ latexmk -pdf main.tex\nMiKTeX could not find the script engine 'perl'\n\
+             --- falling back to pdflatex ---\n",
+            "\n$ pdflatex main.tex\n",
+        ] {
+            assert_eq!(
+                RcIgnored::reason(Some("granted"), log),
+                Some(RcIgnored::LatexmkDidNotRun)
+            );
+        }
     }
 
     #[cfg(windows)]

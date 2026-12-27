@@ -6,8 +6,8 @@ use std::time::{Instant, SystemTime};
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
 use super::latex::{
-    LatexBuild, ignored_rc_diagnostic, refuse_planted_tools, run_engine_recipe, run_system_tex,
-    run_tectonic,
+    LatexBuild, RcIgnored, ignored_rc_diagnostic, refuse_planted_tools, run_engine_recipe,
+    run_system_tex, run_tectonic,
 };
 use super::latex_log::parse_latex_log;
 use super::latex_output::{FinishedBuild, latex_diagnostics};
@@ -136,7 +136,7 @@ async fn compile_latex_inner(
     } else {
         Vec::new()
     };
-    let ignored_rc = if runs_latexmk && !rc_granted {
+    let project_rc = if runs_latexmk {
         crate::latexmkrc::project_rc_files(&root, &root_file)
     } else {
         Vec::new()
@@ -206,8 +206,10 @@ async fn compile_latex_inner(
     })
     .await
     .map_err(err)?;
-    if let Some(rc) = ignored_rc.first() {
-        diagnostics.insert(0, ignored_rc_diagnostic(rc, rc_trust == Some("changed")));
+    if let Some(rc) = project_rc.first()
+        && let Some(why) = RcIgnored::reason(rc_trust, &log)
+    {
+        diagnostics.insert(0, ignored_rc_diagnostic(rc, why, ok));
     }
     // A successful build whose PDF is byte-for-byte the one already on disk
     // (latexmk decided nothing changed) needs no viewer reload — the frontend
