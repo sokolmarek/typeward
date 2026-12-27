@@ -148,13 +148,22 @@ pub async fn open_project(path: String) -> CmdResult<Project> {
 
 /// Write `.typeward/project.json` for an existing folder (e.g. a just-cloned
 /// repo) so it shows up in the library and can be opened. Gated to the projects
-/// area like `git_clone`. Returns the detected project.
+/// area like `git_clone`. `name` is what the user called the project; without it
+/// the folder's name is used. Returns the detected project.
 #[tauri::command]
-pub async fn import_project_folder(app: tauri::AppHandle, path: String) -> CmdResult<Project> {
+pub async fn import_project_folder(
+    app: tauri::AppHandle,
+    path: String,
+    name: Option<String>,
+) -> CmdResult<Project> {
     tokio::task::spawn_blocking(move || -> CmdResult<Project> {
         let root = PathBuf::from(&path);
         ensure_registered_or_under_projects_root(&root)?;
-        let project = project::import_folder_as_project(&root, None).map_err(err)?;
+        let name = name
+            .map(|n| project::normalize_project_name(&n))
+            .transpose();
+        let name = name.map_err(err)?;
+        let project = project::import_folder_as_project(&root, name.as_deref()).map_err(err)?;
         crate::trust::forget(&app, &root);
         project::register_root(Path::new(&project.root_path));
         Ok(project)
@@ -293,7 +302,7 @@ pub async fn delete_project(app: tauri::AppHandle, project_root: String) -> CmdR
     .map_err(err)?
 }
 
-/// Duplicate a project into a fresh sibling folder under the projects root.
+/// Duplicate a project into a fresh folder under the projects root.
 #[tauri::command]
 pub async fn duplicate_project(
     app: tauri::AppHandle,
@@ -303,11 +312,9 @@ pub async fn duplicate_project(
     tokio::task::spawn_blocking(move || -> CmdResult<Project> {
         ensure_registered(&project_root)?;
         let source = Path::new(&project_root);
-        // The copy lands as a child of the source's parent; validate that
-        // parent is under the projects root *before* copying so the new folder
-        // can't escape the projects area.
-        let parent = source
-            .parent()
+        // Validate the folder that gets the copy *before* copying, so the new
+        // folder can't escape the projects area.
+        let parent = project::library_folder(source)
             .ok_or_else(|| "project has no parent directory".to_string())?;
         ensure_under_projects_root(parent)?;
         let (dest, project) = project::duplicate_project(source, new_name).map_err(err)?;

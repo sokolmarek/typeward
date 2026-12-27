@@ -1,25 +1,9 @@
 /**
- * Cloud-backed project creation.
- *
- * The remote root is `Typeward/<project name>` (see `core/remote-root.ts`).
- *
- * `createCloudBackedProject`:
- *   1. generates a project id (slugified remote folder name + short random
- *      suffix so two roots with the same name don't collide)
- *   2. creates the remote folder if it isn't there yet
- *   3. SEEDS the local cache from existing remote content first — downloads
- *      every remote file, records its sync state, and persists the cursor — so
- *      the local working copy mirrors the remote at create time and the first
- *      sync pass doesn't treat a planted starter as a conflict
- *   4. writes project metadata: detected from the seeded content when the
- *      remote had files, or a fresh starter shell when the remote was empty
- *   5. records the `cloudOrigin` binding
- *
- * Returns the persisted project (with `integrations.cloudOrigin` set) along
- * with the seeded engine.
+ * Cloud-backed project creation. The remote root is `Typeward/<project name>`
+ * (see `core/remote-root.ts`).
  */
 
-import { writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 
 import * as ipc from "~/ipc";
 import type { Project, ProjectFormat } from "~/adapters/types";
@@ -27,6 +11,7 @@ import type { Project, ProjectFormat } from "~/adapters/types";
 import { SyncEngine, projectCacheRoot } from "./core";
 import {
   cloudProviderForAccount,
+  findLocalCopy,
   type CloudAccountRef,
 } from "./registry";
 import type { RemoteFolder } from "~/integrations/types";
@@ -34,28 +19,42 @@ import type { RemoteFolder } from "~/integrations/types";
 export interface CreateCloudBackedProjectOptions {
   account: CloudAccountRef;
   remoteRoot: RemoteFolder;
-  /** Display name for the new project. Defaults to the remote folder name. */
-  name?: string;
+  /** Display name for the new project. */
+  name: string;
   format: ProjectFormat;
   projectsRoot: string;
 }
 
 export interface CreateCloudBackedProjectResult {
   project: Project;
-  engine: SyncEngine;
+  /** This device already had a copy, possibly in the trash. Nothing was made. */
+  existing: boolean;
 }
 
 export async function createCloudBackedProject(
   opts: CreateCloudBackedProjectOptions,
 ): Promise<CreateCloudBackedProjectResult> {
-  const name = opts.name ?? opts.remoteRoot.name;
-  const projectId = makeProjectId(opts.remoteRoot.name);
-  const cacheRoot = projectCacheRoot(
-    opts.projectsRoot,
-    opts.account.provider,
-    projectId,
-  );
+  const here = await ipc.listProjects(opts.projectsRoot);
+  const copy = findLocalCopy(here, opts.account, opts.remoteRoot.id);
+  if (copy) return { project: copy, existing: true };
 
+  const { projectId, cacheRoot } = await freeCacheRoot(opts);
+  try {
+    return { project: await setUp(opts, projectId, cacheRoot), existing: false };
+  } catch (e) {
+    // Only what this attempt downloaded. Left behind, it would be a folder
+    // nobody can see or use, and the next attempt starts a new one.
+    await remove(cacheRoot, { recursive: true }).catch(() => {});
+    throw e;
+  }
+}
+
+async function setUp(
+  opts: CreateCloudBackedProjectOptions,
+  projectId: string,
+  cacheRoot: string,
+): Promise<Project> {
+  const { name } = opts;
   const provider = cloudProviderForAccount(opts.account);
   const engine = new SyncEngine(provider, {
     providerId: provider.id,
@@ -65,28 +64,27 @@ export async function createCloudBackedProject(
     cacheRoot,
   });
 
-  // 1. Plant the remote folder. A new project's folder under `Typeward/` does
-  //    not exist yet, and the enumeration below would 404 on it; the call is
-  //    idempotent, so re-opening an existing remote folder costs one MKCOL.
+  // Plant the remote folder. A new project's folder under `Typeward/` does
+  // not exist yet, and the enumeration below would 404 on it; the call is
+  // idempotent, so re-opening an existing remote folder costs one MKCOL.
   await provider.ensureFolder(opts.remoteRoot.id);
 
-  // 2. Seed the cache from existing remote content before any metadata is
-  //    written. This downloads remote files, records their sync state, and
-  //    persists the post-enumeration cursor so the first sync pass continues
-  //    cleanly instead of conflicting a planted starter against the remote.
+  // Seed the cache from existing remote content before any metadata is written.
+  // This downloads remote files, records their sync state, and persists the
+  // post-enumeration cursor so the first sync pass continues cleanly instead of
+  // conflicting a planted starter against the remote.
   const seededCount = await engine.seedFromRemote();
 
-  // 3. Write project metadata.
   let project: Project;
   if (seededCount > 0) {
     // Remote had content — detect the root file from what we just downloaded.
     try {
-      project = await ipc.importProjectFolder(cacheRoot);
+      project = await ipc.importProjectFolder(cacheRoot, name);
     } catch {
       // Remote folder has files but no .tex/.typ entry — add a starter for the
       // requested format, then import. The first start of the engine uploads it.
       await seedStarterFile(cacheRoot, name, opts.format);
-      project = await ipc.importProjectFolder(cacheRoot);
+      project = await ipc.importProjectFolder(cacheRoot, name);
     }
   } else {
     // Empty remote — the usual starter shell; the engine uploads it on its first start.
@@ -97,16 +95,25 @@ export async function createCloudBackedProject(
     });
   }
 
-  // 4. Record the cloud binding so subsequent opens start an engine.
-  project = await ipc.setProjectIntegrations(project.rootPath, {
+  // The binding is what makes opening the project start an engine.
+  return ipc.setProjectIntegrations(project.rootPath, {
     cloudOrigin: {
       provider: opts.account.provider,
       accountId: opts.account.accountId,
       remotePath: opts.remoteRoot.id,
     },
   });
+}
 
-  return { project, engine };
+/** A cache folder that does not exist yet, so a failed attempt may remove it. */
+async function freeCacheRoot(
+  opts: CreateCloudBackedProjectOptions,
+): Promise<{ projectId: string; cacheRoot: string }> {
+  for (;;) {
+    const projectId = makeProjectId(opts.remoteRoot.name);
+    const cacheRoot = projectCacheRoot(opts.projectsRoot, opts.account.provider, projectId);
+    if (!(await exists(cacheRoot))) return { projectId, cacheRoot };
+  }
 }
 
 /**
