@@ -77,6 +77,7 @@ import { UnsavedChangesDialog } from "~/components/editor/UnsavedChangesDialog";
 import { getCommand } from "~/commands/registry";
 import { setNavigator } from "~/commands/palette-store";
 import { closeProject, openProjectFile, tabsReady } from "~/lib/open-project";
+import { pendingToasts } from "~/lib/toast";
 import {
   activeFile,
   openFiles,
@@ -151,6 +152,21 @@ describe("EditorScreen", () => {
     expect(activeFile()?.relPath).toBe("ch.tex");
     expect(currentCursorLine()).toBe(23);
     expect(getCommand("editor.closeTab")).toBeDefined();
+  });
+
+  it("lets the user back to unsaved text when the project file cannot be read", async () => {
+    go(route("/A"));
+    await showsEditorOf("/A");
+    updateFileContentByPath("/A/main.tex", "typed");
+    go("/settings");
+    await until(() => expect(screen.queryByTestId("shell")).toBeNull());
+
+    h.disk.delete("/A/main.tex");
+    go(route("/A"));
+    await until(() => expect(pendingToasts().at(-1)?.title).toBe("Couldn't open project"));
+    expect(history.get()).toBe(route("/A"));
+    expect(screen.getByTestId("shell")).toBeTruthy();
+    expect(activeFile()).toMatchObject({ content: "typed", dirty: true });
   });
 
   it("reopens a project with the cursor where it was", async () => {
