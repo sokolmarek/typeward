@@ -1,4 +1,4 @@
-import { render, waitFor } from "@solidjs/testing-library";
+import { render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 
@@ -174,6 +174,7 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "current buffer",
+        { hideUnchanged: true },
       );
     });
     // Kobalte portals the dialog into document.body.
@@ -196,8 +197,18 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "disk content",
+        { hideUnchanged: true },
       );
     });
+  });
+
+  it("does not offer to restore the text the file already has", async () => {
+    spies.historyReadVersion.mockResolvedValue("current buffer");
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await screen.findByText("Both have the same text.");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
   });
 
   it("restore saves a dirty buffer first, then adopts the restored content clean", async () => {

@@ -3,11 +3,9 @@ import type { Component } from "solid-js";
 import {
   For,
   Show,
-  createEffect,
   createMemo,
   createResource,
   createSignal,
-  onCleanup,
 } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
@@ -19,7 +17,7 @@ import { sha256Hex } from "~/lib/hash";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { adoptDiskContent, openFiles, project } from "~/stores/editor-store";
-import { mountHistoryDiff } from "./history-diff";
+import { DiffView, isSameText } from "./DiffView";
 
 /**
  * Project history (the top-bar HistoryMenu popover): every recorded version
@@ -275,7 +273,10 @@ export const HistoryPanel: Component = () => {
               // — blanking the editor instead of letting the dialog body show
               // the read failure it already handles.
               disabled={
-                busy() || !!versionContent.error || versionContent() === undefined
+                busy() ||
+                !!versionContent.error ||
+                versionContent() === undefined ||
+                isSameText(versionContent()!, currentContent() ?? "")
               }
               leadingIcon={<RotateCcw size={14} />}
               onClick={() => {
@@ -300,7 +301,12 @@ export const HistoryPanel: Component = () => {
             when={versionContent() !== undefined && currentContent() !== undefined}
             fallback={<div class="text-sm text-fg-3">Loading version…</div>}
           >
-            <HistoryDiff original={versionContent()!} current={currentContent() ?? ""} />
+            <DiffView
+              before={versionContent()!}
+              after={currentContent() ?? ""}
+              removedLabel="Only in this version"
+              addedLabel="Only in the current text"
+            />
           </Show>
         </Show>
         <div class="mt-3 text-xs leading-relaxed text-fg-3">
@@ -309,45 +315,6 @@ export const HistoryPanel: Component = () => {
         </div>
       </Dialog>
     </div>
-  );
-};
-
-/** Async-mounted unified diff (the merge package loads on demand). */
-const HistoryDiff: Component<{ original: string; current: string }> = (props) => {
-  let el: HTMLDivElement | undefined;
-  let destroy: (() => void) | null = null;
-  let generation = 0;
-
-  createEffect(() => {
-    const original = props.original;
-    const current = props.current;
-    const gen = ++generation;
-    destroy?.();
-    destroy = null;
-    if (!el) return;
-    el.textContent = "";
-    void mountHistoryDiff(el, original, current)
-      .then((teardown) => {
-        // A newer mount (or unmount) superseded this one while the chunk loaded.
-        if (gen !== generation) teardown();
-        else destroy = teardown;
-      })
-      .catch((e) => {
-        recordError("history-diff", "mounting the history diff failed", e);
-      });
-  });
-  onCleanup(() => {
-    generation++;
-    destroy?.();
-    destroy = null;
-  });
-
-  return (
-    <div
-      ref={el}
-      class="glass-inset overflow-auto scroll rounded-md"
-      style={{ "max-height": "55vh", "min-height": "120px" }}
-    />
   );
 };
 
