@@ -43,9 +43,15 @@ export async function syncProjectNow(): Promise<void> {
   await engine.syncNow();
 }
 
-/** Get the missing files back from the server, or delete them there too. */
+/**
+ * Get the missing files back from the server, or delete them there too.
+ * Resolves once the answer is taken: many files take minutes, and the sync
+ * status shows how that goes.
+ */
 export async function answerMissingFiles(answer: "delete" | "restore"): Promise<void> {
-  await runningEngine()?.answerHeldDeletions(answer);
+  const engine = runningEngine();
+  await engine?.answerHeldDeletions(answer);
+  void engine?.syncNow();
 }
 
 /** What the user saw when choosing. Anything else needs a new choice. */

@@ -408,6 +408,7 @@ describe("many files gone at once", () => {
 
     memoryDav.before = null;
     await engine.answerHeldDeletions("delete");
+    await engine.syncNow();
     expect(status().heldDeletions).toEqual([]);
     expect(remote.list()).toEqual([]);
   });
@@ -448,6 +449,7 @@ describe("many files gone at once", () => {
   it("deletes them on the server when told to", async () => {
     const engine = await emptied();
     await engine.answerHeldDeletions("delete");
+    await engine.syncNow();
     expect(remote.list()).toEqual(["main.tex"]);
     expect(status().heldDeletions).toEqual([]);
     expect(status().phase).toBe("idle");
@@ -458,6 +460,7 @@ describe("many files gone at once", () => {
     remote.put("fig/00.png", "changed meanwhile");
     remote.delete("fig/01.png");
     await engine.answerHeldDeletions("restore");
+    await engine.syncNow();
 
     expect(local.text("fig/00.png")).toBe("changed meanwhile");
     expect(local.bytes("fig/01.png")).toBeNull();
@@ -473,6 +476,7 @@ describe("many files gone at once", () => {
       throw new Error("error sending request for url");
     };
     await engine.answerHeldDeletions("restore");
+    await engine.syncNow();
     expect(status().phase).toBe("offline");
 
     memoryDav.before = null;

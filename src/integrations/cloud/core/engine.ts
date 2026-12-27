@@ -543,7 +543,7 @@ export class SyncEngine {
     return !(await exists(this.abs(rel)).catch(() => true));
   }
 
-  /** The user's answer about the held deletions. */
+  /** The user's answer about the held deletions. The next sync carries it out. */
   async answerHeldDeletions(answer: "delete" | "restore"): Promise<void> {
     await this.runExclusive(async () => {
       await this.refreshHeld();
@@ -565,7 +565,6 @@ export class SyncEngine {
       }
       this.hold([]);
     });
-    await this.syncNow();
   }
 
   /**
