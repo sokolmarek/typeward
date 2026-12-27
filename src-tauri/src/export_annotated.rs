@@ -5,9 +5,10 @@
 //! Geometry comes from one of three tiers, in order. The renderer resolves the
 //! first two against the on-screen PDF and sends them as `quads` (top-origin
 //! pt): the glyph-matched word rects, else the SyncTeX hbox. When it sends
-//! none, SyncTeX forward runs here and maps (source file, line) → (page, hbox);
-//! a hit with no box degrades to a `/Text` sticky note at the point, which is
-//! all the geometry that exists for it.
+//! none, the line is looked up here: SyncTeX maps (source file, line) → (page,
+//! hbox) for LaTeX, the built-in engine maps it to a point for Typst. A place
+//! with no box becomes a `/Text` sticky note at the point, which is all the
+//! geometry that exists for it.
 //!
 //! Every tier arrives top-origin, PDF's own space is bottom-left, so we flip
 //! against the page MediaBox (`pdf_y = media_top - y`). Highlights carry an
@@ -16,10 +17,14 @@
 //! printing). Output is written into `.typeward/build/annotated.pdf` — the
 //! frontend copies it to the user's chosen destination via the dialog.
 
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use serde::{Deserialize, Serialize};
 
-use crate::project::{self, Project};
+use crate::project::{self, Project, ProjectFormat};
 
 /// Upper bound on annotations processed per export — each spawns a synctex CLI
 /// process, and the source review threads live in a project-local sidecar a
@@ -36,6 +41,10 @@ const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
 /// one per typeset line the anchor text covers, so a real comment is in the
 /// single digits; anything past this is a malformed payload, not a review.
 const MAX_QUADS_PER_ANNOTATION: usize = 64;
+
+/// For all lookups of one export together. Each has a limit of its own, but
+/// hundreds of slow ones would keep the export running for hours.
+const PLACE_BUDGET: Duration = Duration::from_secs(60);
 
 /// Fallback highlight tint (0-1 RGB) when the caller sends no color: the
 /// classic highlighter yellow, which reads on any page.
@@ -128,22 +137,64 @@ pub async fn export_pdf_annotated(
     pdf_path: String,
     annotations: Vec<AnnotationInput>,
 ) -> Result<AnnotatedExportResult, String> {
-    // Off the event-loop thread: each annotation shells out to the synctex CLI
-    // (which gunzips a potentially multi-MB `.synctex.gz`) and lopdf parses the
-    // whole PDF.
-    tokio::task::spawn_blocking(move || run(project, &pdf_path, annotations))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::panic_guard::contain(async {
+        let (root, _root_file) = crate::commands::checked_project_root_and_file(&project)?;
+        let deadline = Instant::now() + PLACE_BUDGET;
+        let lookup = match project.format {
+            ProjectFormat::Latex => Lookup::Synctex,
+            ProjectFormat::Typst => {
+                Lookup::Typst(typst_places(&root, &annotations, deadline).await)
+            }
+        };
+        // Off the event-loop thread: each annotation shells out to the synctex
+        // CLI (which gunzips a potentially multi-MB `.synctex.gz`) and lopdf
+        // parses the whole PDF.
+        tokio::task::spawn_blocking(move || run(&root, &pdf_path, annotations, lookup, deadline))
+            .await
+            .map_err(|e| e.to_string())?
+    })
+    .await
+}
+
+/// Page and top-origin point by source file and line.
+type Places = HashMap<(String, u32), (u32, f64, f64)>;
+
+/// How a comment without geometry from the renderer finds its place.
+enum Lookup {
+    Synctex,
+    Typst(Places),
+}
+
+/// Asks the built-in engine about the document it compiled last. It knows
+/// nothing when the installed `typst` made the PDF, or while a compile runs.
+async fn typst_places(root: &Path, annotations: &[AnnotationInput], deadline: Instant) -> Places {
+    let mut places = Places::new();
+    for ann in annotations.iter().take(MAX_ANNOTATIONS) {
+        let key = (ann.file.clone(), ann.line);
+        if ann.renderer_placement().is_some()
+            || places.contains_key(&key)
+            || project::validate_project_relative_path(&ann.file).is_err()
+        {
+            continue;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        if let Some(place) = crate::typst_engine::forward(root, &ann.file, ann.line).await {
+            places.insert(key, place);
+        }
+    }
+    places
 }
 
 fn run(
-    project: Project,
+    root: &Path,
     pdf_path: &str,
     annotations: Vec<AnnotationInput>,
+    lookup: Lookup,
+    deadline: Instant,
 ) -> Result<AnnotatedExportResult, String> {
-    let (root, _root_file) = crate::commands::checked_project_root_and_file(&project)?;
-
-    let Some(pdf) = crate::synctex::resolve_pdf_under_root(&root, pdf_path)? else {
+    let Some(pdf) = crate::synctex::resolve_pdf_under_root(root, pdf_path)? else {
         return Err("compiled PDF not found; build the project first".into());
     };
 
@@ -165,10 +216,11 @@ fn run(
     // CLI this export never calls. When some thread does need it, an absent
     // synctex would skip all of them for the same reason, so surface that as
     // one actionable error instead of a partly-placed result.
-    let needs_synctex = annotations
-        .iter()
-        .take(MAX_ANNOTATIONS)
-        .any(|a| a.renderer_placement().is_none());
+    let needs_synctex = matches!(lookup, Lookup::Synctex)
+        && annotations
+            .iter()
+            .take(MAX_ANNOTATIONS)
+            .any(|a| a.renderer_placement().is_none());
     let synctex = if needs_synctex {
         Some(crate::detect::resolve_program("synctex").map_err(|_| {
             "SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX"
@@ -193,13 +245,24 @@ fn run(
             placements.push((idx, page, Placement::Quads(quads)));
             continue;
         }
-        let source = match project::resolve_existing_project_path(&root, &ann.file) {
+        let source = match project::resolve_existing_project_path(root, &ann.file) {
             Ok(p) => p,
             Err(_) => {
                 skipped.push(skip(ann, "source file not found"));
                 continue;
             }
         };
+        if let Lookup::Typst(places) = &lookup {
+            match places.get(&(ann.file.clone(), ann.line)) {
+                Some(&(page, x, y)) => placements.push((idx, page, Placement::Point(x, y))),
+                None => skipped.push(skip(ann, "no place in the PDF")),
+            }
+            continue;
+        }
+        if Instant::now() >= deadline {
+            skipped.push(skip(ann, "finding the places took too long"));
+            continue;
+        }
         let loc = match &synctex {
             Some(sx) => crate::synctex::forward_with(sx, &pdf, &source, ann.line)?,
             None => None,
@@ -259,8 +322,23 @@ fn run(
         annotated += 1;
     }
 
+    if let Some(first) = skipped.first().filter(|_| annotated == 0) {
+        return Err(match lookup {
+            Lookup::Synctex => format!(
+                "No comment could be placed in the PDF ({}). Compile the project, then export again.",
+                first.reason
+            ),
+            // An installed `typst` leaves no positions behind, so compiling
+            // again with it would lead straight back here.
+            Lookup::Typst(_) => "No comment could be placed in the PDF. Only the built-in Typst \
+                                 compiler knows the positions: select it in Settings, compile \
+                                 the project, then export again."
+                .to_string(),
+        });
+    }
+
     let out =
-        crate::project::build_output_path(&root, "annotated.pdf").map_err(|e| e.to_string())?;
+        crate::project::build_output_path(root, "annotated.pdf").map_err(|e| e.to_string())?;
     doc.save(&out)
         .map_err(|e| format!("failed to write annotated PDF: {e}"))?;
 
@@ -817,5 +895,58 @@ mod tests {
             }
             _ => panic!("expected a literal string"),
         }
+    }
+
+    fn comment(file: &str, line: u32) -> AnnotationInput {
+        serde_json::from_value(serde_json::json!({
+            "file": file, "line": line, "title": "Eva", "body": "Eva: why?"
+        }))
+        .unwrap()
+    }
+
+    fn typst_project() -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("typeward-annotated-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("main.typ"), "Hello").unwrap();
+        one_page_doc().0.save(root.join("main.pdf")).unwrap();
+        root.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn typst_comments_are_placed_where_the_engine_put_their_line() {
+        let root = typst_project();
+        let pdf = root.join("main.pdf");
+        let pdf = pdf.to_string_lossy();
+        let places = || Lookup::Typst(Places::from([(("main.typ".into(), 3), (1, 72.0, 100.0))]));
+
+        // The deadline has passed, which must not matter for places that are
+        // already known.
+        let comments = vec![comment("main.typ", 3), comment("main.typ", 9)];
+        let result = run(&root, &pdf, comments, places(), Instant::now()).unwrap();
+        assert_eq!(result.annotated, 1);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(
+            (result.skipped[0].line, &*result.skipped[0].reason),
+            (9, "no place in the PDF")
+        );
+        let out = Document::load(&result.path).unwrap();
+        let page = *out.get_pages().get(&1).unwrap();
+        let annots = out.get_page_annotations(page).unwrap();
+        assert_eq!(annots.len(), 1);
+        assert_eq!(
+            annots[0].get(b"Subtype").unwrap().as_name().unwrap(),
+            b"Text"
+        );
+
+        // A copy without any comment is no use to anyone.
+        let error = run(
+            &root,
+            &pdf,
+            vec![comment("main.typ", 9)],
+            places(),
+            Instant::now(),
+        );
+        assert!(error.unwrap_err().starts_with("No comment could be placed"));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

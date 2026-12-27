@@ -25,8 +25,7 @@ import { allThreads } from "~/stores/review-store";
  * Export dropdown — replaces the old Download icon. All five options are real:
  * the compiled PDF and source zip copy existing artifacts; Word/HTML shell out
  * to pandoc; "PDF + annotations" flattens open review comments into highlights
- * over the text they anchor to, carrying the comment as the note body (LaTeX
- * only).
+ * over the text they anchor to, carrying the comment as the note body.
  */
 
 /** Opacity of the on-screen thread band, reproduced in the exported PDF by
@@ -62,7 +61,7 @@ function washedTint(token: string): [number, number, number] | undefined {
 export const ExportMenu: Component<{
   pdfPath: string | null;
   /** The viewer's resolved highlight geometry for a thread, top-origin pt.
-   *  Absent (or null per thread) leaves placement to SyncTeX in Rust. */
+   *  Absent (or null per thread) leaves the lookup to Rust. */
   highlightGeometry?: (threadId: string) => { page: number; rects: PtRect[] } | null;
 }> = (props) => {
   const [open, setOpen] = createSignal(false);
@@ -153,14 +152,9 @@ export const ExportMenu: Component<{
   const openThreads = () => allThreads().filter((t) => t.status === "open");
 
   const annEnabled = () =>
-    !!props.pdfPath &&
-    !busy() &&
-    project()?.format === "latex" &&
-    openThreads().length > 0;
+    !!props.pdfPath && !busy() && !!project() && openThreads().length > 0;
 
   const annHint = (): string => {
-    const p = project();
-    if (p && p.format !== "latex") return "Needs SyncTeX (LaTeX only)";
     if (!props.pdfPath) return "Compile first";
     const n = openThreads().length;
     if (n === 0) return "No open comments to place";
@@ -169,7 +163,7 @@ export const ExportMenu: Component<{
 
   const exportAnnotated = async () => {
     const p = project();
-    if (!p || busy() || !props.pdfPath || p.format !== "latex") return;
+    if (!p || busy() || !props.pdfPath) return;
     const threads = openThreads();
     if (threads.length === 0) return;
     setError(null);
@@ -303,7 +297,7 @@ export const ExportMenu: Component<{
             spinning={busyKey() === "zip"}
             onSelect={() => void exportZip()}
           />
-          {/* Pandoc + SyncTeX-annotated exports are desktop-only Rust commands
+          {/* Pandoc and annotated-PDF exports are desktop-only Rust commands
               (#[cfg(desktop)]); on mobile they don't exist, so hide the rows
               rather than surface calls that always error. */}
           <Show when={!isTauriMobile()}>

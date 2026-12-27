@@ -22,7 +22,6 @@ These features belong to the LaTeX side of the app, and a Typst project does not
 
 - A Typst project has no engine choice, because Typeward always runs the `typst` command-line tool. **System TeX**, **Tectonic**, the build menu, the **Engine** pills in the sidebar and the status bar, and the **Build** section of **Project settings…** are all LaTeX-only.
 - Typst produces no SyncTeX data. The forward-search command that LaTeX projects bind to `Ctrl+J` (`Cmd+J` on macOS) is never registered, and double-clicking the PDF quietly does nothing.
-- The **PDF + annotations** export places comments through SyncTeX, so in a Typst project that row stays disabled with the hint "Needs SyncTeX (LaTeX only)".
 - The PDF carries no highlight bands for review threads, because Typeward paints those bands through SyncTeX.
 - Chapter drafts stay LaTeX-only, because **Draft this chapter** is built on LaTeX's `\includeonly`. See [Chapter drafts](/compiling/chapter-drafts/).
 - The visual editor renders `.tex` files only. See [Visual editing for LaTeX](/editor/visual-editing/).
