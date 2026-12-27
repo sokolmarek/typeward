@@ -38,6 +38,7 @@ import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
 import { mathPreview } from "~/lib/editing/math-preview";
+import { richPaste } from "~/lib/editing/paste";
 import { changesBetween } from "~/lib/editing/replace-text";
 import { severalCursors } from "~/lib/editing/several-cursors";
 import { toLF } from "~/lib/reviews/lines";
@@ -506,6 +507,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         }),
         lineEndingsOf(() => props.value),
         definitionOnClick,
+        richPaste(),
         ...(props.extraExtensions ?? []),
     ];
 

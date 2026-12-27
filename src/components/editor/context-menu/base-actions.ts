@@ -9,14 +9,18 @@ import {
   ScanSearch,
   Scissors,
   SquareSlash,
+  Table2,
   TextSelect,
 } from "lucide-solid";
 import { syncForwardFromCursor } from "~/commands/actions";
 import { setRequestHistoryPanel } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
+import { formattingLanguageForPath } from "~/commands/format-actions";
+import { pasteAsTable } from "~/lib/editing/paste";
+import { toLF } from "~/lib/reviews/lines";
 import { notifyError } from "~/lib/toast";
-import { lastResult, project } from "~/stores/editor-store";
+import { activeFile, lastResult, project } from "~/stores/editor-store";
 import {
   registerEditorMenuAction,
   type EditorMenuContext,
@@ -67,6 +71,8 @@ const paste = async ({ view }: EditorMenuContext) => {
     return;
   }
   if (!text) return;
+  // The document counts a Windows line ending as one character.
+  text = toLF(text);
   const sel = view.state.selection.main;
   view.dispatch({
     changes: { from: sel.from, to: sel.to, insert: text },
@@ -108,6 +114,15 @@ export function registerBaseEditorMenuActions(): void {
     group: "clipboard",
     order: 2,
     run: paste,
+  });
+  registerEditorMenuAction({
+    id: "editor.pasteAsTable",
+    label: "Paste as table",
+    icon: Table2,
+    group: "clipboard",
+    order: 2.5,
+    when: () => formattingLanguageForPath(activeFile()?.relPath ?? "") !== null,
+    run: ({ view }) => pasteAsTable(view),
   });
   registerEditorMenuAction({
     id: "editor.selectAll",

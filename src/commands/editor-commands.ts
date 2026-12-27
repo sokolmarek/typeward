@@ -1,4 +1,5 @@
 import type { EditorView } from "@codemirror/view";
+import { activeFormattingLanguage } from "~/commands/format-actions";
 import { lspLanguageForFile } from "~/adapters/languages";
 import type { EditorCommand } from "~/adapters/types";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -24,7 +25,7 @@ const command = (
   id: string,
   title: string,
   subtitle: string,
-  shortcut: string,
+  shortcut: string | undefined,
   load: () => Promise<Run>,
   when: () => boolean = sourceShown,
 ): EditorCommand => ({
@@ -70,6 +71,14 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
       const server = activeServer();
       return !!server && sourceShown() && !!serverCapabilities(server)?.documentFormattingProvider;
     },
+  ),
+  command(
+    "pasteAsTable",
+    "Paste as table",
+    "Turn cells copied from a spreadsheet into a table",
+    undefined,
+    async () => (await import("~/lib/editing/paste")).pasteAsTable,
+    () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
   ),
   {
     id: "editor.restartLanguageServer",

@@ -42,10 +42,10 @@ let walk: ProjectWalk<ReturnType<typeof parse>> | undefined;
 let walkedRoot: string | undefined;
 let walkedVersion = 0;
 
-/** What the open project defines, in its main file and all that it takes in. */
-export async function projectMacros(): Promise<Macros> {
+/** The main LaTeX file of the open project and all that it takes in. */
+async function projectFiles(): Promise<ReturnType<typeof parse>[]> {
   const current = project();
-  if (!current) return {};
+  if (!current) return [];
   if (walkedRoot !== current.rootPath || !walk) {
     walkedRoot = current.rootPath;
     walk = new ProjectWalk(
@@ -61,5 +61,15 @@ export async function projectMacros(): Promise<Macros> {
     current.rootFile,
     (relPath) => openFiles().find((f) => f.relPath === relPath)?.content,
   );
-  return Object.assign({}, ...(files ?? []).map((f) => f.macros));
+  return files ?? [];
+}
+
+/** What the open project defines. */
+export async function projectMacros(): Promise<Macros> {
+  return Object.assign({}, ...(await projectFiles()).map((f) => f.macros));
+}
+
+/** Whether the open project loads the LaTeX package `name`. */
+export async function projectUses(name: string): Promise<boolean> {
+  return (await projectFiles()).some((f) => f.includes.includes(`${name}.sty`));
 }
