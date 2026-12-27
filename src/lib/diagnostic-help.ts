@@ -136,8 +136,12 @@ const RULES: Rule[] = [
   [/File [`'"]([^'"]+)['"] not found/, (m, c) => missingFile(m[1], c.tectonic)],
   [/Bibliography file not found: (.+)$/, (m, c) => missingFile(m[1], c.tectonic)],
   [/couldn't open (?:database|style) file (\S+)/, (m, c) => missingFile(m[1], c.tectonic)],
-  [/Cannot find '([^']+)'/, (m, c) => missingFile(m[1], c.tectonic)],
-  [/Unable to load picture or PDF file '([^']+)'/, (m, c) => missingFile(m[1], c.tectonic)],
+  [/Cannot find file [`']([^']+)'/, (m, c) => missingFile(m[1], c.tectonic)],
+  [
+    // The file is there: a missing one is reported before the engine opens it.
+    /Unable to load picture or PDF file '([^']+)'|\(file (?:\.\/)?([^)]+)\).*reading .*(?:image|PDF)/,
+    (m) => `TeX cannot read ${m[1] ?? m[2]}: the file is damaged, or its content is not what its extension says. Export the picture again.`,
+  ],
   [
     /Unknown graphics extension: \.?(\w+)/,
     (m) => `LaTeX cannot read .${m[1]} images: save the image as PDF, PNG or JPG.`,
@@ -169,8 +173,14 @@ const RULES: Rule[] = [
     (m) => `The font ${m[1]} is not installed on this computer: install it, or choose another one.`,
   ],
   [
-    /can't write on file [`']([^']+)'/,
-    (m) => `Another program has ${m[1]} open: close it there, then compile again.`,
+    /can't write on file [`']([^']+)'|dvipdfmx: Unable to open "([^"]+)"/,
+    (m) => `Another program has ${m[1] ?? m[2]} open: close it there, then compile again.`,
+  ],
+  [
+    // Tectonic does not name the file, and Windows words the rest in its own
+    // language.
+    /(?<!Broken pipe )\(os error 32\)/,
+    () => "Another program, often a PDF viewer, has a file of this build open: close it there, then compile again.",
   ],
 
   // ---- LaTeX: structure
@@ -184,7 +194,13 @@ const RULES: Rule[] = [
   ],
   [
     /File ended while scanning use of (\\\S+)|Paragraph ended before (\\\S+)\s+was complete/,
-    (m) => `The brace that opens after ${m[1] ?? m[2]} is never closed: add the missing }.`,
+    (m) => {
+      const command = m[1] ?? m[2];
+      // A macro inside \section or \footnote, which is not in the source.
+      return command.includes("@")
+        ? "A brace that opens here is never closed: add the missing }."
+        : `The brace that opens after ${command} is never closed: add the missing }.`;
+    },
   ],
   [
     /Missing \\begin\{document\}/,

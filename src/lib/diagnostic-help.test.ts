@@ -11,6 +11,19 @@ describe("diagnosticHelp", () => {
     ["LaTeX Error: File `chapters/none.tex' not found.", "no file chapters/none.tex"],
     ["Package pdftex.def Error: File `none.png' not found: using draft setting.", "no file none.png"],
     ["Bibliography file not found: refs.bib", "no file refs.bib"],
+    ["Package pdfpages Error: Cannot find file `nofile.pdf'.", "no file nofile.pdf"],
+    ["Unable to load picture or PDF file 'bad.pdf'.", "TeX cannot read bad.pdf"],
+    [
+      "pdfTeX error: pdflatex.exe (file ./img/bad.pdf): xpdf: reading PDF image failed",
+      "TeX cannot read img/bad.pdf",
+    ],
+    ["error:  (file bad.png) (pdf backend): reading image file failed", "TeX cannot read bad.png"],
+    ["I can't write on file `main.pdf'.", "Another program has main.pdf open"],
+    ['xdvipdfmx: Unable to open "main.pdf".', "Another program has main.pdf open"],
+    [
+      "The process cannot access the file because it is being used by another process. (os error 32)",
+      "close it there",
+    ],
     ["LaTeX Error: Environment align* undefined.", "\\usepackage{amsmath}"],
     ["LaTeX Error: Environment theorem undefined.", "\\newtheorem"],
     [
@@ -25,6 +38,10 @@ describe("diagnosticHelp", () => {
     ["Missing $ inserted.", "between $ and $"],
     ["File ended while scanning use of \\textbf .", "after \\textbf is never closed"],
     ["Paragraph ended before \\textbf  was complete.", "after \\textbf is never closed"],
+    // What TeX prints for \\textbf{, \\section{ and \\footnote{: the name of an inner macro.
+    ["Paragraph ended before \\text@command was complete.", "A brace that opens here"],
+    ["File ended while scanning use of \\@xdblarg.", "A brace that opens here"],
+    ["File ended while scanning use of \\@footnotetext.", "A brace that opens here"],
     ["Emergency stop. (job aborted, no legal \\end found)", "without \\end{document}"],
     ["LaTeX Error: Command \\section already defined.", "\\section already exists"],
     ["LaTeX Error: Unicode character \u2264 (U+2264)", "definition for \u2264:"],
@@ -66,5 +83,7 @@ describe("diagnosticHelp", () => {
     // The compiler's own hint says it already.
     expect(help("unknown variable: ab Hint: try adding spaces between each letter.")).toBeNull();
     expect(help("LaTeX Font Info: Checking defaults")).toBeNull();
+    // The same number means a locked file on Windows only.
+    expect(help("Broken pipe (os error 32)")).toBeNull();
   });
 });
