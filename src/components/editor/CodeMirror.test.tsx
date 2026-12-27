@@ -1,9 +1,11 @@
 import { cleanup, render } from "@solidjs/testing-library";
 import { redo, undo } from "@codemirror/commands";
+import { foldedRanges } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { foldAll } from "~/lib/editing/folding";
 import { CodeMirror } from "./CodeMirror";
 
 afterEach(cleanup);
@@ -139,5 +141,24 @@ describe("line endings", () => {
     const second = mount(text, "/p/crlf.tex");
     undo(second.view);
     expect(second.value()).toBe("a\r\nb\r\n");
+  });
+});
+
+describe("folding", () => {
+  const doc = "\\section{A}\none\ntwo\n\\section{B}\nthree\n";
+  const folds = (view: EditorView): number => foldedRanges(view.state).size;
+
+  it("is kept with the tab, and opens for a jump", () => {
+    const first = mount(doc, "/p/fold.tex");
+    foldAll(first.view);
+    expect(folds(first.view)).toBe(2);
+    expect(first.onChange).not.toHaveBeenCalled();
+    cleanup();
+
+    const second = mount(doc, "/p/fold.tex");
+    expect(folds(second.view)).toBe(2);
+    // A jump into the text opens it.
+    second.view.dispatch({ selection: { anchor: doc.indexOf("two") } });
+    expect(folds(second.view)).toBe(1);
   });
 });

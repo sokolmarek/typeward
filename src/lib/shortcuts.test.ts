@@ -37,6 +37,26 @@ describe("shortcuts.matches", () => {
     );
   });
 
+  it("finds a bracket by its place where the layout has none on it", () => {
+    // Shift changes the character, and a Czech keyboard has "ú" there.
+    for (const key of ["{", "ú", "/"]) {
+      const e = event({ key, code: "BracketLeft", ctrlKey: true, shiftKey: true });
+      expect(matches(e, "Mod+Shift+[")).toBe(true);
+      expect(matches(e, "Mod+Shift+]")).toBe(false);
+    }
+  });
+
+  it("leaves a character typed with AltGr alone", () => {
+    const e = event({
+      key: "[",
+      code: "KeyF",
+      ctrlKey: true,
+      altKey: true,
+      modifierAltGraph: true,
+    });
+    expect(matches(e, "Mod+Alt+[")).toBe(false);
+  });
+
   it("returns false when no key is in the shortcut", () => {
     expect(matches(event({ key: "k", ctrlKey: true }), "Mod+Shift+")).toBe(
       false,

@@ -64,6 +64,20 @@ const parseShortcut = (shortcut: string): ParsedShortcut | null => {
 };
 
 /**
+ * The key by its place on the keyboard, for the ones whose character changes:
+ * Shift turns "[" into "{", many layouts have no key for it at all, and Option
+ * types symbols on a Mac.
+ */
+const keyPlace = (event: KeyboardEvent): string | null => {
+  if (event.code === "BracketLeft") return "[";
+  if (event.code === "BracketRight") return "]";
+  if (isMac && event.altKey && /^Key[A-Z]$/.test(event.code)) {
+    return event.code.slice(3).toLowerCase();
+  }
+  return null;
+};
+
+/**
  * Returns true if the given KeyboardEvent matches the shortcut. Mod is
  * Cmd on Mac and Ctrl elsewhere. We compare against the lowercased
  * `event.key`, which gives us locale-friendly behavior (Shift+/ → "?" still
@@ -82,7 +96,9 @@ export const matches = (event: KeyboardEvent, shortcut: string): boolean => {
   }
   if (parsed.shift !== event.shiftKey) return false;
   if (parsed.alt !== event.altKey) return false;
-  return normalizeKey(event.key) === parsed.key;
+  // Windows reports AltGr as Ctrl+Alt, but what it types is text.
+  if (event.getModifierState("AltGraph")) return false;
+  return normalizeKey(event.key) === parsed.key || keyPlace(event) === parsed.key;
 };
 
 const KEY_DISPLAY: Record<string, string> = {

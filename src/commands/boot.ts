@@ -6,6 +6,7 @@ import {
   saveAndCompileActiveProject,
   toggleCommandPalette,
 } from "./actions";
+import { EDITOR_COMMANDS } from "./editor-commands";
 import {
   activeFormattingLanguage,
   applyFormat,
@@ -372,6 +373,8 @@ for (const f of PALETTE_FORMAT_COMMANDS) {
     },
   });
 }
+
+CORE_COMMANDS.push(...EDITOR_COMMANDS);
 
 /**
  * Idempotent by id — registerCommand replaces, so calling this more than

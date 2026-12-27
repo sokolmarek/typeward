@@ -105,7 +105,6 @@ import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import type { EditorView } from "@codemirror/view";
 import {
   grammarSyntaxForLanguage,
-  isVisualEligibleFile,
   languageForFile,
   lspLanguageForFile,
   previewKindForFile,
@@ -113,7 +112,7 @@ import {
 import {
   markVisualPaused,
   requestVisualPopover,
-  visualPaused,
+  visualEditing,
   visualPopoverIntent,
 } from "~/stores/visual-store";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
@@ -1352,10 +1351,7 @@ const CenterPane: Component<{
                   if (!v) return;
                   syncThreadsToView(v, threads, entry.relPath, fileContent());
                 });
-                const visualOn = () =>
-                  editorSettings().visualModeLatex &&
-                  isVisualEligibleFile(entry.relPath) &&
-                  !visualPaused(entry.relPath);
+                const visualOn = () => visualEditing(entry.relPath);
                 // A fast-path reveal (an already-built view shown again) fires no
                 // onReady, so stamp the tab-switch measure when this entry
                 // becomes active. perfMeasure dedups per mark instance.

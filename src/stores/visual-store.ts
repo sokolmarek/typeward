@@ -1,8 +1,10 @@
 import { createSignal } from "solid-js";
 
+import { isVisualEligibleFile } from "~/adapters/languages";
 import { recordError } from "~/lib/telemetry";
 import { notifyInfo } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
+import { editorSettings } from "~/stores/settings-store";
 
 /**
  * Session-scoped visual-mode pause state. A file whose parse blows the budget
@@ -26,6 +28,12 @@ const pauseKey = (relPath: string): string =>
 
 export const visualPaused = (relPath: string): boolean =>
   pausedPaths().has(pauseKey(relPath));
+
+/** Whether the editor of this file shows the rendered text and not the source. */
+export const visualEditing = (relPath: string): boolean =>
+  editorSettings().visualModeLatex &&
+  isVisualEligibleFile(relPath) &&
+  !visualPaused(relPath);
 
 export const VISUAL_PAUSED_TOOLTIP =
   "Visual mode paused for this file: it's too large or unusual to render live";
