@@ -114,7 +114,7 @@ export default defineConfig({
     // aborts the whole pre-bundle pass (deps then trickle in lazily, with a
     // reload each). The app has exactly one entry; crawl from it.
     entries: ["index.html"],
-    exclude: ["texlive-wasm"],
+    exclude: ["@typeward/texlive-wasm"],
   },
 
   // Env vars prefixed with VITE_ are exposed to the client; TAURI_ENV_* come from Tauri

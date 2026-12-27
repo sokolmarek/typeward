@@ -82,7 +82,7 @@ describe("platformKeysFor", () => {
     // binary. Distinct keys are what proves the rename survived.
     const arm = platformKeysFor(NAMES.macArm);
     const x64 = platformKeysFor(NAMES.macX64);
-    expect(arm.some((k) => x64.includes(k))).toBe(false);
+    expect(arm.some((k: string) => x64.includes(k))).toBe(false);
   });
 
   it("gives every Linux package its own key and NO generic linux key", () => {
