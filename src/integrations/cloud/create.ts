@@ -3,7 +3,7 @@
  * (see `core/remote-root.ts`).
  */
 
-import { exists, remove, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, readDir, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 
 import * as ipc from "~/ipc";
 import type { Project, ProjectFormat } from "~/adapters/types";
@@ -80,8 +80,11 @@ async function setUp(
     // Remote had content — detect the root file from what we just downloaded.
     try {
       project = await ipc.importProjectFolder(cacheRoot, name);
-    } catch {
-      // Remote folder has files but no .tex/.typ entry — add a starter for the
+    } catch (e) {
+      // With a document in the folder it failed for another reason, and the
+      // starter could replace the user's own main file, here and on the server.
+      if (await hasDocument(cacheRoot)) throw e;
+      // Remote folder has files but no .tex/.typ entry: add a starter for the
       // requested format, then import. The first start of the engine uploads it.
       await seedStarterFile(cacheRoot, name, opts.format);
       project = await ipc.importProjectFolder(cacheRoot, name);
@@ -103,6 +106,11 @@ async function setUp(
       remotePath: opts.remoteRoot.id,
     },
   });
+}
+
+/** Whether the folder has a file that a project can start from. */
+async function hasDocument(cacheRoot: string): Promise<boolean> {
+  return (await readDir(cacheRoot)).some(({ name }) => /\.(tex|typ)$/i.test(name));
 }
 
 /** A cache folder that does not exist yet, so a failed attempt may remove it. */

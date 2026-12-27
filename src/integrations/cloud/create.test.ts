@@ -6,7 +6,11 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
 /** The projects Rust would list, kept by a stand-in for its commands. */
-const library = vi.hoisted(() => ({ projects: [] as Project[] }));
+const library = vi.hoisted(() => ({
+  projects: [] as Project[],
+  /** Why the next import fails, once. */
+  failImport: null as string | null,
+}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   const { memoryFs } = await import("~/test/memory-fs");
@@ -19,6 +23,9 @@ vi.mock("~/ipc", async () => {
   return ipcMock({
     listProjects: async () => [...library.projects],
     importProjectFolder: async (path, name) => {
+      const failure = library.failImport;
+      library.failImport = null;
+      if (failure) throw failure;
       if (!memoryFs.has(`${path}/main.tex`)) throw new Error("no root file");
       return add(path, name ?? path.split("/").pop()!);
     },
@@ -56,6 +63,7 @@ const create = (name = "My Thesis", remotePath = "Typeward/Thesis") =>
 
 beforeEach(() => {
   library.projects = [];
+  library.failImport = null;
   memoryFs.reset();
   memoryDav.reset();
   memoryDav.put("Typeward/Thesis/main.tex", "text");
@@ -97,6 +105,26 @@ describe("createCloudBackedProject", () => {
     project.integrations!.cloudOrigin!.accountId = "me@elsewhere.example.com";
     expect((await create()).existing).toBe(false);
     expect((await create("Paper", "Typeward/Paper")).existing).toBe(false);
+  });
+
+  it("never puts the starter over a file from the server", async () => {
+    memoryDav.put("Typeward/Thesis/main.tex", "200 pages");
+    library.failImport = "The process cannot access the file. (os error 32)";
+
+    await expect(create()).rejects.toThrow("os error 32");
+
+    expect(library.projects).toEqual([]);
+    expect(memoryDav.text("Typeward/Thesis/main.tex")).toBe("200 pages");
+  });
+
+  it("adds a starter to a folder that has no document", async () => {
+    memoryDav.delete("Typeward/Thesis/main.tex");
+    memoryDav.put("Typeward/Thesis/refs.bib", "@book{a}");
+
+    const { project } = await create();
+
+    expect(memoryFs.text(`${project.rootPath}/main.tex`)).toContain("\\title{My Thesis}");
+    expect(memoryFs.text(`${project.rootPath}/refs.bib`)).toBe("@book{a}");
   });
 
   it("leaves nothing behind when a download fails, and names the file", async () => {
