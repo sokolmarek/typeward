@@ -165,6 +165,21 @@ describe("runPasses", () => {
     expect(outcome.carry.files.has("main.aux")).toBe(false);
   });
 
+  it("reports a bibliography that LaTeX cannot read", async () => {
+    const run = tools({
+      tex: vi.fn(async (files: Files) =>
+        read(files, "main.bbl")?.includes("&")
+          ? { ...result({ "main.aux": "" }, 1), log: "! Misplaced alignment tab character &." }
+          : result({ "main.pdf": "%PDF", "main.aux": "\\citation{a}\n\\bibdata{refs}" }),
+      ),
+      bibtex: vi.fn(async () => result({ "main.bbl": "\\bibitem{a} Research & Development" })),
+    });
+    const outcome = await runPasses("main", SOURCES, "", emptyCarry(), run);
+    expect(outcome).toMatchObject({ exitCode: 1, pdf: undefined });
+    expect(outcome.log).toContain("Misplaced alignment");
+    expect(run.tex).toHaveBeenCalledTimes(2);
+  });
+
   it("ends when a document never settles", async () => {
     let n = 0;
     const run = tools({ tex: vi.fn(async () => result({ "main.pdf": "%PDF", "main.aux": `${n++}` })) });

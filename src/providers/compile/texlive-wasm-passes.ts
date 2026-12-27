@@ -99,9 +99,11 @@ export async function runPasses(
   for (let pass = 1; ; pass++) {
     last = await tools.tex(new Map([...sources, ...carry.files]), pass);
     const pdf = last.outputs.get(`${job}.pdf`);
-    if (!pdf && carry.files.size > 0) {
+    if (!pdf && pass === 1 && carry.files.size > 0) {
       // The files of the last compile can be what breaks this one, for example
-      // after a package that wrote into them is gone.
+      // after a package that wrote into them is gone. A later run breaks on what
+      // this compile made, such as a bibliography with a stray `&`, and starting
+      // over would hide that error behind a PDF without the bibliography.
       carry = emptyCarry();
       continue;
     }
