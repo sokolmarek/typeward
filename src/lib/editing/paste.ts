@@ -15,12 +15,18 @@ const languageHere = () => {
   return file && formattingLanguageForPath(file.relPath);
 };
 
-async function insertTable(view: EditorView, rows: string[][], from: number, to: number) {
+interface Place {
+  from: number;
+  to: number;
+}
+
+async function insertTable(view: EditorView, rows: string[][], place: () => Place) {
   const lang = languageHere();
   if (!lang) return;
-  const { state } = view;
   const booktabs = lang === "latex" && (await projectUses("booktabs"));
-  if (view.state !== state) return;
+  if (getActiveEditorView() !== view) return;
+  // Only now, since the text can change while the project is read.
+  const { from, to } = place();
   insertBlock(view, tableMarkup(lang, rows, { booktabs }), from, to);
 }
 
@@ -39,8 +45,7 @@ export async function pasteAsTable(view: EditorView): Promise<void> {
     notifyInfo("No table cells to paste", "Copy some cells from a spreadsheet first.");
     return;
   }
-  const { from, to } = view.state.selection.main;
-  await insertTable(view, rows, from, to);
+  await insertTable(view, rows, () => view.state.selection.main);
 }
 
 async function pastePictures(view: EditorView, files: File[]): Promise<void> {
@@ -74,7 +79,7 @@ async function pastePictures(view: EditorView, files: File[]): Promise<void> {
 /** Remembers where cells went in as plain text, to put a table there instead. */
 const pastedCells = ViewPlugin.fromClass(
   class {
-    place: { from: number; to: number } | null = null;
+    place: Place | null = null;
 
     update(update: ViewUpdate): void {
       if (!this.place || !update.docChanged) return;
@@ -91,17 +96,18 @@ function offerTable(view: EditorView, rows: string[][], text: string, from: numb
   if (view.state.sliceDoc(from, to) !== text || view.state.selection.ranges.length > 1) return;
   const plugin = view.plugin(pastedCells);
   if (!plugin) return;
-  const place = (plugin.place = { from, to });
+  plugin.place = { from, to };
   notifyInfo("Pasted as plain text", "The clipboard holds cells of a table.", {
     label: "Paste as table",
     run: () => {
       if (getActiveEditorView() !== view) return;
-      const at = plugin.place ?? view.state.selection.main;
-      // Replace the plain cells only while they are what was pasted.
-      const same = view.state.sliceDoc(at.from, at.to) === text;
-      const head = view.state.selection.main.head;
-      void insertTable(view, rows, same ? at.from : head, same ? at.to : head);
-      if (plugin.place === place) plugin.place = null;
+      void insertTable(view, rows, () => {
+        const { place } = plugin;
+        // Replace the plain cells only while they are what was pasted.
+        if (place && view.state.sliceDoc(place.from, place.to) === text) return place;
+        const { head } = view.state.selection.main;
+        return { from: head, to: head };
+      });
     },
   });
 }

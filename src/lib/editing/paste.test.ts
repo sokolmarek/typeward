@@ -1,5 +1,5 @@
 import { history, undo } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -176,6 +176,20 @@ describe("cells on the clipboard", () => {
     expect(text()).not.toContain("\t");
     undo(view);
     expect(text()).toBe("X Before.Name\tScore\nAda\t3\n After.");
+  });
+
+  it("become a table whatever else happens in the editor meanwhile", async () => {
+    open("main.tex", "");
+    const seen = pendingToasts().length;
+    paste({ text: cells, html: "<table></table>" });
+    await Promise.resolve();
+    newToast(seen)!.actions![0].run();
+    // Such as problems from a language server, or more typing.
+    view.dispatch({ effects: StateEffect.appendConfig.of([]) });
+    view.dispatch({ changes: { from: 0, insert: "X" } });
+    await vi.waitFor(() => expect(text()).toContain("tabular"));
+    expect(text()).toMatch(/^X\n\\begin\{table\}/);
+    expect(text()).not.toContain("\t");
   });
 
   it("offer nothing for ordinary text", async () => {
