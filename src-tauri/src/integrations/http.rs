@@ -128,6 +128,21 @@ where
         .map_err(|e| e.to_string())
 }
 
+/// Text a server wrote, made fit for an error message: one line without control
+/// characters, cut to a sentence or two. A whole body never belongs there.
+pub(crate) fn short_server_text(text: &str) -> String {
+    const MAX_CHARS: usize = 200;
+    let line = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match line.char_indices().nth(MAX_CHARS) {
+        Some((cut, _)) => format!("{}...", &line[..cut]),
+        None => line,
+    }
+}
+
 #[derive(Debug, Error, Serialize)]
 pub enum HttpError {
     #[error("invalid method: {0}")]
