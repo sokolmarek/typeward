@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { EditorView } from "@codemirror/view";
 import { createSignal, type JSX } from "solid-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { setActiveEditorView } from "~/stores/editor-view-store";
 import { Dialog } from "./Dialog";
+
+vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock());
 
 const open = (body: () => JSX.Element) => {
   const [isOpen, setOpen] = createSignal(false);
@@ -19,6 +23,30 @@ const open = (body: () => JSX.Element) => {
   trigger.focus();
   fireEvent.click(trigger);
 };
+
+describe("where the focus goes when a dialog closes", () => {
+  it("is back where it was", async () => {
+    open(() => <input type="text" aria-label="Name" />);
+    const field = await screen.findByLabelText("Name");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Open")));
+  });
+
+  it("is in the editor when what opened the dialog is gone", async () => {
+    const view = new EditorView({ doc: "Text", parent: document.body });
+    setActiveEditorView(view);
+    open(() => <input type="text" aria-label="Name" />);
+    const field = await screen.findByLabelText("Name");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    screen.getByText("Open").remove();
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(view.hasFocus).toBe(true));
+    setActiveEditorView(null);
+    view.destroy();
+  });
+});
 
 describe("where a dialog starts", () => {
   it("puts the cursor into the first text field and selects what it holds", async () => {

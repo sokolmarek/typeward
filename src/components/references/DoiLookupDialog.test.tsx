@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootCoreCommands } from "~/commands/boot";
 import { getCommand } from "~/commands/registry";
@@ -58,7 +58,7 @@ describe("adding a citation by DOI", () => {
   it("needs an open project and nothing else", async () => {
     const doc = "As shown in .\n";
     openFile({ path: "/p/main.tex", relPath: "main.tex", content: doc, dirty: false });
-    const view = new EditorView({ doc, selection: { anchor: 12 } });
+    const view = new EditorView({ doc, selection: { anchor: 12 }, parent: document.body });
     setActiveEditorView(view);
     expect(command().when!()).toBe(true);
 
@@ -70,6 +70,13 @@ describe("adding a citation by DOI", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Insert citation" }));
     expect(view.state.doc.toString()).toBe("As shown in \\cite{Smith_2020}.\n");
     expect(screen.queryByLabelText("DOI or arXiv ID")).toBeNull();
+    // Typing goes on in the text, and the next lookup starts empty.
+    await waitFor(() => expect(view.hasFocus).toBe(true));
+    await command().run();
+    const again = (await screen.findByLabelText("DOI or arXiv ID")) as HTMLInputElement;
+    expect(again.value).toBe("");
+    expect(screen.queryByText("Smith_2020")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     setProject(null);
     expect(command().when!()).toBe(false);

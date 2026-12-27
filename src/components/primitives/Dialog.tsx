@@ -3,6 +3,8 @@ import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { createEffect } from "solid-js";
 
+import { getActiveEditorView } from "~/stores/editor-view-store";
+
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,7 +38,23 @@ const focusFirstField = (e: Event) => {
   field.focus();
 };
 
+/**
+ * Dialogs here open by state and not through a Kobalte trigger, and a trigger is
+ * all that Kobalte gives the focus back to. It was left on the page, where typing
+ * and the editor's shortcuts do nothing.
+ */
+const giveFocusBack = (opener: Element | null) => {
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+    opener.focus();
+  } else {
+    getActiveEditorView()?.focus();
+  }
+};
+
 export const Dialog: Component<DialogProps> = (props) => {
+  let opener: Element | null = null;
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
   // dismissal is blocked. Escape and the X button still close (explicit
@@ -65,7 +83,11 @@ export const Dialog: Component<DialogProps> = (props) => {
             onChange={() => {
               dirty = true;
             }}
-            onOpenAutoFocus={focusFirstField}
+            onOpenAutoFocus={(e) => {
+              opener = document.activeElement;
+              focusFirstField(e);
+            }}
+            onCloseAutoFocus={() => giveFocusBack(opener)}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}
