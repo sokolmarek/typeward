@@ -51,7 +51,6 @@ import {
   loadThreads,
   reloadThreadsFromDisk,
   flushPendingReviewSave,
-  flushAndResetThreads,
   resetThreads,
   _resetForTests,
 } from "~/stores/review-store";
@@ -433,7 +432,7 @@ describe("review-store persistence", () => {
     expect(writeProjectTextFile).not.toHaveBeenCalled();
   });
 
-  it("flushAndResetThreads skips the stale reset when another project loads during the flush", async () => {
+  it("a slow flush of the project being left does not disturb the next one", async () => {
     await loadThreads();
     addThread(createThread("main.tex", 0, 5, "hello", ME, "Root"));
 
@@ -445,9 +444,9 @@ describe("review-store persistence", () => {
           releaseWrite = resolve;
         }),
     );
-    const stale = flushAndResetThreads();
+    const stale = flushPendingReviewSave();
 
-    // The reopened editor's open path: reset, then load project B's threads.
+    // The switch goes on without waiting: reset, then load project B's threads.
     resetThreads();
     h.project.current = { rootPath: "/proj/b" };
     const threadB: CommentThread = createThread("b.tex", 0, 5, "bee", ME, "B");
@@ -458,7 +457,8 @@ describe("review-store persistence", () => {
     releaseWrite();
     await stale;
 
-    // The stale reset must not have wiped B's threads...
+    // A's comment went to A, and B's threads are untouched...
+    expect(writeProjectTextFile.mock.calls[0][0]).toBe("/proj/a");
     expect(allThreads().map((t) => t.id)).toEqual([threadB.id]);
 
     // ...nor re-armed read-only: a mutation in B still persists.
@@ -468,22 +468,6 @@ describe("review-store persistence", () => {
     const [root] = writeProjectTextFile.mock.calls[1];
     expect(root).toBe("/proj/b");
     expect(lastWrittenShard().threads).toHaveLength(2);
-  });
-
-  it("flushAndResetThreads flushes to the closed project and resets when nothing interleaves", async () => {
-    await loadThreads();
-    addThread(createThread("main.tex", 0, 5, "hello", ME, "Root"));
-
-    await flushAndResetThreads();
-
-    expect(writeProjectTextFile).toHaveBeenCalledTimes(1);
-    expect(writeProjectTextFile.mock.calls[0][0]).toBe("/proj/a");
-    expect(allThreads()).toEqual([]);
-
-    // Read-only re-armed: a mutation without a fresh load must not persist.
-    addThread(createThread("main.tex", 0, 5, "again", ME, "Root"));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(writeProjectTextFile).toHaveBeenCalledTimes(1);
   });
 
   it("a write failure surfaces a toast and retries via the debounce", async () => {

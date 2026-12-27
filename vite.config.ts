@@ -186,6 +186,7 @@ export default defineConfig({
     },
     alias: {
       "solid-js/web": "solid-js/web/dist/dev.js",
+      "solid-js/store": "solid-js/store/dist/dev.js",
       "solid-js": "solid-js/dist/dev.js",
     },
   },

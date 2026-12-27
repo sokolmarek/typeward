@@ -202,13 +202,19 @@ export const TextShell: Component<{
 
   // Surface diagnostics on compile failure. When the console lives in the
   // PDF pane, the stale PDF would otherwise keep showing with no hint that
-  // anything went wrong (the LogsDrawer handles its own expand).
+  // anything went wrong (the LogsDrawer handles its own expand). Deferred: a
+  // failure from before this mount was shown already, and coming back from
+  // Settings must not take the user off the PDF again.
   createEffect(
-    on(compileState, (state) => {
-      if (state === "error" && consolePosition() === "pdf-tab") {
-        setPreviewMode("console");
-      }
-    }),
+    on(
+      compileState,
+      (state) => {
+        if (state === "error" && consolePosition() === "pdf-tab") {
+          setPreviewMode("console");
+        }
+      },
+      { defer: true },
+    ),
   );
 
   // `review.togglePanel` (command palette) and the editor's review-gutter

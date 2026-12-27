@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import * as lspIpc from "~/lib/lsp/client";
-import { initSession, pathToFileUri, type LspSession } from "~/lib/lsp/cm6";
+import type { LspSession } from "~/lib/lsp/cm6";
 import type { Project } from "~/adapters/types";
 import type { LspLanguage } from "~/adapters/languages";
 
@@ -107,6 +107,9 @@ async function doStartSession(
 
   const client = lspIpc.wrap(transport);
   try {
+    // On demand: this store is part of the boot bundle, and the module brings
+    // all of CodeMirror with it.
+    const { initSession, pathToFileUri } = await import("~/lib/lsp/cm6");
     const session = await initSession(client, pathToFileUri(project.rootPath));
     if (!isCurrent()) {
       await session.stop().catch(() => {
@@ -135,8 +138,8 @@ async function doStartSession(
 }
 
 /**
- * Stop every running session — call when the project is closed or the app
- * unmounts. Errors are swallowed (the server might already be dead).
+ * Stop every running session, when the project is closed or replaced. Errors
+ * are swallowed (the server might already be dead).
  */
 async function stopAllSessions(): Promise<void> {
   // Pending starts belong to the project being closed — drop them (before the
@@ -145,10 +148,8 @@ async function stopAllSessions(): Promise<void> {
   // adopting a promise that self-cancels to null via its stale isCurrent.
   inFlight.clear();
   const current = sessions();
-  // No-op when already empty. EditorScreen calls this synchronously from a
-  // createEffect; without this guard, setSessions([]) writes a fresh array
-  // reference on every call, re-triggering the effect that reads sessions() in
-  // an infinite loop (e.g. when the editor route mounts with no project).
+  // No-op when already empty: setSessions([]) writes a fresh array reference
+  // each time, and would wake everything that reads sessions() for nothing.
   if (current.length === 0) return;
   setSessions([]);
   await Promise.all(

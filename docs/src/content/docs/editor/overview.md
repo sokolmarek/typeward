@@ -39,6 +39,8 @@ The **Outline** section of the sidebar shows the active file's heading tree, and
 
 Each open file gets a tab showing its project-relative path, a colored dot while the file has unsaved changes, and a close button. Right-clicking a tab offers **Close**, **Close others**, and **Close saved**.
 
+Opening a project brings back the tabs you had open in it, the active tab, and the cursor position in each file. Files that no longer exist are skipped. Typeward keeps this list on your computer, not in the project.
+
 `Ctrl+W` (`Cmd+W` on macOS) closes the active tab. `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through the open tabs, using the literal `Ctrl` key on every platform, including macOS. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
 
 ## Format toolbar

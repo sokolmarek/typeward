@@ -1,7 +1,7 @@
-import { createMemo, createRoot, createSignal, untrack } from "solid-js";
+import { batch, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import type { Setter } from "solid-js";
 import type { CompileResult, Project } from "~/adapters/types";
-import { perfMark } from "~/lib/perf-marks";
+import { perfDiscard, perfMark } from "~/lib/perf-marks";
 
 export interface OpenFile {
   /** Absolute path. */
@@ -44,16 +44,18 @@ export interface PdfScrollTarget {
 }
 
 /**
- * Inverse-search intent: "please open <file> and put the cursor at <line>".
- * Acted on by EditorScreen + the editor-view-store. Same generation trick.
+ * "Please open <file> and put the cursor at <line>". EditorScreen takes it once
+ * the project it names is open and its tabs are loaded, then clears it.
  */
 export interface GotoSourceIntent {
-  /** Path relative to project.rootPath. */
+  /** The project the file belongs to. Opening any other project drops the request. */
+  rootPath: string;
+  /** Path relative to `rootPath`. */
   relPath: string;
-  line: number;
+  /** 1-based, or null to show the file and leave its cursor alone. */
+  line: number | null;
   /** When set, select these 0-based document offsets instead of the line. */
   range?: { from: number; to: number };
-  generation: number;
 }
 
 const [project, setProject] = createSignal<Project | null>(null);
@@ -93,10 +95,9 @@ const [pdfVersion, bumpPdfVersion] = (() => {
 })();
 const [pdfScrollTarget, setPdfScrollTargetInternal] =
   createSignal<PdfScrollTarget | null>(null);
-const [gotoSourceIntent, setGotoSourceIntentInternal] =
+const [gotoSourceIntent, setGotoSourceIntent] =
   createSignal<GotoSourceIntent | null>(null);
 let _scrollGen = 0;
-let _gotoGen = 0;
 
 export const requestPdfScroll = (page: number, y: number): void => {
   _scrollGen++;
@@ -138,13 +139,23 @@ export const clearScrollAnchor = (): void => {
   setPendingScrollAnchorInternal(null);
 };
 
+/** Jump to a place in the open project. */
 export const requestGotoSource = (
   relPath: string,
   line: number,
   range?: { from: number; to: number },
 ): void => {
-  _gotoGen++;
-  setGotoSourceIntentInternal({ relPath, line, range, generation: _gotoGen });
+  const rootPath = project()?.rootPath;
+  if (rootPath) setGotoSourceIntent({ rootPath, relPath, line, range });
+};
+
+/** Show a file of a project that is open or about to be. */
+export const requestOpenFile = (rootPath: string, relPath: string): void => {
+  setGotoSourceIntent({ rootPath, relPath, line: null });
+};
+
+export const clearGotoSource = (): void => {
+  setGotoSourceIntent(null);
 };
 
 // Owned by a module-level root so this page-lifetime memo isn't created in a
@@ -328,8 +339,8 @@ function renameOpenFile(oldRel: string, newRel: string, newAbs: string): void {
 /**
  * Repoint every open tab under a moved/renamed directory: relPaths under
  * `oldDirRel` rebase onto `newDirRel`, and absolute paths are rebuilt from
- * `rootPath` with the same separator convention EditorScreen's joinPath uses
- * to open files, so tab identity survives the move. Content, dirty flag, and
+ * `rootPath` with the same separator convention `joinProjectPath` uses to open
+ * files, so tab identity survives the move. Content, dirty flag, and
  * baseHash are untouched — the move relocated the exact bytes.
  */
 function remapOpenFilesUnderDir(
@@ -370,6 +381,21 @@ function closeFile(index: number): void {
 }
 
 /**
+ * Add the tabs a project had open last time. A file the user opened while these
+ * were loading keeps the focus.
+ */
+function restoreTabs(files: OpenFile[], activePath: string | null): void {
+  const front = untrack(activeFile)?.path ?? activePath;
+  batch(() => {
+    for (const file of files) openFile(file);
+    const shown = front !== null && activateFileIfOpen(front);
+    if (!shown && openFiles().length > 0) setActiveIndex(0);
+    // Nobody waited for these activations, so they are not a tab switch to time.
+    perfDiscard("tab-switch");
+  });
+}
+
+/**
  * Take over changed details (name, root file, build options) of the open
  * project. The answer to a settings IPC can arrive after the user moved on, and
  * then it must not bring the old project back.
@@ -395,6 +421,10 @@ function resetCompileState(): void {
   setLastResult(null);
   clearLiveLog();
   bumpPdfVersion();
+  // Positions in the old project's PDF mean nothing in the next one.
+  setPdfScrollTargetInternal(null);
+  setPdfViewportTop(null);
+  clearScrollAnchor();
 }
 
 export {
@@ -425,6 +455,7 @@ export {
   resetCompileState,
   resetTabs,
   restoreFileContent,
+  restoreTabs,
   setActiveIndex,
   setCompileState,
   setFileBaseHash,

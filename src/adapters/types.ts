@@ -160,7 +160,7 @@ export interface EditorCommand {
 export interface EditorAdapter {
   /**
    * The project's primary editor language. Consumed to pick the LSP server for
-   * a newly-opened project (see EditorScreen). Per-FILE language dispatch
+   * a newly-opened project (see `lib/open-project.ts`). Per-FILE language dispatch
    * (a Typst project holds .md/.bib files too) lives in `adapters/languages.ts`,
    * not here.
    */

@@ -94,7 +94,7 @@ On Windows and macOS that is the same folder as the app data. On Linux the two d
 
 ## Webview storage
 
-The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open.
+The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open, and which of its files were open in tabs.
 
 That storage lives in the platform webview's own profile, which Typeward does not configure and which differs by operating system. **Reset local app data** clears it, along with resetting settings.
 

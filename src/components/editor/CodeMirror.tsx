@@ -14,14 +14,20 @@ import {
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
 import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Text, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
 import type { EditorLanguage } from "~/adapters/languages";
-import { getActiveEditorView, pushCursor, setActiveEditorView } from "~/stores/editor-view-store";
+import {
+  getActiveEditorView,
+  pushCursor,
+  rememberCursor,
+  rememberedCursor,
+  setActiveEditorView,
+} from "~/stores/editor-view-store";
 
 // The editor's per-file language is owned by adapters/languages; the CM
 // component maps each value to a CodeMirror language extension (langExtension).
@@ -431,6 +437,9 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             const pos = update.state.selection.main.head;
             const lineInfo = update.state.doc.lineAt(pos);
             pushCursor(lineInfo.number, pos - lineInfo.from + 1);
+            if (props.stashKey) {
+              rememberCursor(props.stashKey, lineInfo.number, pos - lineInfo.from + 1);
+            }
           }
         }),
         ...(props.extraExtensions ?? []),
@@ -441,11 +450,26 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     // replace or a stale stash falls through to a fresh state on `value`).
     const stashed = props.stashKey ? stateStash.get(props.stashKey) : undefined;
     const restoring = !!stashed && stashed.doc === props.value;
-    const state = restoring
-      ? EditorState.fromJSON(stashed.json, { extensions }, { history: historyField })
-      : EditorState.create({ doc: props.value, extensions });
+    let state: EditorState;
+    let start = 0;
+    if (restoring) {
+      state = EditorState.fromJSON(stashed.json, { extensions }, { history: historyField });
+    } else {
+      // Without a usable stash, start where the cursor was last seen here.
+      const doc = Text.of(props.value.split(/\r\n?|\n/));
+      const last = props.stashKey ? rememberedCursor(props.stashKey) : undefined;
+      if (last) {
+        const line = doc.line(Math.min(last.line, doc.lines));
+        start = Math.min(line.from + last.col - 1, line.to);
+      }
+      state = EditorState.create({ doc, extensions, selection: { anchor: start } });
+    }
 
-    view = new EditorView({ state, parent });
+    view = new EditorView({
+      state,
+      parent,
+      scrollTo: start > 0 ? EditorView.scrollIntoView(start, { y: "center" }) : undefined,
+    });
     // Claim the active handle only when this view is the visible one; a pooled
     // view pre-warmed in the background must not steal it from the active view.
     if (props.active ?? true) claimActiveView();
