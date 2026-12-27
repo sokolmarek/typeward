@@ -945,20 +945,14 @@ const NamePromptDialog: Component<{
   const [value, setValue] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  let inputRef: HTMLInputElement | undefined;
+  let justOpened = false;
 
   createEffect(() => {
     const req = props.request;
     if (!req) return;
     setValue(req.initial);
     setError(null);
-    queueMicrotask(() => {
-      inputRef?.focus();
-      // Select the file stem so a rename edits the name, not the extension.
-      const v = inputRef?.value ?? "";
-      const dot = v.lastIndexOf(".");
-      inputRef?.setSelectionRange(0, dot > 0 ? dot : v.length);
-    });
+    justOpened = true;
   });
 
   const submit = async () => {
@@ -995,9 +989,16 @@ const NamePromptDialog: Component<{
       }
     >
       <input
-        ref={inputRef}
         type="text"
         value={value()}
+        onFocus={(e) => {
+          if (!justOpened) return;
+          justOpened = false;
+          // Select the file stem so a rename edits the name, not the extension.
+          const v = e.currentTarget.value;
+          const dot = v.lastIndexOf(".");
+          e.currentTarget.setSelectionRange(0, dot > 0 ? dot : v.length);
+        }}
         onInput={(e) => setValue(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) {

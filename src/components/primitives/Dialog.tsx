@@ -17,6 +17,25 @@ interface DialogProps {
   dismissableWhenDirty?: boolean;
 }
 
+const TEXT_FIELD =
+  'textarea:not(:disabled), input:not(:disabled):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="date"])';
+
+/**
+ * Start in the field the dialog is about. Kobalte takes the first control,
+ * which is the Close button: a typed name went nowhere, and Enter closed the
+ * dialog.
+ */
+const focusFirstField = (e: Event) => {
+  const content = e.currentTarget as HTMLElement | null;
+  const field =
+    content?.querySelector<HTMLInputElement>("[autofocus]") ??
+    content?.querySelector<HTMLInputElement | HTMLTextAreaElement>(TEXT_FIELD);
+  if (!field) return;
+  e.preventDefault();
+  field.select?.();
+  field.focus();
+};
+
 export const Dialog: Component<DialogProps> = (props) => {
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
@@ -46,6 +65,7 @@ export const Dialog: Component<DialogProps> = (props) => {
             onChange={() => {
               dirty = true;
             }}
+            onOpenAutoFocus={focusFirstField}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}
