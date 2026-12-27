@@ -102,6 +102,11 @@ export interface Diagnostic {
    * package file outside the project — no jump target, collapsed by default.
    */
   scope?: "project" | "root-fallback" | "external";
+  /**
+   * The source text TeX was reading when it stopped, up to the place of the
+   * error. Its last command is the one an "Undefined control sequence" means.
+   */
+  context?: string;
 }
 
 export interface CompileResult {

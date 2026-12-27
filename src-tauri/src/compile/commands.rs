@@ -1,7 +1,7 @@
 //! The compile commands the webview calls.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
@@ -10,6 +10,7 @@ use super::latex::{
     run_tectonic,
 };
 use super::latex_log::parse_latex_log;
+use super::latex_output::{FinishedBuild, latex_diagnostics};
 use super::options::{
     BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline, validated_include_only,
 };
@@ -75,17 +76,8 @@ pub async fn parse_latex_log_cmd(
         .unwrap_or_default()
 }
 
-/// Phase 1 baseline LaTeX compile.
-///
-/// `system-tex` path: invokes the user's `latexmk` (preferred) or `pdflatex`
-/// from PATH.
-/// `tectonic` path: tries the bundled sidecar binary first
-/// (`binaries/tectonic-<target-triple>`, declared in tauri.conf.json's
-/// externalBin). Falls back to `tectonic` from PATH if the sidecar isn't
-/// shipped — useful during development before running `npm run fetch:tectonic`.
-///
-/// Diagnostic parsing is intentionally minimal; a richer `.log` parser lands
-/// later. Same for incremental builds.
+/// Compile a LaTeX project with the chosen engine (see `latex` for the runners)
+/// and list what is wrong with the document (see `latex_output`).
 #[tauri::command]
 pub async fn compile_latex(
     app: tauri::AppHandle,
@@ -103,6 +95,7 @@ async fn compile_latex_inner(
     compile_id: Option<String>,
 ) -> CmdResult<CompileResult> {
     let started = Instant::now();
+    let started_at = SystemTime::now();
     let (root, root_file) = checked_project_root_and_file(&project)?;
     let opts = options.unwrap_or_default();
     // Registered for the whole command; the guard deregisters on every exit
@@ -198,7 +191,20 @@ async fn compile_latex_inner(
 
     let pdf_path = root.join(latex_output_rel(&root_file, opts.engine));
     let ok = success && pdf_path.exists();
-    let mut diagnostics = parse_latex_log(&log, &root_file, Some(&root));
+    // Reads files and scans megabytes, so off the async workers.
+    let (log, mut diagnostics) = tokio::task::spawn_blocking(move || {
+        let diagnostics = latex_diagnostics(&FinishedBuild {
+            root: &root,
+            root_file: &root_file,
+            engine: opts.engine,
+            output: &log,
+            success,
+            started: started_at,
+        });
+        (log, diagnostics)
+    })
+    .await
+    .map_err(err)?;
     if let Some(rc) = ignored_rc.first() {
         diagnostics.insert(0, ignored_rc_diagnostic(rc, rc_trust == Some("changed")));
     }
@@ -225,10 +231,8 @@ async fn compile_latex_inner(
 /// Compile a Typst project, with the built-in engine or by invoking
 /// `typst compile <root_file>`. Either way the PDF lands beside the entry file.
 ///
-/// Diagnostics are parsed out of stderr — Typst prints `error:` and
-/// `warning:` lines with optional file:line:col context. The parser is
-/// intentionally minimal for now; a real impl would walk the structured
-/// `--diagnostic-format=json` output once it stabilizes.
+/// The tool has no machine-readable output, so its messages are read from what
+/// it prints for people. The built-in engine reports them as data.
 #[tauri::command]
 pub async fn compile_typst(
     app: tauri::AppHandle,

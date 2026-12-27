@@ -11,6 +11,7 @@ use tauri_plugin_shell::process::CommandEvent;
 use tokio::sync::watch;
 
 use super::cancel::{COMPILE_CANCELLED, wait_cancelled};
+use super::latex_output::{ABORTED, NO_ENGINE};
 use super::options::{
     BibTool, BuildRecipe, LatexEngine, engine_binary, engine_input_args, engine_latexmk_flag,
     system_tex_flags,
@@ -42,6 +43,7 @@ pub(super) fn ignored_rc_diagnostic(rc: &str, changed: bool) -> Diagnostic {
         line: 1,
         source: "compile".into(),
         scope: "project".into(),
+        context: None,
     }
 }
 
@@ -140,11 +142,10 @@ pub(super) fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `! `-prefixed so `parse_latex_log` lifts the timeout into an error
-/// diagnostic in the Issues tab.
-fn latex_timeout_line(tool: &str) -> String {
+/// `latex_output` lifts this line into an error in the Issues tab.
+pub(super) fn latex_timeout_line(tool: &str) -> String {
     format!(
-        "\n! {tool} timed out after {} minutes; build aborted.\n",
+        "\n{tool} timed out after {} minutes{ABORTED}\n",
         COMPILE_TIMEOUT.as_secs() / 60
     )
 }
@@ -204,7 +205,7 @@ pub(super) async fn run_system_tex(
         Ok(path) => path,
         Err(_) => {
             accumulated_log.push_str(&format!(
-                "\nNo LaTeX engine on PATH ({bin_name} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu."
+                "\n{NO_ENGINE} ({bin_name} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu."
             ));
             return Ok((accumulated_log, false));
         }
@@ -310,7 +311,7 @@ pub(super) async fn run_engine_recipe(
             Err(_) => {
                 if pass.is_engine {
                     log.push_str(&format!(
-                        "\nNo LaTeX engine on PATH ({} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n",
+                        "\n{NO_ENGINE} ({} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n",
                         pass.program
                     ));
                     return Ok((log, false));
@@ -545,7 +546,6 @@ pub(super) async fn run_tectonic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compile::latex_log::parse_latex_log;
     use crate::compile::test_dir;
 
     fn build(root_file: &str) -> LatexBuild {
@@ -710,14 +710,6 @@ mod tests {
             },
         );
         assert!(passes.is_empty());
-    }
-
-    #[test]
-    fn latex_timeout_line_parses_as_an_error_diagnostic() {
-        let diags = parse_latex_log(&latex_timeout_line("latexmk"), "main.tex", None);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].severity, "error");
-        assert!(diags[0].message.contains("timed out"));
     }
 
     const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";

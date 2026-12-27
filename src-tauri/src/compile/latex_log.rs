@@ -1,308 +1,618 @@
-//! Reads LaTeX logs: errors, warnings and box notices, each attributed to the
-//! source file and line it came from.
+//! Reads the log a TeX engine writes: errors, warnings and box notices, each
+//! attributed to the source file and line it came from.
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 
 use super::Diagnostic;
 
-/// Hard ceiling on diagnostics per parse — a pathological log (an 800-page
-/// book can emit thousands of box notices) must not flood the IPC payload or
-/// the Issues pane. The tail is summarized in one closing info diagnostic.
+/// Hard ceiling on diagnostics per build: an 800-page book can emit thousands
+/// of box notices, which must not flood the IPC payload or the Issues pane. The
+/// rest is counted in one closing notice. Errors have a budget of their own, so
+/// notices never push out the reason a build failed.
 const MAX_DIAGNOSTICS: usize = 400;
 
-/// LaTeX log scanner with file attribution: joins `max_print_line`-wrapped
-/// lines back together (the wrap splits paths and even line numbers), tracks
-/// TeX's `(file` push / `)` pop stream, and resolves each diagnostic to a
-/// validated project-relative path, the entry-file fallback, or an external
-/// distro file (see [`Diagnostic::scope`]). `root` enables validation; without
-/// it relative paths are trusted as project files but never canonicalized.
-pub fn parse_latex_log(log: &str, entry: &str, root: Option<&Path>) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    // Stale-aux wedge: biblatex macros in the .aux with no biblatex in the
-    // current preamble (backend/package switch), or latexmk refusing to act
-    // on a previously-failed run. Both clear the same way — clean aux files.
-    if log.contains("\\abx@aux@") || log.contains("gave an error in previous invocation of latexmk")
-    {
-        out.push(Diagnostic {
-            severity: "warning".into(),
-            message: "Stale auxiliary files are blocking this build (often after changing \
-                      the bibliography setup). Use Engine \u{2192} Clean auxiliary files, \
-                      then compile again."
-                .into(),
-            file: entry.to_string(),
-            line: 1,
-            source: "compile".into(),
-            scope: "root-fallback".into(),
-        });
-    }
-    let lines = join_wrapped_lines(log);
-    let mut stack: Vec<Option<String>> = Vec::new();
-    let mut cache: HashMap<String, (String, String)> = HashMap::new();
-    // Lines still inside an error's source-context block (between `! ` and
-    // its `l.<n>` line) — they quote user text whose parens would corrupt
-    // the file stack, so they are excluded from stack scanning.
-    let mut skip_stack_until = 0usize;
+/// How deep the open files and message parentheses may nest before the rest is
+/// only counted. A document can print any number of `(`.
+const MAX_STACK: usize = 512;
 
-    for (i, line) in lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("! ") {
-            let message = trimmed.trim_start_matches("! ").trim_start().to_string();
-            // TeX's abort summary ("!  ==> Fatal error occurred, no output
-            // PDF file produced!") restates the error reported just above it;
-            // a second card carrying no independent information is noise, and
-            // the failure state is already surfaced by the errors pill.
-            if message.starts_with("==> Fatal error occurred") {
+/// How far below an error its `l.<n>` line may be. Macros put their own lines
+/// in between.
+const MAX_ERROR_LINES: usize = 40;
+
+const MAX_NAME: usize = 1024;
+const MAX_MESSAGE_CHARS: usize = 1000;
+const MAX_CONTEXT_CHARS: usize = 200;
+
+/// Diagnostics gathered from one build, without repeats and within the limits.
+#[derive(Default)]
+pub(super) struct Findings {
+    list: Vec<Diagnostic>,
+    seen: HashSet<u64>,
+    errors: usize,
+    others: usize,
+    omitted: usize,
+}
+
+impl Findings {
+    pub(super) fn add(&mut self, d: Diagnostic) {
+        if self.is_full(&d.severity) {
+            self.omitted += 1;
+            return;
+        }
+        let mut key = DefaultHasher::new();
+        (&d.severity, &d.file, d.line, &d.message).hash(&mut key);
+        if self.seen.insert(key.finish()) {
+            if d.severity == "error" {
+                self.errors += 1;
+            } else {
+                self.others += 1;
+            }
+            self.list.push(d);
+        }
+    }
+
+    fn is_full(&self, severity: &str) -> bool {
+        let count = if severity == "error" {
+            self.errors
+        } else {
+            self.others
+        };
+        count >= MAX_DIAGNOSTICS
+    }
+
+    pub(super) fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.list.iter().filter(|d| d.severity == "error")
+    }
+
+    pub(super) fn into_list(mut self, entry: &str) -> Vec<Diagnostic> {
+        if self.omitted > 0 {
+            let plural = if self.omitted == 1 { "" } else { "s" };
+            self.list.push(Diagnostic::for_entry(
+                "info",
+                format!(
+                    "{} further diagnostic{plural} omitted; see the full build log.",
+                    self.omitted
+                ),
+                entry,
+            ));
+        }
+        self.list
+    }
+}
+
+/// Reads one engine log. File names in it are relative to the project root;
+/// with a `root` they are checked against the files there.
+pub fn parse_latex_log(log: impl AsRef<[u8]>, entry: &str, root: Option<&Path>) -> Vec<Diagnostic> {
+    let mut found = Findings::default();
+    read_log(log.as_ref(), &Sources::new(entry, root, ""), &mut found);
+    found.into_list(entry)
+}
+
+/// A file and its [`Diagnostic::scope`].
+type Place = (String, String);
+
+/// Where the names in a log lead.
+pub(super) struct Sources<'a> {
+    entry: &'a str,
+    root: Option<(&'a Path, PathBuf)>,
+    /// The project folder that relative names start from. TeX distributions run
+    /// in the project root, Tectonic works from the folder of the main file.
+    base: &'a str,
+}
+
+impl<'a> Sources<'a> {
+    pub(super) fn new(entry: &'a str, root: Option<&'a Path>, base: &'a str) -> Self {
+        let root = root.map(|r| (r, r.canonicalize().unwrap_or_else(|_| r.to_path_buf())));
+        Self { entry, root, base }
+    }
+
+    fn fallback(&self) -> Place {
+        (self.entry.to_string(), "root-fallback".into())
+    }
+
+    /// The project file a relative name stands for. TeX leaves out the `.tex`
+    /// that the document left out.
+    pub(super) fn project_file(&self, name: &str) -> Option<String> {
+        let (root, _) = self.root.as_ref()?;
+        let name = name.replace('\\', "/");
+        let name = name.strip_prefix("./").unwrap_or(&name);
+        let rel = if self.base.is_empty() {
+            name.to_string()
+        } else {
+            format!("{}/{name}", self.base)
+        };
+        [rel.clone(), format!("{rel}.tex")].into_iter().find(|rel| {
+            crate::project::resolve_existing_project_path(root, rel).is_ok_and(|p| p.is_file())
+        })
+    }
+
+    /// The `(file, scope)` pair for an open file (see [`Diagnostic::scope`]).
+    /// Files outside the project keep only their base name: a path into the TeX
+    /// distribution is no jump target.
+    fn locate(&self, open: &OpenFile) -> Option<Place> {
+        let external = |name: &str| {
+            let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+            (base.to_string(), "external".to_string())
+        };
+        let project = |name: String| (name, "project".to_string());
+
+        let name = open.spaced.as_deref().unwrap_or(&open.name);
+        if name.starts_with('/') || name.as_bytes().get(1) == Some(&b':') {
+            let inside = self.root.as_ref().and_then(|(_, canonical)| {
+                let file = Path::new(name).canonicalize().ok()?;
+                let rel = file.strip_prefix(canonical).ok()?;
+                Some(rel.to_string_lossy().replace('\\', "/"))
+            });
+            return Some(inside.map_or_else(|| external(name), project));
+        }
+        if self.root.is_none() {
+            // Nothing to check against (the wasm engine on an unregistered
+            // root), so TeX's own relative name is trusted.
+            let named = is_file_name(&open.name) || open.name.contains(['/', '\\']);
+            return named.then(|| {
+                let name = name.replace('\\', "/");
+                project(name.strip_prefix("./").unwrap_or(&name).to_string())
+            });
+        }
+        let names = [open.spaced.as_deref(), Some(&open.name)];
+        if let Some(rel) = names
+            .into_iter()
+            .flatten()
+            .find_map(|n| self.project_file(n))
+        {
+            return Some(project(rel));
+        }
+        if !is_file_name(&open.name) && !open.name.contains(['/', '\\']) {
+            // A word in a message.
+            return None;
+        }
+        // Tectonic prints the files of its bundle without a folder.
+        let ext = open.name.rsplit('.').next().unwrap_or_default();
+        const DISTRIBUTION: &[&str] = &["sty", "cls", "clo", "def", "cfg", "fd", "ldf", "lua"];
+        if DISTRIBUTION.contains(&ext) || open.name.ends_with(".code.tex") {
+            return Some(external(&open.name));
+        }
+        Some(self.fallback())
+    }
+}
+
+/// What followed a `(`, which opens a file or only groups text. TeX prints
+/// names with spaces without quotes (LuaTeX adds them), so the name may be only
+/// the first word or go on up to `spaced`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct OpenFile {
+    name: String,
+    spaced: Option<String>,
+}
+
+/// TeX's `(file` push and `)` pop stream. Every `(` pushes, so message-level
+/// pairs like `(Font)` balance out.
+struct FileStack<'a> {
+    sources: &'a Sources<'a>,
+    open: Vec<Option<OpenFile>>,
+    /// Openings beyond [`MAX_STACK`], counted so that closings stay in step.
+    overflow: usize,
+    located: HashMap<OpenFile, Option<Place>>,
+}
+
+impl<'a> FileStack<'a> {
+    fn new(sources: &'a Sources<'a>) -> Self {
+        Self {
+            sources,
+            open: Vec::new(),
+            overflow: 0,
+            located: HashMap::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.open.clear();
+        self.overflow = 0;
+    }
+
+    /// The innermost open file, or the main file when none is known. Not
+    /// looked up for a report that will only be counted.
+    fn current(&mut self, found: &Findings, severity: &str) -> Place {
+        if found.is_full(severity) {
+            return self.sources.fallback();
+        }
+        for open in self.open.iter().rev().flatten() {
+            let located = self
+                .located
+                .entry(open.clone())
+                .or_insert_with(|| self.sources.locate(open));
+            if let Some(found) = located {
+                return found.clone();
+            }
+        }
+        self.sources.fallback()
+    }
+
+    /// Feeds one line through the stack. File names that contain parentheses
+    /// defeat any log reader, this one included.
+    fn scan(&mut self, line: &str) {
+        let mut rest = line;
+        while let Some(at) = rest.find(['(', ')']) {
+            let closing = rest.as_bytes()[at] == b')';
+            rest = &rest[at + 1..];
+            if closing {
+                if self.overflow > 0 {
+                    self.overflow -= 1;
+                } else {
+                    self.open.pop();
+                }
                 continue;
             }
-            // The diagnostic's line must be a SOURCE line, never the log line
-            // index: click-to-jump feeds it to the editor. TeX prints the
-            // source position as an `l.<n>` context line shortly after the
-            // error; without one the position is unknown, and line 1 is the
-            // honest fallback.
-            let mut src_line = 1u32;
-            for (j, follow) in lines.iter().enumerate().skip(i + 1).take(15) {
-                let f = follow.trim_start();
-                if f.starts_with("! ") {
-                    break;
-                }
-                if f.starts_with("l.")
-                    && let Some(n) = digits_after(f, "l.")
-                {
-                    src_line = n;
-                    skip_stack_until = j + 1;
-                    break;
-                }
+            let (file, after) = open_file(rest);
+            rest = after;
+            if self.open.len() < MAX_STACK {
+                self.open.push(file);
+            } else {
+                self.overflow += 1;
             }
-            let (file, scope) = resolve_diag_file(&stack, entry, root, &mut cache);
-            out.push(Diagnostic {
-                severity: "error".into(),
+        }
+    }
+}
+
+/// Reads the name after a `(`. Returns it with the text that follows.
+fn open_file(text: &str) -> (Option<OpenFile>, &str) {
+    if let Some(quoted) = text.strip_prefix('"') {
+        let (name, after) = quoted.split_once('"').unwrap_or((quoted, ""));
+        let file = (1..=MAX_NAME).contains(&name.len()).then(|| OpenFile {
+            name: name.to_string(),
+            spaced: None,
+        });
+        return (file, after);
+    }
+    let end = text.find(['(', ')', '"']).unwrap_or(text.len());
+    let (segment, after) = text.split_at(end);
+    let first = segment.split([' ', '\t']).next().unwrap_or_default();
+    if first.is_empty() || first.len() > MAX_NAME {
+        return (None, after);
+    }
+    let spaced = segment
+        .match_indices(' ')
+        .map(|(at, _)| at)
+        .chain([segment.len()])
+        .take(12)
+        .map(|at| &segment[..at])
+        .find(|name| is_file_name(name))
+        .filter(|name| name.len() > first.len() && name.len() <= MAX_NAME);
+    let file = OpenFile {
+        name: first.to_string(),
+        spaced: spaced.map(String::from),
+    };
+    (Some(file), after)
+}
+
+/// Whether text ends in something that looks like a file extension, one that
+/// starts with a letter, so that `1.2pt` and bare words like `Font` stay out.
+fn is_file_name(text: &str) -> bool {
+    text.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty()
+            && (2..=12).contains(&ext.len())
+            && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
+    let lines = join_wrapped_lines(log);
+    let mut stack = FileStack::new(sources);
+    // An error waits here for the "Emergency stop" that may belong to it.
+    let mut pending: Option<Diagnostic> = None;
+
+    let mut i = 0;
+    while i < lines.len() {
+        let line = &lines[i];
+        let trimmed = line.trim_start();
+        // Where reading goes on. The lines a report quotes from the document
+        // are left out: their parentheses open and close nothing.
+        let mut next = i + 1;
+        let mut quotes_source = false;
+
+        if let Some(message) = error_message(trimmed) {
+            quotes_source = true;
+            let (message, after) = with_continuation(message, &lines, i + 1);
+            let block = read_error_block(&lines, after);
+            next = block.end;
+            if message.starts_with("==> Fatal error occurred") {
+                // Restates the error above it.
+            } else if message == "Emergency stop."
+                && let Some(error) = pending.as_mut().filter(|e| e.context.is_none())
+            {
+                // TeX gives up on the error above, and only now says where.
+                error.line = block.line.unwrap_or(error.line);
+                error.context = block.context;
+            } else {
+                found.extend(pending.take());
+                let (file, scope) = stack.current(found, "error");
+                let innermost = message == "Undefined control sequence.";
+                pending = Some(Diagnostic {
+                    severity: "error".into(),
+                    message: match block.reason {
+                        Some(reason) => format!("{message} {reason}"),
+                        None => message,
+                    },
+                    file,
+                    // A source line, never a line of the log: the Issues tab
+                    // jumps to it. Line 1 when TeX names none.
+                    line: block.line.unwrap_or(1),
+                    source: "compile".into(),
+                    scope,
+                    context: if innermost {
+                        block.innermost.or(block.context)
+                    } else {
+                        block.context
+                    },
+                });
+            }
+        } else if trimmed.contains("Warning:") {
+            found.extend(pending.take());
+            quotes_source = ["LaTeX ", "Package ", "Class ", "Module "]
+                .iter()
+                .any(|p| trimmed.starts_with(p));
+            let (message, after) = with_continuation(trimmed, &lines, i + 1);
+            next = after;
+            let (file, scope) = stack.current(found, "warning");
+            found.add(Diagnostic {
+                severity: "warning".into(),
+                line: digits_after(&message, "on input line ").unwrap_or(1),
                 message,
                 file,
-                line: src_line,
                 source: "compile".into(),
                 scope,
-            });
-        } else if trimmed.contains("Warning:") {
-            // The position may sit on the warning line itself or on one of
-            // its `(package)`-prefixed continuation lines (Font warnings put
-            // "on input line N" on the continuation).
-            let mut src_line = digits_after(trimmed, "on input line ");
-            if src_line.is_none() {
-                for follow in lines.iter().skip(i + 1).take(4) {
-                    let f = follow.trim_start();
-                    if !f.starts_with('(') {
-                        break;
-                    }
-                    src_line = digits_after(f, "on input line ");
-                    if src_line.is_some() {
-                        break;
-                    }
-                }
-            }
-            let (file, scope) = resolve_diag_file(&stack, entry, root, &mut cache);
-            out.push(Diagnostic {
-                severity: "warning".into(),
-                message: trimmed.to_string(),
-                file,
-                line: src_line.unwrap_or(1),
-                source: "compile".into(),
-                scope,
+                context: None,
             });
         } else if (trimmed.starts_with("Overfull") || trimmed.starts_with("Underfull"))
             && trimmed.contains("box")
         {
-            // Boxes that don't fit — informational, not errors/warnings.
-            // Their position reads "in paragraph at lines 5--6".
-            let (file, scope) = resolve_diag_file(&stack, entry, root, &mut cache);
-            out.push(Diagnostic {
+            found.extend(pending.take());
+            let (file, scope) = stack.current(found, "info");
+            let line = digits_after(trimmed, "at lines ").or(digits_after(trimmed, "at line "));
+            found.add(Diagnostic {
                 severity: "info".into(),
-                message: trimmed.to_string(),
+                message: capped(trimmed, MAX_MESSAGE_CHARS),
                 file,
-                line: digits_after(trimmed, "at lines ").unwrap_or(1),
+                line: line.unwrap_or(1),
                 source: "compile".into(),
                 scope,
+                context: None,
             });
+            next = after_box_excerpt(&lines, i);
+        } else if trimmed.starts_with("Runaway ") && trimmed.trim_end().ends_with('?') {
+            next = i + 2;
+        } else if trimmed.starts_with("[output truncated: ") {
+            // The files that closed in the gap are unknown.
+            stack.clear();
         }
-        if i >= skip_stack_until {
-            scan_parens_into_stack(line, &mut stack);
+        if !quotes_source {
+            stack.scan(line);
         }
+        i = next;
     }
-    if out.len() > MAX_DIAGNOSTICS {
-        let dropped = out.len() - MAX_DIAGNOSTICS;
-        out.truncate(MAX_DIAGNOSTICS);
-        out.push(Diagnostic {
-            severity: "info".into(),
-            message: format!(
-                "{dropped} further diagnostic{} omitted; see the full build log.",
-                if dropped == 1 { "" } else { "s" }
-            ),
-            file: entry.to_string(),
-            line: 1,
-            source: "compile".into(),
-            scope: "root-fallback".into(),
-        });
-    }
-    out
+    found.extend(pending);
 }
 
-/// Re-joins the log's hard-wrapped lines. TeX wraps at `max_print_line`,
-/// which MiKTeX configures in miktex.ini — never assume 79. Detection: the
-/// modal length among long lines; a wrapped log has hundreds of lines at
-/// exactly that width (splitting paths and even digits), an unwrapped log
-/// has none, and requiring several occurrences keeps a lone naturally-long
-/// line from triggering false joins.
-fn join_wrapped_lines(log: &str) -> Vec<String> {
-    let raw: Vec<&str> = log.lines().collect();
-    let mut counts: HashMap<usize, usize> = HashMap::new();
-    for l in &raw {
-        if l.len() >= 79 && l.len() <= 2048 {
-            *counts.entry(l.len()).or_default() += 1;
-        }
-    }
-    let wrap = counts
-        .into_iter()
-        .filter(|&(_, c)| c >= 5)
-        .max_by_key(|&(_, c)| c)
-        .map(|(len, _)| len);
-    let Some(wrap) = wrap else {
-        return raw.into_iter().map(String::from).collect();
-    };
-    let mut out = Vec::with_capacity(raw.len());
-    let mut cur = String::new();
-    for l in raw {
-        cur.push_str(l);
-        if l.len() == wrap {
-            continue;
-        }
-        out.push(std::mem::take(&mut cur));
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// Feeds one (joined) log line into the `(file` push / `)` pop stack. Every
-/// `(` pushes — `Some(path)` when the following token looks like a file,
-/// `None` for grouping/message parens — and every `)` pops, so message-level
-/// pairs like `(Font)` or `(DPC,SPQR)` self-balance. Quoted opens
-/// (`("C:/path with spaces/f.tex"`) are consumed as one token. Filenames
-/// containing parens defeat any log parser, including this one.
-fn scan_parens_into_stack(line: &str, stack: &mut Vec<Option<String>>) {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'(' => {
-                i += 1;
-                let token = if i < bytes.len() && bytes[i] == b'"' {
-                    let start = i + 1;
-                    let end = line[start..]
-                        .find('"')
-                        .map(|e| start + e)
-                        .unwrap_or(bytes.len());
-                    i = (end + 1).min(bytes.len());
-                    &line[start..end.min(bytes.len())]
-                } else {
-                    let start = i;
-                    while i < bytes.len() && !matches!(bytes[i], b'(' | b')' | b' ' | b'\t' | b'"')
-                    {
-                        i += 1;
-                    }
-                    &line[start..i]
-                };
-                stack.push(file_candidate(token));
-            }
-            b')' => {
-                stack.pop();
-                i += 1;
-            }
-            _ => i += 1,
-        }
+impl Extend<Diagnostic> for Findings {
+    fn extend<T: IntoIterator<Item = Diagnostic>>(&mut self, items: T) {
+        items.into_iter().for_each(|d| self.add(d));
     }
 }
 
-/// Whether a post-`(` token plausibly names a file: it carries a path
-/// separator, or a dotted extension that starts with a letter (so `1.2pt`
-/// and bare words like `Font` stay out).
-fn file_candidate(token: &str) -> Option<String> {
-    if token.is_empty() {
+/// The text of an error report. pdfTeX and LuaTeX leave out the space for their
+/// own errors (`!pdfTeX error: ...`). Tectonic prints the mark twice and adds a
+/// full stop for some.
+fn error_message(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix('!')?;
+    let own = rest.starts_with(|c: char| c.is_ascii_alphabetic())
+        && rest.find(" error").is_some_and(|at| at < 40);
+    if !own && !rest.starts_with(' ') {
         return None;
     }
-    let has_sep = token.contains('/') || token.contains('\\');
-    let ext_ok = token.contains('.')
-        && token
-            .rsplit('.')
-            .next()
-            .map(|e| {
-                (2..=12).contains(&e.len())
-                    && e.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                    && e.chars().all(|c| c.is_ascii_alphanumeric())
-            })
-            .unwrap_or(false);
-    if has_sep || ext_ok {
-        Some(token.to_string())
-    } else {
-        None
+    let message = rest.trim_start_matches(['!', ' ']).trim_end();
+    if message.is_empty() {
+        return None;
     }
+    let doubled = message.ends_with("..") && !message.ends_with("...");
+    Some(if doubled {
+        &message[..message.len() - 1]
+    } else {
+        message
+    })
 }
 
-/// Resolves the file stack's innermost real file into a `(file, scope)` pair
-/// (see [`Diagnostic::scope`]). Relative paths are TeX's own view from the
-/// compile CWD (the project root); with a root they are existence+containment
-/// validated, without one they are trusted. Absolute paths inside the root
-/// become project-relative; outside it they are external (basename only —
-/// never leak distro paths into the UI).
-fn resolve_diag_file(
-    stack: &[Option<String>],
-    entry: &str,
-    root: Option<&Path>,
-    cache: &mut HashMap<String, (String, String)>,
-) -> (String, String) {
-    let Some(raw) = stack.iter().rev().find_map(|s| s.as_deref()) else {
-        return (entry.to_string(), "root-fallback".into());
-    };
-    if let Some(hit) = cache.get(raw) {
-        return hit.clone();
+/// Adds the lines a package puts under its message, `(package)   more text`.
+/// Returns the index of the line after them.
+fn with_continuation(message: &str, lines: &[String], from: usize) -> (String, usize) {
+    let mut text = message.trim().to_string();
+    let mut next = from;
+    while let Some(more) = lines.get(next).and_then(|l| continuation(l)) {
+        if text.len() < MAX_MESSAGE_CHARS {
+            text.push(' ');
+            text.push_str(more);
+        }
+        next += 1;
     }
-    let norm = raw.replace('\\', "/");
-    let norm = norm.strip_prefix("./").unwrap_or(&norm).to_string();
-    let is_abs = norm.starts_with('/') || (norm.len() >= 2 && norm.as_bytes()[1] == b':');
-    let resolved: (String, String) = if is_abs {
-        let external = || -> (String, String) {
-            let base = norm.rsplit('/').next().unwrap_or(&norm).to_string();
-            (base, "external".into())
-        };
-        match root {
-            Some(r) => {
-                let canon_root = r.canonicalize().unwrap_or_else(|_| r.to_path_buf());
-                match std::path::Path::new(&norm).canonicalize() {
-                    Ok(abs) if abs.starts_with(&canon_root) => {
-                        let rel = abs
-                            .strip_prefix(&canon_root)
-                            .map(|p| p.to_string_lossy().replace('\\', "/"))
-                            .unwrap_or_else(|_| norm.clone());
-                        (rel, "project".into())
-                    }
-                    _ => external(),
-                }
-            }
-            None => external(),
-        }
-    } else {
-        match root {
-            Some(r) => match crate::project::resolve_existing_project_path(r, &norm) {
-                Ok(_) => (norm.clone(), "project".into()),
-                Err(_) => (entry.to_string(), "root-fallback".into()),
-            },
-            // No root to validate against (e.g. the wasm provider running
-            // without a registered root): trust TeX's own relative path.
-            None => (norm.clone(), "project".into()),
-        }
+    (capped(&text, MAX_MESSAGE_CHARS), next)
+}
+
+fn continuation(line: &str) -> Option<&str> {
+    let (package, text) = line.strip_prefix('(')?.split_once(')')?;
+    let is_package = !package.is_empty()
+        && package
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    (is_package && text.starts_with("  ")).then(|| text.trim())
+}
+
+#[derive(Default)]
+struct ErrorBlock {
+    line: Option<u32>,
+    /// The source line up to the place of the error.
+    context: Option<String>,
+    /// What TeX was reading at that moment, which is inside a macro when the
+    /// error is in one the source line uses.
+    innermost: Option<String>,
+    /// TeX's own explanation of a stop, `(job aborted, no legal \end found)`.
+    reason: Option<String>,
+    end: usize,
+}
+
+fn read_error_block(lines: &[String], start: usize) -> ErrorBlock {
+    let mut block = ErrorBlock {
+        end: start,
+        ..Default::default()
     };
-    cache.insert(raw.to_string(), resolved.clone());
-    resolved
+    let mut innermost = None;
+    for (i, line) in lines.iter().enumerate().skip(start).take(MAX_ERROR_LINES) {
+        if error_message(line).is_some() {
+            break;
+        }
+        if let Some(reason) = line.strip_prefix("*** (") {
+            block.reason = Some(format!("({}", capped(reason.trim_end(), MAX_CONTEXT_CHARS)));
+            block.end = i + 1;
+            break;
+        }
+        if let Some((number, source)) = source_position(line) {
+            block.line = Some(number);
+            block.context = Some(capped(source, MAX_CONTEXT_CHARS));
+            block.innermost = innermost.or_else(|| block.context.clone());
+            // TeX prints the rest of the source line below, set in as far as
+            // the part before the error is wide.
+            let rest = lines
+                .get(i + 1)
+                .is_some_and(|l| l.trim().is_empty() || l.starts_with("    "));
+            block.end = i + 1 + usize::from(rest);
+            break;
+        }
+        if innermost.is_none() && !line.trim().is_empty() {
+            innermost = Some(capped(line.trim_end(), MAX_CONTEXT_CHARS));
+        }
+    }
+    block
+}
+
+/// `l.12 some \source` as its number and text.
+fn source_position(line: &str) -> Option<(u32, &str)> {
+    let rest = line.strip_prefix("l.")?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let number = rest[..end].parse().ok()?;
+    let source = &rest[end..];
+    (source.is_empty() || source.starts_with(' ')).then(|| (number, source.trim()))
+}
+
+/// Below a box report TeX quotes the text of the box, up to a line that ends in
+/// ` []`. A report that carries the mark itself has no such text.
+fn after_box_excerpt(lines: &[String], report: usize) -> usize {
+    if lines[report].trim_end().ends_with("[]") {
+        return report + 1;
+    }
+    lines
+        .iter()
+        .enumerate()
+        .skip(report + 1)
+        .take(10)
+        .take_while(|(_, l)| !l.trim().is_empty())
+        .find(|(_, l)| l.trim_end().ends_with(" []"))
+        .map_or(report + 1, |(i, _)| i + 1)
+}
+
+/// Joins the lines TeX broke at `max_print_line`, which splits paths, numbers
+/// and even characters. Nearly every distribution keeps the default of 79; a
+/// log without longer lines is taken as wrapped there. Any other width has to
+/// show up several times, so that one long line cannot join its neighbors.
+fn join_wrapped_lines(log: &[u8]) -> Vec<String> {
+    const DEFAULT: usize = 79;
+    let raw: Vec<&[u8]> = log
+        .split(|b| *b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .collect();
+    let chars = |l: &[u8]| l.iter().filter(|b| **b & 0xC0 != 0x80).count();
+    // The banner, the command echo and one of the closing statistics ignore the
+    // width.
+    let free = |l: &[u8]| {
+        [&b"This is "[..], b"$ ", b"Running '"]
+            .iter()
+            .any(|p| l.starts_with(p))
+    };
+
+    // XeTeX counts characters, the other engines bytes.
+    let longest = |width: &dyn Fn(&[u8]) -> usize| {
+        raw.iter()
+            .filter(|l| !free(l))
+            .map(|l| width(l))
+            .max()
+            .unwrap_or(0)
+    };
+    let by_bytes = longest(&|l| l.len());
+    let width: &dyn Fn(&[u8]) -> usize = if by_bytes > DEFAULT + 1 && longest(&chars) <= DEFAULT + 1
+    {
+        &chars
+    } else {
+        &|l| l.len()
+    };
+    let wrap = if longest(width) <= DEFAULT + 1 {
+        Some(DEFAULT)
+    } else {
+        let mut counts: HashMap<usize, usize> = HashMap::new();
+        for l in raw.iter().filter(|l| !free(l)) {
+            let w = width(l);
+            if (DEFAULT..=2048).contains(&w) {
+                *counts.entry(w).or_default() += 1;
+            }
+        }
+        counts
+            .into_iter()
+            .filter(|&(_, c)| c >= 5)
+            .max_by_key(|&(w, c)| (c, w))
+            .map(|(w, _)| w)
+    };
+
+    let mut out = Vec::with_capacity(raw.len());
+    let mut cur: Vec<u8> = Vec::new();
+    for (i, l) in raw.iter().enumerate() {
+        cur.extend_from_slice(l);
+        let wrapped = Some(width(l)) == wrap
+            && !free(l)
+            && raw.get(i + 1).is_some_and(|next| !starts_report(next));
+        if !wrapped {
+            out.push(String::from_utf8_lossy(&cur).into_owned());
+            cur.clear();
+        }
+    }
+    out
+}
+
+/// Whether a line begins something of its own, so the line above it is full by
+/// chance.
+fn starts_report(line: &[u8]) -> bool {
+    [
+        &b"! "[..],
+        b"LaTeX Warning:",
+        b"LaTeX Font ",
+        b"Package ",
+        b"Package: ",
+        b"Class ",
+        b"File: ",
+        b"Overfull \\",
+        b"Underfull \\",
+    ]
+    .iter()
+    .any(|p| line.starts_with(p))
+        || std::str::from_utf8(line).is_ok_and(|l| source_position(l).is_some())
+}
+
+fn capped(text: &str, max: usize) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}\u{2026}", &text[..at]),
+        None => text.to_string(),
+    }
 }
 
 /// First run of ASCII digits directly after `marker` in `s`, if any.
@@ -311,16 +621,13 @@ fn digits_after(s: &str, marker: &str) -> Option<u32> {
     let end = rest
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
-    if end == 0 {
-        None
-    } else {
-        rest[..end].parse().ok()
-    }
+    rest[..end].parse().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compile::test_dir;
 
     #[test]
     fn parse_latex_log_flags_errors_and_warnings() {
@@ -334,34 +641,6 @@ mod tests {
         assert_eq!(diags[0].scope, "root-fallback");
         assert_eq!(diags[1].severity, "warning");
         assert_eq!(diags[0].source, "compile");
-    }
-
-    #[test]
-    fn parse_latex_log_hints_stale_aux_recovery() {
-        // The biblatex-macro-in-aux signature (backend switch wedge).
-        let log = "! Undefined control sequence.\nl.7 \\abx@aux@refcontext\n";
-        let diags = parse_latex_log(log, "main.tex", None);
-        assert!(
-            diags
-                .iter()
-                .any(|d| d.severity == "warning" && d.message.contains("Clean auxiliary files"))
-        );
-
-        // latexmk exit-12 refusal after a previously failed run.
-        let log2 = "Latexmk: Nothing to do for 'main.tex'.\n  pdflatex: gave an error in previous invocation of latexmk.\n";
-        let diags2 = parse_latex_log(log2, "main.tex", None);
-        assert!(
-            diags2
-                .iter()
-                .any(|d| d.message.contains("Clean auxiliary files"))
-        );
-
-        // A clean log gets no hint.
-        assert!(
-            parse_latex_log("all good\n", "main.tex", None)
-                .iter()
-                .all(|d| !d.message.contains("Clean auxiliary files"))
-        );
     }
 
     #[test]
@@ -457,26 +736,19 @@ mod tests {
     }
 
     #[test]
-    fn parse_latex_log_validates_relative_paths_against_the_root() {
-        // With a real root, a relative path that doesn't exist degrades to
-        // the entry-file fallback instead of a broken jump target.
-        let dir = std::env::temp_dir().join(format!("tw-logattr-{}", std::process::id()));
-        let chapters = dir.join("chapters");
-        std::fs::create_dir_all(&chapters).unwrap();
-        std::fs::write(dir.join("main.tex"), "x").unwrap();
-        std::fs::write(chapters.join("ch001.tex"), "x").unwrap();
+    fn relative_paths_are_checked_against_the_root() {
+        // A relative path that doesn't exist degrades to the entry-file
+        // fallback instead of a broken jump target.
+        let dir = project(&["main.tex", "chapters/ch001.tex"]);
         let log = "(main.tex\n (chapters/ch001.tex\n\
                    LaTeX Warning: Real file on input line 3.\n\
                    ) (chapters/ghost.tex\n\
                    LaTeX Warning: Ghost file on input line 4.\n\
                    ))\n";
-        let diags = parse_latex_log(log, "main.tex", Some(&dir));
-        assert_eq!(diags.len(), 2);
-        assert_eq!(diags[0].file, "chapters/ch001.tex");
-        assert_eq!(diags[0].scope, "project");
-        assert_eq!(diags[1].file, "main.tex");
-        assert_eq!(diags[1].scope, "root-fallback");
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            places(&parse_latex_log(log, "main.tex", Some(&dir))),
+            ["chapters/ch001.tex:3 project", "main.tex:4 root-fallback"]
+        );
     }
 
     #[test]
@@ -570,5 +842,221 @@ Package hyperref Warning: Draft mode on.
         let diags = parse_latex_log(log, "main.tex", None);
         assert_eq!(diags[0].severity, "info");
         assert_eq!(diags[0].line, 5);
+    }
+
+    /// A project folder with empty files at the given paths.
+    fn project(files: &[&str]) -> PathBuf {
+        let dir = test_dir("log");
+        for file in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        dir
+    }
+
+    fn places(diags: &[Diagnostic]) -> Vec<String> {
+        diags
+            .iter()
+            .map(|d| format!("{}:{} {}", d.file, d.line, d.scope))
+            .collect()
+    }
+
+    fn summary(diags: &[Diagnostic]) -> Vec<String> {
+        diags
+            .iter()
+            .map(|d| format!("{} {}:{} {}", d.severity, d.file, d.line, d.message))
+            .collect()
+    }
+
+    // Written by MiKTeX and Tectonic for small test documents. Only the name of
+    // the user folder was changed, to one of the same length.
+    const MIKTEX_ERRORS: &str = include_str!("fixtures/miktex-errors.log");
+    const MIKTEX_BROKEN_FIGURE: &str = include_str!("fixtures/miktex-broken-figure.log");
+    const LUALATEX_CHAPTERS: &str = include_str!("fixtures/miktex-lualatex-chapters.log");
+    const TECTONIC_CHAPTERS: &str = include_str!("fixtures/tectonic-chapters.log");
+
+    #[test]
+    fn a_real_log_with_many_errors_places_each_in_its_chapter() {
+        let dir = project(&["main.tex", "chapters/a.tex", "chapters/b.tex"]);
+        let diags = parse_latex_log(MIKTEX_ERRORS, "main.tex", Some(&dir));
+        assert_eq!(
+            summary(&diags),
+            [
+                "error chapters/a.tex:1 Missing $ inserted.",
+                "error chapters/a.tex:2 Undefined control sequence.",
+                "error chapters/a.tex:3 Missing $ inserted.",
+                "info chapters/a.tex:4 Overfull \\hbox (113.77875pt too wide) in paragraph at lines 4--5",
+                "info chapters/a.tex:4 Overfull \\hbox (127.05647pt too wide) in paragraph at lines 4--5",
+                "warning chapters/a.tex:6 LaTeX Warning: Reference `gone' on page 1 undefined on input line 6.",
+                "error chapters/a.tex:9 LaTeX Error: \\begin{itemize} on input line 7 ended by \\end{enumerate}.",
+                "error chapters/a.tex:10 LaTeX Error: File `nofigure' not found.",
+                "error main.tex:4 File ended while scanning use of \\@xdblarg.",
+                "warning chapters/b.tex:1 LaTeX Warning: Reference `gonetoo' on page 1 undefined on input line 1.",
+                "error main.tex:5 File ended while scanning use of \\frac .",
+                "error main.tex:6 LaTeX Error: File `chapters/nofile.tex' not found.",
+            ]
+        );
+        assert_eq!(diags[1].context.as_deref(), Some("and \\unknown"));
+    }
+
+    #[test]
+    fn an_error_of_the_engine_itself_is_listed() {
+        let diags = parse_latex_log(MIKTEX_BROKEN_FIGURE, "main.tex", None);
+        assert_eq!(
+            summary(&diags),
+            [
+                "error main.tex:1 pdfTeX error: pdflatex.exe (file ./bad.pdf): xpdf: reading PDF image failed"
+            ]
+        );
+        let lua = "(main.tex\n!LuaTeX error (file ./bad.pdf): reading image failed\n";
+        assert_eq!(parse_latex_log(lua, "main.tex", None)[0].severity, "error");
+        assert!(parse_latex_log("!important\n", "main.tex", None).is_empty());
+    }
+
+    #[test]
+    fn names_with_spaces_accents_and_no_extension_are_found() {
+        // The name of the last chapter is long enough to be broken in two.
+        let long = "chapters/kapitola-s-velmi-dlouhym-nazvem-aby-se-radek-v-logu-musel-zalomit.tex";
+        let dir = project(&[
+            "main.tex",
+            "chapters/my chapter.tex",
+            "chapters/p\u{159}\u{ed}loha.tex",
+            long,
+            "chapters/box.tex",
+        ]);
+        let expected = [
+            "chapters/my chapter.tex:1 project".to_string(),
+            "chapters/p\u{159}\u{ed}loha.tex:1 project".into(),
+            format!("{long}:1 project"),
+            "chapters/box.tex:3 project".into(),
+            "chapters/box.tex:5 project".into(),
+            "main.tex:7 project".into(),
+            "main.tex:1 project".into(),
+        ];
+        for log in [LUALATEX_CHAPTERS, TECTONIC_CHAPTERS] {
+            assert_eq!(
+                places(&parse_latex_log(log, "main.tex", Some(&dir))),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn a_character_split_by_a_wrapped_line_is_put_back() {
+        let mut log = b"(main.tex\n".to_vec();
+        let mut message =
+            "LaTeX Warning: Citation `P\u{159}\u{ed}li\u{161} \u{17e}lu\u{165}ou\u{10d}k\u{fd} k\u{16f}\u{148}"
+                .to_string();
+        while message.len() < 78 {
+            message.push('x');
+        }
+        message.push_str("\u{159}' on page 1 undefined on input line 12.");
+        let bytes = message.as_bytes();
+        assert!(std::str::from_utf8(&bytes[..79]).is_err());
+        log.extend(&bytes[..79]);
+        log.push(b'\n');
+        log.extend(&bytes[79..]);
+        let diags = parse_latex_log(&log, "main.tex", None);
+        assert_eq!(diags[0].message, message);
+        assert_eq!(diags[0].line, 12);
+    }
+
+    #[test]
+    fn a_full_line_does_not_swallow_the_report_below_it() {
+        let full = format!("{:x<79}", "Some text ");
+        let log = format!("(main.tex\n{full}\n! Undefined control sequence.\nl.3 \\foo\n");
+        let diags = parse_latex_log(&log, "main.tex", None);
+        assert_eq!(
+            summary(&diags),
+            ["error main.tex:3 Undefined control sequence."]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_message_goes_on_in_the_lines_of_its_package() {
+        let log = "(main.tex\n\
+                   Package hyperref Warning: Token not allowed in a PDF string (Unicode):\n\
+                   (hyperref)                removing `math shift' on input line 4.\n\
+                   )\n";
+        let diags = parse_latex_log(log, "main.tex", None);
+        assert_eq!(diags[0].line, 4);
+        assert!(
+            diags[0]
+                .message
+                .ends_with("(Unicode): removing `math shift' on input line 4.")
+        );
+    }
+
+    #[test]
+    fn an_undefined_command_inside_a_macro_is_the_one_in_the_context() {
+        let log = "! Undefined control sequence.\n\
+                   \\intro ->Hello \\badcmd \n\
+                   \x20                     world\n\
+                   l.7 \\intro\n\
+                   \x20         \n";
+        let diags = parse_latex_log(log, "main.tex", None);
+        assert_eq!(diags[0].line, 7);
+        assert_eq!(
+            diags[0].context.as_deref(),
+            Some("\\intro ->Hello \\badcmd")
+        );
+    }
+
+    #[test]
+    fn a_stop_keeps_the_reason_tex_gives() {
+        let log = "! Emergency stop.\n<*> main.tex\n            \n\
+                   *** (job aborted, no legal \\end found)\n";
+        let diags = parse_latex_log(log, "main.tex", None);
+        assert_eq!(
+            diags[0].message,
+            "Emergency stop. (job aborted, no legal \\end found)"
+        );
+    }
+
+    #[test]
+    fn a_vertical_box_report_reads_its_line_and_skips_nothing_below() {
+        let log = "(main.tex (chapters/a.tex\n\
+                   Underfull \\vbox (badness 10000) has occurred while \\output is active []\n\
+                   ) (chapters/b.tex\n\
+                   LaTeX Warning: Here on input line 2.\n))\n";
+        assert_eq!(
+            places(&parse_latex_log(log, "main.tex", None)),
+            ["chapters/a.tex:1 project", "chapters/b.tex:2 project"]
+        );
+    }
+
+    #[test]
+    fn a_flood_of_open_parentheses_keeps_the_stack_small_and_in_step() {
+        let sources = Sources::new("main.tex", None, "");
+        let mut stack = FileStack::new(&sources);
+        stack.scan("(main.tex");
+        stack.scan(&"(".repeat(2_000_000));
+        assert_eq!(stack.open.len(), MAX_STACK);
+        stack.scan(&")".repeat(2_000_000));
+        assert_eq!(stack.open.len(), 1);
+        assert_eq!(stack.current(&Findings::default(), "error").0, "main.tex");
+    }
+
+    #[test]
+    fn many_notices_do_not_push_out_the_error_that_stopped_the_build() {
+        let mut log = String::new();
+        for i in 0..MAX_DIAGNOSTICS + 5 {
+            log.push_str(&format!("LaTeX Warning: number {i}\n"));
+        }
+        log.push_str("! Undefined control sequence.\nl.9 \\foo\n");
+        let diags = parse_latex_log(&log, "main.tex", None);
+        assert!(diags.iter().any(|d| d.severity == "error" && d.line == 9));
+        assert!(diags.last().unwrap().message.starts_with("5 further"));
+    }
+
+    #[test]
+    fn open_files_are_forgotten_where_the_log_was_cut() {
+        let log = "(main.tex (chapters/a.tex\n[output truncated: 5 bytes omitted]\n\
+                   LaTeX Warning: Later on input line 2.\n";
+        assert_eq!(
+            places(&parse_latex_log(log, "main.tex", None)),
+            ["main.tex:2 root-fallback"]
+        );
     }
 }

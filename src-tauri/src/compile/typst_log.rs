@@ -76,6 +76,7 @@ pub(super) fn parse_typst_log(log: &str, entry: &str) -> Vec<Diagnostic> {
             line: 1,
             source: "typst".into(),
             scope: "root-fallback".into(),
+            context: None,
         });
         pending = Some(out.len() - 1);
     }

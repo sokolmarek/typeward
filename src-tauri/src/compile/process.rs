@@ -478,7 +478,7 @@ mod tests {
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("[output truncated"));
         assert!(text.contains("! boom"), "the tail must keep the fatal line");
-        let diags = parse_latex_log(&text, "main.tex", None);
+        let diags = parse_latex_log(text.as_bytes(), "main.tex", None);
         assert!(
             diags
                 .iter()

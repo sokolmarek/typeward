@@ -2,7 +2,7 @@
 //!
 //! `commands` holds the handlers the webview calls, `latex` the engine runners
 //! with their fallbacks, `latex_log` and `typst_log` the parsers that turn
-//! output into [`Diagnostic`]s, `options` what a build was asked to do,
+//! output into [`Diagnostic`]s, `latex_output` the choice of what to parse, `options` what a build was asked to do,
 //! `artifacts` the files it leaves behind, `cancel` the Stop button, and
 //! `process` the bounded runner every external tool goes through.
 
@@ -15,6 +15,7 @@ mod cancel;
 pub mod commands;
 mod latex;
 mod latex_log;
+mod latex_output;
 mod options;
 mod process;
 mod typst_log;
@@ -61,6 +62,25 @@ pub struct Diagnostic {
     /// - "external": a distro/package file outside the project (`file` is its
     ///   basename); no jump target, collapsed by default in the UI.
     pub scope: String,
+    /// The source text TeX was reading when it stopped, up to the place of the
+    /// error. Names the command that an "Undefined control sequence" does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+}
+
+impl Diagnostic {
+    /// A problem of the build as a whole, shown at the main file.
+    fn for_entry(severity: &str, message: impl Into<String>, entry: &str) -> Self {
+        Self {
+            severity: severity.into(),
+            message: message.into(),
+            file: entry.into(),
+            line: 1,
+            source: "compile".into(),
+            scope: "root-fallback".into(),
+            context: None,
+        }
+    }
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {

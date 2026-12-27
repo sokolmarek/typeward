@@ -1,9 +1,13 @@
 //! The files a build leaves behind: where they land, which one is newest, and
 //! which ones are safe to delete.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
+use super::COMPILE_OUTPUT_CAP;
 use super::options::LatexEngine;
+use super::process::COMPILE_TAIL_CAP;
 
 /// Auxiliary-artifact extensions latexmk/pdflatex regenerate freely. A stale
 /// `.aux` from a bibliography-backend switch is the classic wedge: it carries
@@ -130,6 +134,41 @@ pub(super) fn last_build_output(root: &Path, root_file: &str) -> Option<PathBuf>
         })
         .max_by_key(|(_, mtime)| *mtime)
         .map(|(p, _)| p)
+}
+
+/// A log that a build left in the project, or None when it is missing or was
+/// last written before `since`. The folder may come from anyone, so a link is
+/// not followed, and only the two ends of a very long file are read, as for
+/// captured output.
+pub(super) fn read_log_file(root: &Path, rel: &str, since: Option<SystemTime>) -> Option<Vec<u8>> {
+    // Some file systems keep times in steps of two seconds.
+    const TIME_STEP: Duration = Duration::from_secs(2);
+
+    let path = root.join(rel);
+    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    // The check above is about the file. This one is about its folders.
+    let path = crate::project::resolve_existing_project_path(root, rel).ok()?;
+    let mut file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if let Some(since) = since
+        && meta.modified().ok()? + TIME_STEP < since
+    {
+        return None;
+    }
+    let (head, tail) = (COMPILE_OUTPUT_CAP as u64, COMPILE_TAIL_CAP as u64);
+    let mut log = Vec::new();
+    if meta.len() <= head + tail {
+        file.take(head + tail).read_to_end(&mut log).ok()?;
+        return Some(log);
+    }
+    (&mut file).take(head).read_to_end(&mut log).ok()?;
+    let omitted = meta.len() - head - tail;
+    log.extend(format!("\n[output truncated: {omitted} bytes omitted]\n").bytes());
+    file.seek(SeekFrom::Start(head + omitted)).ok()?;
+    file.take(tail).read_to_end(&mut log).ok()?;
+    Some(log)
 }
 
 /// A cheap identity for the output PDF (mtime + size) used to detect a no-op
