@@ -45,6 +45,7 @@ import {
   type OpenFile,
 } from "~/stores/editor-store";
 import { currentCursorLine } from "~/stores/editor-view-store";
+import { setPreviousRoute, setSettingsSectionIntent } from "~/stores/nav-store";
 import { editorSettings } from "~/stores/settings-store";
 import {
   consolePosition,
@@ -503,7 +504,19 @@ export const openNewProjectDialog = (): void => {
   navigateTo("/projects");
 };
 
-export const openSettings = (): void => navigateTo("/settings");
+/**
+ * Open Settings, optionally on one section, and remember the way back. The
+ * route is read from the location, not from project(): that one stays set after
+ * leaving the editor for the library. The query names the project, so it is
+ * part of the route.
+ */
+export const openSettings = (section?: string): void => {
+  if (section) setSettingsSectionIntent(section);
+  const { pathname, search } = window.location;
+  if (pathname === "/settings") return;
+  setPreviousRoute(pathname + search);
+  navigateTo("/settings");
+};
 export const openProjects = (): void => navigateTo("/projects");
 
 // ----- SyncTeX actions -----------------------------------------------------

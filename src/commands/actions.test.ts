@@ -52,9 +52,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
+import { previousRoute, setPreviousRoute, settingsSectionIntent } from "~/stores/nav-store";
+import { setNavigator } from "./palette-store";
 import {
   compileActiveProject,
   compileStartedAt,
+  openSettings,
   pathRelativeToProjectRoot,
   saveActiveFile,
 } from "./actions";
@@ -252,6 +255,37 @@ describe("save-after-pull conflict guard", () => {
     // Only the canonical write happens.
     expect(h.writeProjectTextFile).toHaveBeenCalledTimes(1);
     expect(h.writeProjectTextFile).toHaveBeenCalledWith("/A", "main.tex", "edited buffer");
+  });
+});
+
+describe("openSettings", () => {
+  const at = (route: string) => window.history.replaceState(null, "", route);
+
+  beforeEach(() => {
+    setPreviousRoute(null);
+    setNavigator(at);
+  });
+
+  it("remembers the editor together with its project", () => {
+    at("/editor?path=%2FA%20b");
+    openSettings();
+    expect(window.location.pathname).toBe("/settings");
+    expect(previousRoute()).toBe("/editor?path=%2FA%20b");
+  });
+
+  it("remembers the library even while a project is still loaded", () => {
+    setProject(projectA);
+    at("/projects");
+    openSettings();
+    expect(previousRoute()).toBe("/projects");
+  });
+
+  it("keeps the way back when it is used again inside Settings", () => {
+    at("/editor?path=%2FA");
+    openSettings();
+    openSettings("int-cloud");
+    expect(previousRoute()).toBe("/editor?path=%2FA");
+    expect(settingsSectionIntent()).toBe("int-cloud");
   });
 });
 

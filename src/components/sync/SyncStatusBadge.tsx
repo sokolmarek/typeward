@@ -10,15 +10,14 @@
  * badge must never vanish while the user believes syncing is on.
  */
 
-import { useLocation, useNavigate } from "@solidjs/router";
 import { AlertTriangle, Check, Cloud, CloudOff, Loader2, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
 
+import { openSettings } from "~/commands/actions";
 import { notifyError } from "~/components/feedback/Toaster";
 import { allSyncStatuses, conflictResolverIntent } from "~/integrations/cloud/core";
 import type { SyncPhase } from "~/integrations/types";
-import { setPreviousRoute, setSettingsSectionIntent } from "~/stores/nav-store";
 
 import { ConflictResolverDialog } from "./ConflictResolverDialog";
 
@@ -42,8 +41,6 @@ interface Aggregated {
 
 export const SyncStatusBadge: Component = () => {
   const [resolverOpen, setResolverOpen] = createSignal(false);
-  const navigate = useNavigate();
-  const location = useLocation();
 
   // The engine's conflict toast carries a Resolve action; it raises this
   // intent instead of importing the dialog (engine code stays component-free).
@@ -84,11 +81,8 @@ export const SyncStatusBadge: Component = () => {
             onClick={() => {
               if (agg().conflicts > 0) setResolverOpen(true);
               else if (agg().phase === "disconnected") {
-                // Reconnecting happens in Settings → Cloud storage; deep-link
-                // there the same way the sidebar plan pill does.
-                setPreviousRoute(location.pathname);
-                setSettingsSectionIntent("int-cloud");
-                navigate("/settings");
+                // Reconnecting happens in Settings → Cloud storage.
+                openSettings("int-cloud");
               } else if (agg().phase === "error")
                 notifyError("Sync error", agg().message ?? "A cloud sync operation failed.");
             }}
