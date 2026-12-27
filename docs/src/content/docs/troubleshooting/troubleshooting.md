@@ -232,7 +232,7 @@ To fix it:
 
 ### `SyncTeX is unavailable`
 
-The full line reads `SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX`. The **PDF + annotations** export places sticky notes using SyncTeX, so it needs a LaTeX build that produced SyncTeX data.
+The full line reads `SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX`. The **PDF + annotations** export places its highlights using SyncTeX, so it needs a LaTeX build that produced SyncTeX data.
 
 For what makes SyncTeX unavailable, see [Double-clicking the PDF does not jump to the source](/troubleshooting/troubleshooting/#double-clicking-the-pdf-does-not-jump-to-the-source). For the export itself, see [Exporting your work](/projects/exports/).
 

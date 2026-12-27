@@ -15,7 +15,7 @@ Each row states what it produces and what it needs before it will run.
 | --- | --- | --- |
 | **Export PDF** | The PDF from your last compile | A compiled PDF |
 | **Source bundle (.zip)** | A zip of the project's files, with auxiliary files stripped | Nothing beyond the project |
-| **PDF + annotations** | The compiled PDF with your open review comments as sticky notes | A LaTeX project, a compiled PDF, at least one open comment, and `synctex` on `PATH` |
+| **PDF + annotations** | The compiled PDF with your open review comments as highlights | A LaTeX project, a compiled PDF, at least one open comment, and `synctex` on `PATH` |
 | **Word (.docx)** | A Word file converted from your source by pandoc | `pandoc` on `PATH` |
 | **HTML** | A standalone HTML page converted from your source by pandoc | `pandoc` on `PATH` |
 
@@ -54,9 +54,9 @@ Everything else goes in: `.tex` and `.bib` files, figures, and any classes or st
 
 ## Export a PDF with your review comments
 
-**PDF + annotations** flattens your open [review comments](/editor/review-comments/) into the compiled PDF as sticky notes, each placed at the line its thread is anchored to. Typeward titles each note with the thread's first author and fills it with every comment in the thread, each one prefixed with its author. Placement works through SyncTeX, so the target needs a LaTeX project and the `synctex` command-line tool from your TeX distribution.
+**PDF + annotations** flattens your open [review comments](/editor/review-comments/) into the compiled PDF as highlights over the commented text. Each highlight carries a note titled with the thread's first author and filled with every comment in the thread, each one prefixed with its author. Where SyncTeX reports a point but no line, Typeward places a sticky note there instead. Placement works through SyncTeX, so the target needs a LaTeX project and the `synctex` command-line tool from your TeX distribution.
 
-1. In the **Export as** menu, select **PDF + annotations**. With everything in place, the hint reads **Place N open comments as sticky notes**.
+1. In the **Export as** menu, select **PDF + annotations**. With everything in place, the hint reads **Highlight N open comments in the PDF**.
 2. In the save dialog, choose a file name and a destination, then save. The dialog suggests `<project name>-annotated.pdf`.
 
 Until all three requirements are met, the row stays disabled and its hint names the one that is missing:

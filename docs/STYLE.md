@@ -323,6 +323,7 @@ Use the left column everywhere, including headings, alt text, and frontmatter de
 | the project's `.typeward` folder | sidecar, sidecar folder | "Sidecar" is jargon our reader does not hold. |
 | auxiliary files | aux files, intermediates | Spell it out in prose. Quote **Clean auxiliary files** as the menu label. |
 | language server | LSP, LSP server | Name the specific server where it matters: texlab, tinymist. |
+| source available | open source, OSS | The Commons Clause withholds the right to sell, so Typeward is not open source by the OSI definition. |
 | reference manager | citation provider, bibliography tool | Zotero, Mendeley, and the rest. A connected source of entries is a "reference source". |
 | keyboard shortcut | hotkey, key binding | Reserve **Keybindings** for the setting that switches the source pane to Vim or Emacs. |
 | select | click, tap, press (for pointer actions) | "Select" covers pointer and keyboard. Use "click" only when the mouse specifically matters, and "press" only for keys. |
@@ -331,7 +332,7 @@ Use the left column everywhere, including headings, alt text, and frontmatter de
 
 ---
 
-## 7. Writing honestly about a pre-1.0 open-source app
+## 7. Writing honestly about a pre-1.0 source-available app
 
 State the fact. State what the reader sees. State what to do. Three sentences, no apology, no
 promise.

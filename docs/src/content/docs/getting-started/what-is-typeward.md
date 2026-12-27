@@ -1,9 +1,9 @@
 ---
 title: What is Typeward
-description: "Typeward is an open-source desktop editor for LaTeX and Typst: plain-folder projects, local compiling, no account, and no paid tier."
+description: "Typeward is a source-available desktop editor for LaTeX and Typst: plain-folder projects, local compiling, no account, and no paid tier."
 ---
 
-This page explains what Typeward is, what every build contains, and where to go next in these docs. Typeward is an open-source desktop app for writing, compiling, and previewing LaTeX and Typst projects. It runs on Windows, macOS, and Linux, and everything it does happens on your own machine.
+This page explains what Typeward is, what every build contains, and where to go next in these docs. Typeward is a source-available desktop app for writing, compiling, and previewing LaTeX and Typst projects. It runs on Windows, macOS, and Linux, and everything it does happens on your own machine.
 
 ## Where to start
 
@@ -32,13 +32,14 @@ Every compile runs on your machine. LaTeX projects use your TeX distribution or 
 Typeward runs without an account, and it collects nothing about how you use it.
 
 - There is no account of any kind. No sign-in screen exists, Typeward runs no server, and there is nothing to subscribe to.
-- There is no telemetry and no crash reporting. Typeward makes no network connection you did not ask for.
+- There is no telemetry and no crash reporting.
+- There is one automatic network request: a check for a newer release on GitHub shortly after launch. It carries no identifiers, and you can turn it off. Every other connection goes to a service you set up. See [How updates work](/reference/updates/).
 
 Optional integrations use your own credentials. Zotero, Mendeley, a WebDAV server, and AI providers keep theirs in your operating system's keyring, and git uses the same credential helper your command line uses. Typeward stores none of them in a plain file, and sends them nowhere except to the service you pointed them at. See [Privacy and network behavior](/reference/privacy-and-network/).
 
-## Open source
+## Source available
 
-Typeward is licensed under the MIT License with the Commons Clause condition. You may use it for anything including commercial work, read the source, modify it, fork it, and redistribute it free of charge. The one right the clause withholds is selling Typeward itself. The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and the current release is [v0.1.0](https://github.com/sokolmarek/typeward/releases), published as a first public beta. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
+Typeward is licensed under the MIT License with the Commons Clause condition. You may use it for anything including commercial work, read the source, modify it, fork it, and redistribute it free of charge. The one right the clause withholds is selling Typeward itself. The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and the current release is [v0.1.1](https://github.com/sokolmarek/typeward/releases), a public beta. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
 
 For the license, the third-party notices, and how to contribute, see [License and third-party components](/reference/license/).
 
@@ -92,7 +93,6 @@ Every feature these docs describe ships in the build you downloaded. These are t
 - Typeward is desktop only. Tablet layouts and a WebAssembly TeX engine for iPadOS and Android exist in the source tree, and only desktop builds ship.
 - Typeward pulls fast-forward only and has no merge-conflict UI. Resolve a diverged history with an outside git client. See [Git in Typeward](/projects/git/).
 - Typeward is a single-user editor with no real-time collaboration. Git and cloud sync cover asynchronous co-authoring.
-- The built-in auto-updater is inactive in every shipped build. You update by downloading a new installer. See [How updates work](/reference/updates/).
 - The AI assistant offers one provider in **Settings**, a local Ollama. **Settings** lists no cloud provider row, so it takes no cloud API key.
 - Builds carry no code signature and no notarization, so Windows SmartScreen and macOS Gatekeeper warn you the first time you launch. Your install guide walks through the prompt.
 

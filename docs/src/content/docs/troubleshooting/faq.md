@@ -7,7 +7,7 @@ This page gives short answers to the questions that come up most often about Typ
 
 ## Is Typeward free?
 
-Yes, and it is open source. Typeward is licensed under the MIT License with the Commons Clause, and the code lives in the [Typeward source repository](https://github.com/sokolmarek/typeward). You may use, modify, fork, and redistribute it at no cost, and the one thing the clause withholds is selling Typeward itself. There is no paid tier, no editions, and no feature gates: every feature ships in every build for every user. See [License and third-party components](/reference/license/).
+Yes. Typeward is source available, licensed under the MIT License with the Commons Clause, and the code lives in the [Typeward source repository](https://github.com/sokolmarek/typeward). You may use, modify, fork, and redistribute it at no cost, and the one thing the clause withholds is selling Typeward itself. There is no paid tier, no editions, and no feature gates: every feature ships in every build for every user. See [License and third-party components](/reference/license/).
 
 ## Do I need to install LaTeX?
 
@@ -19,7 +19,7 @@ No. Typeward has no sign-up, no sign-in screen, and no server behind it. Optiona
 
 ## Does Typeward send telemetry?
 
-No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. The only network connections Typeward makes are the ones you configure yourself. See [Privacy and network behavior](/reference/privacy-and-network/).
+No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. Apart from an update check on GitHub after launch, which you can turn off, Typeward connects only to services you set up. See [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Is my document content used to train AI models?
 
@@ -63,7 +63,7 @@ Yes. Projects are ordinary folders, so you can point any desktop sync client at 
 
 ## Can two people edit the same project at once?
 
-No. Typeward is a single-user desktop editor with no live collaboration and no sharing between people, and review comments stay on the machine that wrote them. Two people share a project through a git repository or a synced folder, one writer at a time. See [Git in Typeward](/projects/git/).
+No. Typeward is a single-user desktop editor with no live collaboration. Two people can share a project through a git repository or a synced folder, one writer at a time. Review comments travel only when a desktop sync client carries the whole project folder. See [Review comments and TODOs](/editor/review-comments/).
 
 ## Does Typeward run on iPad or Android tablets?
 

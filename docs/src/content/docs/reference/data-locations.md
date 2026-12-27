@@ -31,7 +31,7 @@ Typeward adds one `.typeward` folder to every project, holding its own bookkeepi
 | --- | --- |
 | `.typeward/project.json` | Project metadata: name, root path and root file, format, build overrides, tags, deadline, space, archived and trashed state, last-opened time, connected integrations, and a schema version |
 | `.typeward/snapshots/` | [Crash-recovery snapshots](/projects/autosave-recovery/) of unsaved edits, one `<file>.snap` per file |
-| `.typeward/reviews/comments.json` | [Comment threads](/editor/review-comments/) |
+| `.typeward/reviews/<author id>.json` | [Comment threads](/editor/review-comments/), one file per installation, signed with the profile's display name |
 | `.typeward/build/` | Staged [export artifacts](/projects/exports/) (source bundle, annotated PDF, Word and HTML output) before they are copied to your chosen destination |
 | `.typeward/citations/library.bib` | The aggregated [reference library](/references/how-references-work/), rewritten on every refresh |
 | `.typeward/citations/local.bib` | Entries added by DOI and arXiv lookup, which survive provider changes |

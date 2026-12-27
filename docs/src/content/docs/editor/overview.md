@@ -17,7 +17,7 @@ The rest of the top bar holds these controls:
 - The sync badge aggregates the sync state in projects backed by a WebDAV server, and is absent in every other project. See [Cloud sync with WebDAV](/projects/cloud-sync/).
 - **Project history** opens the local version history popover. See [Version history](/projects/version-history/).
 - **Layout** sets the pane arrangement and the position of the logs panel.
-- **Notifications** opens a drawer. Compile, sync, and update messages arrive as toasts, and nothing routes into the drawer.
+- **Notifications** opens a drawer that keeps what you may have missed: available updates, project deadlines, sync conflicts, and new review comments from co-authors. Compile messages arrive as toasts only.
 - **Settings**, or `Ctrl+,` (`Cmd+,` on macOS) from anywhere, opens **Settings**. **Settings → Editor** holds font size, line numbers, autosave, the **Keybindings** setting, and the compile defaults. See [Settings reference](/reference/settings/).
 
 ## Sidebar

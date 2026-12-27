@@ -99,7 +99,7 @@ roadmap.
 - [x] **Templates.** Built-in LaTeX and Typst starters with variable
       substitution, plus saving any open project back out as your own
       template.
-- [x] **Local git.** Stage, commit, branch, clone, push, and pull over HTTPS
+- [x] **Local git.** Stage, commit, clone, fetch, push, and pull over HTTPS
       via libgit2, riding your own git setup (gitconfig identity, credential
       helper).
 - [x] **Overleaf import.** Import a project `.zip`, or clone the premium git
@@ -111,9 +111,9 @@ roadmap.
 - [x] **WebDAV sync.** Bidirectional sync against Nextcloud, ownCloud, or any
       WebDAV host, with conflict detection that preserves both sides. No
       registered app needed.
-- [x] **An optional AI assistant.** Claude, ChatGPT, Gemini, or a local
-      Ollama, whichever you configure with your own key or daemon. Off by
-      default; with it off, no AI code path runs and no AI request is made.
+- [x] **An optional AI assistant.** Chat and editor actions through a local
+      Ollama model. Off by default; with it off, no AI code path runs and no
+      AI request is made.
 - [ ] **Stable 1.0 release.** Usable for real writing today, but rough edges
       are expected.
 - [ ] **Merge-conflict UI for git.** Pulls are fast-forward only for now.

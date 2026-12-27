@@ -7,7 +7,7 @@ This guide shows you how to sync a Typeward project with a WebDAV server you con
 
 There is no Typeward account and no Typeward server anywhere in the path. WebDAV is the only cloud backend Typeward ships, and Typeward has no Dropbox, Google Drive, or OneDrive integration.
 
-A cloud-backed project is a normal folder on your disk. Editing, compiling, preview, and version history all work with the server unreachable, and sync catches up the next time it reaches the server. Files inside the remote folder you pick sync in both directions: sources, images, bibliographies, and anything else the folder holds.
+A cloud-backed project is a normal folder on your disk. Editing, compiling, preview, and version history all work with the server unreachable, and sync catches up the next time it reaches the server. Files inside the project's folder on the server sync in both directions: sources, images, bibliographies, and anything else the folder holds.
 
 ## Known limitations
 
@@ -50,15 +50,26 @@ The password is stored only in the operating system keyring: Windows Credential 
 
 ## Create a cloud-backed project
 
-Typeward lists the top-level folders of your WebDAV account and never creates one for you, so the folder must exist on the server first.
+Every cloud project lives in one `Typeward` folder on the server, in a folder named after the project. Typeward creates both on first use, so you prepare nothing on the server.
 
-1. On your server, create the folder that this project will sync with.
-2. In the projects library, select **New project**.
-3. Under **Where**, select **Cloud**, "Sync with a connected WebDAV server". The chooser appears once at least one account is connected, and its other option is **Local**, "Folder under your projects root".
-4. In **WebDAV server**, select the account that holds the folder.
-5. In **Remote folder**, select the folder. Picking one fills in the project **Name** for you.
+1. In the projects library, select **New project**.
+2. Under **Where**, select **Cloud**, "Sync with a connected WebDAV server". The chooser appears once at least one account is connected, and its other option is **Local**, "Folder under your projects root".
+3. In **WebDAV server**, select the account to sync with.
+4. In **Name**, type the project name. **Remote folder** then shows where the project goes, for example `Typeward/My thesis`.
+5. Select **Create**.
 
-While the list loads, it reads "Loading remote folders…". An account with no top-level folders gives "No folders found. Create one on your server, then come back." Submitting without both selections gives "Pick a cloud account and a remote folder first."
+Characters that a folder name cannot hold on every system, such as `/` and `:`, become hyphens in the remote folder name. Submitting without an account selected gives "Pick a cloud account first."
+
+## Open a cloud project on another machine
+
+1. Connect the same WebDAV account in **Settings → Integrations → Cloud storage**.
+2. In the projects library, select **New project**, then **Cloud**, then the account.
+3. Under **Remote folder**, select the project from the list headed **Already there (pick one to sync it onto this machine):**. Typeward fills in **Name** for you.
+4. Select **Create**, and Typeward downloads the project.
+
+Typing the name of a project that is already on the server does the same thing. A warning says so first: "That folder is already on the server. Creating will sync this project against its contents instead of starting empty."
+
+A project created by an early version of Typeward keeps syncing with the remote folder you chose for it then, wherever that is.
 
 What happens on create depends on what the remote folder already holds.
 

@@ -24,7 +24,7 @@ The **Update available** dialog names the new version and the one you are on. Un
 - **Later** dismisses the dialog. Nothing has been downloaded.
 - **Install and relaunch** downloads the update, shows **Downloading… NN%** while it runs, then closes the app and reopens it on the new version.
 
-The dialog states the consequence: "The app closes and reopens on the new version. Unsaved work is saved by autosave first." Nothing installs without that button. Once the download starts the dialog cannot be dismissed, because the relaunch takes over from there. On Windows the installer runs in passive mode and replaces the running executable as part of the handoff.
+The dialog states the consequence: "Typeward saves your open files first, then closes and reopens on the new version." Nothing installs without that button. Once the download starts the dialog cannot be dismissed, because the relaunch takes over from there. On Windows the installer runs in passive mode and replaces the running executable as part of the handoff.
 
 If an install fails, an **Update failed to install** message appears and the app keeps running on the current version. Nothing is half-applied.
 

@@ -131,7 +131,7 @@ export const ProfileSection: Component = () => {
     <div class="space-y-3">
       <Card
         title="Profile"
-        subtitle="Stored on this machine. Nothing here is sent anywhere."
+        subtitle="Stored on this machine. Fills in new projects and signs your review comments."
       >
         <Row
           label="Picture"

@@ -10,7 +10,7 @@ This guide shows you how to anchor a comment or a TODO to a stretch of text, rep
 - Threads appear on the PDF as highlight bands in LaTeX projects only. The bands are mapped forward through SyncTeX.
 - The TODO scan reads files from disk, never the unsaved text in the source pane. A marker you have typed appears after the next save.
 - The TODO scan stops at 500 files, skips files larger than 1 MB, and lists at most 1000 markers.
-- Every comment and reply is authored as the literal **You**. Typeward has no accounts, so threads carry no author identity.
+- Threads do not travel through Typeward's own git or cloud sync. See [Share threads with a co-author](#share-threads-with-a-co-author).
 
 ## Add a thread from the source pane
 
@@ -75,6 +75,14 @@ A thread whose text cannot be found becomes orphaned. It stays in the tab marked
 
 Renaming a file or moving it to another folder inside Typeward keeps its threads attached.
 
+## Share threads with a co-author
+
+Typeward signs every comment with the **Display name** from **Settings → Profile**, which starts as your computer account name. Your own comments show as **You** on your machine, and co-authors see the name. Change it before you share a project folder if you prefer another name.
+
+Threads reach another person in one case: a desktop sync client, such as OneDrive, Dropbox, or Syncthing, carries the whole project folder. Typeward then merges everyone's threads into the same tabs, and new comments from others appear in **Notifications**.
+
+Typeward leaves the `.typeward` folder out of [git commits](/projects/git/), [cloud sync](/projects/cloud-sync/), and [source bundles](/projects/exports/), so threads never travel those ways. To send your comments to someone outside Typeward, use the **PDF + annotations** export.
+
 ## Find TODO markers in your files
 
 The **TODO** tab lists TODO threads first, using the same cards as the **Review** tab, then the markers Typeward scans out of the source files on disk. A **Resolved** checkbox appears at the head of the list once at least one TODO thread has been resolved. With nothing to list, the tab reads **No TODOs found**. A hint follows: **Markers like % TODO, // FIXME, and NOTE in your sources, plus TODOs you add from the editor or PDF, show up here.**
@@ -112,17 +120,15 @@ You should now see the new thread in its sidebar tab, and a marker beside its an
 
 ## Where threads are stored
 
-Typeward writes every thread of a project to one file inside the project's `.typeward` folder:
+Each copy of Typeward writes its own file inside the project's `.typeward` folder, so two people never overwrite each other:
 
 ```
-<project>/.typeward/reviews/comments.json
+<project>/.typeward/reviews/<author id>.json
 ```
 
-The file is a plain JSON array, written about a second and a half after the last change. When Typeward cannot read it as a project opens, it keeps the threads read-only for that session rather than risk overwriting data it could not load. A project with no such file yet is a normal empty state, not an error.
+The author ID is a random value that belongs to one installation. Typeward writes the file about a second and a half after the last change. When it cannot read its own file as a project opens, it keeps the threads read-only for that session rather than overwrite data it could not load.
 
-:::caution[Threads stay on the machine that made them]
-Typeward keeps `.typeward/` out of [git commits](/projects/git/), [cloud sync](/projects/cloud-sync/), and [project exports](/projects/exports/), so review threads never travel with a committed, synced, or exported copy of the project. See [Where Typeward stores your data](/reference/data-locations/).
-:::
+A `comments.json` from an early version is converted the first time you open the project, and the original stays beside it as `comments.json.pre-shard`.
 
 ## See also
 

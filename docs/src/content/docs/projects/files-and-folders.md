@@ -121,7 +121,7 @@ Typeward keeps its bookkeeping for the project in a `.typeward` folder inside th
 | --- | --- |
 | `.typeward/project.json` | Project metadata: name, main file, format, tags, deadline, space, archive state, per-project build settings |
 | `.typeward/snapshots/` | [Crash-recovery snapshots](/projects/autosave-recovery/) |
-| `.typeward/reviews/comments.json` | [Review comments and TODOs](/editor/review-comments/) |
+| `.typeward/reviews/<author id>.json` | [Review comments and TODOs](/editor/review-comments/), one file per person |
 | `.typeward/citations/library.bib` | The aggregated [reference library](/references/how-references-work/), rewritten from your configured reference sources |
 | `.typeward/citations/local.bib` | Entries added one at a time by DOI and arXiv lookup |
 | `.typeward/ai/conversations/` | [AI assistant](/ai/overview/) chat history for this project |

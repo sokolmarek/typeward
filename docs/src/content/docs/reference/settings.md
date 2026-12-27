@@ -9,12 +9,12 @@ This page lists every section of Typeward's **Settings**, in the app's own order
 
 ### Profile
 
-The card subtitle reads "Stored on this machine. Nothing here is sent anywhere."
+The card subtitle reads "Stored on this machine. Fills in new projects and signs your review comments."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Picture** | None | **Change picture** opens a file dialog titled "Choose a profile picture". PNG, JPEG, WebP, or GIF up to 8 MB. **Remove** appears once a picture is set. |
-| **Display name** | Empty | Your name, used for authorship. |
+| **Display name** | Your computer account name | The author of new projects, and the name on your review comments. |
 | **Email** | Empty | Placeholder "e.g. you@example.com". |
 | **Affiliation** | Empty | Placeholder "e.g. Department of Physics". |
 
@@ -22,7 +22,7 @@ Typeward copies the image into its app data folder, so moving or renaming the or
 
 With no picture set, the circle shows up to two initials from your display name. It falls back to the local part of your email when the name is empty, and to a generic icon when both fields are empty.
 
-A footnote in the card is exact: "The name and email pre-fill the author of new projects. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
+A footnote in the card says where the name goes: "The name and email pre-fill the author of new projects, and the name signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
 
 ### Security
 
