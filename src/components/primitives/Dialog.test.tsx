@@ -50,3 +50,12 @@ describe("where a dialog starts", () => {
     await waitFor(() => expect(document.activeElement).toBe(close));
   });
 });
+
+it("gives the focus back to where it was", async () => {
+  open(() => <input type="text" aria-label="Name" />);
+  const field = await screen.findByLabelText("Name");
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  fireEvent.keyDown(field, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Open")));
+});

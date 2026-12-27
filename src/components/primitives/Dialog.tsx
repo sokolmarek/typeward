@@ -1,7 +1,7 @@
 import { Dialog as KDialog } from "@kobalte/core/dialog";
 import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { createEffect } from "solid-js";
+import { createEffect, createRenderEffect } from "solid-js";
 
 interface DialogProps {
   open: boolean;
@@ -47,6 +47,11 @@ export const Dialog: Component<DialogProps> = (props) => {
   createEffect(() => {
     if (props.open) dirty = false;
   });
+  // Kobalte gives the focus back to the trigger, and these dialogs have none.
+  let cameFrom: Element | null = null;
+  createRenderEffect(() => {
+    if (props.open) cameFrom = document.activeElement;
+  });
   return (
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
       <KDialog.Portal>
@@ -68,7 +73,11 @@ export const Dialog: Component<DialogProps> = (props) => {
               dirty = true;
             }}
             onOpenAutoFocus={focusFirstField}
-            onCloseAutoFocus={(e) => props.onCloseAutoFocus?.(e)}
+            onCloseAutoFocus={(e) => {
+              props.onCloseAutoFocus?.(e);
+              if (e.defaultPrevented) return;
+              if (cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
+            }}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}
