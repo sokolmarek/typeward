@@ -115,6 +115,12 @@ const revealCompileErrors = (): void => {
   }
 };
 
+/** Bring the source editor on screen in a layout that shows something else. */
+const revealEditor = (): void => {
+  if (paneTier() === "one") setActivePane("editor");
+  else if (editorLayout() === "preview") setEditorLayout("split");
+};
+
 /**
  * One-shot intent from the tab-management commands (editor.closeTab /
  * nextTab / prevTab) and the macOS "Close Tab" menu item. The CenterPane in
@@ -191,6 +197,7 @@ export {
   requestTabAction,
   resetProjectUi,
   revealCompileErrors,
+  revealEditor,
   setAccentGradient,
   setActiveCustomTheme,
   setAmbientLights,
