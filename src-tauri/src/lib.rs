@@ -90,7 +90,11 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
         use tauri::Manager;
-        if let Some(win) = app.webview_windows().values().next() {
+        // The detached preview is a window too, and the map has no order.
+        let win = app
+            .get_webview_window(crate::ipc_guard::MAIN_LABEL)
+            .or_else(|| app.webview_windows().into_values().next());
+        if let Some(win) = win {
             let _ = win.unminimize();
             let _ = win.set_focus();
         }
