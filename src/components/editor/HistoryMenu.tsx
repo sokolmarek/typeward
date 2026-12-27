@@ -17,7 +17,11 @@ import { installDismiss } from "~/lib/dismiss";
 export const HistoryMenu: Component = () => {
   const [open, setOpen] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
+  // The panel's restore dialog is drawn outside this element. Closing the menu
+  // on a press in it would remove the dialog before its button gets the click.
+  installDismiss(() => rootRef, open, () => setOpen(false), {
+    ignoreSelector: "[role='dialog']",
+  });
 
   createEffect(() => {
     if (!requestHistoryPanel_()) return;

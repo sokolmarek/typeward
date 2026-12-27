@@ -43,6 +43,7 @@ vi.mock("~/integrations/cloud/init", () => ({
   notifyLocalSave: spies.notifyLocalSave,
 }));
 
+import { HistoryMenu } from "./HistoryMenu";
 import { HistoryPanel } from "./HistoryPanel";
 import {
   activeFile,
@@ -299,5 +300,23 @@ describe("HistoryPanel", () => {
     spies.historyListProject.mockResolvedValue([]);
     const { findByText } = render(() => <HistoryPanel />);
     await findByText(/No versions yet/);
+  });
+});
+
+describe("HistoryMenu", () => {
+  it("stays open while its restore dialog is pressed, so the click arrives", async () => {
+    const { findByLabelText, findByText } = render(() => <HistoryMenu />);
+    (await findByLabelText("Project history")).click();
+    (await findByText("intro.tex", { exact: false })).click();
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+
+    // A pointer sends mousedown before click. The menu used to close on it and
+    // take the dialog along.
+    restoreButton()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    restoreButton()?.click();
+
+    await waitFor(() =>
+      expect(spies.historyRestore).toHaveBeenCalledWith("/A", V_OLD.relPath, V_OLD.hash),
+    );
   });
 });
