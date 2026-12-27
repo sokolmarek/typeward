@@ -17,6 +17,7 @@ use std::sync::{Arc, RwLock};
 use serde::Serialize;
 
 use crate::project;
+use crate::tex::split_comment;
 
 /// A cross-reference label (`\label{key}`) or citation key with where it is
 /// defined, so completion can show a location hint and jump to the source.
@@ -176,7 +177,7 @@ fn scan_tex(content: &str, rel: &str, index: &mut ProjectIndex) {
             index.truncated = true;
             return;
         }
-        let line = strip_comment(raw_line);
+        let (line, _) = split_comment(raw_line);
         if let Some(title) = section_title(line) {
             section = cap(title, MAX_CONTEXT_CHARS);
         }
@@ -254,20 +255,6 @@ fn scan_bib(content: &str, rel: &str, index: &mut ProjectIndex) {
     }
 }
 
-/// Everything before an unescaped `%` (a real LaTeX comment). `\%` is a
-/// literal percent and does not start a comment.
-fn strip_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && (i == 0 || bytes[i - 1] != b'\\') {
-            return &line[..i];
-        }
-        i += 1;
-    }
-    line
-}
-
 /// The title argument of a sectioning command on this line, if any.
 fn section_title(line: &str) -> Option<&str> {
     const CMDS: &[&str] = &[
@@ -304,17 +291,34 @@ fn section_title(line: &str) -> Option<&str> {
 
 /// Value of a `field = {...}`, `field = "..."`, or bare `field = value`
 /// occurrence, honoring the value's own delimiter so a following field on the
-/// same line isn't swallowed. Brace values track nesting depth.
+/// same line isn't swallowed. Brace values track nesting depth. The name inside
+/// another word (`booktitle`) or inside another field's value does not count.
 fn bib_field(line: &str, field: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
-    let fpos = lower.find(field)?;
-    // The match must be a field name, not a substring of another word.
-    if fpos > 0 && line.as_bytes()[fpos - 1].is_ascii_alphanumeric() {
-        return None;
-    }
-    let after = &line[fpos + field.len()..];
-    let eq = after.find('=')?;
-    let val = after[eq + 1..].trim_start();
+    let bytes = line.as_bytes();
+    let (mut depth, mut quoted, mut seen) = (0i32, false, 0usize);
+    let mut starts = lower.match_indices(field).map(|(at, _)| at);
+    let val = loop {
+        let at = starts.next()?;
+        for b in &bytes[seen..at] {
+            match b {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                b'"' if depth == 0 => quoted = !quoted,
+                _ => {}
+            }
+        }
+        seen = at;
+        let whole_word =
+            at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || b"_-".contains(&bytes[at - 1]));
+        if depth <= 0
+            && !quoted
+            && whole_word
+            && let Some(val) = line[at + field.len()..].trim_start().strip_prefix('=')
+        {
+            break val.trim_start();
+        }
+    };
     let out = match val.chars().next() {
         Some('{') => {
             let mut depth = 0i32;
@@ -403,10 +407,26 @@ mod tests {
     }
 
     #[test]
-    fn strip_comment_respects_escaped_percent() {
-        assert_eq!(strip_comment("a \\% b % comment"), "a \\% b ");
-        assert_eq!(strip_comment("no comment here"), "no comment here");
-        assert_eq!(strip_comment("% whole line"), "");
+    fn a_label_in_a_comment_after_a_line_break_is_not_indexed() {
+        let mut idx = ProjectIndex::default();
+        scan_tex(
+            "a & b \\\\% \\label{old}\n5\\% \\label{kept}\n",
+            "t.tex",
+            &mut idx,
+        );
+        let keys: Vec<_> = idx.labels.iter().map(|l| l.key.as_str()).collect();
+        assert_eq!(keys, ["kept"]);
+    }
+
+    #[test]
+    fn a_title_is_found_after_a_booktitle() {
+        let bib = "@inproceedings{k, booktitle = {Proceedings}, title = {The Paper}}\n\
+                   @inproceedings{m,\n  booktitle = {Only proceedings},\n  title = {Second}\n}\n\
+                   @misc{n, note = {the title = none}, title={Third}}\n";
+        let mut idx = ProjectIndex::default();
+        scan_bib(bib, "refs.bib", &mut idx);
+        let titles: Vec<_> = idx.citations.iter().map(|c| c.context.as_str()).collect();
+        assert_eq!(titles, ["The Paper", "Second", "Third"]);
     }
 
     #[test]

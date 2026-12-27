@@ -34,6 +34,7 @@ mod reviews;
 mod settings;
 #[cfg(desktop)]
 mod synctex;
+mod tex;
 mod themes;
 mod todo_scan;
 mod trust;
