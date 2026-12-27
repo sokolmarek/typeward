@@ -10,18 +10,18 @@ import { visualEditing } from "~/stores/visual-store";
 const [userSnippets, setUserSnippets] = createSignal<readonly ipc.Snippet[]>([]);
 /** What of the stored file could not be used, a line each. */
 const [snippetProblems, setSnippetProblems] = createSignal<readonly string[]>([]);
-export { snippetProblems, userSnippets };
-
-let loaded = false;
+/** Whether `userSnippets` is what the file holds, so that it may be replaced. */
+const [snippetsLoaded, setSnippetsLoaded] = createSignal(false);
+export { snippetProblems, snippetsLoaded, userSnippets };
 
 export async function loadSnippets(): Promise<void> {
   try {
     const { snippets, problems } = await ipc.snippetsLoad();
-    loaded = true;
+    setSnippetsLoaded(true);
     setUserSnippets(snippets);
     setSnippetProblems(problems);
   } catch (e) {
-    loaded = false;
+    setSnippetsLoaded(false);
     setSnippetProblems([describeIpcError(e)]);
   }
 }
@@ -36,9 +36,9 @@ export function changeSnippets(
   change: (snippets: readonly ipc.Snippet[]) => readonly ipc.Snippet[],
 ): Promise<void> {
   const mine = last.then(async () => {
-    if (!loaded) await loadSnippets();
+    if (!snippetsLoaded()) await loadSnippets();
     // Saving over a file that could not be read would be the end of it.
-    if (!loaded) throw new Error(snippetProblems()[0]);
+    if (!snippetsLoaded()) throw new Error(snippetProblems()[0]);
     setUserSnippets(await ipc.snippetsSave([...change(userSnippets())]));
     setSnippetProblems([]);
   });

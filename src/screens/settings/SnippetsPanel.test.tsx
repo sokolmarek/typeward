@@ -2,13 +2,21 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Snippet } from "~/ipc";
 
-const disk = vi.hoisted(() => ({ snippets: [] as Snippet[], refuse: "" }));
+const disk = vi.hoisted(() => ({
+  snippets: [] as Snippet[],
+  problems: [] as string[],
+  unreadable: "",
+  refuse: "",
+}));
 vi.mock("~/integrations/cloud/init", () => ({ notifyLocalPathsChanged: () => {} }));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   return ipcMock({
     saveSettings: async () => undefined,
-    snippetsLoad: async () => ({ snippets: disk.snippets, problems: [] }),
+    snippetsLoad: async () => {
+      if (disk.unreadable) throw disk.unreadable;
+      return { snippets: disk.snippets, problems: disk.problems };
+    },
     snippetsSave: async (snippets) => {
       if (disk.refuse) throw disk.refuse;
       return (disk.snippets = snippets);
@@ -26,8 +34,7 @@ const mine: Snippet = {
 };
 
 beforeEach(async () => {
-  disk.refuse = "";
-  disk.snippets = [mine];
+  Object.assign(disk, { snippets: [mine], problems: [], unreadable: "", refuse: "" });
   await loadSnippets();
   render(() => <SnippetsPanel />);
 });
@@ -91,6 +98,17 @@ it("deletes with a way back, the shortcut included", async () => {
   pendingToasts().at(-1)!.actions![0].run();
   await vi.waitFor(() => expect(disk.snippets).toEqual([mine]));
   await vi.waitFor(() => expect(shortcutOverrides()).toEqual({ "snippet.a": "Mod+Alt+H" }));
+});
+
+it("says that a copy of a damaged file is kept only when there is one", async () => {
+  disk.problems = ['"Script": unknown field `run`.'];
+  await loadSnippets();
+  screen.getByText(/unknown field/);
+  screen.getByText(/snippets\.json\.corrupt/);
+  disk.unreadable = "access denied";
+  await loadSnippets();
+  screen.getByText("access denied");
+  expect(screen.queryByText(/snippets\.json\.corrupt/)).toBeNull();
 });
 
 it("filters both lists by name, trigger and text", () => {

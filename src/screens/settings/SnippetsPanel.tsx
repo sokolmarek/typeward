@@ -15,6 +15,7 @@ import {
   exportSnippets,
   importSnippets,
   snippetProblems,
+  snippetsLoaded,
   userSnippets,
 } from "~/stores/snippet-store";
 import { assignShortcut, shortcutOverrides } from "~/stores/shortcut-store";
@@ -94,10 +95,16 @@ export const SnippetsPanel: Component = () => {
         <Show when={snippetProblems().length > 0}>
           <div class="select-text space-y-1 border-b border-glass-stroke px-5 py-3 text-sm text-fg-2">
             <p class="font-medium text-[var(--color-err)]">
-              Some of your snippets could not be read
+              {snippetsLoaded()
+                ? "Some of your snippets could not be read"
+                : "Your snippets could not be read"}
             </p>
             <For each={snippetProblems()}>{(problem) => <p>{problem}</p>}</For>
-            <p>The file as it was is kept as snippets.json.corrupt in the app data folder.</p>
+            <p>
+              {snippetsLoaded()
+                ? "The file as it was is kept as snippets.json.corrupt in the app data folder."
+                : "The file snippets.json in the app data folder was not changed. You can save snippets again once it can be read."}
+            </p>
           </div>
         </Show>
         <div class="border-b border-glass-stroke px-5 py-3.5">
