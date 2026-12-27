@@ -639,6 +639,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           }
         }
         engine.rescale();
+        // Pages move without a scroll event when the view is at the top.
+        trackScrollPage();
       },
       { defer: true },
     ),
@@ -696,7 +698,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     }
     containerSize();
     const sizes = pageSizes();
-    if (!scrollEl || sizes.length === 0) return;
+    // Behind the logs there is no size to fit to. It changes when they go.
+    if (!scrollEl || !isShown() || sizes.length === 0) return;
     const page = sizes[untrack(currentPage) - 1] ?? sizes[0];
     applyScale(computeFitScale(scrollEl, page, mode));
   });

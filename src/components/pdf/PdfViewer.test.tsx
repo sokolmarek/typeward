@@ -43,12 +43,14 @@ const PDF = "/work/thesis/.typeward/build/main.pdf";
 
 describe("PDF viewer", () => {
   let show: IntersectionObserverCallback;
+  const onResize: (() => void)[] = [];
   // The others live on Element, so removing ours brings them back.
   const offsetTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop")!;
   const measured: string[] = [];
 
   beforeEach(() => {
     localStorage.clear();
+    onResize.length = 0;
     writeSavedZoom(PDF, 110);
     setPreviewMode("pdf");
     vi.stubGlobal(
@@ -65,6 +67,9 @@ describe("PDF viewer", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
+        constructor(cb: () => void) {
+          onResize.push(cb);
+        }
         observe() {}
         disconnect() {}
       },
@@ -91,6 +96,8 @@ describe("PDF viewer", () => {
     };
     const tops = new WeakMap<Element, number>();
     measure("clientHeight", () => 600);
+    // Wide enough for a page of 600 points with the margin beside it.
+    measure("clientWidth", () => 648);
     measure("scrollHeight", () => 3 * 880);
     measure("offsetTop", (el) => (Number(el.dataset.page ?? 1) - 1) * 880);
     measure("scrollTop", (el) => tops.get(el) ?? 0, (el, top) => tops.set(el, top));
@@ -167,6 +174,22 @@ describe("PDF viewer", () => {
     setPreviewMode("pdf");
     await frame();
     expect(pages().scrollTop).toBe(1000);
+  });
+
+  it("keeps the fitted zoom and the place behind the logs", async () => {
+    writeSavedZoom(PDF, "fit-width");
+    render(() => <PdfViewer path={PDF} />);
+    await frame();
+    expect(zoom().textContent).toContain("100%");
+    await scrollPagesTo(1000);
+    for (const mode of ["console", "pdf"] as const) {
+      setPreviewMode(mode);
+      for (const resized of onResize) resized();
+      await frame();
+      await frame();
+    }
+    expect(zoom().textContent).toContain("100%");
+    expect([pages().scrollTop, pageBox()]).toEqual([1000, "2"]);
   });
 
   it("shows the pages for a jump from the editor", async () => {
