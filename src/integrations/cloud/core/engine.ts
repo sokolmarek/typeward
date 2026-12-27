@@ -574,7 +574,7 @@ export class SyncEngine {
   noteDiskChanges(relPaths: string[] | undefined): void {
     if (!this.running) return;
     if (relPaths) {
-      for (const rel of normalizeAll(relPaths)) this.notice(rel);
+      for (const rel of this.withoutPrivate(relPaths)) this.notice(rel);
       if (relPaths.some((rel) => parseConflictCopy(rel))) this.conflictCopyTouched = true;
     } else {
       this.lookAtAll = true;
@@ -612,46 +612,71 @@ export class SyncEngine {
 
     const uploads: NormalizedRelPath[] = [];
     const missing: NormalizedRelPath[] = [];
-    const isOutput = this.compiledPdfTest();
+    let listing: LocalListing | undefined;
+    const list = async () => (listing ??= await listLocalFiles(this.cacheRoot()));
+    const isOutput = this.compiledPdfTest(list);
+    let own: Set<string> | undefined;
+    // The watcher also reports links and what is behind them, and a link can lead
+    // to any file on the disk. The listing leaves them out.
+    const mayUpload = async (rel: NormalizedRelPath) =>
+      !!this.syncState!.files[rel] ||
+      (own ??= new Set((await list()).relPaths.map(pathKey))).has(pathKey(rel));
     // Folders found on the way add their files to the map, and the loop meets
     // those too.
     for (const [rel, seen] of this.noticed) {
       if (!this.running) return;
-      const stamp = await this.stampOf(rel);
-      if (stamp === FOLDER || (stamp === MISSING && !this.syncState!.files[rel])) {
-        this.noticed.delete(rel);
-        const inside = Object.keys(this.syncState!.files).filter((f) => f.startsWith(`${rel}/`));
-        const there = stamp === FOLDER ? await this.filesAt(rel) : [];
-        for (const file of [...there, ...normalizeAll(inside)]) this.notice(file);
-        continue;
-      }
-      if (!(await this.isNews(rel, stamp, isOutput))) {
-        this.noticed.delete(rel);
-        continue;
-      }
-      const looks = seen.stamp === stamp ? seen.looks + 1 : 1;
-      this.noticed.set(rel, { stamp, looks });
-      const slow = stamp.startsWith("0:") || this.noticed.size > MANY_FILES;
-      if (looks < (slow ? LOOKS_UNCHANGED_SLOW : LOOKS_UNCHANGED)) continue;
-      if (stamp === MISSING) {
-        missing.push(rel);
-        continue;
-      }
       try {
-        const local = await readLocalFile(this.abs(rel));
+        const stamp = await this.stampOf(rel);
         const known = this.syncState!.files[rel];
+        if (stamp === FOLDER || (stamp === MISSING && !known)) {
+          if (stamp === FOLDER) for (const file of await this.filesAt(rel)) this.notice(file);
+          this.noticeSyncedAt(rel);
+          this.noticed.delete(rel);
+          continue;
+        }
+        if (!(await this.isNews(rel, stamp, isOutput))) {
+          this.noticed.delete(rel);
+          continue;
+        }
+        const looks = seen.stamp === stamp ? seen.looks + 1 : 1;
+        this.noticed.set(rel, { stamp, looks });
+        const slow = stamp.startsWith("0:") || this.noticed.size > MANY_FILES;
+        if (looks < (slow ? LOOKS_UNCHANGED_SLOW : LOOKS_UNCHANGED)) continue;
+        if (stamp === MISSING) {
+          missing.push(rel);
+          continue;
+        }
+        const local = await readLocalFile(this.abs(rel));
         if (local && this.isUnedited(known, local)) known!.mtimeMs = local.mtimeMs;
-        else if (local) uploads.push(rel);
+        else if (local && (await mayUpload(rel))) uploads.push(rel);
+        this.noticed.delete(rel);
       } catch {
-        // Still open in the program that writes it. After a while the upload may
-        // fail over it, which puts the reason on the badge.
+        // Still open in the program that writes it, or gone between two
+        // questions about it. After a while the upload may fail over it, which
+        // puts the reason on the badge.
+        const looks = seen.looks + 1;
+        this.noticed.set(rel, { stamp: seen.stamp, looks });
         if (looks < LOOKS_UNREADABLE) continue;
-        uploads.push(rel);
+        this.noticed.delete(rel);
+        if (await mayUpload(rel)) uploads.push(rel);
       }
-      this.noticed.delete(rel);
     }
+    // Queued before the deletions are judged, which can fail.
+    this.enqueue(uploads);
     this.enqueueFound(uploads, await this.settledDeletions(missing, uploads));
     await this.refreshHeld();
+  }
+
+  /**
+   * Notice the synced files behind a path that is a folder or gone. The server
+   * can spell them differently than this disk, which the watcher goes by.
+   */
+  private noticeSyncedAt(rel: NormalizedRelPath): void {
+    const key = pathKey(rel);
+    for (const { relPath } of Object.values(this.syncState!.files)) {
+      const other = pathKey(relPath);
+      if (other === key || other.startsWith(`${key}/`)) this.notice(relPath);
+    }
   }
 
   /**
@@ -665,7 +690,7 @@ export class SyncEngine {
   ): Promise<NormalizedRelPath[]> {
     if (missing.length === 0 || this.noticed.size > missing.length) return [];
     const now = await this.compareFolder(true);
-    const isOutput = this.compiledPdfTest(now.listing);
+    const isOutput = this.compiledPdfTest(async () => now.listing);
     const held = getSyncStatus(this.opts.providerId, this.opts.projectId).heldDeletions;
     const judged = new Set<string>([...missing, ...held]);
     const unseen: NormalizedRelPath[] = [];
@@ -678,9 +703,16 @@ export class SyncEngine {
       for (const rel of unseen) this.notice(rel);
       return [];
     }
-    for (const rel of missing) this.noticed.delete(rel);
     const gone = now.missing.filter((rel) => judged.has(rel));
-    return this.deletionsToSend(gone, now.uploads, now.listing);
+    const found = await this.deletionsToSend(gone, now.uploads, now.listing);
+    const { heldDeletions } = getSyncStatus(this.opts.providerId, this.opts.projectId);
+    for (const rel of missing) {
+      // Without an answer the folder could not be read well enough. That often
+      // passes, so ask again for a while.
+      const answered = found.includes(rel) || heldDeletions.includes(rel);
+      if (answered || this.noticed.get(rel)!.looks >= LOOKS_UNREADABLE) this.noticed.delete(rel);
+    }
+    return found;
   }
 
   /** How a file looks from outside. Equal stamps mean nobody touched it. */
@@ -703,25 +735,27 @@ export class SyncEngine {
     if (known && stamp === recordedStamp(known)) return false;
     if (!known && isSyncIgnored(rel)) return false;
     if (await isOutput(rel)) return false;
-    // The same rule for a differently spelled name as in `compareFolder`.
+    // The same rule for a differently spelled name as in `compareFolder`: the
+    // record is under the server's spelling, so that one is looked at.
     const twin = known ? undefined : this.twinOf(rel);
-    return !(twin && (await exists(this.abs(twin))) && (await this.isRespelled(rel)));
+    if (!twin || !(await exists(this.abs(twin))) || !(await this.isRespelled(rel))) return true;
+    this.notice(this.syncState!.files[twin].relPath);
+    return false;
   }
 
   /**
    * Tells the PDFs that compiling writes. They change with every build, so even
    * one that is synced is only compared when the project opens or on Sync now.
    */
-  private compiledPdfTest(listing?: LocalListing): (rel: string) => Promise<boolean> {
+  private compiledPdfTest(
+    list: () => Promise<LocalListing>,
+  ): (rel: string) => Promise<boolean> {
     const ofRootFile = compiledPdfs([], this.opts.rootFile);
-    let all = listing && compiledPdfs(listing.relPaths, this.opts.rootFile);
+    let all: Set<string> | undefined;
     return async (rel) => {
       if (!/\.pdf$/i.test(rel)) return false;
       if (ofRootFile.has(rel)) return true;
-      all ??= compiledPdfs(
-        (await listLocalFiles(this.cacheRoot())).relPaths,
-        this.opts.rootFile,
-      );
+      all ??= compiledPdfs((await list()).relPaths, this.opts.rootFile);
       return all.has(rel);
     };
   }
@@ -807,9 +841,14 @@ export class SyncEngine {
    * VCS folders, conflict copies) are silently skipped.
    */
   queuePush(relPaths: string[]): void {
+    this.enqueue(this.withoutPrivate(relPaths));
+  }
+
+  /** Normalized, and without the paths that never leave this device. */
+  private withoutPrivate(relPaths: string[]): NormalizedRelPath[] {
     // The state is absent while the engine still loads it.
     const files = this.syncState?.files ?? {};
-    this.enqueue(normalizeAll(relPaths).filter((rel) => files[rel] || !isNeverUploaded(rel)));
+    return normalizeAll(relPaths).filter((rel) => files[rel] || !isNeverUploaded(rel));
   }
 
   /**
@@ -1101,8 +1140,8 @@ export class SyncEngine {
       for (const [rel, waitsFor] of deletions) {
         if (!this.running) return;
         // The file that was to replace this one is gone, and nobody told us it
-        // was deleted. Keep the server's copy: the next start compares the whole
-        // folder and sees where the content went.
+        // was deleted. Keep the server's copy until the whole folder was looked
+        // at, which shows where the content went.
         if ([...waitsFor].some((upload) => vanished.has(upload))) continue;
         const waiting = [...waitsFor].filter((upload) => this.pendingPush.has(upload));
         if (waiting.length > 0) {
@@ -1118,6 +1157,10 @@ export class SyncEngine {
       }
     } finally {
       this.publishConflicts(true);
+      if (vanished.size > 0) {
+        this.lookAtAll = true;
+        this.lookSoon();
+      }
     }
     if (failures.length > 0) {
       const { isDeletion, err } = failures[0];
@@ -1143,8 +1186,8 @@ export class SyncEngine {
   private async uploadLocal(rel: NormalizedRelPath): Promise<boolean> {
     for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
       const local = await readLocalFile(this.abs(rel));
-      // Gone again. A deletion is only pushed when the user asked for one or
-      // the next start finds it, together with a possible new name.
+      // Gone again. Whether to delete it on the server too is decided where a
+      // possible new name of it is known.
       if (!local) return false;
       const known = this.syncState!.files[rel];
       if (this.isUnedited(known, local)) return true;

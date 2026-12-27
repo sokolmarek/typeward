@@ -152,6 +152,56 @@ describe("files another program changes while the project is open", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("does not follow links out of the project", async () => {
+    const engine = await synced({ "main.tex": "one" });
+    local.put("letter.tex", "from another project");
+    local.put("shared/letter.tex", "from another project");
+    memoryFs.symlinks.add(`${PROJECT_ROOT}/letter.tex`);
+    memoryFs.symlinks.add(`${PROJECT_ROOT}/shared`);
+    engine.noteDiskChanges(["letter.tex", "shared", "shared/letter.tex"]);
+    await settled(engine);
+
+    expect(remote.list()).toEqual(["main.tex"]);
+  });
+
+  it("uploads the other files when one cannot be looked at", async () => {
+    const engine = await synced({ "main.tex": "one", "a.tex": "a", "b.tex": "b" });
+    // Gone between two questions about it, as the temporary files of an editor.
+    memoryFs.fail = (op, path) =>
+      op === "stat" && path.endsWith("~lock.tex") ? new Error("os error 2") : undefined;
+    local.put("~lock.tex", "");
+    local.put("a.tex", "a changed");
+    local.put("b.tex", "b changed");
+    engine.noteDiskChanges(["a.tex", "~lock.tex", "b.tex"]);
+    await settled(engine);
+
+    expect(remote.text("a.tex")).toBe("a changed");
+    expect(remote.text("b.tex")).toBe("b changed");
+  });
+
+  it("notices a second change that lands while it reads the first", async () => {
+    const engine = await synced({ "main.tex": "one", "a.tex": "old" });
+    local.put("a.tex", "old");
+    let read = false;
+    memoryFs.fail = (op, path) => {
+      if (!path.endsWith("/a.tex")) return undefined;
+      if (op === "readFile") read = true;
+      // Same length, and the bytes were read already.
+      if (op === "stat" && read) {
+        read = false;
+        local.put("a.tex", "new");
+      }
+      return undefined;
+    };
+    engine.noteDiskChanges(["a.tex"]);
+    await looks(engine, 2);
+    memoryFs.fail = null;
+    engine.noteDiskChanges(["a.tex"]);
+    await settled(engine);
+
+    expect(remote.text("a.tex")).toBe(local.text("a.tex"));
+  });
+
   it("compares everything when the watcher lost track", async () => {
     const engine = await synced({ "main.tex": "one", "a.tex": "a", "b.tex": "b" });
     local.put("a.tex", "a changed");
@@ -181,6 +231,43 @@ describe("files another program changes while the project is open", () => {
   });
 });
 
+describe("a folder that the server spells differently", () => {
+  // The disk has one folder for both spellings, and the watcher names it the way
+  // the disk does.
+  async function respelled(): Promise<SyncEngine> {
+    memoryFs.ignoreCase = true;
+    local.put("chapters/notes.txt", "x");
+    remote.put("main.tex", "one");
+    remote.put("Chapters/intro.tex", "old");
+    remote.put("Chapters/end.tex", "end");
+    const engine = await startEngine({ rootFile: "main.tex" });
+    memoryDav.log = [];
+    return engine;
+  }
+
+  it("uploads a change under the name the server has", async () => {
+    const engine = await respelled();
+    local.put("chapters/intro.tex", "changed");
+    engine.noteDiskChanges(["chapters/intro.tex"]);
+    await settled(engine);
+
+    expect(writes()).toEqual(["PUT Typeward/thesis/Chapters/intro.tex"]);
+    expect(remote.text("Chapters/intro.tex")).toBe("changed");
+  });
+
+  it("deletes what is gone from it", async () => {
+    const engine = await respelled();
+    local.delete("chapters/intro.tex");
+    engine.noteDiskChanges(["chapters/intro.tex"]);
+    await settled(engine);
+    local.delete("chapters/end.tex");
+    engine.noteDiskChanges(["chapters"]);
+    await settled(engine);
+
+    expect(remote.list()).toEqual(["chapters/notes.txt", "main.tex"]);
+  });
+});
+
 describe("files another program deletes or renames while the project is open", () => {
   it("deletes a few files on the server", async () => {
     const engine = await synced({ "main.tex": "one", "a.tex": "a", "b.tex": "b" });
@@ -203,6 +290,24 @@ describe("files another program deletes or renames while the project is open", (
       "PUT Typeward/thesis/chapters/b.tex",
       "DELETE Typeward/thesis/a.tex",
     ]);
+  });
+
+  it("deletes a file whose last save had not been sent yet", async () => {
+    const engine = await synced({ "main.tex": "one", "a.tex": "a" });
+    memoryDav.before = () => {
+      throw new Error("error sending request for url");
+    };
+    local.put("a.tex", "saved while offline");
+    engine.queuePush(["a.tex"]);
+    await settle(engine);
+    local.delete("a.tex");
+    engine.noteDiskChanges(["a.tex"]);
+    await settled(engine);
+
+    memoryDav.before = null;
+    await engine.syncNow();
+    await settled(engine);
+    expect(remote.list()).toEqual(["main.tex"]);
   });
 
   it("does not take a file that is being replaced for a deleted one", async () => {

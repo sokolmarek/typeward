@@ -29,7 +29,10 @@ export interface LocalFile {
 /** Read a file together with the hash of exactly these bytes; null when absent. */
 export async function readLocalFile(absPath: string): Promise<LocalFile | null> {
   if (!(await exists(absPath))) return null;
-  const [bytes, metadata] = await Promise.all([readFile(absPath), stat(absPath)]);
+  // The date first. Written in between, the new bytes have the old date and the
+  // file is looked at again; the other way round the change would look known.
+  const metadata = await stat(absPath);
+  const bytes = await readFile(absPath);
   return {
     bytes,
     hash: await sha256Hex(bytes),
