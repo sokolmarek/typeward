@@ -34,8 +34,13 @@ export function problemRange(
     const goesOn = (problem.endLine ?? line.number) > line.number;
     const end = goesOn ? whole.to : Math.min(line.from + (problem.endCol ?? 1) - 1, line.to);
     if (end > from) return { from, to: end };
-    const word = /^\S+/.exec(doc.sliceString(from, line.to))?.[0].length ?? 0;
-    return word > 0 ? { from, to: from + word } : whole;
+    const next = /^\S+/.exec(doc.sliceString(from, line.to))?.[0].length ?? 0;
+    if (next > 0) return { from, to: from + next };
+    // Something is missing here, behind the word before.
+    const before = /\S+(?=\s*$)/.exec(doc.sliceString(line.from, from));
+    return before
+      ? { from: line.from + before.index, to: line.from + before.index + before[0].length }
+      : whole;
   }
 
   // TeX quotes the line up to where it stopped, right behind the command or

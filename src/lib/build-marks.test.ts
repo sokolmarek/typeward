@@ -54,8 +54,10 @@ describe("problemRange", () => {
     expect(marked({ col: 3, endLine: 2, endCol: 7 })).toBe("Some");
     expect(marked({ col: 3 })).toBe("Some");
     expect(marked({ col: 8, endLine: 4, endCol: 2 })).toBe("\\textbf{bold} and \\badcommand here");
-    // The end of a line, where there is nothing to underline.
-    expect(marked({ line: 4, col: 14 })).toBe("Last $x line.");
+    // Where something is missing there is nothing to underline.
+    expect(marked({ line: 4, col: 14 })).toBe("line.");
+    expect(marked({ line: 4, col: 8, endLine: 4, endCol: 8 })).toBe("$x");
+    expect(marked({ line: 3, col: 1 })).toBe("");
   });
 
   it("stays inside a text that became shorter", () => {
