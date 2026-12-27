@@ -17,7 +17,7 @@ Where a step happens in Overleaf, the labels belong to Overleaf and can change.
 - A zip holds your project source only. Overleaf-side history, comments, and track changes stay on Overleaf.
 - Typeward picks the main file from the top level of the zip or the repository: `main.tex`, else the first top-level `.tex`, else the first top-level `.typ`. Subfolders are never searched. A zip that holds nothing but one folder counts as that folder's content.
 - A zip may hold at most 5,000 entries and expand to at most 500 MB.
-- Typeward rejects a zip that holds symlinks, a path that would escape the destination folder, or a `.git` folder. On Windows it also rejects names Windows reserves for devices, such as `aux.tex`.
+- Typeward rejects a zip that holds symlinks, a path that would escape the destination folder, or a `.git` folder. It also rejects a `.typeward` folder, apart from the reference library that a source bundle carries. On Windows it also rejects names Windows reserves for devices, such as `aux.tex`.
 - An import that fails leaves nothing behind, so you can correct the zip and import it again under the same name.
 - The destination folder must not already exist, so the same zip never imports twice under the same name.
 - The git bridge belongs to Overleaf's paid plans, and Overleaf decides who can use it. Typeward adds no requirement of its own.

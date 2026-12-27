@@ -391,31 +391,49 @@ const CLEANABLE_EXTS: &[&str] = &[
 #[tauri::command]
 pub async fn compile_clean(project: Project) -> CmdResult<u32> {
     let (root, root_file) = checked_project_root_and_file(&project)?;
-    tokio::task::spawn_blocking(move || {
-        let mut removed = 0u32;
-        // Two artifact locations, because the engines disagree: latexmk and the
-        // raw engines write `<jobname>.ext` into the CWD (the project root)
-        // while Tectonic writes beside the source. For a root file at the top
-        // level these are the same path; for a nested one they differ, and
-        // cleaning only the source-adjacent set left the real artifacts behind.
-        let mut bases = vec![root.join(&root_file)];
-        let root_level = root.join(latex_output_rel(&root_file, LatexEngine::Pdflatex));
-        if !bases.contains(&root_level) {
-            bases.push(root_level);
-        }
-        for base in &bases {
-            for ext in CLEANABLE_EXTS {
-                let p = base.with_extension(ext);
-                if p.is_file() && std::fs::remove_file(&p).is_ok() {
-                    removed += 1;
-                }
+    tokio::task::spawn_blocking(move || clean_op(&root, &root_file))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn clean_op(root: &Path, root_file: &str) -> u32 {
+    let mut removed = 0u32;
+    // Two artifact locations, because the engines disagree: latexmk and the
+    // raw engines write `<jobname>.ext` into the CWD (the project root)
+    // while Tectonic writes beside the source. For a root file at the top
+    // level these are the same path; for a nested one they differ, and
+    // cleaning only the source-adjacent set left the real artifacts behind.
+    let mut bases = vec![root.join(root_file)];
+    let root_level = root.join(latex_output_rel(root_file, LatexEngine::Pdflatex));
+    if !bases.contains(&root_level) {
+        bases.push(root_level);
+    }
+    let has_bib = project_has_bib(root);
+    for base in &bases {
+        // A .bbl can be the only copy of a bibliography: papers from arXiv ship
+        // it instead of the .bib. It is regenerable only when there is a .bib
+        // and the log shows that a bibliography program ran here.
+        let keep_bbl = !(has_bib && base.with_extension("blg").is_file());
+        for ext in CLEANABLE_EXTS {
+            if *ext == "bbl" && keep_bbl {
+                continue;
+            }
+            let p = base.with_extension(ext);
+            if p.is_file() && std::fs::remove_file(&p).is_ok() {
+                removed += 1;
             }
         }
-        remove_aux_recursive(&root, 0, &mut removed);
-        Ok::<u32, String>(removed)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }
+    remove_aux_recursive(root, 0, &mut removed);
+    removed
+}
+
+fn project_has_bib(root: &Path) -> bool {
+    crate::integrations::templates::collect_project_files(root)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(crate::project::citation_files(root))
+        .any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bib")))
 }
 
 fn remove_aux_recursive(dir: &std::path::Path, depth: u32, removed: &mut u32) {
@@ -3270,5 +3288,55 @@ Package hyperref Warning: Draft mode on.
         .await
         .expect("spawn should succeed");
         assert!(!root.join("PLANTED_RAN.txt").exists());
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn cleaning_keeps_a_bibliography_nothing_here_can_rebuild() {
+        // The shape of an arXiv download: a .bbl and no .bib.
+        let root = fresh_dir("clean-supplied");
+        for name in ["main.tex", "main.bbl", "main.aux", "main.log", "main.pdf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 2);
+        assert_eq!(file_names(&root), ["main.bbl", "main.pdf", "main.tex"]);
+
+        // A .bib for something else does not make the supplied file ours: no
+        // bibliography program has written a log here.
+        std::fs::write(root.join("talks.bib"), "").unwrap();
+        clean_op(&root, "main.tex");
+        assert!(root.join("main.bbl").exists());
+    }
+
+    #[test]
+    fn cleaning_removes_a_bibliography_that_a_run_produced() {
+        let root = fresh_dir("clean-generated");
+        for name in ["main.tex", "refs.bib", "main.bbl", "main.blg", "main.bcf"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 3);
+        assert_eq!(file_names(&root), ["main.tex", "refs.bib"]);
+
+        // The library Typeward assembles counts as a source too.
+        let root = fresh_dir("clean-library");
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        for name in [
+            "main.tex",
+            ".typeward/citations/library.bib",
+            "main.bbl",
+            "main.blg",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        assert_eq!(clean_op(&root, "main.tex"), 2);
+        assert!(!root.join("main.bbl").exists());
     }
 }

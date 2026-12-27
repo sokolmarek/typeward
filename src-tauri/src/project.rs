@@ -246,6 +246,29 @@ fn refuse_link(path: &Path) -> Result<bool, ProjectError> {
     }
 }
 
+/// The bibliographies Typeward keeps for a project, in `.typeward/citations/`.
+/// A document can cite from them, so they count as sources although the sidecar
+/// as a whole does not.
+pub fn citation_files(root: &Path) -> Vec<PathBuf> {
+    let mut dir = root.to_path_buf();
+    for folder in [SIDECAR_DIR, "citations"] {
+        dir.push(folder);
+        if !matches!(refuse_link(&dir), Ok(true)) {
+            return Vec::new();
+        }
+    }
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "bib"))
+        .collect();
+    files.sort();
+    files
+}
+
 /// Ensure `.typeward/` is listed in `<root>/.git/info/exclude` so Typeward's
 /// sidecar (snapshots, build output, review comments, project.json) never
 /// registers as untracked churn. We touch `.git/info/exclude`, never the user's

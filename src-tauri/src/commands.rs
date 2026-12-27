@@ -972,7 +972,7 @@ pub async fn export_project_zip(project: Project) -> CmdResult<String> {
 }
 
 fn export_zip_op(root: &Path) -> CmdResult<PathBuf> {
-    let files = crate::integrations::templates::collect_project_files(root).map_err(err)?;
+    let files = crate::integrations::templates::collect_export_files(root).map_err(err)?;
     let dest = project::build_output_path(root, "source-bundle.zip").map_err(err)?;
     let file = std::fs::File::create(&dest).map_err(err)?;
     let mut zip = zip::ZipWriter::new(file);
@@ -1345,5 +1345,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn zip_names(zip: &Path) -> Vec<String> {
+        let archive = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+        let mut names: Vec<String> = archive
+            .file_names()
+            .map(|n| n.unwrap().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_source_bundle_carries_what_the_bibliography_needs() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        std::fs::create_dir_all(root.join(".typeward/history")).unwrap();
+        for (name, content) in [
+            (
+                "main.tex",
+                "\\addbibresource{.typeward/citations/library.bib}",
+            ),
+            ("main.bbl", "supplied"),
+            ("main.aux", "junk"),
+            (".typeward/project.json", "{}"),
+            (".typeward/history/index.json", "{}"),
+            (".typeward/citations/library.bib", "@book{k}"),
+            (".typeward/citations/local.bib", "@book{k}"),
+            (".typeward/citations/notes.txt", "private"),
+        ] {
+            std::fs::write(root.join(name), content).unwrap();
+        }
+        let zip = export_zip_op(&root).unwrap();
+        assert_eq!(
+            zip_names(&zip),
+            [
+                ".typeward/citations/library.bib",
+                ".typeward/citations/local.bib",
+                "main.bbl",
+                "main.tex"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reference_library_no_document_uses_stays_home() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
+        std::fs::write(root.join("main.tex"), "\\bibliography{refs}").unwrap();
+        std::fs::write(root.join(".typeward/citations/library.bib"), "@book{k}").unwrap();
+        assert_eq!(zip_names(&export_zip_op(&root).unwrap()), ["main.tex"]);
     }
 }

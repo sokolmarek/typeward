@@ -48,9 +48,9 @@ The bundle leaves out three kinds of file:
 
 - the project's `.typeward` folder, version-control metadata (`.git`, `.svn`, `.hg`), and `node_modules`
 - symlinks
-- LaTeX auxiliary files: `.aux`, `.log`, `.out`, `.toc`, `.lof`, `.lot`, `.fls`, `.fdb_latexmk`, `.bbl`, `.blg`, `.bcf`, `.nav`, `.snm`, `.vrb`, and anything with `.synctex` in the name
+- LaTeX auxiliary files: `.aux`, `.log`, `.out`, `.toc`, `.lof`, `.lot`, `.fls`, `.fdb_latexmk`, `.blg`, `.bcf`, `.nav`, `.snm`, `.vrb`, and anything with `.synctex` in the name
 
-Everything else goes in: `.tex` and `.bib` files, figures, and any classes or styles you keep in the project folder. A compiled PDF ships too, which is usually what a co-author wants. Delete or move it first when you are uploading to a submission system that objects to a stray PDF.
+Everything else goes in: `.tex` and `.bib` files, figures, and any classes or styles you keep in the project folder. A `.bbl` file goes in too, because a project without its `.bib` file needs it to print the bibliography. When a source file refers to `.typeward/citations/`, the bundle also holds the `.bib` files from that folder. Your [reference library](/references/how-references-work/) stays out when no document uses it. A compiled PDF ships too, which is usually what a co-author wants. Delete or move it first when you are uploading to a submission system that objects to a stray PDF.
 
 ## Export a PDF with your review comments
 

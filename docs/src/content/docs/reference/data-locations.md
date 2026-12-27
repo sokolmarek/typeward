@@ -38,7 +38,7 @@ Typeward adds one `.typeward` folder to every project, holding its own bookkeepi
 | `.typeward/ai/conversations/` | [AI assistant](/ai/overview/) chat history, one JSONL file per conversation, newest 30 kept per project |
 | `.typeward/integrations/` | Sync bookkeeping for [cloud-backed projects](/projects/cloud-sync/) only: the poll cursor, `idmap.json`, and `sync-state.json` |
 
-The `.typeward` folder never travels with a project. Typeward excludes it from git through `.git/info/exclude` rather than your own `.gitignore`, and skips it in cloud sync, in zip exports, and in custom templates.
+The `.typeward` folder does not travel with a project. Typeward excludes it from git through `.git/info/exclude` rather than your own `.gitignore`, and skips it in cloud sync, in zip exports, and in custom templates. One exception: a source bundle holds the `.bib` files from `.typeward/citations/` when a document refers to them.
 
 Deleting it loses that bookkeeping, not your documents. A fresh clone or export arrives with no comments, no history of AI chats, and no `library.bib` until you refresh references on the new machine.
 

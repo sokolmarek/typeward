@@ -348,6 +348,29 @@ pub(crate) fn collect_project_files(root: &Path) -> Result<Vec<PathBuf>, Templat
     walk_files(root, &|name| !is_build_artifact(name))
 }
 
+/// The files the source bundle holds: the project's own files, plus every
+/// `.bbl`, which a paper that ships without its `.bib` cannot do without, plus
+/// the reference library when a document cites from it. A library that nothing
+/// uses is left out, because it can be the user's whole personal collection.
+pub(crate) fn collect_export_files(root: &Path) -> Result<Vec<PathBuf>, TemplateError> {
+    let mut files = walk_files(root, &|name| {
+        !is_build_artifact(name) || name.to_ascii_lowercase().ends_with(".bbl")
+    })?;
+    if files.iter().any(|f| cites_from_library(f)) {
+        files.extend(project::citation_files(root));
+    }
+    Ok(files)
+}
+
+fn cites_from_library(file: &Path) -> bool {
+    const NEEDLE: &[u8] = b".typeward/citations/";
+    let is_source = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["tex", "ltx", "typ", "sty", "cls"].contains(&e));
+    is_source && fs::read(file).is_ok_and(|bytes| bytes.windows(NEEDLE.len()).any(|w| w == NEEDLE))
+}
+
 /// Recursion ceiling for the project walk. A hostile clone can materialize an
 /// arbitrarily deep tree, and this walk backs template capture, the source-zip
 /// export, and the TODO scan — an unbounded recursion there overflows the

@@ -225,10 +225,19 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), OverleafError> {
 /// normalized relative path on success.
 fn sanitize_relative(input: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
+    // Typeward's own source bundle carries the reference library a document
+    // cites from. Only that exact path is let through the sidecar rule.
+    let library = input.parent().filter(|dir| {
+        dir.ends_with(".typeward/citations") && input.extension().is_some_and(|e| e == "bib")
+    });
     for component in input.components() {
         match component {
             Component::Normal(part) => {
-                if !project::is_importable_name(&part.to_string_lossy()) {
+                let is_sidecar_of_library = part == ".typeward"
+                    && library
+                        .and_then(Path::parent)
+                        .is_some_and(|sidecar| sidecar == out.join(part));
+                if !is_sidecar_of_library && !project::is_importable_name(&part.to_string_lossy()) {
                     return None;
                 }
                 out.push(part);
@@ -429,5 +438,47 @@ mod tests {
         let project = import_zip(&zip, &projects, &dest, "P".into()).unwrap();
         assert_eq!(project.root_file, "main.typ");
         assert!(dest.join("figures/a.txt").exists());
+    }
+
+    #[test]
+    fn only_the_reference_library_passes_the_sidecar_rule() {
+        for good in [
+            ".typeward/citations/library.bib",
+            "thesis/.typeward/citations/library.bib",
+        ] {
+            assert_eq!(sanitize_relative(Path::new(good)), Some(good.into()));
+        }
+        for bad in [
+            ".typeward/project.json",
+            ".typeward/citations/run.tex",
+            ".typeward/citations/deeper/library.bib",
+            ".typeward/other/library.bib",
+            ".typeward/.typeward/citations/library.bib",
+            ".Typeward/citations/library.bib",
+            ".git/.typeward/citations/library.bib",
+            ".typeward/citations/-x.bib",
+        ] {
+            assert_eq!(sanitize_relative(Path::new(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_source_bundle_imports_with_its_reference_library() {
+        let zips = temp_dir("bundle-zips");
+        let projects = temp_dir("bundle-projects");
+        let zip = zip_of(
+            &zips,
+            &[
+                ("main.tex", "x"),
+                (".typeward/citations/library.bib", "@book{k}"),
+            ],
+        );
+        let dest = projects.join("p");
+        import_zip(&zip, &projects, &dest, "P".into()).unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join(".typeward/citations/library.bib")).unwrap(),
+            "@book{k}"
+        );
+        assert_eq!(project::read_project(&dest).unwrap().name, "P");
     }
 }

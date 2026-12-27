@@ -98,7 +98,7 @@ The **Compile options** popover in the PDF toolbar edits the global **Auto-compi
 
 ## Clean auxiliary files
 
-**Clean auxiliary files** in the menu's footer deletes the regenerable artifacts and keeps the PDF. It removes the main file's whole set at both locations a PDF can land in, plus every `.aux` in the project tree. A multi-file document leaves one `.aux` per included chapter. The report is either **Nothing to remove. The build directory was already clean.** or the number of files removed.
+**Clean auxiliary files** in the menu's footer deletes the regenerable artifacts and keeps the PDF. It removes the main file's whole set at both locations a PDF can land in, plus every `.aux` in the project tree. A multi-file document leaves one `.aux` per included chapter. A `.bbl` file stays unless the project has a `.bib` file and a bibliography program has run, because it can be the only copy of your bibliography. The report is either **Nothing to remove. The build directory was already clean.** or the number of files removed.
 
 The classic case is a build wedged by a stale `.aux` file, usually after a change to the bibliography setup. Every compile then fails at `\begin{document}` no matter what you edit. The log parser recognizes that state and raises a warning that reads **Use Engine → Clean auxiliary files, then compile again.**
 
