@@ -119,13 +119,17 @@ const ENV_ARGS: Record<string, number> = {
 const COMMAND_ARGS: Record<string, number> = {
   DeclareMathOperator: 2, addbibresource: 1, addcontentsline: 3, addtocontents: 2,
   addtocounter: 2, addtolength: 2, bibliography: 1, bibliographystyle: 1, color: 1, colorbox: 1,
-  documentclass: 1, fontsize: 2, foreignlanguage: 1, geometry: 1, graphicspath: 1, href: 1,
+  captionsetup: 1, documentclass: 1, fontsize: 2, foreignlanguage: 1, geometry: 1,
+  graphicspath: 1, href: 1,
+  // Its label is an option, and its argument is text.
+  hyperref: 0,
   hspace: 1, hypersetup: 1, hyphenation: 1, includegraphics: 1, includeonly: 1, index: 1,
   inputminted: 2, label: 1, let: 2, lstinputlisting: 1, lstset: 1, missingfigure: 1,
   newcommand: 2, newcounter: 1, newenvironment: 3, newlength: 1, newtheorem: 2, pagenumbering: 1,
   pagestyle: 1, parbox: 1, phantom: 1, providecommand: 2, raisebox: 1, renewcommand: 2,
   renewenvironment: 3, resizebox: 2, rule: 2, scalebox: 1, selectlanguage: 1, setcounter: 2,
-  setlength: 2, tag: 1, textcolor: 1, theoremstyle: 1, thispagestyle: 1, tikzset: 1, todo: 1,
+  setlength: 2, setmainfont: 1, setmonofont: 1, setsansfont: 1, tag: 1, textcolor: 1,
+  theoremstyle: 1, thispagestyle: 1, tikzset: 1, titleformat: 5, titlespacing: 4, todo: 1,
   url: 1, usepackage: 1, usetikzlibrary: 1, vspace: 1,
 };
 const POINTER_RE = /cite|(?:^|[a-z])ref$/i;
@@ -501,6 +505,22 @@ const FRONT_MATTER_RE = /---\r?\n[^]*?\n---[ \t]*(?=\r?\n|$)/y;
 /** A picture, the target behind a link text, a comment, and a tag. */
 const MARKDOWN_SKIP_RE = /!\[[^\]\n]*\]\([^)\n]*\)|(?<=\])\([^)\n]*\)|<!--[^]*?-->|<\/?[a-zA-Z][^<>]*>/y;
 
+const BLANK_LINE_RE = /\n[ \t\r]*\n/y;
+
+/** Past the math at `i`, or past its dollar where the preview shows only text. */
+function skipMarkdownMath(text: string, i: number): number {
+  const marker = text[i + 1] === "$" ? "$$" : "$";
+  const start = i + marker.length;
+  if (text[start] === " ") return start;
+  for (let j = start; j < text.length; j++) {
+    if (text[j] === "\\") j++;
+    else if (text.startsWith(marker, j)) {
+      return j > start && text[j - 1] !== " " ? j + marker.length : start;
+    } else if (text[j] === "\n" && at(BLANK_LINE_RE, text, j)) break;
+  }
+  return start;
+}
+
 function markdown(text: string, tally: Tally): void {
   let i = at(FRONT_MATTER_RE, text, 0)?.[0].length ?? 0;
   while (i < text.length && !tally.done(i)) {
@@ -509,6 +529,7 @@ function markdown(text: string, tally: Tally): void {
       char === "!" || char === "(" || char === "<" ? at(MARKDOWN_SKIP_RE, text, i) : null;
     if (skipped) i += skipped[0].length;
     else if (char === "`") i = skipRaw(text, i);
+    else if (char === "$") i = skipMarkdownMath(text, i);
     else if (char === "\\") i += 2;
     else i = prose(text, tally, i, text.charCodeAt(i));
   }

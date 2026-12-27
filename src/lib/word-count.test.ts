@@ -47,6 +47,10 @@ Nothing after the end.
       ["\\begin{tikzpicture} \\node {a b}; \\end{tikzpicture} one", 1],
       ["see \\cite[p.~3]{knuth1984}, \\cref{fig:a} and \\verb|a b|", 2],
       ["\\href{https://a.b/c d}{the link} \\url{http://x.y}", 2],
+      ["\\hyperref[sec:a]{the section} \\nameref{sec:a}", 2],
+      ["\\captionsetup{font=small} one", 1],
+      ["\\setmainfont{Libertinus Serif} one", 1],
+      ["\\titleformat{\\section}{\\large}{\\thesection}{1em}{} one", 1],
       ["\\textcolor{red}{red words} \\todo{later on}", 2],
       ["\\newcommand{\\a}[2][x y]{b c} \\def\\d#1{e f} one", 1],
       ["\\vspace*{2 cm} one\\\\[2 ex] two", 2],
@@ -165,6 +169,9 @@ it("counts Markdown without its markup, and plain text as it is", () => {
       "---\ntitle: a b\n---\n# A heading\n\n1. one [link text](http://a.b/c) ![no](d.png)\n\n```\na b\n```\n<!-- c d -->two <b>three</b>",
     ),
   ).toBe(2 + 1 + 2 + 2);
+  // Math by the rules of the preview, which leaves prices alone.
+  expect(words("markdown", "one $a + b$ two\n\n$$\nc d\n$$\nthree \\$4")).toBe(4);
+  expect(words("markdown", "from $5 to $ 6, or $7\n\nthree$ words")).toBe(8);
   expect(words("plain", "a % b $c$\n3")).toBe(4);
 });
 
