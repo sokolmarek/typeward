@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Typeward does not work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security problem, please use [Report a vulnerability](https://github.com/sokolmarek/typeward/security/advisories/new) instead, so it stays private until it is fixed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what did you get instead? A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a LaTeX project
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Typeward version
+      description: Settings, then About
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: System version, and how you installed Typeward
+      placeholder: "Windows 11 24H2, installer from GitHub"
+  - type: textarea
+    id: log
+    attributes:
+      label: Compile log
+      description: For a compile problem, paste the output of the "All logs" view. Remove anything private first.
+      render: text
