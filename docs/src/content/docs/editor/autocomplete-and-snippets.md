@@ -105,6 +105,8 @@ Pasting works beyond plain text in LaTeX, Typst, and Markdown files:
 - **A picture**, such as a screenshot, is saved into the project and gets a figure at the cursor, with the caption selected so that you can type over it. While the cursor is in a figure or table, the next one goes below it. It goes into the folder `figures`, `images`, or `img` next to the main file, whichever exists, and otherwise into a new `figures` folder. A picture without a name is called after the day, as in `pasted-2026-01-31.png`. Undo removes the figure from the text and leaves the file.
 - **Cells copied from a spreadsheet** go in as plain text, and a message offers **Paste as table**. It replaces the plain text with a table whose number columns are aligned to the right. In LaTeX the table uses the rules of `booktabs` when the project loads that package. **Paste as table** is also in the context menu and the command palette.
 
+A picture in LaTeX needs the package `graphicx`. When neither the document nor a class or package that it loads brings it along, the message about the saved picture says so and offers **Add graphicx**. That puts `\usepackage{graphicx}` into the main file, below the packages that are there.
+
 Pictures dropped on the text from the file manager get a figure in the same way. See [Files and folders](/projects/files-and-folders/#add-existing-files-to-a-project).
 
 ## Snippets and insert templates

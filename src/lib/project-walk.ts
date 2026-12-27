@@ -73,7 +73,7 @@ export class ProjectWalk<T extends Parsed> {
       if (/\.typ$/i.test(from)) return new Set([resolve(dirOf(from), target)]);
       // LaTeX looks from the folder it runs in, and packages for split
       // documents also from that of the file. The ending is optional.
-      const names = /\.(?:tex|sty)$/i.test(target) ? [target] : [`${target}.tex`, target];
+      const names = /\.(?:tex|sty|cls)$/i.test(target) ? [target] : [`${target}.tex`, target];
       return new Set(
         [dirOf(mainFile), dirOf(from)].flatMap((dir) => names.map((n) => resolve(dir, n))),
       );

@@ -31,6 +31,7 @@ vi.mock("~/ipc", async () => {
   });
 });
 
+import { pendingToasts } from "~/lib/toast";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { memoryFs } from "~/test/memory-fs";
@@ -76,6 +77,13 @@ it("puts a picture dropped on the text into a figure below that line", async () 
     ),
   );
   expect(memoryFs.list("/A")).toEqual(["figures/cat.png", "main.tex"]);
+  // The main file loads nothing that can show it.
+  await vi.waitFor(() =>
+    expect(pendingToasts().at(-1)).toMatchObject({
+      title: "Saved figures/cat.png",
+      actions: [{ label: "Add graphicx" }],
+    }),
+  );
 });
 
 it("adds anything else to the project, and pictures dropped beside the text", async () => {

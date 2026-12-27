@@ -9,7 +9,13 @@ import { describeIpcError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { activeFormattingLanguage } from "~/commands/format-actions";
-import { canPlace, figuresMarkup, importPictures, insertBlock } from "~/lib/editing/figures";
+import {
+  canPlace,
+  figuresMarkup,
+  importPictures,
+  insertBlock,
+  reportFigures,
+} from "~/lib/editing/figures";
 import { activeFile, project } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 
@@ -50,7 +56,10 @@ export const DropImport: Component = () => {
       const at = view.state.doc.lineAt(view.posAtCoords({ x, y }, false)).to;
       insertBlock(view, figuresMarkup(lang, p, file.relPath, created), at, at);
     }
-    notifySuccess(created.length === 1 ? `Saved ${created[0]}` : `Saved ${created.length} pictures`);
+    await reportFigures(
+      created.length === 1 ? `Saved ${created[0]}` : `Saved ${created.length} pictures`,
+      lang,
+    );
   };
 
   const importDropped = async (paths: string[], position: { x: number; y: number }) => {

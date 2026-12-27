@@ -7,7 +7,9 @@ import type { FormattingLanguage } from "~/commands/format-actions";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { joinProjectPath } from "~/lib/project-paths";
+import { notifySuccess } from "~/lib/toast";
 import { blockOf, CAPTION, type Block } from "./cells";
+import { offerPackage } from "./packages";
 import { environmentPairs, latexStructure, typstStructure } from "./structure";
 
 /** Pictures that come in through the clipboard or a drop, and their markup. */
@@ -169,6 +171,18 @@ function figureMarkup(
       "\\end{figure}",
     ].join("\n"),
   );
+}
+
+/** Confirm new figures, with what the document still needs to show them. */
+export async function reportFigures(title: string, lang: FormattingLanguage): Promise<void> {
+  const lacks =
+    lang === "latex" &&
+    (await offerPackage(
+      "graphicx",
+      title,
+      "The document does not load the graphicx package, which shows pictures, so it does not compile yet.",
+    ));
+  if (!lacks) notifySuccess(title);
 }
 
 /** Where the figure or table around `from` to `to` ends, if there is one. */
