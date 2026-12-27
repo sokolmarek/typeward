@@ -347,7 +347,7 @@ fn collect_template_walk(
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         if file_type.is_dir() {
-            if TEMPLATE_SKIP_DIRS.contains(&name_str.as_ref()) {
+            if is_template_internal_segment(&name) {
                 continue;
             }
             collect_template_walk(&entry.path(), out, depth + 1)?;
@@ -605,7 +605,8 @@ fn sanitize_relative(input: &str) -> Option<PathBuf> {
     let out = project::validate_project_relative_path(input).ok()?;
     for component in out.components() {
         if let Component::Normal(part) = component
-            && is_template_internal_segment(part)
+            && (is_template_internal_segment(part)
+                || !project::is_importable_name(&part.to_string_lossy()))
         {
             return None;
         }
@@ -618,6 +619,7 @@ fn is_template_internal_segment(part: &std::ffi::OsStr) -> bool {
     TEMPLATE_SKIP_DIRS
         .iter()
         .any(|skip| value.eq_ignore_ascii_case(skip))
+        || project::is_protected_name(&value)
 }
 
 /// Where the bundled templates actually land.

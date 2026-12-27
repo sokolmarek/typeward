@@ -356,16 +356,15 @@ pub async fn set_project_root_file(project_root: String, rel_path: String) -> Cm
 // cursor, review comments, or VCS internals. The watcher picks the changes up
 // automatically (fsVersion bump → FileTree + TODO scan refresh).
 
-/// Reject a rel path whose first component is a protected sidecar/VCS dir.
-/// Case-insensitive (Windows/macOS fold case) at the first segment — matching
-/// the cloud engine's `.typeward` guard.
+/// Reject a rel path whose first component is, or reaches, a protected
+/// sidecar/VCS dir.
 fn reject_protected_first_component(rel_path: &str) -> CmdResult<()> {
     let first = Path::new(rel_path).components().find_map(|c| match c {
-        std::path::Component::Normal(p) => Some(p.to_string_lossy().to_ascii_lowercase()),
+        std::path::Component::Normal(p) => Some(p.to_string_lossy()),
         _ => None,
     });
     if let Some(first) = first
-        && (first == ".typeward" || first == ".git")
+        && project::is_protected_name(&first)
     {
         return Err(format!("cannot modify protected path: {rel_path}"));
     }
@@ -1057,6 +1056,8 @@ mod tests {
             ".git/config",
             ".Typeward/x",
             ".GIT/hooks/pre-commit",
+            ".git./config",
+            "GIT~1/config",
         ] {
             assert!(
                 reject_protected_first_component(bad).is_err(),

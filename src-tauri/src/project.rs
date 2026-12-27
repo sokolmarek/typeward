@@ -823,6 +823,73 @@ fn sanitize_folder_name(name: &str) -> String {
         .to_string()
 }
 
+/// True for a file or folder name that a file system would take for `.git` or
+/// `.typeward`, not only one spelled that way. Windows drops trailing dots and
+/// spaces, NTFS reads `:` as the start of a stream name and gives long names a
+/// short alias (`GIT~1`), and macOS ignores invisible characters on some
+/// volumes. Every one of those reaches the real folder.
+pub fn is_protected_name(name: &str) -> bool {
+    let visible: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    let base = visible.split(':').next().unwrap_or_default();
+    let base = base.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    if base == ".git" || base == SIDECAR_DIR {
+        return true;
+    }
+    // A short name keeps up to six characters of the long one, and fewer when
+    // Windows has to add a hash.
+    base.split_once('~').is_some_and(|(stem, number)| {
+        !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && (stem == "git" || stem == "typewa")
+    })
+}
+
+/// True for a name that Windows does not store as an ordinary file: a device
+/// (`nul.tex` is one too) or a `:` stream.
+#[cfg(windows)]
+fn is_special_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | "\u{b9}"
+                    | "\u{b2}"
+                    | "\u{b3}"
+            )
+        })
+    };
+    name.contains(':')
+        || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
+        || numbered("COM")
+        || numbered("LPT")
+}
+
+/// True when a name that arrived from outside (a zip, a template) can be created
+/// inside a project as the plain file or folder it claims to be.
+pub fn is_importable_name(name: &str) -> bool {
+    #[cfg(windows)]
+    if is_special_on_windows(name) {
+        return false;
+    }
+    !name.starts_with('-') && !is_protected_name(name)
+}
+
 pub fn validate_project_relative_path(rel_path: &str) -> Result<PathBuf, ProjectError> {
     if rel_path.trim().is_empty() {
         return Err(ProjectError::InvalidRelativePath(rel_path.to_string()));
@@ -1456,5 +1523,59 @@ mod tests {
         ));
         // A neighbour of the link is unaffected.
         assert!(build_output_path(&root, "annotated.pdf").is_ok());
+    }
+
+    #[test]
+    fn every_spelling_a_file_system_folds_to_a_protected_folder_is_caught() {
+        for name in [
+            ".git",
+            ".GIT",
+            ".git.",
+            ".git. .",
+            ".git ",
+            ".git::$INDEX_ALLOCATION",
+            ".git...:stream",
+            "GIT~1",
+            "git~12",
+            ".typeward",
+            ".TypeWard.",
+            ".typeward:$DATA",
+            "TYPEWA~1",
+            ".g\u{200c}it",
+        ] {
+            assert!(is_protected_name(name), "{name:?}");
+        }
+        for name in [
+            ".gitignore",
+            ".gitattributes",
+            "git",
+            "git~",
+            "git~a",
+            "typeward",
+            "notes~1",
+            ".git-notes",
+            "main.tex",
+        ] {
+            assert!(!is_protected_name(name), "{name:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_windows_gives_to_devices_and_streams_cannot_be_imported() {
+        for name in [
+            "aux", "aux.tex", "NUL", "con.txt", "Com1.log", "LPT9", "conin$", "nul .tex", "a:b",
+        ] {
+            assert!(!is_importable_name(name), "{name:?}");
+        }
+        for name in [
+            "auxiliary.tex",
+            "com10",
+            "console.log",
+            "main.aux",
+            "commands.tex",
+        ] {
+            assert!(is_importable_name(name), "{name:?}");
+        }
     }
 }

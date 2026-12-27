@@ -186,18 +186,15 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), OverleafError> {
     Ok(())
 }
 
-/// Reject `..`, absolute paths, drive prefixes, and root components.
-/// Returns the normalized relative path on success.
+/// Reject `..`, absolute paths, drive prefixes, root components, and any name
+/// that would not land as the plain file or folder it claims to be. Returns the
+/// normalized relative path on success.
 fn sanitize_relative(input: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for component in input.components() {
         match component {
             Component::Normal(part) => {
-                let value = part.to_string_lossy();
-                if value.starts_with('-')
-                    || value.eq_ignore_ascii_case(".typeward")
-                    || value.eq_ignore_ascii_case(".git")
-                {
+                if !project::is_importable_name(&part.to_string_lossy()) {
                     return None;
                 }
                 out.push(part);
@@ -285,5 +282,50 @@ mod tests {
     #[test]
     fn sanitize_project_name_can_be_empty_for_punctuation_only() {
         assert!(sanitize(" !!! ").is_empty());
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "typeward-zip-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn zip_of(dir: &Path, entries: &[(&str, &str)]) -> PathBuf {
+        use std::io::Write;
+        let path = dir.join("export.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (name, content) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn a_zip_cannot_plant_a_git_or_sidecar_folder_under_another_spelling() {
+        for name in [
+            ".git./config",
+            ".git /config",
+            ".git::$INDEX_ALLOCATION/config",
+            "GIT~1/config",
+            "sub/.Git./config",
+            ".typeward./project.json",
+        ] {
+            let dir = temp_dir("planted");
+            let zip = zip_of(&dir, &[("main.tex", "x"), (name, "[core]")]);
+            let dest = dir.join("project");
+            fs::create_dir_all(&dest).unwrap();
+            assert!(extract_zip(&zip, &dest).is_err(), "{name}");
+            for folder in [".git", "sub/.git", ".typeward"] {
+                assert!(!dest.join(folder).exists(), "{name} created {folder}");
+            }
+        }
     }
 }
