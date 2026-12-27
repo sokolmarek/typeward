@@ -341,6 +341,9 @@ mod tests {
         assert!(TWO_PASSES_OUT.contains("Citation `knuth' on page 2 undefined"));
         let diags = latex_diagnostics(&finished(&root, TWO_PASSES_OUT));
         assert_eq!(summary(&diags), LEFT_AFTER_TWO_PASSES);
+        // The last one is about the whole document, so it leads to no line.
+        let scopes: Vec<_> = diags.iter().map(|d| d.scope.as_str()).collect();
+        assert_eq!(scopes, ["project", "project", "root-fallback"]);
     }
 
     #[test]

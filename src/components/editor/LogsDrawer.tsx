@@ -404,7 +404,7 @@ const LogsTabBody: Component = () => {
           </div>
         </Show>
         <For each={view().lines}>
-          {(l) => <div class="whitespace-pre-wrap">{l || " "}</div>}
+          {(l) => <div class="whitespace-pre-wrap break-words">{l || " "}</div>}
         </For>
         <div ref={bottom} />
       </div>

@@ -104,7 +104,12 @@ describe("stepToProblem", () => {
     setCursorLine(2);
     stepToProblem(1);
     expect(gotoSourceIntent()).toMatchObject({ relPath: "part.typ", line: 1 });
-    // The toast of the problem before goes away by itself.
+    // The toast of the problem before goes away by itself, and the last one
+    // does with the next build.
     expect(toast.until?.()).toBe(true);
+    const last = pendingToasts().at(-1)!;
+    expect(last.until?.()).toBe(false);
+    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 1 });
+    expect(last.until?.()).toBe(true);
   });
 });

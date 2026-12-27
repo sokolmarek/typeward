@@ -79,6 +79,7 @@ export function stepToProblem(direction: 1 | -1): void {
     `${label} in ${problem.file}, line ${problem.line}`,
     problem.message,
     [],
-    () => currentProblem() !== problem,
+    // Until the next step or the next build.
+    () => currentProblem() !== problem || !lastResult()?.diagnostics.includes(problem),
   );
 }

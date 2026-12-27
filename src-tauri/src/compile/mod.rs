@@ -59,7 +59,7 @@ pub struct Diagnostic {
     pub source: String,
     /// How `file` was attributed, which decides whether it is a jump target:
     /// - "project": validated project-relative path — jumpable.
-    /// - "root-fallback": attribution unknown, `file` is the entry file.
+    /// - "root-fallback": no place known, `file` is the entry file.
     /// - "external": a distro/package file outside the project (`file` is its
     ///   basename); no jump target, collapsed by default in the UI.
     pub scope: String,

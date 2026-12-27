@@ -348,10 +348,16 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
                 .any(|p| trimmed.starts_with(p));
             let (message, after) = with_continuation(trimmed, &lines, i + 1);
             next = after;
-            let (file, scope) = stack.current(found, "warning");
+            let line = digits_after(&message, "on input line ");
+            let (mut file, mut scope) = stack.current(found, "warning");
+            let whole_document = sources.fallback();
+            if line.is_none() && file == whole_document.0 {
+                // "There were undefined references" is about no line at all.
+                (file, scope) = whole_document;
+            }
             found.add(Diagnostic {
                 severity: "warning".into(),
-                line: digits_after(&message, "on input line ").unwrap_or(1),
+                line: line.unwrap_or(1),
                 message,
                 file,
                 source: "compile".into(),
@@ -924,7 +930,7 @@ Package hyperref Warning: Draft mode on.
             "chapters/box.tex:3 project".into(),
             "chapters/box.tex:5 project".into(),
             "main.tex:7 project".into(),
-            "main.tex:1 project".into(),
+            "main.tex:1 root-fallback".into(),
         ];
         for log in [LUALATEX_CHAPTERS, TECTONIC_CHAPTERS] {
             assert_eq!(

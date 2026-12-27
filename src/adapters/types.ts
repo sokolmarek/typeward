@@ -98,7 +98,7 @@ export interface Diagnostic {
   /**
    * How `file` was attributed (compile diagnostics only; absent elsewhere):
    * "project" = validated project-relative path, jumpable; "root-fallback" =
-   * attribution unknown, `file` is the entry file; "external" = a distro or
+   * no place known, `file` is the entry file; "external" = a distro or
    * package file outside the project — no jump target, collapsed by default.
    */
   scope?: "project" | "root-fallback" | "external";
