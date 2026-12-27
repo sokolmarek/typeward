@@ -535,7 +535,7 @@ fn push_annot(doc: &mut Document, page_id: ObjectId, annot_id: ObjectId) {
 }
 
 fn real(v: f64) -> Object {
-    Object::Real(v as f32)
+    Object::Real(v)
 }
 
 /// A PDF text string: plain-ASCII literal when it fits, else UTF-16BE with a
@@ -566,7 +566,7 @@ fn resolve_array(doc: &Document, obj: &Object) -> Option<Vec<Object>> {
 fn number(obj: &Object) -> Option<f64> {
     match obj {
         Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => Some(*r as f64),
+        Object::Real(r) => Some(*r),
         _ => None,
     }
 }

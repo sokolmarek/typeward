@@ -122,22 +122,25 @@ jobs:
       # Every `--ignore` needs an owner, a review-by date and a stated exit
       # condition in a comment here.
       #
-      # RUSTSEC-2026-0367 / 0368 / 0369 / 0429 (zip < 9: SUID bits, symlink
-      # targets and permissions through symlinks, abort on a large symlink
-      # entry). All four live in ZipArchive::extract / ZipStreamReader::extract,
-      # and nothing in the tree reaches them with untrusted input:
-      #   - our own zip 8 (Overleaf import, overleaf.rs::extract_zip) walks
-      #     entries by hand with symlink rejection, enclosed_name +
-      #     sanitize_relative and size caps; project export only writes;
-      #   - harper-core reads its weirpack archives in memory, no extract;
-      #   - tauri-plugin-updater 2.10 (zip 4) extracts only a zip-wrapped
-      #     Windows installer, and only after verify_signature passes;
+      # zip < 9 (RUSTSEC-2026-0367 / 0368 / 0369 / 0429 / 0545 / 0546 / 0547 /
+      # 0548). The app's own zip and the updater's are on zip 9. Two old copies
+      # remain, and neither reaches the affected code:
+      #   - harper-core (zip 8) reads weirpack archives in memory with
+      #     ZipArchive::new + by_index. It never calls extract or
+      #     ZipStreamReader, and enables only `deflate`, not `aes-crypto` or
+      #     `legacy-zip`. The app loads no weirpacks at all.
       #   - zip 7 sits behind harper-pos-utils -> burn -> candle-core, which no
-      #     target compiles (`cargo tree --target all` finds no path).
+      #     target compiles (`cargo tree --target all -i zip@7` prints nothing).
       # Owner: Marek Sokol. Review by: 2027-02-28.
-      # Exit: harper-core depends on zip >= 9 (3.0.0 still pins ^8.6) AND the
-      # direct zip dependency plus tauri-plugin-updater (2.14.1+, which needs
-      # tauri >= 2.12) are on zip 9.
+      # Exit: harper-core depends on zip >= 9 (3.2.0 still pins ^8.6).
+      #
+      # zbus < 6.9 (RUSTSEC-2026-0724): a local peer can cut the app off from
+      # D-Bus. Linux only, through tauri-plugin-opener and
+      # tauri-plugin-single-instance; the worst case is that opening a link or
+      # focusing the first window stops working until restart. No release of
+      # either plugin accepts zbus 6 yet.
+      # Owner: Marek Sokol. Review by: 2027-02-28.
+      # Exit: both plugins depend on zbus >= 6.9.
       - name: Cargo audit
         working-directory: app/src-tauri
         run: >-
@@ -146,6 +149,11 @@ jobs:
           --ignore RUSTSEC-2026-0368
           --ignore RUSTSEC-2026-0369
           --ignore RUSTSEC-2026-0429
+          --ignore RUSTSEC-2026-0545
+          --ignore RUSTSEC-2026-0546
+          --ignore RUSTSEC-2026-0547
+          --ignore RUSTSEC-2026-0548
+          --ignore RUSTSEC-2026-0724
 
   rust:
     # Test on Linux AND Windows: cfg(windows)-gated paths (the compile

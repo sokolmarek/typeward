@@ -149,15 +149,21 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), OverleafError> {
     let mut total_written: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
+        // Only for error messages: a name that does not decode is rejected by
+        // `enclosed_name` below.
+        let label = entry
+            .name()
+            .map(|n| n.into_owned())
+            .unwrap_or_else(|_| format!("entry {i}"));
         if is_zip_symlink(&entry) {
-            return Err(OverleafError::UnsafeEntry(entry.name().to_string()));
+            return Err(OverleafError::UnsafeEntry(label));
         }
         let raw_name = entry
             .enclosed_name()
             .map(|p| p.to_path_buf())
-            .ok_or_else(|| OverleafError::UnsafeEntry(entry.name().to_string()))?;
+            .ok_or_else(|| OverleafError::UnsafeEntry(label.clone()))?;
         let safe = sanitize_relative(&raw_name)
-            .ok_or_else(|| OverleafError::UnsafeEntry(entry.name().to_string()))?;
+            .ok_or_else(|| OverleafError::UnsafeEntry(label.clone()))?;
         let out_path = dest.join(&safe);
 
         if entry.is_dir() {

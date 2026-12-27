@@ -26,7 +26,7 @@ tauri-plugin-opener = "2.7"
 tauri-plugin-clipboard-manager = "2.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-notify = "8"
+notify = "9"
 which = "8"
 thiserror = "2"
 # Cross-file \label rename + find-references match the ref/label command
@@ -34,7 +34,7 @@ thiserror = "2"
 regex = "1"
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }
-dirs = "6"
+dirs = "7"
 
 # Integrations foundation (Phase 0): outbound HTTP, OS keyring, OAuth PKCE,
 # loopback redirect server. Kept behind project-scoped IPC commands so the
@@ -42,13 +42,13 @@ dirs = "6"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "stream", "gzip", "brotli"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.10"
 url = "2"
 sha2 = "0.11"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 # Project history (history.rs): gzip for the content-addressed version blobs.
 # Already compiled transitively through zip's `deflate` feature, so promoting
@@ -59,23 +59,21 @@ flate2 = "1"
 # objects to a page's `/Annots`); `pdf-writer` is create-only and can't reopen a
 # compiled PDF. Trimmed to just the parser — the date/rayon default features
 # aren't used for load → append-annotation → save.
-lopdf = { version = "0.44", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 
-# Grammar — Phase 5 (upgraded to Harper 2.x for E6). Rust-native, runs
-# in-process, zero network. `harper-tex` / `harper-typst` are Harper's
-# first-party format parsers so LaTeX/Typst markup is skipped, not linted.
-# 2.8.0 compiles clean on the pinned toolchain, so the vendored [patch] copy
-# that 2.5 and 2.7 needed for the rustc E0308 fn-item-array break is gone.
-harper-core = "2.8"
-harper-tex = "2.8"
-harper-typst = "2.8"
+# Grammar. Rust-native, runs in-process, zero network. `harper-tex` /
+# `harper-typst` are Harper's first-party format parsers so LaTeX/Typst markup
+# is skipped, not linted.
+harper-core = "3.2"
+harper-tex = "3.2"
+harper-typst = "3.2"
 
 # WebDAV cloud provider. quick-xml is non-validating (immune to XXE /
 # entity-expansion by construction) so it can parse attacker-controlled
 # PROPFIND multistatus bodies safely; percent-encoding builds WebDAV hrefs.
 # bytes is already in reqwest's tree; promoting it lets the WebDAV PUT retry
 # clone its upload buffer by refcount instead of deep copy.
-quick-xml = "0.41"
+quick-xml = "0.43"
 percent-encoding = "2"
 bytes = "1"
 
@@ -100,10 +98,10 @@ tauri-plugin-process = "2.4"
 # openssl-sys has no NDK-buildable source and kills the whole Android build.
 # Git is a desktop feature, so the dependency (and `integrations::vcs`, and the
 # git IPC commands in lib.rs) is gated off mobile entirely.
-git2 = { version = "0.21", default-features = false, features = ["https"] }
+git2 = { version = "0.22", default-features = false, features = ["https"] }
 # Move-to-trash for project delete (Recycle Bin / Trash / freedesktop). Desktop
 # only — mobile has no trash concept, so project.rs falls back to a hard delete.
-trash = "5"
+trash = "5.4"
 
 # Compile-timeout tree kill (compile.rs): each compiler child is setsid'd into
 # its own process group so the deadline can SIGKILL latexmk together with the

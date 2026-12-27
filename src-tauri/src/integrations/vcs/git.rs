@@ -218,7 +218,7 @@ fn branch_ahead_behind(
         Err(e) if e.code() == ErrorCode::NotFound => return Ok((None, 0, 0)),
         Err(e) => return Err(e.into()),
     };
-    let upstream_name = upstream.name().ok().flatten().map(|s| s.to_string());
+    let upstream_name = upstream.name().ok().map(|s| s.to_string());
 
     let local_oid = local.get().target().unwrap_or(git2::Oid::ZERO_SHA1);
     let upstream_oid = upstream.get().target().unwrap_or(git2::Oid::ZERO_SHA1);
@@ -516,9 +516,10 @@ pub async fn git_branch_list(repo_path: String) -> Result<Vec<GitBranch>, String
         let mut out = Vec::new();
         for entry in repo.branches(Some(BranchType::Local))? {
             let (branch, _) = entry?;
-            let name = match branch.name()? {
-                Some(n) => n.to_string(),
-                None => continue,
+            // A branch name that is not UTF-8 cannot be shown or passed back
+            // over IPC; skip it rather than failing the whole list.
+            let Ok(name) = branch.name().map(|n| n.to_string()) else {
+                continue;
             };
             let (upstream, ahead, behind) = branch_ahead_behind(&repo, &branch)?;
             out.push(GitBranch {

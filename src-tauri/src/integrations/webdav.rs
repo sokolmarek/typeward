@@ -603,12 +603,9 @@ struct RawEntry {
     last_modified: Option<String>,
 }
 
-fn local_name(qname: &[u8]) -> String {
-    let name = match qname.iter().rposition(|&b| b == b':') {
-        Some(i) => &qname[i + 1..],
-        None => qname,
-    };
-    String::from_utf8_lossy(name).to_ascii_lowercase()
+fn local_name(qname: &str) -> String {
+    let name = qname.rsplit_once(':').map_or(qname, |(_, local)| local);
+    name.to_ascii_lowercase()
 }
 
 #[derive(PartialEq)]
@@ -711,8 +708,7 @@ fn parse_multistatus(xml: &[u8]) -> Result<Vec<RawEntry>, WebdavError> {
             }
             Ok(Event::Text(e)) => {
                 if field != Field::None {
-                    let t = e.decode().unwrap_or_default();
-                    text_buf.push_str(&t);
+                    text_buf.push_str(&e);
                 }
             }
             // quick-xml >= 0.38 no longer inlines `&...;` references into Text
@@ -829,11 +825,7 @@ fn push_general_ref(r: &BytesRef<'_>, out: &mut String) -> bool {
             out.push(ch);
             true
         }
-        Ok(None) => match r
-            .decode()
-            .ok()
-            .and_then(|name| quick_xml::escape::resolve_xml_entity(&name))
-        {
+        Ok(None) => match quick_xml::escape::resolve_xml_entity(r) {
             Some(s) => {
                 out.push_str(s);
                 true
