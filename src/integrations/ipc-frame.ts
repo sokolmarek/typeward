@@ -1,3 +1,26 @@
+import { isTauriAndroid } from "~/lib/platform";
+
+const CHUNK = 0x8000;
+
+function toBase64(bytes: Uint8Array): string {
+  const native = (bytes as { toBase64?: () => string }).toBase64;
+  if (native) return native.call(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+/**
+ * The request body for a command that takes file bytes. Android's webview
+ * cannot hand a request body to native code, so Tauri would write the bytes out
+ * as a JSON array of numbers there, four characters for most of them.
+ * `request_bytes` in ipc.rs reads both forms.
+ */
+export const bytesBody = (bytes: Uint8Array): Uint8Array | { base64: string } =>
+  isTauriAndroid() ? { base64: toBase64(bytes) } : bytes;
+
 /**
  * Parse a raw IPC body framed as `[u32 LE meta-len][meta JSON][body bytes]` —
  * the exact layout `crate::integrations::ipc::frame_meta_body` emits.

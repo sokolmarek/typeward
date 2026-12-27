@@ -868,13 +868,12 @@ pub async fn write_project_text_file(
 /// rest of our project-internal IO. Parent directories are created on
 /// demand so callers don't need a separate mkdir step.
 ///
-/// Takes a raw [`tauri::ipc::Request`] (the bytes arrive as the ArrayBuffer
-/// body, not a JSON number array — see `read_project_binary_file`); the project
-/// root and relative path ride along as percent-encoded headers.
+/// Takes a [`tauri::ipc::Request`]: the bytes are the body, and the project root
+/// and relative path ride along as percent-encoded headers.
 #[tauri::command]
 pub async fn write_project_binary_file(request: tauri::ipc::Request<'_>) -> CmdResult<()> {
     use crate::integrations::ipc;
-    let bytes = ipc::raw_body_required(&request)?;
+    let bytes = ipc::request_bytes(request.body(), MAX_IMPORT_FILE_BYTES as usize).map_err(err)?;
     let project_root = ipc::decode_header(&request, "x-project-root")?;
     let rel_path = ipc::decode_header(&request, "x-rel-path")?;
     tokio::task::spawn_blocking(move || -> CmdResult<()> {

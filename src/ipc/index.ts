@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { bytesBody } from "~/integrations/ipc-frame";
 import { isTauriMobile } from "~/lib/platform";
 import type {
   CompileResult,
@@ -191,7 +192,7 @@ export const writeProjectBinaryFile = (
   relPath: string,
   bytes: Uint8Array,
 ): Promise<void> =>
-  invoke("write_project_binary_file", bytes, {
+  invoke("write_project_binary_file", bytesBody(bytes), {
     headers: {
       "x-project-root": encodeURIComponent(projectRoot),
       "x-rel-path": encodeURIComponent(relPath),

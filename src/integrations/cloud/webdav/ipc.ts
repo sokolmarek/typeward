@@ -7,7 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import { unframeMetaBody } from "~/integrations/ipc-frame";
+import { bytesBody, unframeMetaBody } from "~/integrations/ipc-frame";
 
 /** Mirrors the Rust `WebdavAccount`. The password is never carried here — it is
  * read from the keyring in Rust under service `webdav` / account `accountId`. */
@@ -82,9 +82,9 @@ export const webdavPut = (
   body: Uint8Array,
   condition: PutCondition = {},
 ): Promise<{ etag?: string }> =>
-  // Upload bytes ride as the raw IPC body (no JSON number-array bloat); the
+  // The bytes are the request body (no JSON number-array bloat); the
   // account, path and condition travel as percent-encoded headers.
-  invoke("webdav_put", body, {
+  invoke("webdav_put", bytesBody(body), {
     headers: {
       "x-webdav-account": encodeURIComponent(JSON.stringify(account)),
       "x-rel-path": encodeURIComponent(relPath),
