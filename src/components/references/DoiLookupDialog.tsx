@@ -175,7 +175,7 @@ export const DoiLookupDialog: Component = () => {
                     <For each={LOAD_LIBRARY[proj().format]}>
                       {(line) => (
                         <div>
-                          <span class="mono select-all">{line.code}</span> {line.use}
+                          <span class="mono break-all select-all">{line.code}</span> {line.use}
                         </div>
                       )}
                     </For>
