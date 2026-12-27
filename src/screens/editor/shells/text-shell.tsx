@@ -126,8 +126,8 @@ import {
   focusMode,
   previewDetached,
   previewMode,
-  requestLogsTab,
   revealCompileErrors,
+  revealLogs,
   setCenterSplit,
   setPreviewMode,
   setSidebarPx,
@@ -1532,20 +1532,12 @@ const StatusBar: Component = () => {
 const GrammarProblemsIndicator: Component = () => {
   const enabled = () => grammarActive();
   const count = () => grammarTotalCount();
-  const onClick = () => {
-    if (consolePosition() === "pdf-tab") {
-      setPreviewMode("console");
-      queueMicrotask(() => requestLogsTab("grammar"));
-    } else {
-      requestLogsTab("grammar");
-    }
-  };
   return (
     <Show when={enabled() && count() > 0}>
       <button
         type="button"
-        onClick={onClick}
-        title="Show grammar problems"
+        onClick={() => revealLogs("grammar")}
+        title="Show spelling and grammar problems"
         class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
       >
         <span

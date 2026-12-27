@@ -158,6 +158,11 @@ export async function detachPreview(): Promise<void> {
   armDestroyListener(win);
 }
 
+/** Does nothing when there is no preview window, or when it is already closing. */
+export async function closePreviewWindow(): Promise<void> {
+  await (await getPreviewWindow())?.close().catch(() => {});
+}
+
 /**
  * On main-window (re)mount, recover from an already-open preview window (HMR /
  * reload while detached): mark detached and re-arm the destroy listener.
