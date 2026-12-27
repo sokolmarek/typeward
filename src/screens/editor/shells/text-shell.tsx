@@ -90,6 +90,7 @@ import {
   integrationsSettings,
   LINE_HEIGHT_VALUES,
 } from "~/stores/settings-store";
+import { buildMarks } from "~/lib/build-marks";
 import { harperLinter } from "~/lib/grammar/cm6";
 import { recheckSoon } from "~/lib/grammar/issues";
 import { languageName } from "~/stores/dictionary-store";
@@ -1314,6 +1315,10 @@ const CenterPane: Component<{
                   // Undefined-reference + duplicate-label warnings; only when
                   // texlab is absent — it ships its own.
                   extrasList.push(refDiagnosticsExtension(entry.relPath));
+                }
+                // tinymist compiles while you type and reports the same problems.
+                if (lang === "latex" || (lang === "typst" && !lspSession)) {
+                  extrasList.push(buildMarks(entry.relPath));
                 }
                 // Go-to-definition for \ref/\cite from the project index — works
                 // with or without texlab, reaches labels in other chapter files.

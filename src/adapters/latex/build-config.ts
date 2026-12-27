@@ -59,6 +59,10 @@ export function effectiveBuild(p: Project): EffectiveBuild {
   };
 }
 
+/** Tectonic downloads packages itself, which changes what helps after an error. */
+export const usesTectonic = (p: Project | null): boolean =>
+  p?.format === "latex" && effectiveBuild(p).engine === "tectonic";
+
 /** Wire options for `ipc.compileLatex`. texlive-wasm never reaches this (it
  * routes through the WASM provider), so it maps to pdflatex defensively. */
 export function buildOptionsWire(

@@ -252,6 +252,9 @@ function lifecyclePlugin(opts: LspDocOptions, sync: DocSync) {
         const p = params as { uri: string; diagnostics: LspDiagnostic[] };
         if (!p?.uri || !sameDocumentUri(p.uri, opts.uri)) return;
         const cmDiags = (p.diagnostics ?? [])
+          // texlab reads the log of the last build too. lib/build-marks.ts does
+          // that for every engine and with an explanation.
+          .filter((d) => d.source !== "latex")
           .map((d) => lspToCmDiagnostic(d, view))
           .filter((d): d is Diagnostic => d !== null);
         view.dispatch({ effects: setLspDiagnostics.of(cmDiags) });

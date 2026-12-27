@@ -842,6 +842,20 @@ body {
   text-decoration-skip-ink: none;
 }
 
+/* Problems of the last build. A solid line, which no other family uses. */
+.cm-lintRange.cm-lint-build-error {
+  text-decoration: underline 2px var(--color-err);
+  background: color-mix(in srgb, var(--color-err) 12%, transparent);
+  border-radius: 2px;
+}
+.cm-lintRange.cm-lint-build-warning {
+  text-decoration: underline 2px var(--color-warn);
+  border-radius: 2px;
+}
+.cm-lineNumbers .cm-gutterElement.cm-build-error-line { color: var(--color-err); font-weight: 600; }
+.cm-lineNumbers .cm-gutterElement.cm-build-warning-line { color: var(--color-warn); font-weight: 600; }
+.cm-lint-help { margin-top: 0.35em; color: var(--color-fg-3); }
+
 /* Four families (see src/lib/grammar/kinds.ts — the single source): each gets
  * a colored underline plus a faint same-hue wash, Grammarly-style. Line style
  * doubles as a hue-independent cue (WCAG 1.4.1): firm tier = spelling wavy vs

@@ -23,7 +23,7 @@ import {
 import type { Component, JSX } from "solid-js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
 import type { Diagnostic } from "~/adapters/types";
-import { effectiveBuild } from "~/adapters/latex/build-config";
+import { usesTectonic } from "~/adapters/latex/build-config";
 import { Button } from "~/components/primitives/Button";
 import {
   compileState,
@@ -440,10 +440,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
     () => result()?.diagnostics.filter((d) => d.severity === "warning") ?? [],
   );
   const Icon = SEVERITY_ICON[props.severity];
-  const tectonic = createMemo(() => {
-    const p = project();
-    return p?.format === "latex" && effectiveBuild(p).engine === "tectonic";
-  });
+  const tectonic = createMemo(() => usesTectonic(project()));
 
   return (
     <Show

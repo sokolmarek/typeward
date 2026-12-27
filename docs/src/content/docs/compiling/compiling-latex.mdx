@@ -50,6 +50,12 @@ Compile output opens as a **Logs** tab next to the preview pane by default. The 
 
 Two things thin the card list. Diagnostics raised by a package or class file have no jump target, so they sit behind a **Show N from packages and classes** button. A very noisy build stops at 400 cards and closes the list with a note pointing at the full log.
 
+### Find the problems in the text
+
+The source pane underlines the errors and warnings of the last build and colors their line numbers. Hover over an underline to read the message and the sentence that says what to do.
+
+Typeward underlines the exact command or character when the compiler names it, and the whole line otherwise. The marks move with the text while you type, and the next build replaces them. The visual editor shows them too, where the text is not hidden.
+
 ### Step through the problems
 
 Press `F8` to move the cursor to the next problem of the last build, and `Shift+F8` to move to the previous one. The keys go from file to file and start over at the end. They visit the errors, or the warnings when the build has no errors.
