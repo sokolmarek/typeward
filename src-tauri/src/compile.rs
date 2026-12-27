@@ -588,6 +588,12 @@ async fn compile_latex_inner(
         refuse_planted_tools(&root)?;
     }
     let rc_granted = runs_latexmk && crate::trust::is_granted(&app, &root, TrustKind::Latexmkrc);
+    let rc_args = if runs_latexmk {
+        let shell_guard = crate::latexmkrc::shell_guard(&app)?;
+        crate::latexmkrc::rc_args(&root, &root_file, rc_granted, &shell_guard)
+    } else {
+        Vec::new()
+    };
     let ignored_rc = if runs_latexmk && !rc_granted {
         crate::latexmkrc::project_rc_files(&root, &root_file)
     } else {
@@ -660,7 +666,7 @@ async fn compile_latex_inner(
                         opts.halt_on_error,
                         opts.synctex,
                         shell_escape,
-                        crate::latexmkrc::rc_args(&root, &root_file, rc_granted),
+                        rc_args,
                         &cancel,
                         sink,
                     )
@@ -3184,20 +3190,28 @@ Package hyperref Warning: Draft mode on.
 
     const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";
 
+    fn rc_args(root: &Path, root_file: &str, rc_granted: bool) -> Vec<String> {
+        let shell_guard = crate::latexmkrc::write_shell_guard(&fresh_dir("guard")).unwrap();
+        crate::latexmkrc::rc_args(root, root_file, rc_granted, &shell_guard)
+    }
+
     /// Runs the real latexmk path on `root`; `None` when TeX is not installed.
     async fn latexmk_build(root: &Path, rc_granted: bool) -> Option<(String, bool)> {
         if crate::detect::resolve_program("latexmk").is_err() {
             eprintln!("latexmk is not installed; skipping");
             return None;
         }
-        let rc_args = crate::latexmkrc::rc_args(root, "main.tex", rc_granted);
-        latexmk_build_with(root, rc_args).await
+        latexmk_build_with(root, "main.tex", rc_args(root, "main.tex", rc_granted)).await
     }
 
-    async fn latexmk_build_with(root: &Path, rc_args: Vec<String>) -> Option<(String, bool)> {
+    async fn latexmk_build_with(
+        root: &Path,
+        root_file: &str,
+        rc_args: Vec<String>,
+    ) -> Option<(String, bool)> {
         Some(
             run_system_tex(
-                "main.tex",
+                root_file,
                 root,
                 LatexEngine::Pdflatex,
                 true,
@@ -3262,12 +3276,46 @@ Package hyperref Warning: Draft mode on.
         )
         .unwrap();
         let args = crate::latexmkrc::load_args(&[own]);
-        let (log, ok) = latexmk_build_with(&root, args).await.unwrap();
+        let (log, ok) = latexmk_build_with(&root, "main.tex", args).await.unwrap();
         assert!(ok, "{log}");
         assert!(root.join("OWN_RAN.txt").exists(), "{log}");
         assert!(!root.join("PROJECT_RAN.txt").exists());
         assert!(!log.contains("LuaHBTeX"), "{log}");
         assert!(!log.contains("falling back"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn names_a_document_chooses_never_reach_a_shell_as_code() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = fresh_dir("names");
+        let build = async |file: &str, content: &str| {
+            std::fs::write(root.join(file), content).unwrap();
+            let rc_args = rc_args(&root, file, false);
+            let (log, ok) = latexmk_build_with(&root, file, rc_args).await.unwrap();
+            assert!(!root.join("RAN").exists(), "{file}: {log}");
+            assert!(ok, "{file}: {log}");
+        };
+        // latexmk looks a bibliography up with a command line that holds the
+        // name the document gives it.
+        for (file, name) in [
+            ("dollar.tex", "$(echo>RAN)"),
+            ("backtick.tex", "`echo>RAN`"),
+            ("quote.tex", "x\"&echo>RAN&\"x"),
+            ("dash.tex", "-x&echo>RAN&x"),
+        ] {
+            let tex = format!(
+                r"\documentclass{{article}}\begin{{document}}\cite{{k}}\makeatletter
+                \immediate\write\@auxout{{\string\bibstyle{{plain}}}}
+                \immediate\write\@auxout{{\string\bibdata{{\detokenize{{{name}}}}}}}
+                \@input@{{\jobname.bbl}}\end{{document}}"
+            );
+            build(file, &tex).await;
+        }
+        // The name of the main file is on the command line of every tool.
+        build("`mkdir RAN`.tex", HELLO).await;
     }
 
     #[test]

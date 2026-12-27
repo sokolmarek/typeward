@@ -73,17 +73,87 @@ pub async fn list_project_latexmkrc(project: Project) -> Result<Vec<String>, Str
 /// Without a grant this is always `-norc`, whether or not an rc file was found:
 /// the check for one must not be what stands between a project and running code.
 /// `-norc` also drops the user's own files, so those are named explicitly.
-pub fn rc_args(root: &Path, root_file: &str, granted: bool) -> Vec<String> {
-    if granted {
+///
+/// `shell_guard` comes last, so that it also covers what the others define.
+pub fn rc_args(root: &Path, root_file: &str, granted: bool, shell_guard: &Path) -> Vec<String> {
+    let mut args = if granted {
         // latexmk loads the file in its working directory by itself, but never
         // looks beside a nested root file.
         let found = project_rc_files(root, root_file);
-        return match found.first() {
+        match found.first() {
             Some(rc) if rc.contains('/') => vec!["-r".into(), rc.clone()],
             _ => Vec::new(),
+        }
+    } else {
+        load_args(&own_rc_files(root, |name| std::env::var_os(name)))
+    };
+    args.push("-r".into());
+    args.push(perl_readable(shell_guard).to_string_lossy().into_owned());
+    args
+}
+
+/// latexmk hands its command lines to a shell with nothing but double quotes
+/// around each file name, and a document chooses some of those names: with a
+/// bibliography or an index file called `$(program)`, or a main file named that
+/// way, compiling runs the program, shell-escape or not. This wraps the two
+/// functions that put names on a command line, so that such a name never gets
+/// there.
+///
+/// A backslash is refused only at the end, where it would escape the quote;
+/// Windows paths contain it. A name that starts with a dash is not quoted at
+/// all, so only plain options pass.
+const SHELL_GUARD: &str = r#"
+{
+    no warnings 'redefine';
+    my $unsafe = sub {
+        my ($name) = @_;
+        return defined $name && $name =~ /["`\$\r\n]|\\\z/;
+    };
+    if ( defined &main::kpsewhich ) {
+        my $kpsewhich = \&main::kpsewhich;
+        *main::kpsewhich = sub {
+            my @safe = grep { /^-/ ? /^-[-=\w]+\z/ : !$unsafe->($_) } @_;
+            return () unless grep { !/^-/ } @safe;
+            return $kpsewhich->(@safe);
         };
     }
-    load_args(&own_rc_files(root, |name| std::env::var_os(name)))
+    if ( defined &main::Run_subst ) {
+        my $run_subst = \&main::Run_subst;
+        *main::Run_subst = sub {
+            my @names = ( @_[ 3 .. 5 ], $main::texfile_name, $main::root_filename );
+            push @names, map { ref $_ ? $$_ : () } $main::Psource, $main::Pdest, $main::Pbase;
+            foreach my $name (@names) {
+                next unless $unsafe->($name);
+                warn "Typeward: a command was not run, because a shell would treat part of this file name as code: $name\n";
+                return 256;
+            }
+            return $run_subst->(@_);
+        };
+    }
+}
+1;
+"#;
+
+/// Write the guard into the app-data folder and return its path.
+pub fn shell_guard(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    write_shell_guard(&dir)
+}
+
+pub(crate) fn write_shell_guard(dir: &Path) -> Result<PathBuf, String> {
+    write_perl(&dir.join("latexmk-shell-guard.pl"), SHELL_GUARD)
+}
+
+/// Rewritten only when it differs: a latexmk that is still running may have the
+/// file open, which blocks replacing it on Windows.
+fn write_perl(path: &Path, code: &str) -> Result<PathBuf, String> {
+    if std::fs::read(path).is_ok_and(|on_disk| on_disk == code.as_bytes()) {
+        return Ok(path.to_path_buf());
+    }
+    crate::fs_ops::atomic_write(path, code.as_bytes())
+        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    Ok(path.to_path_buf())
 }
 
 /// Environment for a program that runs latexmk by itself on our behalf. texlab
@@ -98,8 +168,8 @@ pub fn ignore_rc_files_env(app: &tauri::AppHandle) -> Result<(&'static str, Path
 }
 
 fn write_ignore_file(path: &Path) -> Result<(&'static str, PathBuf), String> {
-    crate::fs_ops::atomic_write(path, b"$auto_rc_use = 0;\n1;\n").map_err(|e| e.to_string())?;
-    Ok(("LATEXMKRCSYS", perl_readable(path)))
+    let path = write_perl(path, "$auto_rc_use = 0;\n1;\n")?;
+    Ok(("LATEXMKRCSYS", perl_readable(&path)))
 }
 
 /// Load exactly these rc files and no others.
@@ -235,9 +305,10 @@ mod tests {
     #[test]
     fn no_grant_means_norc_even_when_nothing_was_found() {
         let root = temp_dir("norc");
-        assert_eq!(rc_args(&root, "main.tex", false)[0], "-norc");
+        let guard = Path::new("guard.pl");
+        assert_eq!(rc_args(&root, "main.tex", false, guard)[0], "-norc");
         write(&root.join(".latexmkrc"));
-        let args = rc_args(&root, "main.tex", false);
+        let args = rc_args(&root, "main.tex", false, guard);
         assert_eq!(args[0], "-norc");
         assert!(
             !args
@@ -250,12 +321,16 @@ mod tests {
     fn a_grant_lets_latexmk_find_the_root_file_and_names_a_nested_one() {
         let root = temp_dir("granted");
         write(&root.join("src/latexmkrc"));
+        let guard = Path::new("guard.pl");
         assert_eq!(
-            rc_args(&root, "src/main.tex", true),
-            vec!["-r", "src/latexmkrc"]
+            rc_args(&root, "src/main.tex", true, guard),
+            vec!["-r", "src/latexmkrc", "-r", "guard.pl"]
         );
         write(&root.join(".latexmkrc"));
-        assert!(rc_args(&root, "src/main.tex", true).is_empty());
+        assert_eq!(
+            rc_args(&root, "src/main.tex", true, guard),
+            vec!["-r", "guard.pl"]
+        );
     }
 
     #[test]
