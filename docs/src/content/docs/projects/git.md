@@ -192,7 +192,7 @@ Every message in this table comes from Typeward's git, and the last column is th
 | `authentication failed for {host}; check the credentials in your git credential helper` | Three attempts were rejected by the host | Update or delete the stored credential for that host, then retry. Expired tokens are the usual cause |
 | `refusing to send credentials for {host} to a different host ({url})` | The repository is configured to contact a different host than the one that was validated, typically through a `pushurl` | Inspect `.git/config` before continuing. Treat it as suspicious in a repository you did not create |
 | `This project has uncommitted changes: {files}. Commit them, or stash them with a git client, then pull again.` | Pull needs a project without uncommitted changes | Commit the named files, then pull again |
-| `Pulling would overwrite files that git does not track: {files}. Move or rename them, then pull again.` | The remote added a file where you already have one of your own | Move or rename your file |
+| `This would overwrite files that are not committed: {files}. Move or rename them, then try again.` | The remote added a file where you already have one of your own | Move or rename your file |
 | `Your branch and the remote have both changed. Merge with a git client, then pull again.` | Local and remote have diverged | Merge with a git client outside Typeward, then continue in the app |
 | `A {operation} is in progress in this repository. Finish or abort it with a git client, then try again.` | Another git client left a merge, rebase, or similar open | Finish or abort it there |
 | `The remote has commits you do not have yet. Pull first, then push again.` | Someone else pushed to the branch | Pull, then push |

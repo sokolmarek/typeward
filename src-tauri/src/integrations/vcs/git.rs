@@ -22,9 +22,9 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use git2::{
-    BranchType, CheckoutNotificationType, Config, Cred, CredentialType, ErrorCode, FetchOptions,
-    IndexAddOption, ObjectType, Oid, PushOptions, RemoteCallbacks, Repository, RepositoryState,
-    Signature, Sort, StatusOptions, Tree, build::CheckoutBuilder,
+    BranchType, CheckoutNotificationType, Commit, Config, Cred, CredentialType, ErrorCode,
+    FetchOptions, IndexAddOption, ObjectType, Oid, PushOptions, RemoteCallbacks, Repository,
+    RepositoryState, Signature, Sort, StatusOptions, Tree, build::CheckoutBuilder,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -50,8 +50,8 @@ pub enum GitError {
     )]
     DirtyWorktree(String),
     #[error(
-        "Pulling would overwrite files that git does not track: {0}. Move or rename them, then \
-         pull again."
+        "This would overwrite files that are not committed: {0}. Move or rename them, then try \
+         again."
     )]
     WouldOverwrite(String),
     #[error(
@@ -487,6 +487,19 @@ fn index_path(name: &str) -> &Path {
     Path::new(name.trim_end_matches('/'))
 }
 
+/// True when a folder on the way to `rel` is a symlink or a junction.
+fn has_linked_parent(workdir: &Path, rel: &Path) -> bool {
+    rel.ancestors()
+        .skip(1)
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .any(|parent| {
+            workdir
+                .join(parent)
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+        })
+}
+
 /// Stage exactly these files. `Index::add_all` would read each name as a glob
 /// pattern, so `fig[1].tex` also staged `fig1.tex`; `add_path` takes it
 /// literally.
@@ -505,6 +518,9 @@ fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
         }
         let on_disk = workdir.join(rel);
         let is_file = match on_disk.symlink_metadata() {
+            // The path leads out of the repository, and git tracks only the
+            // link itself. libgit2 would store the content behind it.
+            Ok(_) if has_linked_parent(workdir, rel) => false,
             // A folder counts only when it is a repository of its own. Any
             // other folder here has taken the place of a deleted file.
             Ok(meta) => !meta.is_dir() || on_disk.join(".git").exists(),
@@ -687,7 +703,20 @@ fn fast_forward(repo: &Repository, target: Oid) -> Result<(), GitError> {
         None => repo.find_tree(repo.treebuilder(None)?.write()?)?,
     };
     let commit = repo.find_commit(target)?;
+    switch_files(repo, &old_tree, &commit, || {
+        move_branch(repo, &branch, target)
+    })
+}
 
+/// Write the files of `commit`, then run `move_head`. Stops before the first
+/// write when a local file is in the way, and puts the files back when a later
+/// step fails.
+fn switch_files(
+    repo: &Repository,
+    old_tree: &Tree,
+    commit: &Commit,
+    move_head: impl FnOnce() -> Result<(), git2::Error>,
+) -> Result<(), GitError> {
     let blocked = RefCell::new(Vec::new());
     let mut checkout = CheckoutBuilder::new();
     checkout
@@ -709,17 +738,16 @@ fn fast_forward(repo: &Repository, target: Oid) -> Result<(), GitError> {
     match written {
         // Conflicts are found before the first write.
         Err(e) if e.code() == ErrorCode::Conflict => {
-            return Err(GitError::WouldOverwrite(name_files(blocked.into_inner())));
+            Err(GitError::WouldOverwrite(name_files(blocked.into_inner())))
         }
-        written => {
-            if let Err(e) = written.and_then(|()| move_branch(repo, &branch, target)) {
-                // Report the cause, not a second failure while undoing it.
-                let _ = undo_checkout(repo, &old_tree, &commit.tree()?);
-                return Err(e.into());
+        written => written.and_then(|()| move_head()).map_err(|e| {
+            // Report the cause, not a second failure while undoing it.
+            if let Ok(tree) = commit.tree() {
+                let _ = undo_checkout(repo, old_tree, &tree);
             }
-        }
+            e.into()
+        }),
     }
-    Ok(())
 }
 
 fn move_branch(repo: &Repository, branch: &str, target: Oid) -> Result<(), git2::Error> {
@@ -734,10 +762,10 @@ fn move_branch(repo: &Repository, branch: &str, target: Oid) -> Result<(), git2:
     repo.set_head(branch)
 }
 
-/// Put back the files a stopped fast-forward already replaced (a file held open
-/// by another program is enough to stop one). Forcing is safe here: the
-/// worktree was clean, and only paths that differ between the two trees are
-/// touched. `repo.index()` still knows the files the checkout added, so they
+/// Put back the files a stopped checkout already replaced (a file held open by
+/// another program is enough to stop one). Forcing is safe here: only paths that
+/// differ between the two trees are touched, and the checkout stops before its
+/// first write when one of those has local changes. `repo.index()` still knows the files the checkout added, so they
 /// are removed as tracked files and nothing untracked is.
 fn undo_checkout(repo: &Repository, old: &Tree, new: &Tree) -> Result<(), git2::Error> {
     let diff = repo.diff_tree_to_tree(Some(old), Some(new), None)?;
@@ -1043,11 +1071,14 @@ pub async fn git_branch_checkout(repo_path: String, name: String) -> Result<(), 
 }
 
 fn checkout_branch(repo: &Repository, name: &str) -> Result<(), GitError> {
+    ensure_no_operation_in_progress(repo)?;
     let refname = format!("refs/heads/{name}");
-    let obj = repo.revparse_single(&refname)?;
-    repo.checkout_tree(&obj, None)?;
-    repo.set_head(&refname)?;
-    Ok(())
+    let target = repo.find_reference(&refname)?.peel_to_commit()?;
+    let old_tree = match head_commit(repo)? {
+        Some(commit) => commit.tree()?,
+        None => repo.find_tree(repo.treebuilder(None)?.write()?)?,
+    };
+    switch_files(repo, &old_tree, &target, || repo.set_head(&refname))
 }
 
 #[tauri::command]
@@ -1708,6 +1739,42 @@ mod tests {
         commit_index(&repo, "remove").unwrap();
         assert_eq!(committed(&repo, "gone.tex"), None);
         assert_eq!(committed(&repo, "main.tex").as_deref(), Some("one\n"));
+    }
+
+    #[test]
+    fn staging_does_not_follow_a_linked_folder_out_of_the_project() {
+        let repo = init_repo("linked");
+        write(&repo, "main.tex", "one\n");
+        commit_all(&repo, "first");
+        let outside = std::env::temp_dir().join(format!("typeward-git-out-{}", std::process::id()));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "secret").unwrap();
+        crate::fs_ops::test_link_dir(&outside, &file(&repo, "link"));
+
+        let _ = stage_paths(&repo, &["link/secret.txt".to_string()]);
+        let repo = Repository::open(repo.workdir().unwrap()).unwrap();
+        let index = repo.index().unwrap();
+        assert!(index.get_path(Path::new("link/secret.txt"), 0).is_none());
+    }
+
+    #[test]
+    fn switching_branches_keeps_an_ignored_file_that_is_in_the_way() {
+        let repo = init_repo("switch-ignored");
+        write(&repo, "main.tex", "one\n");
+        commit_all(&repo, "first");
+        let start = head_branch(&repo).unwrap();
+        switch_to_new(&repo, "other");
+        write(&repo, "notes.tex", "theirs\n");
+        commit_all(&repo, "notes");
+        checkout_branch(&repo, &start).unwrap();
+        assert!(!file(&repo, "notes.tex").exists());
+        write(&repo, ".gitignore", "notes.tex\n");
+        write(&repo, "notes.tex", "only copy\n");
+
+        let refused = checkout_branch(&repo, "other");
+        assert!(matches!(refused, Err(GitError::WouldOverwrite(files)) if files == "notes.tex"));
+        assert_eq!(read(&repo, "notes.tex"), "only copy\n");
+        assert_eq!(head_branch(&repo).unwrap(), start);
     }
 
     #[test]
