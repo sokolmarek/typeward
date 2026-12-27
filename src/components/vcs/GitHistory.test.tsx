@@ -297,6 +297,29 @@ describe("a change that is not committed", () => {
   });
 });
 
+// Opening a file from the file manager can open its project over a window.
+describe("another project opens", () => {
+  const openOther = () => setProject({ ...projectA, rootPath: "/B", name: "B" });
+
+  it("closes the question about a file of the one before", async () => {
+    fakeDisk.files.set("draft.tex", "new file");
+    render(() => <CommitPanel />);
+    await click("draft.tex");
+    await click("Delete file…");
+    openOther();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("closes the question about a new branch", async () => {
+    render(() => <CommitPanel />);
+    await press(/Switch or create a branch/);
+    await press("New branch…", "menuitem");
+    await screen.findByLabelText("Branch name");
+    openOther();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
 describe("the history of the branch", () => {
   it("shows what a commit says and changed, and brings one file back", async () => {
     await inHistory();

@@ -25,7 +25,16 @@ import {
   Send,
 } from "lucide-solid";
 import type { Component, JSX, ParentComponent } from "solid-js";
-import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js";
 
 import { BranchMenu } from "./BranchMenu";
 import { ChangeKindBadge } from "./ChangeKindBadge";
@@ -264,6 +273,11 @@ export const CommitPanel: Component = () => {
     const root = project()?.rootPath;
     if (root) setChange({ root, ...change });
   };
+  // The panel stays when another project opens, for example from the file
+  // manager. A question about the one before must not be answered in it.
+  createEffect(
+    on(() => project()?.rootPath, () => setChange(null), { defer: true }),
+  );
 
   return (
     <div class="flex h-full flex-col">

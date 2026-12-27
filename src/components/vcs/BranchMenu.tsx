@@ -1,7 +1,7 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { Check, ChevronDown, GitBranch, Plus } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createResource, createSignal, on } from "solid-js";
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
@@ -36,6 +36,8 @@ export const BranchMenu: Component<{
       ? (branches.latest ?? [])
       : [];
   let createChosen = false;
+  // Another project can open meanwhile, and the branch would be created there.
+  createEffect(on(() => props.root, () => setCreating(false), { defer: true }));
 
   return (
     <>
