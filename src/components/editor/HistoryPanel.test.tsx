@@ -203,6 +203,21 @@ describe("HistoryPanel", () => {
     });
   });
 
+  it("shows nothing of the last version while the next one is read", async () => {
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+    fireEvent.keyDown(restoreButton()!, { key: "Escape" });
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+
+    spies.mountHistoryDiff.mockClear();
+    spies.historyReadVersion.mockReturnValue(new Promise(() => {}));
+    (await findAllByText("main.tex"))[1].click();
+    await screen.findByText("Loading version…");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
+  });
+
   it("does not offer to restore the text the file already has", async () => {
     spies.historyReadVersion.mockResolvedValue("current buffer");
     const { findAllByText } = render(() => <HistoryPanel />);

@@ -129,6 +129,17 @@ export const HistoryPanel: Component<{
     },
   );
 
+  // A resource keeps its last value while the next one loads, which would show
+  // one version under the name of another. `.error` first: reading an errored
+  // resource re-throws, and a throw from a binding escapes to the app-shell
+  // ErrorBoundary, which blanks the editor.
+  const comparison = createMemo(() => {
+    if (versionContent.error || versionContent.loading || currentContent.loading) return null;
+    const before = versionContent();
+    const after = currentContent();
+    return before === undefined || after === undefined ? null : { before, after };
+  });
+
   const restore = async (version: ipc.ProjectHistoryVersion) => {
     const p = project();
     if (!p || busy()) return;
@@ -275,15 +286,10 @@ export const HistoryPanel: Component<{
             <Button
               variant="primary"
               size="sm"
-              // `.error` first: reading an errored resource re-throws, and a
-              // throw from this binding escapes to the app-shell ErrorBoundary
-              // — blanking the editor instead of letting the dialog body show
-              // the read failure it already handles.
               disabled={
                 busy() ||
-                !!versionContent.error ||
-                versionContent() === undefined ||
-                isSameText(versionContent()!, currentContent() ?? "")
+                !comparison() ||
+                isSameText(comparison()!.before, comparison()!.after)
               }
               leadingIcon={<RotateCcw size={14} />}
               onClick={() => {
@@ -305,15 +311,17 @@ export const HistoryPanel: Component<{
           }
         >
           <Show
-            when={versionContent() !== undefined && currentContent() !== undefined}
+            when={comparison()}
             fallback={<div class="text-sm text-fg-3">Loading version…</div>}
           >
-            <DiffView
-              before={versionContent()!}
-              after={currentContent() ?? ""}
-              removedLabel="Only in this version"
-              addedLabel="Only in the current text"
-            />
+            {(texts) => (
+              <DiffView
+                before={texts().before}
+                after={texts().after}
+                removedLabel="Only in this version"
+                addedLabel="Only in the current text"
+              />
+            )}
           </Show>
         </Show>
         <div class="mt-3 text-xs leading-relaxed text-fg-3">
