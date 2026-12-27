@@ -1,10 +1,14 @@
 import { cleanup, render } from "@solidjs/testing-library";
 import { redo, undo } from "@codemirror/commands";
 import { foldedRanges } from "@codemirror/language";
-import { EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
+import { TypstAdapter } from "~/adapters/typst/TypstAdapter";
+import { bootCoreCommands } from "~/commands/boot";
+import { commands, registerCommand } from "~/commands/registry";
 import { foldAll } from "~/lib/editing/folding";
 import { CodeMirror } from "./CodeMirror";
 
@@ -142,6 +146,26 @@ describe("line endings", () => {
     undo(second.view);
     expect(second.value()).toBe("a\r\nb\r\n");
   });
+});
+
+it("binds no key that a command has, or both would run", () => {
+  bootCoreCommands();
+  for (const adapter of [LatexAdapter, TypstAdapter]) adapter.commands.forEach(registerCommand);
+  const inEditor = new Set(
+    mount("")
+      .view.state.facet(keymap)
+      .flat()
+      .map((binding) => binding.key?.toLowerCase()),
+  );
+  const twice = commands().filter(({ shortcut }) => {
+    const parts = shortcut?.toLowerCase().split("+") ?? [];
+    const key = parts.pop();
+    const has = (order: string[]) =>
+      inEditor.has([...order.filter((m) => parts.includes(m)), key].join("-"));
+    return parts.length > 0 && (has(["mod", "alt", "shift"]) || has(["shift", "alt", "mod"]));
+  });
+  expect(commands().length).toBeGreaterThan(20);
+  expect(twice.map((c) => c.id)).toEqual([]);
 });
 
 describe("folding", () => {
