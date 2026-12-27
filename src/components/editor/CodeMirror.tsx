@@ -14,13 +14,14 @@ import {
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
 import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
 import type { EditorLanguage } from "~/adapters/languages";
+import { toLF } from "~/lib/reviews/lines";
 import { getActiveEditorView, pushCursor, setActiveEditorView } from "~/stores/editor-view-store";
 
 // The editor's per-file language is owned by adapters/languages; the CM
@@ -493,14 +494,35 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // Our own change echoing back through the store — nothing to apply,
         // and skipping the doc.toString() avoids a per-keystroke allocation.
         if (next === lastEmitted) return;
+        lastEmitted = null;
         const current = view.state.doc.toString();
-        if (current === next) return;
+        // CodeMirror's document is LF whatever the file uses.
+        const target = toLF(next);
+        if (current === target) return;
+        // Replace only the part that differs, so the cursor, the scroll
+        // position and the review anchors outside it stay where they are.
+        const shorter = Math.min(current.length, target.length);
+        let start = 0;
+        while (start < shorter && current[start] === target[start]) start++;
+        let tail = 0;
+        while (
+          tail < shorter - start &&
+          current[current.length - 1 - tail] === target[target.length - 1 - tail]
+        ) {
+          tail++;
+        }
         // Store-driven content replace, not a user edit: flag it so the update
-        // listener doesn't echo it back as a dirty-marking change.
+        // listener doesn't echo it back as a dirty-marking change, and keep it
+        // out of the undo history.
         applyingExternal = true;
         try {
           view.dispatch({
-            changes: { from: 0, to: current.length, insert: next },
+            changes: {
+              from: start,
+              to: current.length - tail,
+              insert: target.slice(start, target.length - tail),
+            },
+            annotations: Transaction.addToHistory.of(false),
           });
         } finally {
           applyingExternal = false;

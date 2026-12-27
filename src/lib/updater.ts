@@ -231,7 +231,9 @@ async function flushBeforeRestart(): Promise<void> {
       import("~/stores/ai-chat-store"),
     ]);
     steps.push(() => ai.abortActiveAiStream());
-    steps.push(() => actions.saveAllDirtyFiles());
+    steps.push(async () => {
+      await actions.saveAllDirtyFiles();
+    });
     steps.push(() => reviews.flushPendingReviewSave());
     steps.push(() => ai.flushPendingAiChatSaves());
   } catch (e) {

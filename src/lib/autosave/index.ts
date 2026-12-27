@@ -8,10 +8,12 @@ import { recordError } from "~/lib/telemetry";
 import {
   activeFile,
   openFiles,
+  pendingSave,
   project,
   type OpenFile,
 } from "~/stores/editor-store";
 import { editorSettings } from "~/stores/settings-store";
+import { autosaveHeld, queueOnFile } from "./save-queue";
 
 /**
  * Debounced autosave. After an idle delay (the `autosaveDelayMs` setting,
@@ -23,6 +25,9 @@ import { editorSettings } from "~/stores/settings-store";
  *   - off: only a crash-recovery snapshot to
  *     `<project>/.typeward/snapshots/<rel>.snap`, cleared on the next manual save.
  *
+ * The snapshot is also the fallback when a real save fails, or may not happen
+ * because the file changed on disk too and the user has yet to choose.
+ *
  * Idempotent: a second call is a no-op. The createRoot keeps the effect alive
  * for the page's lifetime; installing twice would leak a second undisposable
  * root running duplicate writes.
@@ -33,13 +38,11 @@ export function setupAutosave(): void {
   _autosaveInstalled = true;
   createRoot(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    // Per-file last-snapshotted content. A single shared string would let
-    // file A's save clear the marker file B was compared against, and two
-    // files with identical content would skip a needed snapshot.
-    const lastSnapshotByFile = new Map<string, string>();
-    // Files whose autosave has already toasted a failure this session, so a
-    // full disk can't produce a toast on every idle tick.
-    const toastedFailures = new Set<string>();
+    // Last snapshotted content per tab. A single shared string would let one
+    // file's save clear the marker another was compared against, and two files
+    // with identical content would skip a needed snapshot. Keyed by tab, not by
+    // path: a discard deletes the snapshot, and reopening the file starts over.
+    const lastSnapshotByTab = new Map<number | undefined, string>();
     type AutosaveState = {
       project: Project;
       file: OpenFile;
@@ -48,74 +51,61 @@ export function setupAutosave(): void {
     // Monotonic id for effect runs; see the generation check in the effect.
     let runSeq = 0;
 
-    const fileKey = (s: AutosaveState): string =>
-      `${s.project.rootPath} ${s.file.relPath}`;
+    const sameTab = (a: AutosaveState | null, b: AutosaveState | null): boolean =>
+      !!a && !!b && a.file.tabId === b.file.tabId;
 
-    const sameFile = (a: AutosaveState | null, b: AutosaveState | null): boolean =>
-      !!a &&
-      !!b &&
-      a.project.rootPath === b.project.rootPath &&
-      a.file.relPath === b.file.relPath;
-
-    /**
-     * Whether a captured state has been invalidated by the live store.
-     *
-     * `OpenFile` is an immutable snapshot — every edit replaces the object — so
-     * the state captured when the effect ran can be arbitrarily old by the time
-     * an awaited flush or a debounce timer gets to it. Two writes must not
-     * happen:
-     *
-     *   - Stale content: a save carrying pre-edit bytes landing after a newer
-     *     one reverts the file on disk and mints a bogus `.conflict-*` sidecar
-     *     out of the user's own newer content.
-     *   - Renamed-away path: `renameProjectFile` repoints a dirty tab's
-     *     path/relPath, which reads here as a tab switch. Writing the captured
-     *     (old) path resurrects the file the user just renamed — and on a
-     *     cloud-backed project pushes the ghost to the remote too.
-     *
-     * Deliberately conservative: when the project has been torn down or the tab
-     * was simply closed there is nothing to compare against, and flushing the
-     * captured edit is the lossless choice — so those keep persisting exactly
-     * as before.
-     */
-    const isStale = (s: AutosaveState): boolean => {
-      const p = project();
-      if (!p || p.rootPath !== s.project.rootPath) return false;
-      const files = openFiles();
-      const sameTab = files.find((f) => f.path === s.file.path);
-      if (sameTab) return !sameTab.dirty || sameTab.content !== s.file.content;
-      // No tab at that path any more. A dirty tab holding exactly these bytes
-      // means the tab was repointed (rename/move), not closed.
-      return files.some((f) => f.dirty && f.content === s.file.content);
+    /** Keep a recovery copy. Resolves to whether one is on disk. */
+    const keepSnapshot = async (root: string, file: OpenFile): Promise<boolean> => {
+      try {
+        await queueOnFile(file.path, async () => {
+          const current = pendingSave(root, file);
+          if (!current || current.content === lastSnapshotByTab.get(file.tabId)) return;
+          await ipc.writeSnapshot(root, current.relPath, current.content);
+          lastSnapshotByTab.set(file.tabId, current.content);
+        });
+        return true;
+      } catch (e) {
+        recordError("autosave-snapshot", `snapshot of ${file.relPath} failed`, e);
+        return false;
+      }
     };
 
-    // Flush the pending edit: a real save when autosave is on, else a snapshot.
+    /**
+     * Flush a pending edit: a real save when autosave is on, else a snapshot.
+     *
+     * `OpenFile` is an immutable snapshot, so the captured state can be
+     * arbitrarily old by the time a timer or an awaited flush gets to it.
+     * `pendingSave` maps it to what the tab holds now, and to nothing when the
+     * tab was renamed (writing the old path would resurrect the file), already
+     * saved, or discarded. A tab that was simply closed, or whose project was
+     * torn down, has no live buffer: flushing the captured edit is then the
+     * lossless choice.
+     */
     const persist = async (s: AutosaveState): Promise<void> => {
-      if (isStale(s)) return;
-      const key = fileKey(s);
-      if (editorSettings().autosaveEnabled) {
-        try {
-          await saveOpenFile(s.project, s.file);
-          // A real save left nothing to snapshot; drop any stale marker so a
-          // later autosave-off toggle re-snapshots from a clean slate.
-          lastSnapshotByFile.delete(key);
-        } catch (e) {
-          recordError("autosave-failed", `autosave of ${s.file.relPath} failed`, e);
-          if (!toastedFailures.has(key)) {
-            toastedFailures.add(key);
-            notifyError(
-              "Autosave failed",
-              `Could not save "${s.file.relPath}". Save manually with ${formatShortcutForDisplay("Mod+S")}.`,
-            );
-          }
-        }
+      const root = s.project.rootPath;
+      const file = pendingSave(root, s.file);
+      if (!file) return;
+      // The effects below run again when the hold is released.
+      if (autosaveHeld() && openFiles().includes(file)) return;
+      if (!editorSettings().autosaveEnabled || file.diskConflict) {
+        await keepSnapshot(root, file);
         return;
       }
       try {
-        await ipc.writeSnapshot(s.project.rootPath, s.file.relPath, s.file.content);
-        lastSnapshotByFile.set(key, s.file.content);
-      } catch {
-        /* swallow; recovery UI surfaces this on next launch if needed */
+        await saveOpenFile(s.project, file, { auto: true });
+      } catch (e) {
+        recordError("autosave-failed", `autosave of ${file.relPath} failed`, e);
+        const kept = await keepSnapshot(root, file);
+        // Once per streak, not once per idle tick. The status bar keeps saying
+        // that the file is not saved in between.
+        if (file.saveError) return;
+        const save = formatShortcutForDisplay("Mod+S");
+        notifyError(
+          `Couldn't save "${file.relPath}"`,
+          kept
+            ? `Typeward kept a recovery copy inside the project and tries again after your next edit. To try now, press ${save}.`
+            : `A recovery copy could not be written either, so your latest edits exist only in this window. Press ${save} to try again, or copy the text somewhere safe.`,
+        );
       }
     };
 
@@ -124,6 +114,8 @@ export function setupAutosave(): void {
         (): AutosaveState | null => {
           const f = activeFile();
           const p = project();
+          // Read only to run again when saves are released.
+          autosaveHeld();
           return f && p ? { project: p, file: f } : null;
         },
         async (state) => {
@@ -143,12 +135,7 @@ export function setupAutosave(): void {
             // Switching away from a dirty file mid-debounce: flush its pending
             // edit rather than dropping it, so edits in the last <500ms before a
             // tab switch survive (real save or snapshot per the setting).
-            if (
-              previous &&
-              previous.file.dirty &&
-              !sameFile(previous, state) &&
-              previous.file.content !== lastSnapshotByFile.get(fileKey(previous))
-            ) {
+            if (previous?.file.dirty && !sameTab(previous, state)) {
               await persist(previous);
             }
           }
@@ -162,10 +149,13 @@ export function setupAutosave(): void {
           // already-clean file (e.g. the root file on project open) must NOT
           // delete its orphan snapshot — crash recovery still needs it.
           if (!state.file.dirty) {
-            if (sameFile(previous, state) && previous?.file.dirty) {
+            if (sameTab(previous, state) && previous?.file.dirty) {
+              const { file, project: p } = state;
               try {
-                await ipc.clearSnapshot(state.project.rootPath, state.file.relPath);
-                lastSnapshotByFile.delete(fileKey(state));
+                await queueOnFile(file.path, () =>
+                  ipc.clearSnapshot(p.rootPath, file.relPath),
+                );
+                lastSnapshotByTab.delete(file.tabId);
               } catch {
                 /* non-Tauri / no permissions; harmless */
               }
@@ -173,14 +163,26 @@ export function setupAutosave(): void {
             return;
           }
 
-          // Skip if content matches the last successful snapshot (avoid
-          // rewriting the same bytes when other props change).
-          if (state.file.content === lastSnapshotByFile.get(fileKey(state))) return;
-
           timer = setTimeout(() => {
             void persist(state);
           }, editorSettings().autosaveDelayMs);
         },
+      ),
+    );
+
+    // The effect above only knows the active tab. Tabs edited and left while
+    // saves were held have nobody else to save them.
+    createEffect(
+      on(
+        autosaveHeld,
+        (held) => {
+          const p = project();
+          if (held || !p) return;
+          for (const file of openFiles()) {
+            if (file.dirty && file !== activeFile()) void persist({ project: p, file });
+          }
+        },
+        { defer: true },
       ),
     );
   });

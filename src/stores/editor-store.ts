@@ -27,7 +27,28 @@ export interface OpenFile {
    * keystroke plus autosave would otherwise write back over the new state.
    */
   adoptGeneration?: number;
+  /**
+   * Assigned when the tab opens and kept when its file is renamed. `OpenFile`
+   * objects are immutable snapshots, so this is how work that ran later finds
+   * the tab its snapshot came from, and tells a rename from a close.
+   */
+  tabId?: number;
+  /**
+   * Set while the file on disk no longer matches what this buffer was edited
+   * from and the user has not said which one to keep. Only an explicit save may
+   * write the buffer then: autosave would otherwise decide for them.
+   */
+  diskConflict?: "changed" | "deleted";
+  /** Why the last save of this buffer failed. The next good save clears it. */
+  saveError?: string;
 }
+
+let _tabSeq = 0;
+const withTabId = (file: OpenFile): OpenFile => ({ ...file, tabId: ++_tabSeq });
+
+// Tabs closed with "discard". A plain close still flushes the pending edit, so
+// without this record the text the user threw away would be written after all.
+const discardedTabs = new Set<number>();
 
 /**
  * Forward-search target: the PdfViewer scrolls to (page, y) and pulses a
@@ -176,7 +197,7 @@ function updateActiveFile(patch: Partial<OpenFile>): void {
  */
 function openFile(file: OpenFile): void {
   if (activateFileIfOpen(file.path)) return;
-  setOpenFiles((prev) => [...prev, file]);
+  setOpenFiles((prev) => [...prev, withTabId(file)]);
   setActiveIndex(openFiles().length - 1);
 }
 
@@ -204,21 +225,79 @@ export function activateFileByRelPath(relPath: string): boolean {
   return true;
 }
 
-/**
- * Mark a file clean (saved) by path, but only if its buffer still holds the
- * exact content that was written. Guards the save race where the user keeps
- * typing during the async write, or switches tabs before it resolves — we
- * must not clear `dirty` on content the disk doesn't have, nor on a different
- * tab that happens to be active when the write completes.
- */
-function markFileCleanIfUnchanged(path: string, content: string): void {
+/** Merge `patch` into the tab with this id. No-op when it is closed. */
+function patchTab(
+  tabId: number | undefined,
+  patch: (file: OpenFile) => Partial<OpenFile>,
+): void {
   setOpenFiles((prev) => {
-    const i = prev.findIndex((f) => f.path === path);
-    if (i < 0 || prev[i].content !== content || !prev[i].dirty) return prev;
+    const i = prev.findIndex((f) => f.tabId === tabId);
+    if (i < 0) return prev;
+    const changes = patch(prev[i]);
+    const keys = Object.keys(changes) as (keyof OpenFile)[];
+    if (keys.every((k) => prev[i][k] === changes[k])) return prev;
     const next = prev.slice();
-    next[i] = { ...next[i], dirty: false };
+    next[i] = { ...prev[i], ...changes };
     return next;
   });
+}
+
+/**
+ * Record a successful save. The buffer turns clean only if it still holds the
+ * exact content that was written: the user may have typed during the write, and
+ * `dirty` must not be cleared on text the disk does not have.
+ */
+function markFileSaved(
+  tabId: number | undefined,
+  content: string,
+  baseHash: string,
+): void {
+  patchTab(tabId, (f) => ({
+    dirty: f.dirty && f.content !== content,
+    baseHash,
+    diskConflict: undefined,
+    saveError: undefined,
+  }));
+}
+
+/** Record why a save failed, so the UI can keep saying the file is not saved. */
+function markSaveFailed(tabId: number | undefined, reason: string): void {
+  patchTab(tabId, () => ({ saveError: reason }));
+}
+
+/**
+ * Keep this buffer but stop automatic saves until the user decides. The buffer
+ * counts as unsaved even without edits, because the disk no longer has its
+ * text. `undefined` lifts the conflict.
+ */
+function markDiskConflict(
+  tabId: number | undefined,
+  kind: OpenFile["diskConflict"],
+): void {
+  patchTab(tabId, (f) => ({ diskConflict: kind, dirty: f.dirty || !!kind }));
+}
+
+/**
+ * What a save of `file` should write by the time it gets its turn: the live
+ * buffer, or null when there is nothing left to write (already saved, renamed,
+ * discarded). A closed tab, or one from a project the user has left, has no
+ * live buffer, and the captured edit is then the only copy of the text.
+ */
+function pendingSave(rootPath: string, file: OpenFile): OpenFile | null {
+  if (file.tabId !== undefined && discardedTabs.has(file.tabId)) return null;
+  const live =
+    project()?.rootPath === rootPath
+      ? openFiles().find((f) => f.tabId === file.tabId)
+      : undefined;
+  if (!live) return file;
+  return live.dirty && live.path === file.path ? live : null;
+}
+
+/** Close a tab and drop its unsaved text for good. */
+function discardTab(tabId: number): void {
+  discardedTabs.add(tabId);
+  const i = openFiles().findIndex((f) => f.tabId === tabId);
+  if (i >= 0) closeFile(i);
 }
 
 /**
@@ -239,43 +318,33 @@ function updateFileContentByPath(path: string, content: string): void {
 }
 
 /**
- * Record the disk base hash for an open tab after a successful write, so the
- * save-time conflict guard measures against what actually hit disk. No-op if
- * the tab was closed meanwhile.
+ * Adopt fresh on-disk content into an already-open tab and mark it clean, so
+ * the buffer matches the canonical file and a follow-up save can't resurrect
+ * the discarded version. No-op if the file isn't open.
+ *
+ * By default `adoptGeneration` bumps when the content changed, so the tab's
+ * keyed editor remounts on it: right for a history restore or a resolved sync
+ * conflict, where the text is a different version. `inPlace` lets the mounted
+ * editor apply the difference instead, which keeps the cursor, the scroll
+ * position and the undo history: right for a pull, where the user is in the
+ * middle of the same document.
  */
-function setFileBaseHash(path: string, baseHash: string): void {
-  setOpenFiles((prev) => {
-    const i = prev.findIndex((f) => f.path === path);
-    if (i < 0 || prev[i].baseHash === baseHash) return prev;
-    const next = prev.slice();
-    next[i] = { ...next[i], baseHash };
-    return next;
-  });
-}
-
-/**
- * Adopt fresh on-disk content into an already-open tab and mark it clean —
- * used after a history restore or a sync conflict resolved on disk (e.g.
- * "keep theirs") so the buffer matches the canonical file and a follow-up
- * save can't resurrect the discarded version. No-op if the file isn't open.
- * When the content actually changed, `adoptGeneration` bumps so the active
- * tab's keyed editor remounts on the new content (a matching buffer only
- * needs its clean flag / base hash corrected — no remount, cursor kept).
- */
-function adoptDiskContent(path: string, content: string, baseHash: string): void {
-  setOpenFiles((prev) => {
-    const i = prev.findIndex((f) => f.path === path);
-    if (i < 0) return prev;
-    const next = prev.slice();
-    const gen = prev[i].adoptGeneration ?? 0;
-    next[i] = {
-      ...next[i],
+function adoptDiskContent(
+  path: string,
+  content: string,
+  baseHash: string,
+  opts?: { inPlace?: boolean },
+): void {
+  patchTab(openFiles().find((f) => f.path === path)?.tabId, (f) => {
+    const gen = f.adoptGeneration ?? 0;
+    return {
       content,
       dirty: false,
       baseHash,
-      adoptGeneration: prev[i].content === content ? gen : gen + 1,
+      diskConflict: undefined,
+      saveError: undefined,
+      adoptGeneration: opts?.inPlace || f.content === content ? gen : gen + 1,
     };
-    return next;
   });
 }
 
@@ -293,7 +362,7 @@ function adoptDiskContent(path: string, content: string, baseHash: string): void
 function restoreFileContent(file: OpenFile): void {
   setOpenFiles((prev) => {
     const i = prev.findIndex((f) => f.path === file.path);
-    if (i < 0) return [...prev, { ...file, dirty: true }];
+    if (i < 0) return [...prev, withTabId({ ...file, dirty: true })];
     const next = prev.slice();
     const gen = prev[i].adoptGeneration ?? 0;
     next[i] = {
@@ -349,12 +418,6 @@ function remapOpenFilesUnderDir(
   );
 }
 
-/** Close whichever tab holds `relPath` (used after deleting a file). No-op if not open. */
-function closeFileByRelPath(relPath: string): void {
-  const i = openFiles().findIndex((f) => f.relPath === relPath);
-  if (i >= 0) closeFile(i);
-}
-
 /** Close a tab by index. Adjusts activeIndex to a sibling. */
 function closeFile(index: number): void {
   setOpenFiles((prev) => prev.filter((_, i) => i !== index));
@@ -397,17 +460,20 @@ export {
   bumpPdfVersion,
   clearLiveLog,
   closeFile,
-  closeFileByRelPath,
   compileState,
+  discardTab,
   liveLog,
   gotoSourceIntent,
   lastResult,
-  markFileCleanIfUnchanged,
+  markDiskConflict,
+  markFileSaved,
+  markSaveFailed,
   openFile,
   openFiles,
   pdfScrollTarget,
   pdfVersion,
   pdfViewportTop,
+  pendingSave,
   pendingScrollAnchor,
   project,
   setPdfViewportTop,
@@ -418,7 +484,6 @@ export {
   restoreFileContent,
   setActiveIndex,
   setCompileState,
-  setFileBaseHash,
   setLastResult,
   setProject,
   updateActiveFile,

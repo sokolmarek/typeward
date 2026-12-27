@@ -37,7 +37,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Shell-escape**: a compile option that lets a document run external programs during the compile. Shell-escape is off by default, and turning it on takes a per-machine approval the first time. See [Per-project build configuration](/compiling/build-configuration/).
 
-**Snapshot**: a crash-recovery copy of unsaved edits, written to `.typeward/snapshots/` inside the project while autosave is off. Typeward deletes a snapshot as soon as the file is saved for real. See [Autosave and crash recovery](/projects/autosave-recovery/).
+**Snapshot**: a crash-recovery copy of unsaved edits, written to `.typeward/snapshots/` inside the project while autosave is off or cannot save the file. Typeward deletes a snapshot as soon as the file is saved for real. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
 **Staging**: git's holding area for the changes that go into the next commit. In the **SCM** tab, **Stage** moves a file from **Changes** to **Staged**, and **Unstage** moves it back. A commit records only what is staged. See [Git in Typeward](/projects/git/).
 

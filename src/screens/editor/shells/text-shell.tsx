@@ -114,6 +114,7 @@ import {
   visualPaused,
   visualPopoverIntent,
 } from "~/stores/visual-store";
+import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
 import { VisualPopover } from "~/components/editor/visual/VisualPopover";
 import { ReviewComposePopover } from "~/components/reviews/ReviewComposePopover";
 import { resolveProjectAsset } from "~/lib/file-url";
@@ -145,6 +146,7 @@ import {
 } from "~/stores/viewport-store";
 import {
   cancelActiveCompile,
+  closeTabs,
   compileActiveProject,
   compileStartedAt,
   createThreadFromPdfSelection,
@@ -1059,38 +1061,26 @@ const CenterPane: Component<{
     }
   };
 
-  const requestCloseFile = async (index: number) => {
+  const requestCloseFile = (index: number) => {
     const f = openFiles()[index];
-    if (
-      f?.dirty &&
-      !(await confirmDiscard(
-        `"${f.relPath}" has unsaved changes. Close it and discard them?`,
-      ))
-    )
-      return;
-    closeFile(index);
+    return closeTabs(
+      f ? [f] : [],
+      `"${f?.relPath}" has unsaved changes. Close it and discard them?`,
+      confirmDiscard,
+    );
   };
 
-  // Right-click tab-strip actions. Multi-close walks from the highest index
-  // down so each closeFile() can't reindex a tab we're about to close.
   const tabMenu = createContextMenuState<number>();
 
-  const closeOtherTabs = async (keepIndex: number) => {
-    const files = openFiles();
-    if (!files[keepIndex]) return;
-    const anyOtherDirty = files.some((f, i) => i !== keepIndex && f.dirty);
-    if (
-      anyOtherDirty &&
-      !(await confirmDiscard(
-        "Some of the other tabs have unsaved changes. Close them and discard?",
-      ))
-    )
-      return;
-    for (let i = files.length - 1; i >= 0; i--) {
-      if (i !== keepIndex) closeFile(i);
-    }
-  };
+  const closeOtherTabs = (keepIndex: number) =>
+    closeTabs(
+      openFiles().filter((_, i) => i !== keepIndex),
+      "Some of the other tabs have unsaved changes. Close them and discard?",
+      confirmDiscard,
+    );
 
+  // Walks from the highest index down so each closeFile() can't reindex a tab
+  // we're about to close.
   const closeSavedTabs = () => {
     const files = openFiles();
     for (let i = files.length - 1; i >= 0; i--) {
@@ -1525,6 +1515,7 @@ const StatusBar: Component = () => {
         <BuildMenu />
       </Show>
       <span class="ml-auto flex items-center gap-3">
+        <SaveStateIndicator />
         <GrammarProblemsIndicator />
         <CompileIndicator />
       </span>

@@ -10,7 +10,7 @@ This page explains how Typeward holds on to edits that never reached disk, and h
 Reopen the project. What you get back depends on the **Autosave** setting that was in force when the app stopped.
 
 - **Autosave** was on, the default: Typeward wrote the file to disk after each idle pause while you typed.
-- **Autosave** was off: Typeward opens a **Recover unsaved changes?** dialog listing every file that holds buffered edits.
+- **Autosave** was off, or could not save a file: Typeward opens a **Recover unsaved changes?** dialog listing every file that holds buffered edits.
 - No dialog opens: nothing was unsaved to recover.
 
 ## The recovery dialog
@@ -30,15 +30,19 @@ An autosave is a real save, taking the same conflict-guarded write path as `Ctrl
 
 Autosave follows the file you are editing. If you switch tabs while an edit is still inside the idle pause, Typeward flushes that edit on the way out. A fast tab switch keeps the last few hundred milliseconds of typing.
 
+### When a file cannot be saved
+
+Another program can hold a file open, a disk can fill up, or a file can be read-only. When an autosave fails, Typeward shows a **Couldn't save** message once and writes a recovery copy instead. The status bar then shows **Not saved** with the name of the file until a save succeeds. Typeward tries again after your next edit. To try at once, select **Not saved** in the status bar.
+
 ## Crash recovery snapshots
 
-A snapshot is the raw text of a buffer whose edits are not on disk. With **Autosave** off, the same idle pause writes one here instead of saving:
+A snapshot is the raw text of a buffer whose edits are not on disk. With **Autosave** off, the same idle pause writes one here instead of saving. With it on, Typeward writes one when a save fails, or while a file waits for your choice between [two versions](/projects/files-and-folders/#work-with-changes-made-outside-typeward):
 
 ```
 <project>/.typeward/snapshots/<path/to/file>.<ext>.snap
 ```
 
-The snapshot holds your text and nothing else, so any editor opens it if you ever need it outside Typeward. Typeward clears a snapshot the moment the file is saved for real, so a snapshot exists only while you have unsaved work.
+The snapshot holds your text and nothing else, so any editor opens it if you ever need it outside Typeward. Typeward clears a snapshot the moment the file is saved for real, so a snapshot exists only while you have unsaved work. Choosing **Discard changes** when you close a tab, or deleting the file in Typeward, removes its snapshot too.
 
 :::note
 Snapshots live in the project's `.typeward` folder, which Typeward keeps out of git commits and project exports.

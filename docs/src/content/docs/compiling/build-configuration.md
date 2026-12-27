@@ -75,7 +75,7 @@ Approve shell-escape only for projects whose sources you trust. Every program th
 
 ## Auto-compile on save
 
-**Auto-compile on save** follows the global setting, which ships off. On, every save recompiles the project. Autosave rides the same save path, so an autosave also recompiles.
+**Auto-compile on save** follows the global setting, which ships off. On, every save recompiles the project. Autosave rides the same save path, so an autosave also recompiles. If you save while a compile is running, Typeward compiles once more when it ends, so the PDF catches up with your last edit.
 
 :::note[The PDF toolbar changes the global values, not this project's]
 The **Compile options** popover in the PDF toolbar edits the global **Auto-compile on save** and **Stop on first error** settings. The per-project values live in the build menu and in the **Build** section of **Project settings…**.
