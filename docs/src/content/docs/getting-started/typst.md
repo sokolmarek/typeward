@@ -50,7 +50,7 @@ A Typst project starts the same way as a LaTeX one, from `Ctrl+N` (`Cmd+N` on ma
 
 A template start is the other route, through **Template** in the dialog's "Or start from:" strip. One built-in Typst template ships, **Typst article**, with **Title** and **Author** variables that substitute into `main.typ` at create time. Any Typst project can become a reusable template of your own through **Save project as template**. See [Project templates](/projects/templates/).
 
-Existing folders import as Typst projects too. **Import folder** and repository clones look for a root file at the top level in this order: `main.tex`, then the first `.tex`, then the first `.typ`. A folder with no `.tex` and at least one `.typ` therefore opens as a Typst project.
+Existing folders import as Typst projects too. **Import folder** and repository clones look for a root file at the top level in this order: `main.tex`, then any other `.tex`, then `main.typ`, then any other `.typ`. A folder with no `.tex` and at least one `.typ` therefore opens as a Typst project.
 
 You can change the main file later in **Project settings…**, where the picker lists the project's `.typ` files and refuses one whose extension does not match the format. See [Files and folders](/projects/files-and-folders/).
 

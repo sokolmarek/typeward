@@ -151,10 +151,16 @@ impl ProjectFormat {
     /// Minimal starter content for a new project's root file.
     pub fn starter_content(self, name: &str) -> String {
         match self {
-            Self::Latex => format!(
-                "\\documentclass{{article}}\n\\title{{{name}}}\n\\author{{}}\n\\date{{\\today}}\n\n\\begin{{document}}\n\\maketitle\n\nWelcome to {name}.\n\\end{{document}}\n"
-            ),
-            Self::Typst => format!("= {name}\n\nWelcome to {name}.\n"),
+            Self::Latex => {
+                let name = crate::tex::escape_tex(name);
+                format!(
+                    "\\documentclass{{article}}\n\\title{{{name}}}\n\\author{{}}\n\\date{{\\today}}\n\n\\begin{{document}}\n\\maketitle\n\nWelcome to {name}.\n\\end{{document}}\n"
+                )
+            }
+            Self::Typst => {
+                let name = crate::tex::escape_typst(name);
+                format!("= {name}\n\nWelcome to {name}.\n")
+            }
         }
     }
 }
@@ -807,37 +813,112 @@ pub fn import_folder_as_project(root: &Path, name: Option<&str>) -> Result<Proje
     Ok(project)
 }
 
-/// Pick a root file: `main.tex`, then the first `.tex`, then the first `.typ`.
-/// LaTeX-biased, mirroring the Overleaf import heuristic.
-fn discover_root_file(root: &Path) -> Result<(String, ProjectFormat), ProjectError> {
-    if root.join("main.tex").exists() {
+/// Pick the main file from the top level of a folder: `main.tex`, then the
+/// `.tex` file that looks most like a whole document, then a `.typ` file.
+pub(crate) fn discover_root_file(root: &Path) -> Result<(String, ProjectFormat), ProjectError> {
+    let mut names: Vec<String> = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.path().is_file()
+            && let Ok(name) = entry.file_name().into_string()
+        {
+            names.push(name);
+        }
+    }
+    names.sort();
+    let with_ext = |ext: &str| {
+        let names = names
+            .iter()
+            .filter(|n| Path::new(n).extension().is_some_and(|e| e == ext));
+        names.cloned().collect::<Vec<_>>()
+    };
+
+    let tex = with_ext("tex");
+    if tex.iter().any(|n| n == "main.tex") {
         return Ok(("main.tex".into(), ProjectFormat::Latex));
     }
-    if let Some(found) = find_first_by_ext(root, "tex")? {
+    if let Some(found) = main_tex_file(root, tex) {
         return Ok((found, ProjectFormat::Latex));
     }
-    if let Some(found) = find_first_by_ext(root, "typ")? {
-        return Ok((found, ProjectFormat::Typst));
+    let typ = with_ext("typ");
+    let main = typ.iter().find(|n| *n == "main.typ").or(typ.first());
+    match main {
+        Some(found) => Ok((found.clone(), ProjectFormat::Typst)),
+        None => Err(ProjectError::NoRootFile),
     }
-    Err(ProjectError::NoRootFile)
 }
 
-fn find_first_by_ext(dir: &Path, ext: &str) -> Result<Option<String>, ProjectError> {
-    let mut matches: Vec<String> = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        if path.extension().and_then(|s| s.to_str()) == Some(ext)
-            && let Some(name) = path.file_name().and_then(|s| s.to_str())
+/// What the first part of a `.tex` file says about its place in the document.
+#[derive(Default)]
+struct TexHead {
+    class: bool,
+    body: bool,
+    /// The main file that a `% !TEX root = ...` comment names.
+    root: Option<String>,
+}
+
+fn read_tex_head(path: &Path) -> TexHead {
+    const HEAD_BYTES: u64 = 64 * 1024;
+    let mut head = TexHead::default();
+    let mut bytes = Vec::new();
+    // Not through a link: the folder may come from anyone.
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        && let Ok(file) = fs::File::open(path)
+    {
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, HEAD_BYTES), &mut bytes);
+    }
+    for line in String::from_utf8_lossy(&bytes).lines() {
+        let (code, comment) = crate::tex::split_comment(line);
+        // A chapter of the `subfiles` package or a `standalone` figure is a
+        // whole document as well, but only a part of this one.
+        head.class |= code.contains("\\documentclass")
+            && !code.contains("{subfiles}")
+            && !code.contains("{standalone}");
+        head.body |= code.contains("\\begin{document}");
+        if let Some((key, name)) = comment.and_then(|c| c.split_once('='))
+            && key.trim().eq_ignore_ascii_case("!tex root")
         {
-            matches.push(name.to_string());
+            head.root = Some(name.trim().trim_start_matches("./").to_string());
         }
     }
-    matches.sort();
-    Ok(matches.into_iter().next())
+    head
+}
+
+/// The likeliest main file among sorted names: one with both a document class
+/// and a body, then one with either. Among equals the one that other files name
+/// as their root wins, then a usual name, then the alphabet.
+fn main_tex_file(root: &Path, names: Vec<String>) -> Option<String> {
+    // A folder with more files at its top level is no single document.
+    const MAX_READ: usize = 200;
+    const USUAL: &[&str] = &["thesis", "dissertation", "paper", "article", "report", "ms"];
+
+    let heads: Vec<TexHead> = names
+        .iter()
+        .take(MAX_READ)
+        .map(|n| read_tex_head(&root.join(n)))
+        .collect();
+    let rank = |(i, name): &(usize, &String)| {
+        let head = heads.get(*i);
+        let likeness = head.map_or(0, |h| match (h.class, h.body) {
+            (true, true) => 3,
+            (false, true) => 2,
+            (true, false) => 1,
+            (false, false) => 0,
+        });
+        let stem = name.trim_end_matches(".tex");
+        let named = heads
+            .iter()
+            .filter_map(|h| h.root.as_deref())
+            .any(|r| r == *name || r == stem);
+        let usual = USUAL.iter().position(|u| stem.eq_ignore_ascii_case(u));
+        (
+            std::cmp::Reverse((likeness, named)),
+            usual.unwrap_or(USUAL.len()),
+            *i,
+        )
+    };
+    let best = names.iter().enumerate().min_by_key(rank)?.1;
+    Some(best.clone())
 }
 
 pub fn create_project(
@@ -1755,5 +1836,82 @@ mod tests {
         assert!(!is_registered_root(&dir.join("..")));
         // Only that this answers at all: other tests set the same global.
         is_path_under_projects_root(&dir);
+    }
+
+    #[test]
+    fn a_starter_document_survives_special_characters_in_the_name() {
+        let tex = ProjectFormat::Latex.starter_content("R&D 50% plan");
+        assert!(tex.contains(r"\title{R\&D 50\% plan}"));
+        assert!(tex.contains(r"Welcome to R\&D 50\% plan."));
+        let typ = ProjectFormat::Typst.starter_content("C# notes");
+        assert!(typ.starts_with(r"= C\# notes"));
+    }
+
+    fn discovered(files: &[(&str, &str)]) -> Option<String> {
+        let root = temp_dir();
+        for (name, text) in files {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let found = discover_root_file(&root).ok().map(|(name, _)| name);
+        let _ = fs::remove_dir_all(&root);
+        found
+    }
+
+    #[test]
+    fn the_main_file_is_the_one_that_is_a_document() {
+        const DOC: &str = "\\documentclass{book}\n\\begin{document}\n\\end{document}\n";
+        let pick = |files: &[(&str, &str)]| discovered(files).unwrap();
+
+        assert_eq!(
+            pick(&[
+                ("abstract.tex", "Text."),
+                ("macros.tex", ""),
+                ("work.tex", DOC)
+            ]),
+            "work.tex"
+        );
+        // main.tex wins as it is: its class may come from another file.
+        assert_eq!(
+            pick(&[("main.tex", "\\input{preamble}"), ("preamble.tex", DOC)]),
+            "main.tex"
+        );
+        assert_eq!(
+            pick(&[
+                ("a-preamble.tex", "\\documentclass{book}"),
+                ("work.tex", "\\input{a-preamble}\\begin{document}"),
+            ]),
+            "work.tex"
+        );
+        // Only a comment, a chapter that compiles by itself, and a figure.
+        assert_eq!(
+            pick(&[
+                ("a.tex", "% \\documentclass{x} \\begin{document}"),
+                (
+                    "b.tex",
+                    "\\documentclass[work]{subfiles}\n\\begin{document}"
+                ),
+                (
+                    "c.tex",
+                    "\\documentclass[tikz]{standalone}\n\\begin{document}"
+                ),
+                ("work.tex", DOC),
+            ]),
+            "work.tex"
+        );
+        // Several documents: the one the parts belong to, then a usual name.
+        assert_eq!(
+            pick(&[
+                ("a.tex", DOC),
+                ("intro.tex", "% !TeX root = ./work.tex\nText."),
+                ("thesis.tex", DOC),
+                ("work.tex", DOC),
+            ]),
+            "work.tex"
+        );
+        assert_eq!(pick(&[("a.tex", DOC), ("Thesis.tex", DOC)]), "Thesis.tex");
+        // Nothing to go by.
+        assert_eq!(pick(&[("b.tex", "x"), ("a.tex", "y")]), "a.tex");
+        assert_eq!(pick(&[("abstract.typ", ""), ("main.typ", "")]), "main.typ");
+        assert_eq!(discovered(&[("notes.txt", "")]), None);
     }
 }
