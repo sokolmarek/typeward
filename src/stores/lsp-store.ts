@@ -133,7 +133,7 @@ async function doStartSession(
     });
   } catch (e) {
     // Most common case: the LSP binary (texlab / tinymist) isn't installed.
-    // Swallow — the editor still works, just without LSP features. Only a
+    // Swallow it: the editor still works, just without LSP features. Only a
     // server that ran before, or that the user asked for, is missed.
     console.warn(`LSP unavailable for ${language}:`, e);
     if (isCurrent() && serverTrouble(language)) {
