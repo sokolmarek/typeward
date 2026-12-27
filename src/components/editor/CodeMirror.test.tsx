@@ -219,6 +219,64 @@ describe("keys that a command has too", () => {
     expect(close).not.toHaveBeenCalled();
     expect(view.state.selection.main.empty).toBe(true);
   });
+
+  describe("with Emacs bindings", () => {
+    const emacs = async (initial: string) => {
+      let view!: EditorView;
+      render(() => (
+        <CodeMirror
+          value={initial}
+          onChange={() => {}}
+          keybindings="emacs"
+          onReady={(v) => (view = v)}
+        />
+      ));
+      await vi.waitFor(() =>
+        expect(view.scrollDOM.classList.contains("cm-emacsMode")).toBe(true),
+      );
+      return view;
+    };
+
+    it("are the ones of Emacs", async () => {
+      const bold = command("format.bold", "Mod+B");
+      const save = command("core.save", "Mod+S");
+      const view = await emacs("one two");
+      view.dispatch({ selection: { anchor: 3 } });
+
+      press(view, ctrl("b"));
+      expect(view.state.selection.main.head).toBe(2);
+      expect(bold).not.toHaveBeenCalled();
+
+      press(view, ctrl("s"));
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("save with C-x C-s, once", async () => {
+      const save = command("core.save", "Mod+S");
+      const view = await emacs("text");
+      press(view, ctrl("x"));
+      press(view, ctrl("s"));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("text");
+    });
+
+    it("still compile and open the command palette", async () => {
+      const compile = command("typst.compile", "Mod+Enter");
+      const palette = command("core.togglePalette", "Mod+K", { scope: "global" });
+      const view = await emacs("one two");
+      press(view, ctrl("Enter"));
+      press(view, ctrl("k"));
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(palette).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("one two");
+
+      // Moving the palette elsewhere gives the key back to Emacs.
+      setShortcutOverrides({ "core.togglePalette": "Mod+Shift+P" });
+      press(view, ctrl("k"));
+      expect(palette).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("");
+    });
+  });
 });
 
 describe("folding", () => {

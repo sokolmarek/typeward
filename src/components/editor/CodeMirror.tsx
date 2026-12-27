@@ -349,7 +349,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
       bindingFactories[want] =
         want === "vim"
           ? (await import("@replit/codemirror-vim")).vim
-          : (await import("@replit/codemirror-emacs")).emacs;
+          : (await import("~/lib/editing/emacs")).emacs;
     }
     if (gen !== keybindingsGen) return;
     view?.dispatch({
