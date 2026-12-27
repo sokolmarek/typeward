@@ -3,6 +3,9 @@
 
 export type ZoomMode = number | "fit-width" | "fit-page";
 
+export const zoomLabel = (mode: ZoomMode): string =>
+  mode === "fit-width" ? "Fit width" : mode === "fit-page" ? "Fit page" : `${mode}%`;
+
 export const FIT_WIDTH_PAD = 48;
 export const FIT_HEIGHT_PAD = 32;
 

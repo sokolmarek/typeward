@@ -141,6 +141,20 @@ describe("settings-store editor persisted shape", () => {
     ]);
   });
 
+  it("fits the page to the pane where the old default zoom was stored", () => {
+    const stored = (pdfDefaultZoom: number | string) => {
+      hydrateSettings(loadedWith("editor", { ...buildSettings().editor, pdfDefaultZoom }));
+      return buildSettings().editor.pdfDefaultZoom;
+    };
+    expect([110, "fit-page", 125, 9000, "wide"].map(stored)).toEqual([
+      "fit-width",
+      "fit-page",
+      125,
+      300,
+      "fit-width",
+    ]);
+  });
+
   it("clamps an unknown keybindings value to none at the load boundary", () => {
     hydrateSettings(
       loadedWith("editor", { ...buildSettings().editor, keybindings: "vim" }),

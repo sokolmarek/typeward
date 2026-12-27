@@ -82,7 +82,7 @@ Three controls set the zoom level.
 | --- | --- |
 | The **Zoom** dropdown | Offers **Fit width** and **Fit page**, then the presets 50, 75, 100, 125, 150, and 200% |
 | `Ctrl` and the mouse wheel (`Cmd` and the wheel on macOS), or a trackpad pinch | Zooms between 25 and 400%, anchored at the pointer |
-| **Settings → Editor → PDF preview** | The **Default zoom** row sets the zoom for a project you have not zoomed yet: 80, 90, 100, 110, 125, or 150%, and 110% by default |
+| **Settings → Editor → PDF preview** | The **Default zoom** row sets the zoom for a project you have not zoomed yet: **Fit width** (the default), **Fit page**, or 80, 90, 100, 125, or 150% |
 
 Typeward recomputes **Fit width** and **Fit page** whenever you resize the pane. It remembers the zoom of each project on this computer and uses it the next time you open the project.
 

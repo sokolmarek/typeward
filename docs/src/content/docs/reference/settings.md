@@ -108,7 +108,7 @@ The card subtitle reads "How the compiled output is displayed."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Default zoom** | 110% | "Zoom level the preview opens at." 80, 90, 100, 110, 125, or 150%. |
+| **Default zoom** | **Fit width** | "Zoom level the preview opens at." **Fit width**, **Fit page**, or 80, 90, 100, 125, or 150%. |
 | **Invert on dark themes** | Off | "Flip the white page to dark for night reading (only while a dark theme is active)." |
 
 See [PDF preview](/preview/pdf-preview/).

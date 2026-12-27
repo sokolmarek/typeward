@@ -595,7 +595,7 @@ export interface AppSettings {
     lineHeight: string;
     autosaveEnabled: boolean;
     autosaveDelayMs: number;
-    pdfDefaultZoom: number;
+    pdfDefaultZoom: number | string;
     pdfInvertDark: boolean;
     visualModeLatex: boolean;
   };

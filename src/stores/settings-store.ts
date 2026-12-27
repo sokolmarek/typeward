@@ -1,4 +1,5 @@
 import { batch, createEffect, createRoot, createSignal } from "solid-js";
+import type { ZoomMode } from "~/components/pdf/zoom";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { isTauriMobile } from "~/lib/platform";
@@ -127,8 +128,8 @@ export interface EditorSettings {
   autosaveEnabled: boolean;
   /** Autosave debounce in ms (frontend timer). */
   autosaveDelayMs: number;
-  /** Default PDF zoom percentage the preview opens at. */
-  pdfDefaultZoom: number;
+  /** The zoom a project that was never zoomed opens at. */
+  pdfDefaultZoom: ZoomMode;
   /** Invert the PDF (dark-mode reading) when a dark theme is active. */
   pdfInvertDark: boolean;
   /** Visual editing mode for LaTeX (.tex) — hidden-source WYSIWYG layer. */
@@ -151,10 +152,17 @@ const DEFAULT_EDITOR: EditorSettings = {
   lineHeight: "normal",
   autosaveEnabled: true,
   autosaveDelayMs: 500,
-  pdfDefaultZoom: 110,
+  pdfDefaultZoom: "fit-width",
   pdfInvertDark: false,
   visualModeLatex: false,
 };
+
+/** 110% was the default for everyone once and cannot be chosen any more, so a
+ *  file that has it holds nobody's choice. */
+const validPdfZoom = (raw: unknown): ZoomMode =>
+  typeof raw === "number" && raw !== 110
+    ? clampNumber(raw, 50, 300, 100)
+    : validEnum(String(raw), ["fit-width", "fit-page"], "fit-width");
 
 /** Line-height multipliers for the three modes (consumed by CodeMirror). */
 export const LINE_HEIGHT_VALUES: Record<LineHeightMode, string> = {
@@ -338,7 +346,7 @@ const FIELDS: FieldSpec[] = [
           "normal",
         ),
         autosaveDelayMs: clampNumber(merged.autosaveDelayMs, 200, 5000, 500),
-        pdfDefaultZoom: clampNumber(merged.pdfDefaultZoom, 50, 300, 110),
+        pdfDefaultZoom: validPdfZoom(merged.pdfDefaultZoom),
       };
     },
   }),

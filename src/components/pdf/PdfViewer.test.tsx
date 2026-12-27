@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageLink } from "./page-links";
 import { PdfViewer, type PdfViewerProps } from "./PdfViewer";
 import type { RenderEngineOptions } from "./render-engine";
-import { readSavedZoom } from "./saved-zoom";
+import { readSavedZoom, writeSavedZoom } from "./saved-zoom";
 import { previewMode, setPreviewMode } from "~/stores/ui-store";
 
 vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({ saveSettings: async () => {} }));
@@ -49,6 +49,7 @@ describe("PDF viewer", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    writeSavedZoom(PDF, 110);
     setPreviewMode("pdf");
     vi.stubGlobal(
       "IntersectionObserver",
@@ -211,7 +212,7 @@ describe("PDF viewer", () => {
     await vi.waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(1));
     const back = () => screen.queryByRole("button", { name: /^Back to where/ });
     page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 660, height: 880 }) as DOMRect;
-    // Page points times the default zoom of 110%.
+    // Page points times the zoom of 110%.
     const at = { clientX: 120 * 1.1, clientY: 105 * 1.1, bubbles: true };
 
     vi.useFakeTimers();

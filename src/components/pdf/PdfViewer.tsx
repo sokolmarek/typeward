@@ -199,7 +199,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const [pageSizes, setPageSizes] = createSignal<PageSize[]>([]);
   // A project opens at the zoom it was last read at, else at the default.
   const startZoom = (path: string | null): ZoomMode =>
-    (path ? readSavedZoom(path) : null) ?? editorSettings().pdfDefaultZoom ?? 110;
+    (path ? readSavedZoom(path) : null) ?? editorSettings().pdfDefaultZoom;
   // The zoom *intent*: a numeric percentage, or a fit mode that recomputes
   // `scale` from the container size. `scale` stays the rendering truth.
   const [zoomMode, setZoomMode] = createSignal<ZoomMode>(startZoom(props.path));

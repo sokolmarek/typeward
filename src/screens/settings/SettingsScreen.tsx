@@ -28,6 +28,7 @@ import {
   unreadCount,
 } from "~/stores/notifications-store";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
+import { zoomLabel, type ZoomMode } from "~/components/pdf/zoom";
 import { TopBar } from "~/components/layout/TopBar";
 import { Slider } from "~/components/forms/Slider";
 import { Switch, SwitchControl } from "~/components/forms/Switch";
@@ -1765,12 +1766,9 @@ const EditorPanel: Component = () => {
       <Card title="PDF preview" subtitle="How the compiled output is displayed.">
         <Row label="Default zoom" hint="Zoom level the preview opens at.">
           <SelectStub
-            value={`${editorSettings().pdfDefaultZoom}%`}
-            options={[80, 90, 100, 110, 125, 150].map((n) => ({
-              value: n,
-              label: `${n}%`,
-            }))}
-            onChange={(v) => update("pdfDefaultZoom", Number(v))}
+            value={zoomLabel(editorSettings().pdfDefaultZoom)}
+            options={DEFAULT_ZOOMS.map((zoom) => ({ value: zoom, label: zoomLabel(zoom) }))}
+            onChange={(v) => update("pdfDefaultZoom", v as ZoomMode)}
           />
         </Row>
         <ToggleRow
@@ -1783,6 +1781,8 @@ const EditorPanel: Component = () => {
     </div>
   );
 };
+
+const DEFAULT_ZOOMS: ZoomMode[] = ["fit-width", "fit-page", 80, 90, 100, 125, 150];
 
 const SelectStub: Component<{
   value: string;

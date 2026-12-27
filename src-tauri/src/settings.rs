@@ -191,7 +191,7 @@ pub struct EditorSettings {
     #[serde(rename = "autosaveDelayMs", default = "default_autosave_delay")]
     pub autosave_delay_ms: u32,
     #[serde(rename = "pdfDefaultZoom", default = "default_pdf_zoom")]
-    pub pdf_default_zoom: u16,
+    pub pdf_default_zoom: PdfZoom,
     #[serde(rename = "pdfInvertDark", default)]
     pub pdf_invert_dark: bool,
     #[serde(rename = "visualModeLatex", default)]
@@ -207,8 +207,17 @@ fn default_line_height() -> String {
 fn default_autosave_delay() -> u32 {
     500
 }
-fn default_pdf_zoom() -> u16 {
-    110
+/// A percentage, or the name of a mode that follows the size of the pane. The
+/// frontend knows the names and replaces one it does not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PdfZoom {
+    Percent(u16),
+    Fit(String),
+}
+
+fn default_pdf_zoom() -> PdfZoom {
+    PdfZoom::Fit("fit-width".into())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -497,7 +506,7 @@ impl Default for EditorSettings {
             line_height: "normal".into(),
             autosave_enabled: true,
             autosave_delay_ms: 500,
-            pdf_default_zoom: 110,
+            pdf_default_zoom: default_pdf_zoom(),
             pdf_invert_dark: false,
             visual_mode_latex: false,
         }
@@ -1044,6 +1053,18 @@ mod tests {
         assert!(String::from_utf8_lossy(&json).contains("\"autosaveEnabled\""));
         let reloaded: Settings = serde_json::from_slice(&json).unwrap();
         assert!(!reloaded.editor.autosave_enabled);
+    }
+
+    #[test]
+    fn the_default_zoom_is_a_percentage_or_a_mode() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["editor"]["pdfDefaultZoom"], "fit-width");
+        for zoom in [serde_json::json!(125), serde_json::json!("fit-page")] {
+            json["editor"]["pdfDefaultZoom"] = zoom.clone();
+            let read: Settings = serde_json::from_value(json.clone()).unwrap();
+            let written = serde_json::to_value(read).unwrap();
+            assert_eq!(written["editor"]["pdfDefaultZoom"], zoom);
+        }
     }
 
     #[test]
