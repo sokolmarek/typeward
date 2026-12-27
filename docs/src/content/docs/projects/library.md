@@ -15,7 +15,7 @@ A card carries the project's format chip (**LaTeX** or **Typst**), up to three t
 
 Three more markers appear when they apply:
 
-- A cloud icon marks a project bound to a WebDAV server, with the tooltip "Synced · webdav". See [Cloud sync with WebDAV](/projects/cloud-sync/).
+- A **Cloud** chip marks a project that syncs with a WebDAV server, and its tooltip names the remote folder and the account. The chip reads **Sync off** when that account is not connected on this machine. See [Cloud sync with WebDAV](/projects/cloud-sync/).
 - A branch icon marks a project that is a git repository, with the tooltip `Git repository · <branch>`. See [Git in Typeward](/projects/git/).
 - An **Archived** chip marks an archived project.
 
@@ -87,13 +87,13 @@ A duplicate carries over the tags, space, deadline, and build settings, and it s
 
 ## Trash and permanent delete
 
-**Move to trash** sets a flag in the project's metadata and leaves the folder on disk untouched. Trashed projects appear dimmed under **Trashed projects** and cannot be opened. Selecting one prompts **Project is in the trash** with a **Restore & open** button, and the **Moved to trash** toast carries an **Undo** action. An empty trash reads "Trash is empty", followed by "Projects you move to the trash can be restored or deleted permanently."
+**Move to trash** sets a flag in the project's metadata and leaves the folder on disk untouched. Trashed projects appear dimmed under **Trashed projects** and cannot be opened. Selecting one prompts **Project is in the trash** with a **Restore & open** button, and the **Moved to trash** toast carries an **Undo** action. For a project that syncs with a WebDAV server, the toast adds that its files on the server stay. An empty trash reads "Trash is empty", followed by "Projects you move to the trash can be restored or deleted permanently."
 
-**Delete permanently…** is offered only on already-trashed projects. After a confirmation, Typeward moves the folder to the Recycle Bin on Windows, the Trash on macOS, or the system trash on Linux. Even a permanent delete leaves one more safety net outside the app. For a project bound to a WebDAV server, the dialog adds a line: "The remote copy on your cloud provider stays untouched."
+**Delete permanently…** is offered only on already-trashed projects. After a confirmation, Typeward moves the folder to the Recycle Bin on Windows, the Trash on macOS, or the system trash on Linux. Even a permanent delete leaves one more safety net outside the app. For a project that syncs with a WebDAV server, only the copy on this machine goes. The dialog names the remote folder that stays, and lists the files whose latest version is not on the server.
 
 ## Projects root
 
-Typeward creates every project under a single projects root, `Documents/Typeward` by default: `%USERPROFILE%\Documents\Typeward` on Windows, and `~/Documents/Typeward` on macOS and Linux. The library lists every direct subfolder of that root that holds a `.typeward/project.json` file, and it ignores plain folders until you import them.
+Typeward creates every project under a single projects root, `Documents/Typeward` by default: `%USERPROFILE%\Documents\Typeward` on Windows, and `~/Documents/Typeward` on macOS and Linux. The library lists every direct subfolder of that root that holds a `.typeward/project.json` file, and it ignores plain folders until you import them. It also lists the local copies of [cloud projects](/projects/cloud-sync/), which live in the `.remote-cache` folder of the root.
 
 Change the root under **Settings → Projects & files**, in the **Storage** card's **Projects folder** row (**Change…**). New projects are created in the new location, and existing projects stay where they are. The folder must be an absolute path inside your `Documents` folder, and Typeward rejects anywhere else. For everything else Typeward writes to disk, see [Data locations, credentials, and uninstall](/reference/data-locations/).
 
