@@ -6,6 +6,9 @@ import starlightLinksValidator from 'starlight-links-validator';
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://typeward.com',
+	// Keeps component styles at zero added specificity, so the overrides in
+	// src/styles/custom.css win without having to match Starlight's selectors.
+	scopedStyleStrategy: 'where',
 	// Pages removed in the open-source overhaul: settings sync via account no
 	// longer exists (cloud sync replaced it) and there are no tiers to compare.
 	// The licensing page moved with the v0.1.0 relicense (GPL-3.0-or-later to
