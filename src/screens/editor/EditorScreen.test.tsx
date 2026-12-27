@@ -86,7 +86,11 @@ import {
   requestOpenFile,
   updateFileContentByPath,
 } from "~/stores/editor-store";
-import { currentCursorLine, setCursorLine } from "~/stores/editor-view-store";
+import {
+  currentCursorLine,
+  getActiveEditorView,
+  setCursorLine,
+} from "~/stores/editor-view-store";
 import { setEditorSettings } from "~/stores/settings-store";
 
 const { default: EditorScreen } = await import("./EditorScreen");
@@ -152,6 +156,18 @@ describe("EditorScreen", () => {
     expect(activeFile()?.relPath).toBe("ch.tex");
     expect(currentCursorLine()).toBe(23);
     expect(getCommand("editor.closeTab")).toBeDefined();
+  });
+
+  it("keeps the keyboard in the editor when a jump opens another file", async () => {
+    go(route("/A"));
+    await showsEditorOf("/A");
+    const focusedFile = () =>
+      document.activeElement?.closest(".cm-content") ? activeFile()?.relPath : null;
+    getActiveEditorView()!.focus();
+    expect(focusedFile()).toBe("main.tex");
+    requestGotoSource("ch.tex", 5);
+    await until(() => expect(currentCursorLine()).toBe(5));
+    await until(() => expect(focusedFile()).toBe("ch.tex"));
   });
 
   it("lets the user back to unsaved text when the project file cannot be read", async () => {

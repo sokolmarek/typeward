@@ -215,7 +215,7 @@ export const data = {
     'A short note written in Typeward.',
   ),
   // Flag order matters: this line is what the logs shot presents as "the exact
-  // command Typeward ran". It is built in src-tauri/src/compile.rs
+  // command Typeward ran". It is built in src-tauri/src/compile/
   // (system_tex_flags): engine selector, synctex, interaction, halt-on-error.
   compileLog: [
     '$ latexmk -pdf -synctex=1 -interaction=nonstopmode -halt-on-error main.tex',

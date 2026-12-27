@@ -31,7 +31,7 @@ While a build runs, the primary button in the preview pane toolbar turns red and
 
 A stopped build is not a failure. Typeward produces no diagnostics for it, and the logs panel does not open itself.
 
-The **All logs** tab streams the compiler's output as it arrives and follows the end of the stream, so a slow build stays readable while it happens. The view keeps the last 5000 lines and notes how many earlier ones it dropped. The full text is still in the finished log.
+The **All logs** tab streams the compiler's output as it arrives and follows the end of the stream, so a slow build stays readable while it happens. The view keeps the last 5000 lines and notes how many earlier ones it hides. Once the build ends, **Copy full log** and **Save log…** at the top of the tab give you the whole text.
 
 Every compiler process a build starts is bounded at 10 minutes, so a recipe that runs several passes gets that ceiling per pass. On the deadline Typeward stops the whole build, writes a timeout line naming the tool that ran out of time into the log, and surfaces that line as an error card. A timeout never falls back to a different engine binary. See [Troubleshooting](/troubleshooting/troubleshooting/) for the exact line and what causes it.
 
@@ -45,9 +45,16 @@ Compile output opens as a **Logs** tab next to the preview pane by default. The 
 
 - **All logs** holds the raw output of the compile, and it is the ground truth when something behaves unexpectedly. On the **System TeX** engines (**pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**), Typeward echoes each command it ran ahead of that command's output as `$ latexmk ...`. A fall back from latexmk to the engine binary is marked in the log where it happens. Tectonic prints only its own output, with no command line.
 - **Errors**, **Warnings**, and **Info** hold the diagnostics parsed out of that log, one clickable card per issue, with overfull and underfull boxes under **Info**. Each card names the file and line it was attributed to, and selecting it opens that file at that line. Diagnostics the parser cannot pin to one of your files are anchored at the entry file instead.
-- **Grammar** holds Harper's spelling and style problems for the files you have opened, with a total count and per-family filter chips. It stays empty until you turn grammar checking on. See [Grammar and spell checking](/editor/grammar-checking/).
+- A LaTeX error card also shows the source TeX had read when it stopped, so the last command in it is the one at fault. When a brace is never closed, the card shows the text that follows the brace instead. For the common errors, Typeward adds one sentence that says what to do. The compiler's own message always stays on the card.
+- **Spelling** holds the spelling, grammar, and style problems of the files you have opened, with a total count and per-family filter chips. It stays empty until you turn the check on. See [Spelling and grammar](/editor/grammar-checking/).
 
 Two things thin the card list. Diagnostics raised by a package or class file have no jump target, so they sit behind a **Show N from packages and classes** button. A very noisy build stops at 400 cards and closes the list with a note pointing at the full log.
+
+### Step through the problems
+
+Press `F8` to move the cursor to the next problem of the last build, and `Shift+F8` to move to the previous one. The keys go from file to file and start over at the end. They visit the errors, or the warnings when the build has no errors.
+
+The logs panel marks the card you are on. When the panel is not on screen, a toast shows the message instead. Problems without a line in one of your files are not part of the round.
 
 ## Change how a compile behaves
 
@@ -80,15 +87,15 @@ SyncTeX also holds your place across recompiles. When a build starts, Typeward w
 
 SyncTeX needs the `synctex` command-line tool, which ships with TeX Live, MacTeX, and MiKTeX. If jumping does nothing, you most likely have no TeX distribution installed. Compiling only with the bundled Tectonic engine is the common case.
 
-Nothing reports an error when `synctex` is missing. The jumps and the scroll anchor stop working, and the preview pane falls back to restoring the raw scroll offset. Typst produces no SyncTeX data at all, so neither direction is available in a Typst project.
+Nothing reports an error when `synctex` is missing. The jumps and the scroll anchor stop working, and the preview pane falls back to restoring the raw scroll offset. Typst projects have the same jumps without SyncTeX, through the built-in compiler. See [Typst projects](/getting-started/typst/#choose-the-typst-compiler).
 
 ## Check that it worked
 
-After a successful compile, the preview pane shows the new PDF and the compile indicator in the status bar reads the build time next to a check. A cross marks a failed build, and a spinner marks one still running. Select the indicator to recompile after a good build, or to reveal the **Errors** tab after a bad one.
+After a successful compile, the preview pane shows the new PDF and the compile indicator in the status bar reads the build time next to a check. A cross marks a failed build, and a spinner marks one still running. **Last build** means that the PDF comes from an earlier session. Select the indicator to recompile after a good build, or to reveal the **Errors** tab after a bad one.
 
 ## If it does not work
 
-A failed compile expands the logs panel on the **Errors** tab by itself. Some layouts leave it nowhere to paint: the editor-only layout and a detached preview window remove the pane that hosts the **In preview panel** logs, and focus mode hides the **Bottom drawer**. The failure then arrives as a **Compile failed** toast with a **View errors** action, which brings the panel back and opens that tab.
+A failed compile opens the logs panel on the **Errors** tab by itself. The next good build puts the PDF back, unless you switched the preview pane yourself in the meantime. Some layouts leave it nowhere to paint: the editor-only layout and a detached preview window remove the pane that hosts the **In preview panel** logs, and focus mode hides the **Bottom drawer**. The failure then arrives as a **Compile failed** toast with a **View errors** action, which brings the panel back and opens that tab.
 
 LaTeX errors cascade, so fix the first one and compile again before working through the rest.
 

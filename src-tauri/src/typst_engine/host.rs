@@ -376,6 +376,7 @@ fn diagnostic(severity: &str, message: String, file: &str, line: u32, scope: &st
         line,
         source: "typst".into(),
         scope: scope.into(),
+        context: None,
     }
 }
 

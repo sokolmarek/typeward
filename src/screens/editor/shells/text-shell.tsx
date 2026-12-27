@@ -46,6 +46,7 @@ import {
   type LeftTab,
 } from "~/components/editor/EditorSidebar";
 import { FormatToolbar } from "~/components/editor/FormatToolbar";
+import { KeyRow } from "~/components/editor/KeyRow";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
 import { PaneSwitcher } from "~/components/layout/PaneSwitcher";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
@@ -76,6 +77,7 @@ import {
   setActiveIndex,
   setPdfViewportTop,
   updateActiveFile,
+  type OpenFile,
 } from "~/stores/editor-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import {
@@ -89,7 +91,14 @@ import {
   LINE_HEIGHT_VALUES,
 } from "~/stores/settings-store";
 import { harperLinter } from "~/lib/grammar/cm6";
-import { clearGrammarDiagnostics, grammarTotalCount } from "~/stores/grammar-store";
+import { recheckSoon } from "~/lib/grammar/issues";
+import { languageName } from "~/stores/dictionary-store";
+import {
+  clearGrammarReports,
+  grammarReports,
+  grammarTotalCount,
+  isUnchecked,
+} from "~/stores/grammar-store";
 import { asGrammarDialect } from "~/ipc";
 import { reviewExtension, syncThreadsToView } from "~/lib/reviews/cm6";
 import {
@@ -101,18 +110,18 @@ import {
   requestThreadPanel,
 } from "~/stores/review-store";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
-import type { EditorView } from "@codemirror/view";
+import { closeHoverTooltips, type EditorView } from "@codemirror/view";
 import {
-  grammarSyntaxForLanguage,
-  isVisualEligibleFile,
   languageForFile,
+  lspDocumentLanguage,
   lspLanguageForFile,
   previewKindForFile,
+  proseSyntaxForFile,
 } from "~/adapters/languages";
 import {
   markVisualPaused,
   requestVisualPopover,
-  visualPaused,
+  visualEditing,
   visualPopoverIntent,
 } from "~/stores/visual-store";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
@@ -126,10 +135,11 @@ import {
   focusMode,
   previewDetached,
   previewMode,
-  requestLogsTab,
   revealCompileErrors,
+  revealLogs,
   setCenterSplit,
-  setPreviewMode,
+  hideConsoleAfterErrors,
+  showConsoleForErrors,
   setSidebarPx,
   setTabActionIntent,
   sidebarPx,
@@ -143,6 +153,7 @@ import {
   paneTier,
   setActivePane,
   setLogsSheetOpen,
+  softKeyboardOpen,
   touchAffordances,
 } from "~/stores/viewport-store";
 import {
@@ -158,7 +169,8 @@ import {
 } from "~/commands/actions";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { installSwipeListener } from "~/lib/gestures";
-import { pathToFileUri } from "~/lib/lsp/cm6";
+import { pathToFileUri } from "~/lib/lsp/protocol";
+import { createUserResize } from "~/lib/user-resize";
 import { refCiteCompletionExtension } from "~/lib/lsp/ref-cite-completion";
 import { refCiteGotoExtension } from "~/lib/lsp/ref-cite-goto";
 import { refDiagnosticsExtension } from "~/lib/lsp/ref-diagnostics";
@@ -168,8 +180,14 @@ import {
   type PoolEntry,
 } from "~/screens/editor/editor-pool";
 import { anchoredMenuEvent } from "~/lib/menu-position";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { createSidebarResize } from "~/lib/sidebar-resize";
-import { findSession } from "~/stores/lsp-store";
+import {
+  findSession,
+  restartServer,
+  SERVER_NAMES,
+  serverTrouble,
+} from "~/stores/lsp-store";
 
 // Off means zero grammar UI and zero grammar IPC.
 const grammarActive = () => integrationsSettings().grammar.enabled;
@@ -213,10 +231,11 @@ export const TextShell: Component<{
   // anything went wrong (the LogsDrawer handles its own expand).
   createEffect(
     on(compileState, (state) => {
+      if (state === "ok") hideConsoleAfterErrors();
       const result = lastResult();
       if (state !== "error" || result === shownFailure) return;
       shownFailure = result;
-      if (consolePosition() === "pdf-tab") setPreviewMode("console");
+      showConsoleForErrors();
     }),
   );
 
@@ -240,13 +259,13 @@ export const TextShell: Component<{
   // intent is consumed there (components/editor/HistoryMenu.tsx).
 
   // The grammar linter mirrors its results into a cross-file store (read by
-  // the Logs Grammar tab). Drop them when grammar is switched off or the
+  // the Logs panel and the status bar). Drop them when grammar is switched off or the
   // project changes, so stale entries from another project/session never show.
   let lastGrammarRoot: string | undefined;
   createEffect(() => {
     const root = project()?.rootPath;
     const grammarOn = grammarActive();
-    if (!grammarOn || root !== lastGrammarRoot) clearGrammarDiagnostics();
+    if (!grammarOn || root !== lastGrammarRoot) clearGrammarReports();
     lastGrammarRoot = root;
   });
 
@@ -474,32 +493,20 @@ const DesktopLayout: Component<ShellProps> = (props) => {
     const w = tabsWidth();
     return w ? Math.max(w + 4, SIDEBAR_DEFAULT_PX) : undefined;
   };
-  // True only while the resize handle is held down. corvu echoes programmatic
-  // sizes (initial mount, window-resize reflow, the panel's min-clamped first
-  // paint) through onSizesChange too, and no value comparison can tell those
-  // from a drag — boot echoes used to persist phantom widths (a min-clamped
-  // 200, or the old default minus a scrollbar) and permanently freeze the
-  // content-fit behavior. The pointer is the only honest signal.
-  const [sidebarDragging, setSidebarDragging] = createSignal(false);
-  const beginSidebarDrag = () => {
-    setSidebarDragging(true);
-    const end = () => setSidebarDragging(false);
-    window.addEventListener("pointerup", end, { once: true });
-    window.addEventListener("pointercancel", end, { once: true });
-  };
+  const sidebarResize = createUserResize();
   const sidebar = createSidebarResize({
     minPx: 200,
     maxPx: 440,
     defaultPx: sidebarPx() ?? SIDEBAR_DEFAULT_PX,
     desiredPx: () => sidebarPx() ?? fittedWidth(),
-    isDragging: sidebarDragging,
+    isDragging: sidebarResize.active,
   });
   // Mirror genuine drags into the persisted signal; anything reported while
   // the handle is not held down is an echo and must not touch settings.
   let resizableEl: HTMLDivElement | undefined;
   const onSidebarSizesChange = (next: number[]) => {
     sidebar.onSizesChange(next);
-    if (!sidebarDragging()) return;
+    if (!sidebarResize.active()) return;
     const w = resizableEl?.getBoundingClientRect().width ?? 0;
     if (w <= 0 || next[0] === undefined) return;
     setSidebarPx(Math.round(clampSidebar(next[0] * w)));
@@ -509,8 +516,9 @@ const DesktopLayout: Component<ShellProps> = (props) => {
   // shared by the normal and focus-mode layouts, so entering/leaving focus
   // (or relaunching) no longer resets the split.
   const splitSizes = () => [centerSplit(), 1 - centerSplit()];
+  const splitResize = createUserResize();
   const onSplitSizesChange = (next: number[]) => {
-    if (next[0] === undefined || next[0] <= 0) return;
+    if (!splitResize.active() || next[0] === undefined || next[0] <= 0) return;
     // Round so drag micro-jitter doesn't churn the debounced settings save.
     setCenterSplit(Math.round(next[0] * 1000) / 1000);
   };
@@ -545,13 +553,17 @@ const DesktopLayout: Component<ShellProps> = (props) => {
             sizes={splitSizes()}
             onSizesChange={onSplitSizesChange}
           >
-            <Resizable.Panel minSize={0.3}>
+            <Resizable.Panel minSize={0.3} class="min-w-0">
               {editorPane()}
             </Resizable.Panel>
-            <Resizable.Handle aria-label="Resize preview" class="group relative w-[6px] shrink-0">
+            <Resizable.Handle
+              {...splitResize.handle}
+              aria-label="Resize preview"
+              class="group relative w-[6px] shrink-0"
+            >
               <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
             </Resizable.Handle>
-            <Resizable.Panel minSize="320px">
+            <Resizable.Panel minSize="320px" class="min-w-0">
               {previewPane()}
             </Resizable.Panel>
           </Resizable>
@@ -566,7 +578,7 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <button
         type="button"
         onClick={() => toggleFocusMode()}
-        title="Exit focus mode (Mod+Shift+F)"
+        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+F")})`}
         class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
         style={{
           background: "var(--color-popover-bg)",
@@ -608,12 +620,12 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <Resizable.Handle
         aria-label="Resize sidebar"
         class="group relative w-[6px] shrink-0"
-        onPointerDown={beginSidebarDrag}
+        {...sidebarResize.handle}
       >
         <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
       </Resizable.Handle>
 
-      <Resizable.Panel minSize={0.4}>
+      <Resizable.Panel minSize={0.4} class="min-w-0">
         <div class="flex h-full flex-col gap-2">
           <Switch>
             <Match when={showEditor() && showPreview()}>
@@ -623,16 +635,17 @@ const DesktopLayout: Component<ShellProps> = (props) => {
                 sizes={splitSizes()}
                 onSizesChange={onSplitSizesChange}
               >
-                <Resizable.Panel minSize={0.3}>
+                <Resizable.Panel minSize={0.3} class="min-w-0">
                   {editorPane()}
                 </Resizable.Panel>
                 <Resizable.Handle
+                  {...splitResize.handle}
                   aria-label="Resize preview"
                   class="group relative w-[6px] shrink-0"
                 >
                   <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
                 </Resizable.Handle>
-                <Resizable.Panel minSize="320px">
+                <Resizable.Panel minSize="320px" class="min-w-0">
                   {previewPane()}
                 </Resizable.Panel>
               </Resizable>
@@ -671,8 +684,9 @@ const TwoPaneLayout: Component<
   // Same persisted fraction as DesktopLayout (workspace.centerSplit), so
   // resizing across the 1024px boundary keeps the editor/preview ratio.
   const splitSizes = () => [centerSplit(), 1 - centerSplit()];
+  const splitResize = createUserResize();
   const onSplitSizesChange = (next: number[]) => {
-    if (next[0] === undefined || next[0] <= 0) return;
+    if (!splitResize.active() || next[0] === undefined || next[0] <= 0) return;
     setCenterSplit(Math.round(next[0] * 1000) / 1000);
   };
 
@@ -722,16 +736,17 @@ const TwoPaneLayout: Component<
               sizes={splitSizes()}
               onSizesChange={onSplitSizesChange}
             >
-              <Resizable.Panel minSize={0.3}>
+              <Resizable.Panel minSize={0.3} class="min-w-0">
                 {editorPane()}
               </Resizable.Panel>
               <Resizable.Handle
+                {...splitResize.handle}
                 aria-label="Resize preview"
                 class="group relative w-[6px] shrink-0"
               >
                 <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
               </Resizable.Handle>
-              <Resizable.Panel minSize="320px">
+              <Resizable.Panel minSize="320px" class="min-w-0">
                 <PreviewPane
                   previewKind={props.previewKind}
                   pdfPath={props.pdfPath}
@@ -1015,10 +1030,12 @@ const CenterPane: Component<{
     const f = activeFile();
     if (!f?.path) return null;
     const lspLang = lspLanguageForFile(f.relPath);
-    const lspReady = lspLang ? !!findSession(lspLang) : false;
+    // The session itself, not only that there is one: a background tab must
+    // not keep talking to a server that has been replaced.
+    const server = lspLang ? (findSession(lspLang)?.id ?? 0) : 0;
     const grammarOn = grammarActive();
     const grammarLang = integrationsSettings().grammar.language ?? "";
-    return `${f.path}::a${f.adoptGeneration ?? 0}::${lspReady ? "lsp" : "nolsp"}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
+    return `${f.path}::a${f.adoptGeneration ?? 0}::s${server}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
   });
 
   // --- Editor view pool -----------------------------------------------------
@@ -1037,7 +1054,7 @@ const CenterPane: Component<{
     setPool((prev) =>
       withActiveEntry(
         prev,
-        { key, path: f.path, relPath: f.relPath },
+        { key, path: f.path, relPath: f.relPath, tabId: f.tabId },
         POOL_LIMIT,
       ),
     );
@@ -1129,6 +1146,10 @@ const CenterPane: Component<{
     const view = getActiveEditorView();
     const f = activeFile();
     if (!view || !f) return;
+    // The menu has what the tooltip over a problem offers. Closing covers only the
+    // open ones: one that is about to open stops when the pointer leaves.
+    view.dispatch({ effects: closeHoverTooltips });
+    view.dom.dispatchEvent(new MouseEvent("mouseleave"));
     // Keyboard-delivered contextmenu events carry no usable position — anchor
     // at the caret instead of the window corner (menu-position's element-rect
     // fallback would put it at the pane edge, far from the selection).
@@ -1145,7 +1166,8 @@ const CenterPane: Component<{
         return;
       }
     }
-    editorMenu.openAt(e, buildEditorMenuContext(view, f.path, f.relPath));
+    const at = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined;
+    editorMenu.openAt(e, buildEditorMenuContext(view, f.path, f.relPath, at));
   };
 
   return (
@@ -1280,7 +1302,7 @@ const CenterPane: Component<{
                 const extras = lspSession
                   ? lspSession.document({
                       uri: pathToFileUri(entry.path),
-                      languageId: lang,
+                      languageId: lspDocumentLanguage(entry.relPath),
                     }) ?? []
                   : [];
                 const extrasList = Array.isArray(extras) ? extras : [extras];
@@ -1301,10 +1323,12 @@ const CenterPane: Component<{
                 // Read once per pooled view: a grammar toggle / LSP attach mints
                 // a new editorKey, so a fresh entry (with fresh extras) replaces
                 // this one — computing at entry creation is correct.
-                const grammarExt = grammarActive()
+                const syntax = proseSyntaxForFile(entry.relPath);
+                const grammarExt = grammarActive() && syntax
                   ? [
                       harperLinter({
-                        syntax: grammarSyntaxForLanguage(lang),
+                        projectRoot: project()?.rootPath ?? null,
+                        syntax,
                         file: entry.relPath,
                         dialect: asGrammarDialect(
                           integrationsSettings().grammar.language,
@@ -1330,13 +1354,16 @@ const CenterPane: Component<{
                     requestThreadPanel(threadId),
                 });
                 const isActive = () => entry.key === editorKey();
-                // This entry's OWN live content (a memo, so a keystroke in the
-                // active file doesn't re-run every pooled view's review effect).
-                const fileContent = createMemo(
-                  () =>
-                    openFiles().find((of) => of.path === entry.path)?.content ??
-                    "",
+                // This entry's OWN tab (a memo, so a keystroke in the active
+                // file doesn't re-run every pooled view's review effect). It
+                // keeps the last state of a tab that has closed: the view
+                // outlives its tab for a moment, and an empty text then would
+                // take the undo history and unsaved comment positions with it.
+                const tab = createMemo<OpenFile | undefined>(
+                  (last) =>
+                    openFiles().find((of) => of.tabId === entry.tabId) ?? last,
                 );
+                const fileContent = createMemo(() => tab()?.content ?? "");
                 const [reviewView, setReviewView] =
                   createSignal<EditorView | null>(null);
                 // The review store is the single source of truth for anchors;
@@ -1348,10 +1375,7 @@ const CenterPane: Component<{
                   if (!v) return;
                   syncThreadsToView(v, threads, entry.relPath, fileContent());
                 });
-                const visualOn = () =>
-                  editorSettings().visualModeLatex &&
-                  isVisualEligibleFile(entry.relPath) &&
-                  !visualPaused(entry.relPath);
+                const visualOn = () => visualEditing(entry.relPath);
                 // A fast-path reveal (an already-built view shown again) fires no
                 // onReady, so stamp the tab-switch measure when this entry
                 // becomes active. perfMeasure dedups per mark instance.
@@ -1359,12 +1383,14 @@ const CenterPane: Component<{
                   on(
                     isActive,
                     (active) => {
-                      if (active && reviewView()) {
+                      const view = reviewView();
+                      if (active && view) {
                         perfMeasure(
                           "tab-switch-to-editor",
                           "tab-switch",
                           entry.relPath,
                         );
+                        recheckSoon(view);
                       }
                     },
                     { defer: true },
@@ -1391,6 +1417,7 @@ const CenterPane: Component<{
                       }
                       autocomplete={editorSettings().autocomplete}
                       bracketMatching={editorSettings().bracketMatching}
+                      mathPreview={editorSettings().mathPreview}
                       autoCloseBrackets={editorSettings().autoCloseBrackets}
                       tabSize={editorSettings().tabSize}
                       keybindings={editorSettings().keybindings}
@@ -1407,7 +1434,9 @@ const CenterPane: Component<{
                         return resolveProjectAsset(root, rel);
                       }}
                       lspActive={!!lspSession}
-                      stashKey={entry.path}
+                      // A renamed file finds its undo history under the new
+                      // path, which is where the closing view puts it.
+                      stashKey={tab()?.path ?? entry.path}
                       onReady={(v) => {
                         setReviewView(v);
                         perfMeasure(
@@ -1436,8 +1465,15 @@ const CenterPane: Component<{
         </Show>
       </div>
 
-      <Show when={!focusMode()}>
-        <StatusBar />
+      <Show
+        when={softKeyboardOpen()}
+        fallback={
+          <Show when={!focusMode()}>
+            <StatusBar />
+          </Show>
+        }
+      >
+        <KeyRow />
       </Show>
 
       {/* The visual-mode edit popover — the one surface where LaTeX source
@@ -1522,6 +1558,7 @@ const StatusBar: Component = () => {
       </Show>
       <span class="ml-auto flex items-center gap-3">
         <SaveStateIndicator />
+        <LanguageServerIndicator />
         <GrammarProblemsIndicator />
         <CompileIndicator />
       </span>
@@ -1529,31 +1566,70 @@ const StatusBar: Component = () => {
   );
 };
 
-const GrammarProblemsIndicator: Component = () => {
-  const enabled = () => grammarActive();
-  const count = () => grammarTotalCount();
-  const onClick = () => {
-    if (consolePosition() === "pdf-tab") {
-      setPreviewMode("console");
-      queueMicrotask(() => requestLogsTab("grammar"));
-    } else {
-      requestLogsTab("grammar");
-    }
+/** Shown only while the language server of the open file should run and does not. */
+const LanguageServerIndicator: Component = () => {
+  const server = () => {
+    const f = activeFile();
+    return f ? lspLanguageForFile(f.relPath) : null;
+  };
+  const trouble = () => {
+    const s = server();
+    return s ? serverTrouble(s) : undefined;
   };
   return (
-    <Show when={enabled() && count() > 0}>
+    <Switch>
+      <Match when={trouble() === "restarting"}>
+        <span class="inline-flex items-center gap-1.5">
+          <Loader2 size={12} class="animate-spin" />
+          Restarting {SERVER_NAMES[server()!]}
+        </span>
+      </Match>
+      <Match when={trouble() === "stopped"}>
+        <button
+          type="button"
+          onClick={() => void restartServer(server()!)}
+          title="Completion and checks from it are off. Select to start it again."
+          class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+        >
+          <span
+            class="h-1.5 w-1.5 rounded-full"
+            style={{ background: "var(--color-warn)" }}
+          />
+          {SERVER_NAMES[server()!]} stopped, restart
+        </button>
+      </Match>
+    </Switch>
+  );
+};
+
+const GrammarProblemsIndicator: Component = () => {
+  // Why the active file is not checked comes before what is wrong elsewhere.
+  const gap = () => {
+    const report = grammarReports().get(activeFile()?.relPath ?? "");
+    if (!report || !isUnchecked(report)) return null;
+    return report.unclear
+      ? "Language not clear"
+      : `No ${languageName(report.languages[0])} dictionary`;
+  };
+  const problems = () => {
+    const count = grammarTotalCount();
+    return count > 0 ? `${count} problem${count === 1 ? "" : "s"}` : null;
+  };
+  const label = () => gap() ?? problems();
+  return (
+    <Show when={grammarActive() && label()}>
       <button
         type="button"
-        onClick={onClick}
-        title="Show grammar problems"
-        class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+        onClick={() => revealLogs("grammar")}
+        title="Show spelling and grammar problems"
+        class="lift inline-flex items-center gap-1.5 whitespace-nowrap text-fg-3 hover:text-fg-2"
       >
         <span
           class="h-1.5 w-1.5 rounded-full"
-          style={{ background: "var(--color-warn)" }}
+          style={{ background: gap() ? "var(--color-info)" : "var(--color-warn)" }}
         />
         <SpellCheck size={12} />
-        {count()} problem{count() === 1 ? "" : "s"}
+        {label()}
       </button>
     </Show>
   );
@@ -1566,6 +1642,13 @@ const CompileIndicator: Component = () => {
   const onClick = () => {
     if (compileState() === "error") revealCompileErrors();
     else void compileActiveProject();
+  };
+  // A PDF left from an earlier session and a compile that never got to run
+  // have no duration to show.
+  const text = () => {
+    const { seeded, durationMs } = lastResult()!;
+    if (seeded) return "Last build";
+    return durationMs === 0 && compileState() !== "ok" ? "" : `${durationMs}ms`;
   };
   return (
     <Show when={lastResult()}>
@@ -1582,7 +1665,9 @@ const CompileIndicator: Component = () => {
             ? "Compile failed, show errors"
             : compileState() === "compiling"
               ? "Compiling"
-              : `Compiled in ${lastResult()!.durationMs}ms, recompile`
+              : lastResult()!.seeded
+                ? "Showing the last build, compile project"
+                : `Compiled in ${text()}, recompile`
         }
         class={`lift inline-flex items-center gap-1 ${
           compileState() === "ok"
@@ -1601,7 +1686,7 @@ const CompileIndicator: Component = () => {
         <Show when={compileState() === "compiling"}>
           <Loader2 size={12} class="animate-spin" />
         </Show>
-        {lastResult()!.durationMs}ms
+        {text()}
       </button>
     </Show>
   );

@@ -141,7 +141,7 @@ export default defineConfig({
 						{ label: 'Autocomplete, snippets, and formatting', slug: 'editor/autocomplete-and-snippets' },
 						{ label: 'Labels, references, and navigation', slug: 'editor/latex-navigation' },
 						{ label: 'Search, replace, and navigation', slug: 'editor/search-and-navigation' },
-						{ label: 'Grammar and spell checking', slug: 'editor/grammar-checking' },
+						{ label: 'Spelling and grammar', slug: 'editor/grammar-checking' },
 						{ label: 'Focus mode and keybindings', slug: 'editor/focus-and-vim' },
 						{ label: 'Editor context menu', slug: 'editor/context-menu' },
 						{ label: 'Review comments and TODOs', slug: 'editor/review-comments' },

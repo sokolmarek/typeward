@@ -3,14 +3,17 @@ import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import {
   changesToLspContentChanges,
-  cmOffsetToLspPos,
   kindToType,
-  lspPosToOffset,
   lspToCmDiagnostic,
-  pathToFileUri,
-  sameDocumentUri,
   type LspDiagnostic,
 } from "./cm6";
+import {
+  cmOffsetToLspPos,
+  lspPosToOffset,
+  pathToFileUri,
+  relPathInProject,
+  sameDocumentUri,
+} from "./protocol";
 
 const viewFor = (doc: string): EditorView =>
   new EditorView({ state: EditorState.create({ doc }) });
@@ -238,5 +241,23 @@ describe("kindToType", () => {
   it("falls back to text for unknown or missing kinds", () => {
     expect(kindToType(999)).toBe("text");
     expect(kindToType(undefined)).toBe("text");
+  });
+});
+
+describe("relPathInProject", () => {
+  const root = pathToFileUri("C:\\My Projects\\thesis");
+
+  it("finds a file of the project however its address is written", () => {
+    for (const uri of [
+      "file:///C:/My%20Projects/thesis/chapters/one%20(new).tex",
+      "file:///c%3A/My%20Projects/thesis/chapters/one%20%28new%29.tex",
+    ]) {
+      expect(relPathInProject(uri, root)).toBe("chapters/one (new).tex");
+    }
+  });
+
+  it("knows a file outside of it", () => {
+    expect(relPathInProject("file:///C:/My%20Projects/thesis-2/a.tex", root)).toBeNull();
+    expect(relPathInProject("file:///C:/My%20Projects/thesis/../a.tex", root)).toBeNull();
   });
 });

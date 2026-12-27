@@ -48,6 +48,11 @@ export interface Project {
    * global compile settings. Persisted; validated on write.
    */
   build?: ProjectBuild;
+  /**
+   * Languages to check spelling in, as BCP-47 tags with the main one first.
+   * Absent reads them from the main file.
+   */
+  languages?: string[];
 }
 
 /** Per-project LaTeX build config; every field optional (unset = global default). */
@@ -55,7 +60,7 @@ export interface ProjectBuild {
   engine?: "pdflatex" | "xelatex" | "lualatex" | "tectonic";
   /**
    * Curated multi-pass build recipe. Unset defers to `latexmk`. Mirrors the
-   * strict `BuildRecipe` enum in `compile.rs`; never a free-form command.
+   * strict `BuildRecipe` enum in `compile/options.rs`; never a free-form command.
    */
   recipe?: "latexmk" | "engine-only" | "engine-bibtex" | "engine-biber";
   shellEscape?: boolean;
@@ -98,15 +103,21 @@ export interface Diagnostic {
   /**
    * How `file` was attributed (compile diagnostics only; absent elsewhere):
    * "project" = validated project-relative path, jumpable; "root-fallback" =
-   * attribution unknown, `file` is the entry file; "external" = a distro or
+   * no place known, `file` is the entry file; "external" = a distro or
    * package file outside the project — no jump target, collapsed by default.
    */
   scope?: "project" | "root-fallback" | "external";
+  /**
+   * The source text TeX was reading when it stopped, up to the place of the
+   * error. Its last command is the one an "Undefined control sequence" means.
+   */
+  context?: string;
 }
 
 export interface CompileResult {
   ok: boolean;
-  /** Absolute path to PDF/HTML/etc. when ok === true. */
+  /** Absolute path to PDF/HTML/etc. After a failed build, the one of the last
+   *  good build, which the preview still shows. */
   outputPath?: string;
   diagnostics: Diagnostic[];
   /** Raw compiler stdout/stderr; useful for the build log pane. */

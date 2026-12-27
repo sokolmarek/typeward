@@ -23,6 +23,7 @@ import {
 
 import type { Text } from "@codemirror/state";
 
+import { whenIdle } from "~/lib/idle";
 import type { AtomicMarker, BuiltDecorations } from "./decorations";
 import { buildDecorations } from "./decorations";
 import type { Doc, VisualDoc } from "./parse";
@@ -220,15 +221,7 @@ export const visualMaintenance = ViewPlugin.fromClass(
           annotations: visualEdit.of(true),
         });
       };
-      type IdleWindow = typeof globalThis & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      };
-      const w = globalThis as IdleWindow;
-      if (typeof w.requestIdleCallback === "function") {
-        w.requestIdleCallback(run, { timeout: 200 });
-      } else {
-        setTimeout(run, 50);
-      }
+      whenIdle(run);
     }
   },
 );

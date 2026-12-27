@@ -1,132 +1,162 @@
 /**
- * CodeMirror 6 linter extension backed by Harper (Rust, in-process).
+ * CodeMirror 6 linter extension for spelling and grammar (Rust, in-process).
  *
- * Built on `@codemirror/lint` — the same primitive the LSP diagnostics use. We
+ * Built on `@codemirror/lint`, the same primitive the LSP diagnostics use. We
  * debounce 400ms after typing pauses so the IPC isn't hammered mid-thought.
- * Each Harper diagnostic becomes a CM6 `Diagnostic` carrying:
+ * Each issue becomes a CM6 `Diagnostic` carrying:
  *  - a per-kind `markClass` (`cm-lint-<kind>`) so spelling / grammar / style
  *    underlines can be styled differently (see the theme CSS);
  *  - a kind chip prepended to the tooltip message;
- *  - up to three one-click replacement actions, plus "Add to dictionary"
- *    (spelling only) and "Ignore this lint".
+ *  - up to three one-click replacements, plus "Add to dictionary" (spelling
+ *    only) and "Ignore".
  *
- * Every pass also mirrors its raw results into `grammar-store` so the Logs
- * panel's Grammar tab can show a cross-file view.
- *
- * Adapter wiring: LatexAdapter / TypstAdapter include this linter in
- * `cmExtensions()` only when `settings.integrations.grammar.enabled` is true.
+ * Every pass also mirrors its report into `grammar-store`, for the Spelling and
+ * grammar tab of the Logs panel and the status bar.
  */
 
-import { linter, forceLinting, type Action, type Diagnostic } from "@codemirror/lint";
-import type { Extension } from "@codemirror/state";
+import { forEachDiagnostic, linter, type Action, type Diagnostic } from "@codemirror/lint";
+import type { Extension, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
-import { setGrammarFileDiagnostics } from "~/stores/grammar-store";
+import { recordError } from "~/lib/telemetry";
+import {
+  grammarReports,
+  removeGrammarFileReport,
+  setGrammarFileReport,
+} from "~/stores/grammar-store";
+import {
+  addToDictionary,
+  applyReplacement,
+  asksForRecheck,
+  ignoreIssue,
+  languagesChanged,
+  liveIssues,
+  recheckView,
+  replacementLabel,
+  suggestionsFor,
+  trackCheckedView,
+  type GrammarCmDiagnostic,
+} from "./issues";
 import { familyForKind, familyMetaForKind, humanizeKind } from "./kinds";
 
 const DEBOUNCE_MS = 400;
 
-/**
- * A CM6 diagnostic carrying the stable Harper identity (`contextHash` + source
- * `line`) so panel actions can re-find the mapped live range instead of
- * recomputing offsets from stale line/col against a mutated buffer.
- */
-export interface GrammarCmDiagnostic extends Diagnostic {
-  contextHash: string;
-  line: number;
-}
-
 export interface GrammarLinterOptions {
-  /** Which Harper parser masks the markup (plain / markdown / latex / typst). */
+  /** Decides the languages. Without a project the text is taken for English. */
+  projectRoot: string | null;
+  /** How the prose is told from the markup. */
   syntax: ipc.GrammarSyntax;
-  /** Forwarded to the Rust side; populates Diagnostic.file. */
+  /** Path relative to the project. */
   file: string;
-  /** English dialect (BCP-47); defaults to American on the Rust side. */
+  /** For documents that are in English of no particular kind. */
   dialect?: ipc.GrammarDialect;
 }
 
 export function harperLinter(opts: GrammarLinterOptions): Extension {
-  return linter(
-    async (view) => {
-      const text = view.state.doc.toString();
-      if (!text.trim()) {
-        setGrammarFileDiagnostics(opts.file, []);
+  /** What the last check found, until CodeMirror has come for it. */
+  let found: { doc: Text; marks: Diagnostic[] } | null = null;
+  let checks = 0;
+
+  /** The marks for the text as it is now, or nothing if there is no use for them. */
+  const check = async (view: EditorView): Promise<Diagnostic[] | null> => {
+    let report: ipc.GrammarReport;
+    try {
+      report = await ipc.grammarCheck(
+        opts.projectRoot,
+        view.state.doc.toString(),
+        opts.file,
+        opts.syntax,
+        opts.dialect,
+      );
+    } catch (e) {
+      recordError("grammar", `checking ${opts.file} failed`, e);
+      return [];
+    }
+    // The editor remounts (destroying this view) on project/file switch. If
+    // this check resolved after that, writing the cross-file grammar store
+    // would re-populate an entry the switch just cleared, with another
+    // project's diagnostics under a colliding relPath. Skip the write on a
+    // detached view.
+    if (!view.dom.isConnected) return null;
+    const { diagnostics: items, languages, missing, unclear } = report;
+    const before = grammarReports().get(opts.file)?.languages;
+    setGrammarFileReport({ file: opts.file, items, languages, missing, unclear });
+    // All files of a project share them. This compares with the same file only:
+    // the main file is read from the editor and by the others from disk, so
+    // two files can disagree until it is saved.
+    if (before && before.join() !== languages.join()) setTimeout(languagesChanged);
+    // Shows what there is so far first.
+    if (!report.complete) setTimeout(() => recheckView(view));
+    return items.map((d): GrammarCmDiagnostic => {
+      const from = lineColToPos(view, d.line, d.col);
+      const to = lineColToPos(view, d.endLine, d.endCol);
+      return {
+        from,
+        to,
+        severity: d.severity === "warning" ? "warning" : "info",
+        message: d.message,
+        source: d.source,
+        markClass: `cm-lint-${d.kind.toLowerCase()}`,
+        issue: d,
+        renderMessage: (v) => renderMessage(v, d),
+        actions: buildActions(d),
+      };
+    });
+  };
+
+  const lint = linter(
+    (view) => {
+      const { doc } = view.state;
+      const number = ++checks;
+      if (found?.doc === doc) {
+        const { marks } = found;
+        found = null;
+        return marks;
+      }
+      if (!doc.toString().trim()) {
+        removeGrammarFileReport(opts.file);
         return [];
       }
-      let raw: ipc.GrammarDiagnostic[];
-      try {
-        raw = await ipc.grammarCheck(text, opts.file, opts.syntax, opts.dialect);
-      } catch {
-        return [];
-      }
-      // The editor remounts (destroying this view) on project/file switch. If
-      // this check resolved after that, writing the cross-file grammar store
-      // would re-populate an entry the switch just cleared — with another
-      // project's diagnostics under a colliding relPath. Skip the write on a
-      // detached view.
-      if (!view.dom.isConnected) return [];
-      setGrammarFileDiagnostics(opts.file, raw);
-      return raw.map((d): GrammarCmDiagnostic => {
-        const from = lineColToPos(view, d.line, d.col);
-        const to = lineColToPos(view, d.endLine, d.endCol);
-        return {
-          from,
-          to,
-          severity: d.severity === "warning" ? "warning" : "info",
-          message: d.message,
-          source: d.source,
-          markClass: `cm-lint-${d.kind.toLowerCase()}`,
-          contextHash: d.contextHash,
-          line: d.line,
-          renderMessage: () => renderMessage(d),
-          actions: buildActions(d),
-        };
+      void check(view).then((marks) => {
+        if (!marks || number !== checks || view.state.doc !== doc) return;
+        found = { doc, marks };
+        recheckView(view);
       });
+      // CodeMirror waits 200 ms for a linter once another one is done, and then
+      // draws without it. A long file takes more, so its marks would go out with
+      // every check. They stay until there are new ones.
+      return shownMarks(view);
     },
-    { delay: DEBOUNCE_MS },
+    { delay: DEBOUNCE_MS, needsRefresh: asksForRecheck },
   );
+  return [lint, trackCheckedView(opts.file)];
+}
+
+function shownMarks(view: EditorView): Diagnostic[] {
+  const marks: Diagnostic[] = [];
+  forEachDiagnostic(view.state, (d, from, to) => {
+    if ("issue" in d) marks.push({ ...d, from, to });
+  });
+  return marks;
 }
 
 function buildActions(d: ipc.GrammarDiagnostic): Action[] {
-  const actions: Action[] = d.replacements
-    .filter((r) => r.length > 0)
-    .slice(0, 3)
-    .map((replacement) => ({
-      name: replacement,
-      apply: (v: EditorView, a: number, b: number) => {
-        v.dispatch({ changes: { from: a, to: b, insert: replacement } });
-      },
-    }));
-
-  if (d.kind === "Spelling") {
-    actions.push({
-      name: "Add to dictionary",
-      apply: (v: EditorView, a: number, b: number) => {
-        const word = v.state.sliceDoc(a, b).trim();
-        if (!word) return;
-        void ipc
-          .grammarAddWord(word)
-          .then(() => forceLinting(v))
-          .catch(() => {});
-      },
-    });
+  const { word } = d;
+  // Those for a misspelled word come with the message.
+  const replacements = word ? [] : d.replacements.slice(0, 3);
+  const actions: Action[] = replacements.map((replacement) => ({
+    name: replacementLabel(replacement),
+    apply: (v, from, to) => applyReplacement(v, from, to, replacement),
+  }));
+  if (word) {
+    actions.push({ name: "Add to dictionary", apply: () => void addToDictionary(word) });
   }
-
-  actions.push({
-    name: "Ignore",
-    apply: (v: EditorView) => {
-      void ipc
-        .grammarIgnoreLint(d.contextHash)
-        .then(() => forceLinting(v))
-        .catch(() => {});
-    },
-  });
-
+  actions.push({ name: "Ignore", apply: () => void ignoreIssue(d) });
   return actions;
 }
 
-function renderMessage(d: ipc.GrammarDiagnostic): Node {
+function renderMessage(view: EditorView, d: ipc.GrammarDiagnostic): Node {
   const wrap = document.createElement("div");
   wrap.className = "cm-lint-message";
   const family = familyForKind(d.kind);
@@ -136,7 +166,35 @@ function renderMessage(d: ipc.GrammarDiagnostic): Node {
   chip.textContent = humanizeKind(d.kind);
   wrap.appendChild(chip);
   wrap.appendChild(document.createTextNode(d.message));
+  if (d.word) wrap.appendChild(renderSuggestions(view, d));
   return wrap;
+}
+
+/** Filled in once they are there, as they are only looked for now. */
+function renderSuggestions(view: EditorView, d: ipc.GrammarDiagnostic): Node {
+  const row = document.createElement("div");
+  row.textContent = "Looking for suggestions…";
+  void suggestionsFor(d).then((suggestions) => {
+    if (suggestions.length === 0) {
+      row.textContent = "No suggestions";
+      return;
+    }
+    row.replaceChildren(
+      ...suggestions.map((suggestion) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cm-diagnosticAction";
+        button.textContent = suggestion;
+        button.onclick = () => {
+          const live = liveIssues(view).find(({ issue }) => issue === d);
+          if (live) applyReplacement(view, live.from, live.to, suggestion);
+          view.focus();
+        };
+        return button;
+      }),
+    );
+  });
+  return row;
 }
 
 export function lineColToPos(view: EditorView, line: number, col: number): number {

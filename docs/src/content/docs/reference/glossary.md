@@ -13,13 +13,13 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Content-addressed store**: the way version history is kept in app data. Typeward compresses each recorded version into a blob named for the SHA-256 hash of its contents, so two saves with identical text share one blob. A small index maps each file to its ordered versions. See [Version history](/projects/version-history/).
 
-**Engine**: the program that turns your source into a PDF. Typeward's LaTeX engines are pdfLaTeX, XeLaTeX, LuaLaTeX, and Tectonic, picked globally in **Settings** and per project in the build menu. Typst projects compile with the `typst` command-line tool instead. See [Choosing a compile engine](/getting-started/compile-engines/).
+**Engine**: the program that turns your source into a PDF. Typeward's LaTeX engines are pdfLaTeX, XeLaTeX, LuaLaTeX, and Tectonic, picked globally in **Settings** and per project in the build menu. Typst projects compile with the built-in Typst compiler or your own `typst` command-line tool instead. See [Choosing a compile engine](/getting-started/compile-engines/).
 
 **Fast-forward**: a git pull that moves your branch forward onto commits that already continue from it, with no merge commit. Typeward pulls fast-forward only. A pull stops with an error once the histories have diverged, so resolve those pulls in another git client. See [Git in Typeward](/projects/git/).
 
-**Harper**: the grammar and spelling checker built into Typeward. It runs on your machine inside the app itself, and it parses LaTeX, Typst, and Markdown so that commands and code are not flagged as prose. Harper is off until you turn it on. See [Grammar and spell checking](/editor/grammar-checking/).
+**Harper**: the open-source library behind the English half of the spelling and grammar check. It runs on your machine inside the app itself. Spelling in other languages uses Hunspell dictionaries. See [Spelling and grammar](/editor/grammar-checking/).
 
-**Language server**: a background program Typeward runs to supply completion, diagnostics, and document symbols as you type. texlab serves LaTeX and tinymist serves Typst. Both run entirely on your machine, and both are optional, because compiling, preview, and LaTeX reference navigation work without one. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
+**Language server**: a background program Typeward runs to supply completion, diagnostics, document symbols, hover documentation, and formatting. texlab serves LaTeX and tinymist serves Typst. Both run entirely on your machine, and both are optional, because compiling, preview, and LaTeX reference navigation work without one. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
 **`library.bib`**: the single bibliography Typeward assembles at `.typeward/citations/library.bib` from every reference source you connect. Entries from all sources merge into it, and a repeated citation key is kept once. Typeward rewrites the file on every refresh, so change your reference manager rather than the file. See [How references work](/references/how-references-work/).
 
@@ -47,13 +47,13 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **TeX distribution**: a full install of the TeX toolchain, meaning the engines, the packages, and tools such as `latexmk` and `synctex`. TeX Live, MacTeX, and MiKTeX are the common ones. The **System TeX** engine uses whichever distribution is installed. See [Choosing a compile engine](/getting-started/compile-engines/).
 
-**texlab**: the language server for LaTeX files, picked up automatically from your `PATH` when installed. It adds command and environment completion, its own diagnostics, and the symbols that fill **Outline**. Label and citation navigation come from Typeward's own project index and do not need it. See [Troubleshooting](/troubleshooting/troubleshooting/).
+**texlab**: the language server for LaTeX files, picked up automatically from your `PATH` when installed. It adds command and environment completion, its own diagnostics, documentation on hover, go to definition, formatting, and the symbols that fill **Outline**. Label and citation navigation come from Typeward's own project index and do not need it. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
 **tinymist**: the language server for Typst files, picked up from your `PATH` the same way texlab is. It is the only source of as-you-type completion and diagnostics for `.typ` files, which the project index does not cover. See [Typst projects](/getting-started/typst/).
 
 **`.typeward` folder**: a hidden folder inside every project where Typeward keeps per-project metadata, crash-recovery snapshots, the aggregated bibliography, and staged export artifacts. Its `project.json` is what marks a folder as a Typeward project. The whole folder stays out of git commits, exports, and templates. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
-**Typst**: a newer typesetting language, and the second document format Typeward supports alongside LaTeX. Typst projects compile with the `typst` command-line tool, which Typeward does not bundle. They have their own templates, preview, and language server. See [Typst projects](/getting-started/typst/).
+**Typst**: a newer typesetting language, and the second document format Typeward supports alongside LaTeX. Typst projects compile with the compiler inside Typeward, or with a `typst` command-line tool you installed. They have their own templates, preview, and language server. See [Typst projects](/getting-started/typst/).
 
 **Version history**: Typeward's per-file record of saved states, kept compressed in app data rather than in the project folder. You compare and restore earlier states from the **Project history** panel. See [Version history](/projects/version-history/).
 

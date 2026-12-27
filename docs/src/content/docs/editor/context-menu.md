@@ -14,16 +14,21 @@ The menu works the same way in LaTeX, Typst, and Markdown projects, and it offer
 | **Cut** | Removes the selection and puts it on the clipboard. | Disabled without a selection |
 | **Copy** | Puts the selection on the clipboard. | Disabled without a selection |
 | **Paste** | Inserts the clipboard text at the cursor, replacing any selection. | Always |
+| **Paste as table** | Inserts cells copied from a spreadsheet as a table. | Hidden in files that take no prose formatting, such as `.bib` and `.txt` |
 | **Select all** | Selects the whole file. | Always |
 | **Toggle comment** | Comments or uncomments the current line or selection, with `%` in LaTeX, `//` in Typst, and an `<!-- -->` HTML comment in Markdown. | Hidden in files that declare no comment marker, such as `.txt` and other plain-text files |
 | **Add comment** | Anchors a [review comment](/editor/review-comments/) to the selection. | Disabled without a selection |
 | **Add TODO** | Anchors a TODO thread to the selection. | Disabled without a selection |
 | **Project history** | Opens the [version history](/projects/version-history/) popover, which covers the whole project, newest version first. | Always |
-| **Reveal in PDF** | Jumps the [preview pane](/preview/pdf-preview/) to the output produced by the line under the cursor, the same SyncTeX forward search as `Ctrl+J` (`Cmd+J` on macOS). | Hidden outside a LaTeX file in a LaTeX project with a compiled PDF |
+| **Reveal in PDF** | Jumps the [preview pane](/preview/pdf-preview/) to the output produced by the line under the cursor, the same forward search as `Ctrl+J` (`Cmd+J` on macOS). | Hidden in files that are not in the project's own format, and until the project has a compiled PDF |
 
 Typeward runs **Cut**, **Copy**, and **Paste** through its own clipboard integration, so they behave the same inside the source pane on every platform. Elsewhere in the app, the webview's own menu still appears in text fields and over selected text.
 
 If an action fails, Typeward shows a toast reading `Couldn't run "<label>"` with the item's label filled in.
+
+## Spelling and grammar
+
+On an underlined problem, the menu starts with the corrections for it, then **Add to dictionary** for an unknown word, then **Ignore**. See [Spelling and grammar](/editor/grammar-checking/).
 
 ## AI actions
 

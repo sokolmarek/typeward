@@ -25,7 +25,7 @@ Typeward keeps its own bookkeeping in the project's `.typeward` folder: project 
 
 ## Local compiles
 
-Every compile runs on your machine. LaTeX projects use your TeX distribution or the bundled Tectonic engine, and Typst projects use the `typst` command-line tool. Compiled output lands in the project folder, the same place a command-line compile puts it. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/) and [Typst projects](/getting-started/typst/).
+Every compile runs on your machine. LaTeX projects use your TeX distribution or the bundled Tectonic engine, and Typst projects use the built-in compiler or your own `typst` command-line tool. Compiled output lands in the project folder, the same place a command-line compile puts it. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/) and [Typst projects](/getting-started/typst/).
 
 ## No account and no telemetry
 
@@ -84,7 +84,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 ### Optional assistance
 
 - [AI assistant](/ai/overview/): off until you turn it on in **Settings**. With it off, no AI code path runs and Typeward makes no AI request.
-- [Grammar and spell checking](/editor/grammar-checking/): on-device checking with Harper, off until you turn it on in **Settings**. It runs inside the app, and no text leaves your machine.
+- [Spelling and grammar](/editor/grammar-checking/): spelling in the language of your document and grammar in English, off until you turn it on in **Settings**. The check runs inside the app, and no text leaves your machine.
 
 ## Known limitations
 

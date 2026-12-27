@@ -119,19 +119,9 @@ The two locations coincide only when the main file sits at the top level, which 
 
 ## Strictly offline Tectonic builds
 
-Tectonic reaches the network for packages it has not cached yet. For a build that can never do that, Typeward reads a `compile.strictOffline` key from its `settings.json`, which adds Tectonic's `--only-cached` flag.
+Tectonic reaches the network for packages it has not cached yet. **Compile offline** in **Settings → Editor → Compilation** prevents that for every project by adding Tectonic's `--only-cached` flag.
 
-```json
-{
-  "compile": {
-    "strictOffline": true
-  }
-}
-```
-
-**Settings** has no control for this key, so it takes a hand edit of `settings.json`. See [Data locations](/reference/data-locations/). Typeward preserves the key when it saves anything else from **Settings**, and reads the value at the start of each compile.
-
-The key ships off because `--only-cached` turns a first compile into a failure rather than a download while the cache is cold. A normal online build warms the cache. The key has no effect on the **System TeX** engines, which never fetch anything.
+The setting is off by default, because a first compile with a cold cache would fail instead of downloading. A normal online build warms the cache. The setting has no effect on the **System TeX** engines, which Typeward never tells to fetch anything.
 
 ## How these values are stored
 

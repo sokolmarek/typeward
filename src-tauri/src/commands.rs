@@ -58,7 +58,10 @@ pub(crate) fn checked_project_root_and_file(project: &Project) -> CmdResult<(Pat
         .canonicalize()
         .map_err(err)?;
     let rel = project::validate_project_relative_path(&project.root_file).map_err(err)?;
-    let rel = rel.to_string_lossy().into_owned();
+    // Everything that shows this path or compares it with a tab uses `/`.
+    let rel = rel
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
     let entry = project::resolve_existing_project_path(&root, &rel).map_err(err)?;
     if !entry.exists() {
         return Err(format!("entry file not found: {}", entry.display()));
@@ -81,16 +84,7 @@ fn ensure_read_size(path: &Path, max_bytes: u64) -> CmdResult<()> {
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn detect_tex() -> EngineProbe {
-    // Off the event-loop thread: probe() does up to seven blocking `which` +
-    // `<engine> --version` spawns in series, which would otherwise freeze the
-    // window during onboarding.
-    tokio::task::spawn_blocking(detect::probe)
-        .await
-        .unwrap_or(EngineProbe {
-            engines: Vec::new(),
-            any_latex_available: false,
-            tectonic_bundled: false,
-        })
+    detect::probe().await
 }
 
 #[tauri::command]
@@ -331,6 +325,21 @@ pub async fn set_project_build(
     tokio::task::spawn_blocking(move || -> CmdResult<Project> {
         ensure_registered(&project_root)?;
         project::set_build(Path::new(&project_root), build).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Choose the languages the spelling of a project is checked in. Empty leaves it
+/// to the document.
+#[tauri::command]
+pub async fn set_project_languages(
+    project_root: String,
+    languages: Vec<String>,
+) -> CmdResult<Project> {
+    tokio::task::spawn_blocking(move || -> CmdResult<Project> {
+        ensure_registered(&project_root)?;
+        project::set_languages(Path::new(&project_root), languages).map_err(err)
     })
     .await
     .map_err(err)?
@@ -687,7 +696,7 @@ fn import_files_op(
 /// `drop_allow` from the backend's own drag-drop event) or picked in a file
 /// dialog (the dialog plugin adds each picked path to plugin-fs's runtime
 /// scope). Either proves a real user gesture the renderer cannot fabricate.
-fn user_designated_source(app: &tauri::AppHandle, path: &Path) -> bool {
+pub(crate) fn user_designated_source(app: &tauri::AppHandle, path: &Path) -> bool {
     use tauri_plugin_fs::FsExt;
     crate::drop_allow::is_allowed(path)
         || app

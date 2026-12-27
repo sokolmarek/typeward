@@ -13,14 +13,15 @@ mod fs_guard;
 // subprocess IPC surface off the mobile webview entirely.
 // `detect` itself is NOT gated: it owns `resolve_program`, the single
 // chokepoint every spawn in the crate resolves through (binary-planting
-// invariant), and `compile.rs` compiles on mobile. Its PATH-probe surface —
-// the part that actually backs an IPC — stays desktop-only inside the module.
+// invariant), and the `compile` module builds for mobile too. Its PATH-probe
+// surface, the part that backs an IPC, stays desktop-only inside the module.
 mod detect;
 mod drop_allow;
 #[cfg(desktop)]
 mod export_annotated;
 #[cfg(desktop)]
 mod export_pandoc;
+mod external_link;
 mod fs_ops;
 mod history;
 mod index;
@@ -38,6 +39,7 @@ mod reviews;
 mod settings;
 #[cfg(desktop)]
 mod synctex;
+mod tex;
 mod themes;
 mod todo_scan;
 mod trust;
@@ -283,6 +285,7 @@ pub fn run() {
         .manage(index::IndexManager::default())
         .manage(integrations::oauth::OauthManager::default())
         .manage(integrations::grammar::GrammarState::default())
+        .manage(integrations::grammar::CheckerState::default())
         .manage(std::sync::Arc::new(
             integrations::ai::streaming::AiStreamManager::default(),
         ));
@@ -314,6 +317,7 @@ pub fn run() {
         commands::delete_project,
         commands::duplicate_project,
         commands::set_project_build,
+        commands::set_project_languages,
         commands::set_project_root_file,
         commands::rename_project_file,
         commands::delete_project_path,
@@ -336,16 +340,16 @@ pub fn run() {
         commands::read_project_binary_file,
         commands::write_project_text_file,
         commands::write_project_binary_file,
-        compile::parse_latex_log_cmd,
-        compile::compile_clean,
-        compile::probe_last_build_output,
-        compile::compile_latex,
-        compile::compile_typst,
+        compile::commands::parse_latex_log_cmd,
+        compile::commands::compile_clean,
+        compile::commands::probe_last_build_output,
+        compile::commands::compile_latex,
+        compile::commands::compile_typst,
         #[cfg(not(target_os = "ios"))]
         typst_engine::typst_forward,
         #[cfg(not(target_os = "ios"))]
         typst_engine::typst_inverse,
-        compile::compile_cancel,
+        compile::commands::compile_cancel,
         #[cfg(desktop)]
         synctex::synctex_forward,
         #[cfg(desktop)]
@@ -370,6 +374,7 @@ pub fn run() {
         export_pandoc::export_pandoc,
         #[cfg(desktop)]
         export_annotated::export_pdf_annotated,
+        external_link::open_external_link,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,
@@ -435,6 +440,11 @@ pub fn run() {
         integrations::grammar::grammar_list_words,
         integrations::grammar::grammar_ignore_lint,
         integrations::grammar::grammar_clear_ignored,
+        integrations::spell::spell_dictionaries,
+        integrations::spell::spell_download_dictionary,
+        integrations::spell::spell_import_dictionary,
+        integrations::spell::spell_remove_dictionary,
+        integrations::spell::spell_suggest,
         integrations::templates::templates_list,
         integrations::templates::template_instantiate,
         integrations::templates::template_save,

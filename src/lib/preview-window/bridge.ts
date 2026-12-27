@@ -6,7 +6,8 @@
  *
  * Down (main → preview): full state snapshots + forward-search scroll targets.
  * Up (preview → main): a ready handshake plus user intents (recompile, inverse
- * search, open/create thread) that the main window services with its own logic.
+ * search, open/create thread, open a link) that the main window services with
+ * its own logic.
  */
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
@@ -26,6 +27,8 @@ export interface PreviewState {
   pdfPath: string | null;
   pdfVersion: number;
   compiling: boolean;
+  /** The PDF is older than a build that failed since. */
+  stale: boolean;
   theme: string;
   accent: string;
   annotations: PdfAnnotation[];
@@ -43,6 +46,7 @@ export type PreviewUp =
   | { type: "recompile" }
   | { type: "inverse"; page: number; x: number; y: number; selectedText?: string }
   | { type: "openThread"; threadId: string }
+  | { type: "openLink"; url: string }
   | { type: "createThread"; input: CreateThreadInput };
 
 // ---- Main → Preview (down) ------------------------------------------------
@@ -156,6 +160,11 @@ export async function detachPreview(): Promise<void> {
   // this the in-pane preview would stay collapsed with no window and no way back.
   void win.once("tauri://error", () => setPreviewDetached(false));
   armDestroyListener(win);
+}
+
+/** Does nothing when there is no preview window, or when it is already closing. */
+export async function closePreviewWindow(): Promise<void> {
+  await (await getPreviewWindow())?.close().catch(() => {});
 }
 
 /**

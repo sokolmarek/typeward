@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { assertDesktopCommand } from "~/ipc";
 
 /**
- * Phase 1 LSP transport client. Talks to the Rust LSP manager over Tauri
+ * LSP transport client. Talks to the Rust LSP manager over Tauri
  * event channels — incoming server messages stream as events, outgoing
  * requests go via `invoke`. JSON-RPC framing (Content-Length headers) is
  * handled in Rust; payloads here are JSON-RPC objects on the wire.

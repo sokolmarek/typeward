@@ -234,7 +234,9 @@ describe("saving every file", () => {
     expect(fakeDisk.files.get("b.tex")).toBe("new");
     expect(fakeDisk.files.get("c.tex")).toBe("new");
     expect(openFiles().map((f) => f.dirty)).toEqual([true, false, false]);
-    expect(h.notifyLocalSave).toHaveBeenCalledWith("/A", ["b.tex", "c.tex"]);
+    // They are written side by side, so either can be done first.
+    const [root, saved] = h.notifyLocalSave.mock.lastCall!;
+    expect([root, [...saved].sort()]).toEqual(["/A", ["b.tex", "c.tex"]]);
   });
 
   it("remembers why a file is not saved until it is", async () => {
@@ -473,14 +475,19 @@ describe("files that change on disk under an open tab", () => {
     expect(toasts()).toEqual([]);
   });
 
-  it("treats a difference in line endings as the same text", async () => {
-    fakeDisk.reset({ "main.tex": "a\r\nb\r\n" });
-    await openFromDisk("main.tex");
-    type("main.tex", "a\nb\n");
+  it("treats a difference in line endings as the same text, and keeps the new ones", async () => {
     fakeDisk.files.set("main.tex", "a\r\nb\r\n");
+    await openFromDisk("main.tex");
+    type("main.tex", "a\r\nb!\r\n");
+    fakeDisk.files.set("main.tex", "a\nb!\n");
     await reconcileOpenFilesWithDisk("/A");
-    expect(tab("main.tex").dirty).toBe(false);
+    expect(tab("main.tex")).toMatchObject({ content: "a\nb!\n", dirty: false });
     expect(toasts()).toEqual([]);
+
+    type("main.tex", "a\nb?\n");
+    await saveActiveFile();
+    expect(fakeDisk.files.get("main.tex")).toBe("a\nb?\n");
+    expect(conflictCopies()).toEqual([]);
   });
 
   it("keeps the text of a file that is gone, says so, and does not recreate it", async () => {

@@ -8,7 +8,7 @@ This page lists every file, folder, and keyring entry Typeward writes on your ma
 | Store | Where it lives | What it holds |
 | --- | --- | --- |
 | Your projects | One folder per project under your projects root | Your files, the compile output beside them, and one `.typeward` folder per project |
-| App data folder | A `com.typeward.app` folder in the platform app data location | Settings, version history, themes, custom templates, grammar dictionary, profile picture, shell-escape approvals |
+| App data folder | A `com.typeward.app` folder in the platform app data location | Settings, version history, themes, custom templates, dictionaries, your own words, profile picture, shell-escape approvals |
 | Window state file | `.window-state.json` in the platform config location | Window size, position, and maximized state |
 | Webview storage | The platform webview's own profile storage | Theme, accent color, and the last reference manager and library per project |
 | Credentials | Your operating system's keyring, under service names starting with `typeward.` | One entry per connected integration |
@@ -73,8 +73,9 @@ That folder holds one file or subfolder per kind of app data.
 | `profile/` | The copy of your profile picture, one file at most, `png`, `jpg`, `jpeg`, `webp`, or `gif`, up to 8 MB |
 | `themes/` | Your [custom theme](/editor/themes/) JSON files |
 | `templates/custom/` | [Custom templates](/projects/templates/) you saved from your own projects, one folder per template |
-| `grammar/dictionary.txt` | Words you added to the [grammar checker](/editor/grammar-checking/) personal dictionary |
-| `grammar/ignored.json` | Grammar suggestions you dismissed |
+| `dictionaries/` | [Spelling dictionaries](/editor/grammar-checking/) you downloaded or imported, one folder per language with the `.aff` file, the `.dic` file, and `info.json`, which names the license and the source |
+| `grammar/dictionary.txt` | Words you added to your personal dictionary, one per line |
+| `grammar/ignored.json` | Spelling and grammar problems you dismissed with **Ignore** |
 | `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json`. When the index cannot be read, Typeward moves it and its blobs into a `damaged-<time>/` folder beside it and starts a new history |
 | `shell-escape-trust.json` | Per-machine [shell-escape and latexmkrc approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
 | `latexmk-ignore-rc.pl` | A two-line `latexmk` configuration that tells the `latexmk` run by the `texlab` language server to load no configuration files |
@@ -150,7 +151,7 @@ To confirm nothing is left, search for `typeward` in the credential store for yo
 
 In **Settings → Security → Danger zone**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. An open project is closed first, so Typeward asks about unsaved edits when **Autosave** is off. The app reloads afterwards.
 
-A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage. It never touches your project files, your version history, your custom themes, your saved templates, your grammar dictionary, your shell-escape approvals, or your keyring entries. To clear anything in that list, remove it by hand.
+A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage. It never touches your project files, your version history, your custom themes, your saved templates, your dictionaries, your shell-escape approvals, or your keyring entries. To clear anything in that list, remove it by hand.
 
 ## Complete uninstall
 
@@ -168,7 +169,7 @@ On Debian and Ubuntu, `dpkg -l | grep -i typeward` names the installed package, 
 
 Everything else comes off by hand:
 
-1. Delete the app data folder for your operating system, which removes your settings, version history, themes, custom templates, profile picture, grammar dictionary, and shell-escape approvals.
+1. Delete the app data folder for your operating system, which removes your settings, version history, themes, custom templates, profile picture, dictionaries, and shell-escape approvals.
 2. On Linux, delete `~/.config/com.typeward.app` as well, which holds `.window-state.json`. On Windows and macOS that folder is the one you deleted in step 1.
 3. Delete any remaining `typeward.` entries from the credential store for your operating system.
 4. Delete your project folders yourself, including `.remote-cache` under your projects root, because Typeward never deletes them for you.

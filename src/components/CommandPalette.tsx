@@ -389,7 +389,7 @@ export const CommandPalette: Component = () => {
   return (
     <Show when={paletteOpen_()}>
       <div
-        class="fixed inset-0 z-50 flex items-start justify-center pt-[120px]"
+        class="fixed inset-0 z-50 flex items-start justify-center pt-[min(120px,14vh)]"
         // Dim only, no blur: the palette card is this scrim's child, and a
         // backdrop-filtered ancestor is a backdrop-root boundary Chromium and
         // WebKit resolve differently (nested backdrop-filters are a WebKit

@@ -27,13 +27,14 @@ No. Typeward trains nothing and uploads nothing on its own, and the AI assistant
 
 ## Does Typeward work offline?
 
-Yes, for everything local: editing, compiling with a TeX distribution, PDF and Markdown preview, templates, [grammar and spell checking](/editor/grammar-checking/), autosave, and [version history](/projects/version-history/). Three parts of Typeward reach the network.
+Yes, for everything local: editing, compiling with a TeX distribution, PDF and Markdown preview, templates, [spelling and grammar](/editor/grammar-checking/), autosave, and [version history](/projects/version-history/). Four parts of Typeward reach the network.
 
 | Feature | Needs a connection | Works offline |
 | --- | --- | --- |
 | Compiling with **Tectonic** | The first compile that needs a TeX package it has not cached | Every compile once those packages are cached |
 | References | Zotero Web, Mendeley, and DOI or arXiv lookups | Zotero on the same machine, and the bibliography inside the project |
 | Cloud sync and git remotes | Reaching the server, which sync retries on its own | Editing in the local project folder |
+| Spelling in a language other than English | Downloading its dictionary, once | Every check after that |
 
 See [Choosing a compile engine](/getting-started/compile-engines/), [How references work](/references/how-references-work/), and [Cloud sync with WebDAV](/projects/cloud-sync/).
 

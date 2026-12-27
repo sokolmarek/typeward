@@ -31,7 +31,6 @@ import {
   onMount,
 } from "solid-js";
 import type { Project, ProjectFormat } from "~/adapters/types";
-import { stripMarkupForWordCount } from "~/adapters/format-tables";
 import { createCloudBackedProject } from "~/integrations/cloud/create";
 import {
   CLOUD_PROJECTS_FOLDER,
@@ -72,6 +71,7 @@ import { dismissBootSplash } from "~/lib/boot-splash";
 import { installDismiss } from "~/lib/dismiss";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { absoluteStamp, relativeTime } from "~/lib/time";
+import { ProjectWords } from "~/lib/word-count";
 import { openPalette } from "~/commands/actions";
 import {
   requestNewProject_,
@@ -426,7 +426,7 @@ const ProjectsScreen: Component = () => {
         {/* The sidebar stays pinned to the left edge at every window width;
             the content column fills all remaining width, which the card grid
             spends on more auto-fill columns rather than on wider cards. */}
-        <div class="relative flex min-h-0 w-full flex-1 gap-2 p-2">
+        <div class="safe-page relative flex min-h-0 w-full flex-1 gap-2 p-2">
           <Show when={!isTabletViewport()}>
             <LibrarySidebar
               projects={projects()}
@@ -1101,28 +1101,23 @@ const ProjectCard: Component<CardProps> = (props) => {
 };
 
 /**
- * Approximate word count for the project's root file. Opt-in
- * (`workspace.projectCardWords`) because it reads each project's root file
- * when the library renders. Counts only the root file — `\input{}` children
- * aren't followed — so it's labelled "~".
+ * Words of the project from its root file on. Opt-in
+ * (`workspace.projectCardWords`) because it reads the files of every project
+ * when the library renders.
  */
 const ProjectWordCount: Component<{ project: Project }> = (props) => {
   const [count] = createResource(
     () => (projectCardWords() ? props.project : null),
-    async (p) => {
-      try {
-        const text = await ipc.readProjectTextFile(p.rootPath, p.rootFile);
-        return approxWordCount(text, p.format);
-      } catch {
-        return null;
-      }
-    },
+    (p) =>
+      new ProjectWords((relPath) =>
+        ipc.readProjectTextFile(p.rootPath, relPath).catch(() => null),
+      ).total(p.rootFile),
   );
   return (
     <Show when={projectCardWords() && count() != null}>
       <span
         class="flex flex-shrink-0 items-center gap-1 text-fg-2"
-        title="Approximate words in the root file"
+        title="Words in the root file and the files that it includes"
       >
         <FileText size={9} style={{ opacity: 0.6 }} />
         {count()!.toLocaleString()}w
@@ -1130,12 +1125,6 @@ const ProjectWordCount: Component<{ project: Project }> = (props) => {
     </Show>
   );
 };
-
-function approxWordCount(text: string, format: ProjectFormat): number {
-  let t = stripMarkupForWordCount(text, format);
-  t = t.replace(/[{}[\]()\\$&#~^_*=]/g, " ");
-  return t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
-}
 
 const ProjectRow: Component<CardProps> = (props) => {
   const accentColor = FORMAT_ACCENT[props.project.format];

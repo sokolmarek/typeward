@@ -123,7 +123,7 @@ Edit `template.json` by hand to turn a captured project into a real template:
 
 Typeward writes the new project into your projects root and opens it in the editor. The folder name is derived from the project name: letters, digits, hyphens, and underscores survive, and every other character becomes a hyphen. A project named `My thesis` gets the folder `My-thesis`, and the projects library shows the name you typed.
 
-A template you saved appears in the grid the next time you open **Pick a template**, sorted by name among the built-in ones. Despite what the save dialog's message says, there is no **Custom** section, and nothing on the card marks a template as yours.
+A template you saved appears under **Custom** the next time you open **Pick a template**, above the **Built in** templates.
 
 ## If it does not work
 

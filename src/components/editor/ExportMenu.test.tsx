@@ -1,75 +1,82 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
+import type { AnnotationInput } from "~/ipc";
+import type { CommentThread } from "~/lib/reviews/types";
 
-const h = vi.hoisted(() => ({
-  exported: [] as string[],
-  shared: [] as string[],
-  result: async (): Promise<boolean> => true,
-  toasts: [] as string[],
+const io = vi.hoisted(() => ({
+  sent: [] as { format: string; annotations: unknown[] }[],
+  written: [] as string[],
+  threads: [] as unknown[],
 }));
 
-vi.mock("~/lib/toast", () => ({
-  notifySuccess: (title: string) => h.toasts.push(title),
-  notifyInfo: () => {},
-  notifyError: () => {},
-}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   return ipcMock({
-    saveSettings: async () => {},
-    exportFile: async (root, rel, name) => {
-      h.exported.push(`${root} | ${rel} | ${name}`);
-      return h.result();
-    },
-    sharePdf: async (root, rel, name) => {
-      h.shared.push(`${root} | ${rel} | ${name}`);
+    readProjectTextFile: async () => "= Intro\n\nSome text here.\n",
+    exportPdfAnnotated: async (project, _pdf, annotations) => {
+      io.sent.push({ format: project.format, annotations });
+      return { path: "/A/.typeward/build/annotated.pdf", annotated: 1, skipped: [] };
     },
   });
 });
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: async () => "/out/a.pdf" }));
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  readFile: async () => new Uint8Array([1]),
+  writeFile: async (dest: string) => void io.written.push(dest),
+}));
+vi.mock("~/stores/review-store", () => ({ allThreads: () => io.threads }));
 
-import { ExportMenu } from "~/components/editor/ExportMenu";
+import { ExportMenu } from "./ExportMenu";
 import { setProject } from "~/stores/editor-store";
 
-beforeEach(() => {
-  vi.spyOn(globalThis.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 15)");
-  for (const list of [h.exported, h.shared, h.toasts]) list.length = 0;
-  h.result = async () => true;
-  setProject({ rootPath: "/p/thesis", rootFile: "main.tex", name: "My thesis" } as Project);
-});
-afterEach(() => vi.restoreAllMocks());
-
-const choose = async (row: RegExp) => {
-  render(() => <ExportMenu pdfPath="/p/thesis/build/main.pdf" />);
-  fireEvent.click(screen.getByRole("button", { name: "Export" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: row }));
+const typstProject: Project = {
+  rootPath: "/A",
+  rootFile: "main.typ",
+  format: "typst",
+  name: "A",
 };
 
-describe("exporting on a tablet", () => {
-  it("saves the PDF through the backend and says so", async () => {
-    await choose(/^Export PDF/);
-    await waitFor(() => expect(h.toasts).toEqual(["Saved main.pdf"]));
-    expect(h.exported).toEqual(["/p/thesis | build/main.pdf | main.pdf"]);
+const thread: CommentThread = {
+  id: "t1",
+  fileRelPath: "main.typ",
+  fromOffset: 9,
+  toOffset: 13,
+  anchorText: "Some",
+  status: "open",
+  createdAt: "2026-01-01T00:00:00Z",
+  comments: [{ id: "c1", author: "Eva", body: "Why?", createdAt: "2026-01-01T00:00:00Z" }],
+};
+
+const openMenu = (pdfPath: string | null) => {
+  const view = render(() => <ExportMenu pdfPath={pdfPath} />);
+  fireEvent.click(view.getByRole("button", { name: "Export" }));
+  return view.getByRole("menuitem", { name: /PDF \+ annotations/ }) as HTMLButtonElement;
+};
+
+beforeEach(() => {
+  io.sent = [];
+  io.written = [];
+  io.threads = [thread];
+  setProject(typstProject);
+});
+
+describe("PDF + annotations", () => {
+  it("exports the comments of a Typst project with their source lines", async () => {
+    const row = openMenu("/A/main.pdf");
+    expect(row.textContent).toContain("Highlight 1 open comment in the PDF");
+    fireEvent.click(row);
+    await waitFor(() => expect(io.written).toEqual(["/out/a.pdf"]));
+    expect(io.sent[0].format).toBe("typst");
+    const sent = io.sent[0].annotations as AnnotationInput[];
+    expect(sent.map((a) => [a.file, a.line, a.body])).toEqual([["main.typ", 3, "Eva: Why?"]]);
   });
 
-  it("claims nothing when no place was picked", async () => {
-    h.result = async () => false;
-    await choose(/^Export PDF/);
-    const row = () => screen.getByRole<HTMLButtonElement>("menuitem", { name: /^Export PDF/ });
-    await waitFor(() => expect(row().disabled).toBe(false));
-    expect(h.exported).toHaveLength(1);
-    expect(h.toasts).toEqual([]);
-  });
-
-  it("shows why saving failed", async () => {
-    h.result = () => Promise.reject("No space left on device");
-    await choose(/^Export PDF/);
-    await screen.findByText("No space left on device");
-    expect(h.toasts).toEqual([]);
-  });
-
-  it("shares the PDF under the name of the project", async () => {
-    await choose(/^Share PDF/);
-    await waitFor(() => expect(h.shared).toEqual(["/p/thesis | build/main.pdf | My thesis.pdf"]));
+  it("names what is missing", () => {
+    expect(openMenu(null).textContent).toContain("Compile first");
+    io.threads = [];
+    const row = openMenu("/A/main.pdf");
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain("No open comments to place");
   });
 });

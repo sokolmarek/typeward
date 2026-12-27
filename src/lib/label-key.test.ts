@@ -18,6 +18,18 @@ describe("labelKeyAtCursor", () => {
     expect(at("\\cref{fig:pl|ot}")).toBe("fig:plot");
   });
 
+  it("reads every place a rename would change", () => {
+    expect(at("\\hyperref[sec:in|tro]{the introduction}")).toBe("sec:intro");
+    expect(at("\\hyperref[|sec:intro]{x}")).toBe("sec:intro");
+    expect(at("\\hyperref[sec:intro]{the int|roduction}")).toBeNull();
+    expect(at("\\hyperref[sec:in|tro")).toBeNull();
+    expect(at("\\zcref[S]{sec:a,sec:|b}")).toBe("sec:b");
+    expect(at("\\subref*{fig:|a}")).toBe("fig:a");
+    expect(at("\\crefrange{eq:|a}{eq:b}")).toBe("eq:a");
+    expect(at("\\cpagerefrange{eq:a}{eq:|b}")).toBe("eq:b");
+    expect(at("\\ref{eq:a}{gro|up}")).toBeNull();
+  });
+
   it("picks the comma segment under the cursor", () => {
     expect(at("\\cref{a,mid|dle,b}")).toBe("middle");
     expect(at("\\cref{fir|st,b}")).toBe("first");

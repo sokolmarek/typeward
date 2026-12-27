@@ -6,6 +6,7 @@ import {
   saveAndCompileActiveProject,
   toggleCommandPalette,
 } from "./actions";
+import { EDITOR_COMMANDS } from "./editor-commands";
 import {
   activeFormattingLanguage,
   applyFormat,
@@ -15,6 +16,7 @@ import {
 import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
+import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { refreshLibraryBib } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
@@ -116,6 +118,29 @@ const CORE_COMMANDS: EditorCommand[] = [
     when: () => activeFile() !== null,
     run: async () => {
       await saveAndCompileActiveProject();
+    },
+  },
+  {
+    id: "core.nextProblem",
+    title: "Go to next problem",
+    subtitle: "Step through the errors of the last build, or its warnings",
+    shortcut: "F8",
+    group: "Navigation",
+    scope: "editor",
+    when: hasProblems,
+    run: () => {
+      stepToProblem(1);
+    },
+  },
+  {
+    id: "core.previousProblem",
+    title: "Go to previous problem",
+    shortcut: "Shift+F8",
+    group: "Navigation",
+    scope: "editor",
+    when: hasProblems,
+    run: () => {
+      stepToProblem(-1);
     },
   },
   {
@@ -372,6 +397,8 @@ for (const f of PALETTE_FORMAT_COMMANDS) {
     },
   });
 }
+
+CORE_COMMANDS.push(...EDITOR_COMMANDS);
 
 /**
  * Idempotent by id — registerCommand replaces, so calling this more than

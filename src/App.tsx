@@ -34,9 +34,11 @@ import {
   setNavigator,
 } from "~/commands/palette-store";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
+import { installBackgroundSave } from "~/lib/background-save";
 import { installMenuBridge } from "~/lib/menu-bridge";
 import { unsavedPrompt } from "~/lib/open-project";
 import { installOpenWith } from "~/lib/open-with";
+import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { scheduleBootUpdateCheck } from "~/lib/updater";
 import { installWindowCloseGuard } from "~/lib/window-close-guard";
 import { CommandPalette } from "~/components/CommandPalette";
@@ -122,7 +124,7 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
         "align-items": "center",
         "justify-content": "center",
         gap: "14px",
-        height: "100vh",
+        height: "100dvh",
         padding: "24px",
         "text-align": "center",
       }}
@@ -227,6 +229,10 @@ const AppShell: Component<{ children?: any }> = (props) => {
   const uninstallMenuBridge = installMenuBridge();
   const uninstallOpenWith = installOpenWith();
   const uninstallCloseGuard = installWindowCloseGuard();
+  if (isTauriMobile()) onCleanup(installBackgroundSave());
+  if (isTauriAndroid()) {
+    void import("~/lib/android-shell").then((m) => m.installAndroidShell());
+  }
   onCleanup(() => {
     uninstallMenuBridge();
     uninstallOpenWith();

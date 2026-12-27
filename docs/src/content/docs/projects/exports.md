@@ -15,7 +15,7 @@ Each row states what it produces and what it needs before it will run.
 | --- | --- | --- |
 | **Export PDF** | The PDF from your last compile | A compiled PDF |
 | **Source bundle (.zip)** | A zip of the project's files, with auxiliary files stripped | Nothing beyond the project |
-| **PDF + annotations** | The compiled PDF with your open review comments as highlights | A LaTeX project, a compiled PDF, at least one open comment, and `synctex` on `PATH` |
+| **PDF + annotations** | The compiled PDF with your open review comments as highlights | A compiled PDF and at least one open comment. LaTeX also needs `synctex` on `PATH`, and Typst needs the built-in compiler |
 | **Word (.docx)** | A Word file converted from your source by pandoc | `pandoc` on `PATH` |
 | **HTML** | A standalone HTML page converted from your source by pandoc | `pandoc` on `PATH` |
 
@@ -24,7 +24,7 @@ Typeward disables the **Export PDF** and **PDF + annotations** rows when their r
 ## Known limitations
 
 - Neither **Export PDF** nor **PDF + annotations** compiles for you. Both copy the PDF from your last compile, including a chapter draft, which carries no warning and no badge. See [Chapter drafts](/compiling/chapter-drafts/).
-- **PDF + annotations** places annotations through SyncTeX, so it works in LaTeX projects only. It places open threads and skips resolved ones.
+- **PDF + annotations** places open threads and skips resolved ones.
 - One run of **PDF + annotations** places at most 500 annotations, and it rejects a PDF larger than 512 MiB outright.
 - Pandoc reads your source rather than the compiled document, so commands and packages with no Word or HTML equivalent are approximated or dropped.
 - The exported HTML is standalone but not self-contained. Images and other assets are referenced by relative path rather than embedded.
@@ -54,14 +54,15 @@ Everything else goes in: `.tex` and `.bib` files, figures, and any classes or st
 
 ## Export a PDF with your review comments
 
-**PDF + annotations** flattens your open [review comments](/editor/review-comments/) into the compiled PDF as highlights over the commented text. Each highlight carries a note titled with the thread's first author and filled with every comment in the thread, each one prefixed with its author. Where SyncTeX reports a point but no line, Typeward places a sticky note there instead. Placement works through SyncTeX, so the target needs a LaTeX project and the `synctex` command-line tool from your TeX distribution.
+**PDF + annotations** flattens your open [review comments](/editor/review-comments/) into the compiled PDF as highlights over the commented text. Each highlight carries a note titled with the thread's first author and filled with every comment in the thread, each one prefixed with its author. Where only a point is known and not a line, Typeward places a sticky note there instead.
+
+In a LaTeX project, the places come from SyncTeX, so the export needs the `synctex` command-line tool from your TeX distribution. In a Typst project, they come from the built-in Typst compiler. An installed `typst` tool keeps no record of them, so select **Built in** under **Typst compiler** in Settings and compile before you export.
 
 1. In the **Export as** menu, select **PDF + annotations**. With everything in place, the hint reads **Highlight N open comments in the PDF**.
 2. In the save dialog, choose a file name and a destination, then save. The dialog suggests `<project name>-annotated.pdf`.
 
-Until all three requirements are met, the row stays disabled and its hint names the one that is missing:
+Until both requirements are met, the row stays disabled and its hint names the one that is missing:
 
-- **Needs SyncTeX (LaTeX only)**: the project is a Typst project.
 - **Compile first**: no compile has produced a PDF yet.
 - **No open comments to place**: every thread is resolved, or the project has none.
 
@@ -79,7 +80,7 @@ Treat the result as a draft for collaborators who need `.docx`, not as a replace
 
 The exported file appears exactly where you pointed the save dialog. Typeward keeps no fixed export folder, and canceling the dialog exports nothing.
 
-After **PDF + annotations**, a toast reports how many comments were placed. A comment can fail to place even when the export succeeds, usually because SyncTeX has no mapping for that source line. Failures arrive in a second toast, **N comments couldn't be placed**, which lists at most five of them as `file:line: reason`. Comments past the five-hundredth carry the reason `annotation limit reached (max 500)`, and the first 500 are still placed.
+After **PDF + annotations**, a toast reports how many comments were placed. A comment can fail to place even when the export succeeds, usually because that source line left nothing in the PDF. Failures arrive in a second toast, **N comments couldn't be placed**, which lists at most five of them as `file:line: reason`. Comments past the five-hundredth carry the reason `annotation limit reached (max 500)`, and the first 500 are still placed. Typeward spends at most one minute on finding the places, and the comments left over carry the reason `finding the places took too long`. When no comment can be placed, the export fails and names the reason.
 
 :::note[Exports are staged inside the project first]
 Typeward builds the zip, the annotated PDF, and the pandoc exports inside the project's `.typeward/build/` folder (`source-bundle.zip`, `annotated.pdf`, `export.docx`, `export.html`) before copying them to the destination you chose. **Export PDF** copies straight from the compiled PDF, with no staged copy. Those staged files stay on your machine, because the `.typeward` folder is excluded from source bundles and from git commits. See [Data locations, credentials, and uninstall](/reference/data-locations/).

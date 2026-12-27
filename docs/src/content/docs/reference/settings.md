@@ -93,13 +93,14 @@ The card subtitle reads "Behaviour of the source pane." The app uses the British
 | **Line numbers** | On | Shows the line-number gutter. |
 | **Highlight active line** | On | Tints the line the cursor is on. |
 | **Autocomplete** | On | "Built-in word/snippet completion. Language-server completion is unaffected." |
-| **Bracket matching** | On | "Highlight the matching bracket at the cursor." |
-| **Auto-close brackets** | On | "Insert the closing bracket/quote automatically." |
+| **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
+| **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
+| **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
 | **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings." |
 | **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
-| **Spell & grammar check** | Off | The same switch as **Harper** under **Grammar**. The hint says "Powered by Harper. Configure it under Settings → Integrations → Grammar." |
+| **Spelling and grammar** | Off | The same switch as **Check spelling and grammar** under **Spelling and grammar**, where the dictionaries are. |
 
-See [Autocomplete and snippets](/editor/autocomplete-and-snippets/), [Focus mode and Vim](/editor/focus-and-vim/), [Visual editing](/editor/visual-editing/), and [Grammar checking](/editor/grammar-checking/).
+See [Autocomplete and snippets](/editor/autocomplete-and-snippets/), [Focus mode and Vim](/editor/focus-and-vim/), [Visual editing](/editor/visual-editing/), and [Spelling and grammar](/editor/grammar-checking/).
 
 #### PDF preview
 
@@ -191,7 +192,7 @@ Four toggles change what the [projects library](/projects/library/) shows.
 | **Enable Spaces** | On | "Show the Spaces grouping in the projects sidebar." |
 | **Enable Tags** | On | "Show the Tags list in the projects sidebar." |
 | **Notifications panel default** | Off | "Show the right-side notifications drawer on every projects-screen visit." |
-| **Word count on project cards** | Off | "Show an approximate word count on each card. Reads each project's root file when the library loads." |
+| **Word count on project cards** | Off | "Show how many words each project has. Reads the files of every project when the library loads." |
 
 ## Integrations
 
@@ -244,18 +245,19 @@ While it is not running, the row reads "Ollama isn't running. Install it from ol
 
 **Settings** offers no cloud providers. The code that talks to them still ships, so a provider configured by an older build keeps answering, but it cannot be set up or changed here. See [AI assistant](/ai/overview/) for what the assistant sends, and when.
 
-### Grammar
+### Spelling and grammar
 
-The card subtitle reads "Local Harper grammar + spell check. Runs in-process via the Rust crate: zero network, all on-device. LaTeX commands and Typst code are skipped automatically; diagnostics surface as squiggles with one-click fixes."
+This card turns the check on and holds its dictionaries. The languages of a project are in its **Project settings**.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Harper** | Off | "Rust-native English grammar engine. Underlines spelling, grammar, and style issues with quick-fix suggestions." This is the same switch as **Spell & grammar check** in **Editor**, so flipping either flips both. |
-| **English dialect** | **American (en-US)** | **American (en-US)**, **British (en-GB)**, **Canadian (en-CA)**, **Australian (en-AU)**, or **Indian (en-IN)**. |
-| **Personal dictionary** | 0 words | Shown as "Personal dictionary: N words", with "Words you added via \"Add to dictionary\" are never flagged." **Manage** lists the words and lets you remove them one at a time, and **Done** closes the list. |
-| **Ignored suggestions** | None | "Restore every lint you dismissed with \"Ignore\"." **Reset ignored lints** brings them all back and confirms with an "Ignored lints cleared" toast. |
+| **Check spelling and grammar** | Off | Underlines misspelled words in the language of your document, and grammar and style problems in English. This is the same switch as **Spelling and grammar** in **Editor**. The other rows appear once it is on. |
+| **English variety** | **American (en-US)** | **American (en-US)**, **British (en-GB)**, **Canadian (en-CA)**, **Australian (en-AU)**, or **Indian (en-IN)**, for documents that do not name one themselves. |
+| **Dictionaries** | None | **Add** lists the dictionaries on offer with their size and license. **Import from disk** takes a Hunspell dictionary you already have. |
+| **Personal dictionary** | 0 words | The words you added with **Add to dictionary**, which are right in every language. **Manage** lists the words and lets you remove them one at a time, and **Done** closes the list. |
+| **Ignored problems** | None | **Restore** shows every problem again that you dismissed with **Ignore**. |
 
-The dictionary and the ignore list are plain files in the app data folder, beside `settings.json`. See [Grammar checking](/editor/grammar-checking/).
+The dictionaries and the ignore list are plain files in the app data folder, beside `settings.json`. See [Spelling and grammar](/editor/grammar-checking/).
 
 ## How these values are stored
 

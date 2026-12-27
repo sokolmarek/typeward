@@ -3,7 +3,7 @@ import type { GrammarSyntax } from "~/ipc";
 /**
  * Editor language for a single file. This is per-FILE, not per-project: a
  * Typst or LaTeX project routinely contains `.md` and `.bib` files that each
- * need their own syntax highlighting, grammar dialect, and (non-)LSP routing.
+ * need their own syntax highlighting, prose rules, and (non-)LSP routing.
  *
  * This module is the single source of truth for that dispatch — the editor
  * shell, CodeMirror, the grammar wiring, and the LSP wiring all derive from it
@@ -22,10 +22,13 @@ const EXT_TO_LANGUAGE: Record<string, EditorLanguage> = {
   md: "markdown",
 };
 
-export function languageForFile(relPath: string): EditorLanguage {
+function extensionOf(relPath: string): string {
   const dot = relPath.lastIndexOf(".");
-  const ext = dot >= 0 ? relPath.slice(dot + 1).toLowerCase() : "";
-  return EXT_TO_LANGUAGE[ext] ?? "plain";
+  return dot >= 0 ? relPath.slice(dot + 1).toLowerCase() : "";
+}
+
+export function languageForFile(relPath: string): EditorLanguage {
+  return EXT_TO_LANGUAGE[extensionOf(relPath)] ?? "plain";
 }
 
 /**
@@ -48,15 +51,20 @@ export function isVisualEligibleFile(relPath: string): boolean {
   );
 }
 
-const LANGUAGE_TO_GRAMMAR: Record<EditorLanguage, GrammarSyntax> = {
-  latex: "latex",
-  typst: "typst",
-  markdown: "markdown",
-  plain: "plain",
+const EXT_TO_PROSE: Record<string, GrammarSyntax> = {
+  tex: "latex",
+  typ: "typst",
+  md: "markdown",
+  txt: "plain",
 };
 
-export function grammarSyntaxForLanguage(lang: EditorLanguage): GrammarSyntax {
-  return LANGUAGE_TO_GRAMMAR[lang];
+/**
+ * How to find the prose of a file, or null for one without any. A bibliography,
+ * a class file or a script holds names and code, all of it unknown to a
+ * dictionary.
+ */
+export function proseSyntaxForFile(relPath: string): GrammarSyntax | null {
+  return EXT_TO_PROSE[extensionOf(relPath)] ?? null;
 }
 
 const LANGUAGE_TO_LSP: Record<EditorLanguage, LspLanguage | null> = {
@@ -68,6 +76,12 @@ const LANGUAGE_TO_LSP: Record<EditorLanguage, LspLanguage | null> = {
 
 export function lspLanguageForFile(relPath: string): LspLanguage | null {
   return LANGUAGE_TO_LSP[languageForFile(relPath)];
+}
+
+/** What the language server protocol calls the language of a file. */
+export function lspDocumentLanguage(relPath: string): string {
+  // Announced as LaTeX, texlab would read a bibliography as a document.
+  return relPath.toLowerCase().endsWith(".bib") ? "bibtex" : languageForFile(relPath);
 }
 
 const LSP_LANGUAGES: readonly LspLanguage[] = ["latex", "typst"];

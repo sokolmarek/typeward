@@ -12,7 +12,7 @@ import {
   Shield,
   Sigma,
 } from "lucide-solid";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openAppLink } from "~/lib/external-link";
 import type { Component, JSX } from "solid-js";
 import { For, Match, Show, Switch as SolidSwitch, createMemo, createSignal, onMount } from "solid-js";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
@@ -30,8 +30,10 @@ const RELEVANT_ENGINES = (engines: ipc.EngineProbe["engines"]) =>
   engines.filter((e) => e.name !== "pandoc");
 
 type StepId = "welcome" | "engines";
-// Exported so a test can pin the composition.
-export const STEP_ORDER: StepId[] = ["welcome", "engines"];
+/** A tablet has nothing to look for: its engines come with the app. */
+export const STEP_ORDER: StepId[] = isTauriMobile()
+  ? ["welcome"]
+  : ["welcome", "engines"];
 
 const OnboardingScreen: Component = () => {
   const navigate = useNavigate();
@@ -74,7 +76,7 @@ const OnboardingScreen: Component = () => {
       // skip button calls finish() directly, and defaulting to Tectonic on a
       // machine with a full TeX Live install would be wrong. Probe first.
       let p = probe();
-      if (!p) {
+      if (!p && !isTauriMobile()) {
         try {
           p = await ipc.detectTex();
         } catch {
@@ -94,7 +96,7 @@ const OnboardingScreen: Component = () => {
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
       <AmbientBackdrop />
-      <div class="relative z-10 flex h-full items-center justify-center p-8">
+      <div class="safe-overlay relative z-10 flex h-full items-center justify-center p-8">
         <div
           class="flex w-[760px] max-w-full max-h-full flex-col overflow-hidden rounded-[18px]"
           style={{
@@ -151,36 +153,38 @@ const StepBar: Component<{ step: number }> = (props) => (
       Typeward
     </span>
     <span class="mono ml-2.5 text-xs text-fg-3">· first run · v{__APP_VERSION__}</span>
-    <div class="ml-auto flex items-center gap-1.5">
-      <For each={STEP_ORDER}>
-        {(_, i) => {
-          const done = () => i() < props.step;
-          const cur = () => i() === props.step;
-          return (
-            <>
-              <div
-                class="rounded transition-all"
-                style={{
-                  width: cur() ? "20px" : "8px",
-                  height: "8px",
-                  background: cur()
-                    ? "linear-gradient(90deg, var(--color-accent-1), var(--color-accent-2))"
-                    : done()
-                      ? "var(--color-accent-2)"
-                      : "var(--color-control-stroke)",
-                }}
-              />
-              <Show when={i() < STEP_ORDER.length - 1}>
-                <div class="h-px w-[14px]" style={{ background: "var(--color-control-stroke)" }} />
-              </Show>
-            </>
-          );
-        }}
-      </For>
-      <span class="mono ml-2 text-xs text-fg-3">
-        {props.step + 1}/{STEP_ORDER.length}
-      </span>
-    </div>
+    <Show when={STEP_ORDER.length > 1}>
+      <div class="ml-auto flex items-center gap-1.5">
+        <For each={STEP_ORDER}>
+          {(_, i) => {
+            const done = () => i() < props.step;
+            const cur = () => i() === props.step;
+            return (
+              <>
+                <div
+                  class="rounded transition-all"
+                  style={{
+                    width: cur() ? "20px" : "8px",
+                    height: "8px",
+                    background: cur()
+                      ? "linear-gradient(90deg, var(--color-accent-1), var(--color-accent-2))"
+                      : done()
+                        ? "var(--color-accent-2)"
+                        : "var(--color-control-stroke)",
+                  }}
+                />
+                <Show when={i() < STEP_ORDER.length - 1}>
+                  <div class="h-px w-[14px]" style={{ background: "var(--color-control-stroke)" }} />
+                </Show>
+              </>
+            );
+          }}
+        </For>
+        <span class="mono ml-2 text-xs text-fg-3">
+          {props.step + 1}/{STEP_ORDER.length}
+        </span>
+      </div>
+    </Show>
   </div>
 );
 
@@ -202,7 +206,7 @@ const Footer: Component<{
         return (
           <span class="flex items-center gap-1.5">
             <Shield size={12} class="text-fg-2" />
-            Local-first · your files stay on this machine
+            Local-first · your files stay on this {isTauriMobile() ? "tablet" : "machine"}
           </span>
         );
       case "engines": {
@@ -232,7 +236,7 @@ const Footer: Component<{
             Back
           </button>
         </Show>
-        <Show when={props.step === "welcome"}>
+        <Show when={props.step === "welcome" && STEP_ORDER.length > 1}>
           <button
             type="button"
             onClick={props.onFinish}
@@ -318,8 +322,9 @@ const WelcomePane: Component = () => (
       class="mx-auto m-0 max-w-[460px] text-base leading-[1.55] text-fg-2"
       style={{ "text-wrap": "pretty" }}
     >
-      A calm, local-first LaTeX editor. We'll check your TeX setup and get you
-      writing in under a minute.
+      {isTauriMobile()
+        ? "A calm, local-first editor for LaTeX and Typst. Your documents are written, compiled and kept on this tablet."
+        : "A calm, local-first LaTeX editor. We'll check your TeX setup and get you writing in under a minute."}
     </p>
 
     <div class="mt-7 flex justify-center gap-2.5">
@@ -513,7 +518,7 @@ const EnginesPane: Component<{
                       optional ? (
                         <button
                           type="button"
-                          onClick={() => void openUrl(optional.url)}
+                          onClick={() => openAppLink(optional.url)}
                           class="flex-shrink-0 text-xs text-fg-3 underline underline-offset-2 hover:text-fg-2"
                         >
                           {optional.hint}
@@ -561,7 +566,7 @@ const EnginesPane: Component<{
                     needs a TeX installation. Get TeX Live from{" "}
                     <button
                       type="button"
-                      onClick={() => void openUrl("https://tug.org/texlive/")}
+                      onClick={() => openAppLink("https://tug.org/texlive/")}
                       class="mono underline underline-offset-2"
                       style={{ color: "var(--color-warn)" }}
                     >
@@ -576,7 +581,7 @@ const EnginesPane: Component<{
                 with nothing to install. Prefer a full TeX Live? Get it from{" "}
                 <button
                   type="button"
-                  onClick={() => void openUrl("https://tug.org/texlive/")}
+                  onClick={() => openAppLink("https://tug.org/texlive/")}
                   class="mono underline underline-offset-2"
                   style={{ color: "var(--color-warn)" }}
                 >

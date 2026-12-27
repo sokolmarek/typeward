@@ -33,7 +33,32 @@ const [activeCustomTheme, setActiveCustomTheme] =
 const [editorLayout, setEditorLayout] = createSignal<EditorLayout>("split");
 const [consolePosition, setConsolePosition] =
   createSignal<ConsolePosition>("pdf-tab");
-const [previewMode, setPreviewMode] = createSignal<PreviewMode>("pdf");
+const [previewMode, setPreviewModeInternal] = createSignal<PreviewMode>("pdf");
+
+/** What the pane showed before errors took it over, while they still have it. */
+let modeBeforeErrors: PreviewMode | null = null;
+
+/** The user's own choice. A later build leaves it alone. */
+const setPreviewMode = (mode: PreviewMode): void => {
+  modeBeforeErrors = null;
+  setPreviewModeInternal(mode);
+};
+
+/** Give the pane to the console because of errors, until a build succeeds. */
+const showConsoleForErrors = (): void => {
+  if (consolePosition() !== "pdf-tab") return;
+  if (previewMode() !== "console") {
+    modeBeforeErrors = previewMode();
+    setPreviewModeInternal("console");
+  }
+  // The console mounts first, or nothing is there to take the request.
+  queueMicrotask(() => requestLogsTab("errors"));
+};
+
+/** A build succeeded: put back what the errors replaced. */
+const hideConsoleAfterErrors = (): void => {
+  if (modeBeforeErrors) setPreviewMode(modeBeforeErrors);
+};
 
 /**
  * Persisted pane geometry (settings-store hydrates these on load and the
@@ -85,34 +110,40 @@ const requestLogsTab = (tab: string): void => {
 };
 
 /**
- * Surface the compile Errors console from anywhere (status-bar indicator,
- * top-bar compile pill, PdfViewer's stale-preview hint). Lives here because
- * the routing depends on where the console is docked: the pdf-tab console
- * needs the preview pane visible (editor-only layout would hide it) and
- * switched into console mode before the tab intent can land.
+ * Show a tab of the logs from anywhere, whatever is on screen right now. Lives
+ * here because the way there depends on where the console is docked and on
+ * whether that place is visible.
  */
-const revealCompileErrors = (): void => {
+const revealLogs = (tab: string): void => {
+  setFocusMode(false);
+  const inPreview = consolePosition() === "pdf-tab";
   // The ONE-pane tier renders a single pane: the drawer only exists inside
   // the (closed) LogsSheet and the pdf-tab console needs the preview pane
-  // active. The two-pane tier (800-1023px) has no sheet and no pane switcher
-  // — it routes like desktop (preview pane always rendered, drawer mounted).
+  // active. The two-pane tier (800-1023px) has no sheet and no pane switcher,
+  // it routes like desktop (preview pane always rendered, drawer mounted).
   if (paneTier() === "one") {
-    if (consolePosition() === "pdf-tab") {
-      setActivePane("preview");
-      setPreviewMode("console");
-    } else {
-      setLogsSheetOpen(true);
-    }
-    queueMicrotask(() => requestLogsTab("errors"));
+    if (inPreview) setActivePane("preview");
+    else setLogsSheetOpen(true);
+  } else if (inPreview) {
+    // The console lives in the preview pane, which a preview window replaces.
+    setPreviewDetached(false);
+    if (editorLayout() === "editor") setEditorLayout("split");
+  }
+  if (inPreview && tab === "errors") {
+    // Gives the pane back after the next good build, and asks for the tab.
+    showConsoleForErrors();
     return;
   }
-  if (consolePosition() === "pdf-tab") {
-    if (editorLayout() === "editor") setEditorLayout("split");
-    setPreviewMode("console");
-    queueMicrotask(() => requestLogsTab("errors"));
-  } else {
-    requestLogsTab("errors");
-  }
+  if (inPreview) setPreviewMode("console");
+  // Whatever just got mounted has to be there to hear it.
+  queueMicrotask(() => requestLogsTab(tab));
+};
+
+const revealCompileErrors = (): void => revealLogs("errors");
+/** Bring the source editor on screen in a layout that shows something else. */
+const revealEditor = (): void => {
+  if (paneTier() === "one") setActivePane("editor");
+  else if (editorLayout() === "preview") setEditorLayout("split");
 };
 
 /**
@@ -184,6 +215,7 @@ export {
   editorLayout,
   focusMode,
   glowEffects,
+  hideConsoleAfterErrors,
   logsTabIntent,
   previewDetached,
   previewMode,
@@ -191,6 +223,8 @@ export {
   requestTabAction,
   resetProjectUi,
   revealCompileErrors,
+  revealLogs,
+  revealEditor,
   setAccentGradient,
   setActiveCustomTheme,
   setAmbientLights,
@@ -206,6 +240,7 @@ export {
   setPreviewMode,
   setSidebarPx,
   setTabActionIntent,
+  showConsoleForErrors,
   sidebarPx,
   tabActionIntent,
   toggleFocusMode,

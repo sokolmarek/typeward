@@ -2,12 +2,14 @@ import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import {
   adoptExistingPreview,
+  closePreviewWindow,
   listenPreviewUp,
   sendPreviewScroll,
   sendPreviewState,
   type PreviewState,
   type PreviewUp,
 } from "~/lib/preview-window/bridge";
+import { openDocumentLink } from "~/lib/external-link";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import {
   compileActiveProject,
@@ -54,6 +56,7 @@ export const PreviewBridge: Component = () => {
     pdfPath: lastResult()?.outputPath ?? null,
     pdfVersion: pdfVersion(),
     compiling: compileState() === "compiling",
+    stale: compileState() === "error" && !!lastResult()?.outputPath,
     theme: theme(),
     accent: accent(),
     annotations: annotations(),
@@ -82,6 +85,14 @@ export const PreviewBridge: Component = () => {
     ),
   );
 
+  // Showing the logs can take the preview back into the main window. The other
+  // window would stay behind with a page that no longer updates.
+  createEffect(
+    on(previewDetached, (detached, was) => {
+      if (was && !detached) void closePreviewWindow();
+    }),
+  );
+
   const handleUp = (m: PreviewUp) => {
     switch (m.type) {
       case "ready":
@@ -95,6 +106,9 @@ export const PreviewBridge: Component = () => {
         break;
       case "openThread":
         requestThreadPanel(m.threadId);
+        break;
+      case "openLink":
+        openDocumentLink(m.url);
         break;
       case "createThread":
         void createThreadFromPdfSelection(m.input);

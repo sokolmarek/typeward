@@ -17,6 +17,25 @@ interface DialogProps {
   dismissableWhenDirty?: boolean;
 }
 
+const TEXT_FIELD =
+  'textarea:not(:disabled), input:not(:disabled):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="date"])';
+
+/**
+ * Start in the field the dialog is about. Kobalte takes the first control,
+ * which is the Close button: a typed name went nowhere, and Enter closed the
+ * dialog.
+ */
+const focusFirstField = (e: Event) => {
+  const content = e.currentTarget as HTMLElement | null;
+  const field =
+    content?.querySelector<HTMLInputElement>("[autofocus]") ??
+    content?.querySelector<HTMLInputElement | HTMLTextAreaElement>(TEXT_FIELD);
+  if (!field) return;
+  e.preventDefault();
+  field.select?.();
+  field.focus();
+};
+
 export const Dialog: Component<DialogProps> = (props) => {
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
@@ -30,9 +49,9 @@ export const Dialog: Component<DialogProps> = (props) => {
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
       <KDialog.Portal>
         <KDialog.Overlay class="fixed inset-0 z-40 bg-[var(--color-overlay-scrim)] backdrop-blur-sm data-[expanded]:animate-in data-[expanded]:fade-in" />
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-6">
+        <div class="safe-overlay fixed inset-0 z-50 flex items-center justify-center p-6">
           <KDialog.Content
-            class={`glass rounded-xl ${props.widthClass ?? "w-[480px]"} max-h-[90vh] overflow-hidden flex flex-col`}
+            class={`glass rounded-xl ${props.widthClass ?? "w-[480px]"} max-h-full overflow-hidden flex flex-col`}
             // Near-opaque like every other floating surface (palette, menus,
             // tooltips): bare .glass fill is a ~4% film whose legibility
             // hangs entirely on backdrop-filter compositing — the stacked
@@ -46,6 +65,7 @@ export const Dialog: Component<DialogProps> = (props) => {
             onChange={() => {
               dirty = true;
             }}
+            onOpenAutoFocus={focusFirstField}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}

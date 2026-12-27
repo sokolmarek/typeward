@@ -11,7 +11,7 @@ This guide installs Typeward on Windows and ends with the app running. For anoth
 - The Microsoft Edge WebView2 runtime, which Typeward uses to draw its interface. On a machine without it, the installer downloads and runs Microsoft's WebView2 bootstrapper silently, so setup there needs an internet connection.
 - No TeX distribution on x64, because that installer bundles the Tectonic engine. Typeward can use MiKTeX or TeX Live instead when you have one installed. See [Choosing a compile engine](/getting-started/compile-engines/).
 - A TeX distribution on ARM64, because the ARM64 installer ships without Tectonic: upstream publishes no ARM64 Windows binary. MiKTeX, TeX Live, or a `tectonic` command on your `PATH` all work, and Typeward compiles with whichever it finds.
-- The `typst` command for Typst projects, which no installer bundles. See [Typst projects](/getting-started/typst/).
+- Nothing for Typst projects, because both installers contain a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Download and install
 

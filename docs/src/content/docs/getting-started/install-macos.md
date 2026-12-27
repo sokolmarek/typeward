@@ -108,5 +108,5 @@ Uninstalling also leaves any credentials you stored in the macOS Keychain. Typew
 ## Next steps
 
 - [Your first project](/getting-started/first-project/): create a project from a template and compile a PDF.
-- [Typst projects](/getting-started/typst/): install the `typst` command-line tool, which no build bundles, and put it on your `PATH`.
+- [Typst projects](/getting-started/typst/): compile with the built-in Typst compiler, or with a `typst` command-line tool of your own.
 - [Keyboard shortcuts](/reference/keyboard-shortcuts/): every binding, with Cmd accelerators on a Mac and the common commands also in the menu bar. These docs write each shortcut Ctrl-first: `Ctrl+K` (`Cmd+K` on macOS).

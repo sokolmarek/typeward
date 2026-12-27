@@ -35,7 +35,7 @@ A draft runs like any other compile: the same progress indicator, the same live 
 
 After a draft, the preview pane swaps to a PDF that holds only the drafted chapter, at its real page numbers. Cross-references into other chapters still resolve.
 
-To confirm that a draft ran rather than a full compile, open the **All logs** tab. The echoed command line carries `-jobname=<main file stem>` and a code argument of the form `\includeonly{chapters/ch03}\input{main}`. The include target is the active file's project-relative path minus its `.tex` extension.
+To confirm that a draft ran rather than a full compile, open the **All logs** tab. The echoed command line carries `-jobname=<main file stem>` and a code argument of the form `\includeonly{chapters/ch03}\input{main.tex}`. The include target is the active file's project-relative path minus its `.tex` extension.
 
 Because the job name stays the main file's, the auxiliary files and the PDF keep their usual names. LaTeX rewrites only the auxiliary file of the chapter it compiled. The labels, counters, and page numbers of the skipped chapters still come from your last full build.
 
@@ -49,8 +49,9 @@ When a draft produces something other than a chapter-only PDF, one of these situ
 | The active file is the main file, or is not a `.tex` file. | A normal full compile runs instead. | Open the chapter file you want to draft, then run the command again. |
 | The project's engine is **Tectonic**. | The compile stops with `chapter drafts need a latexmk/pdflatex engine (Tectonic has no \includeonly fast path)`. | Switch the project to **pdfLaTeX**, **XeLaTeX**, or **LuaLaTeX** in the build menu. |
 | The chapter's path holds a TeX-special character. | The compile stops with `unsafe \includeonly target: ...`. | Rename the file or the folder holding it. |
+| The main file's path holds a TeX-special character. | The compile stops with `Chapter drafts do not work with <path> as the main file, because its path contains a character that has a meaning in TeX. Rename it, then try again.` | Rename the main file or the folder holding it. |
 
-Typeward splices the include target into TeX code, so it rejects any path holding a character that TeX would read as markup. Those are the backslash (`\`), the braces, `$`, `%`, `#`, `~`, `^`, `&`, `"`, the colon, `..`, and a leading hyphen (`-`).
+Typeward splices both paths into TeX code, so it rejects any path holding a character that TeX would read as markup. Those are the backslash (`\`), the braces, `$`, `%`, `#`, `~`, `^`, `&`, `"`, the colon, `..`, and a leading hyphen (`-`).
 
 ## Run a full compile again
 

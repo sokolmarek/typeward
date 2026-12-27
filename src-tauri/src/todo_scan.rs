@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::project;
+use crate::tex::split_comment;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,7 +102,7 @@ fn scan_line(ext: &str, line: &str) -> Option<(&'static str, String)> {
                     ));
                 }
             }
-            keyword_in(tex_comment(line)?)
+            keyword_in(split_comment(line).1?)
         }
         "typ" => keyword_in(line.split_once("//").map(|(_, c)| c)?),
         "md" => {
@@ -111,25 +112,6 @@ fn scan_line(ext: &str, line: &str) -> Option<(&'static str, String)> {
         }
         _ => None,
     }
-}
-
-/// The text after the first *unescaped* `%` (a LaTeX line comment), or None.
-fn tex_comment(line: &str) -> Option<&str> {
-    let bytes = line.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'%' {
-            let mut backslashes = 0;
-            let mut j = i;
-            while j > 0 && bytes[j - 1] == b'\\' {
-                backslashes += 1;
-                j -= 1;
-            }
-            if backslashes % 2 == 0 {
-                return Some(&line[i + 1..]);
-            }
-        }
-    }
-    None
 }
 
 /// Find the earliest TODO/FIXME/NOTE (word-boundary, case-sensitive) in `text`
@@ -189,12 +171,6 @@ fn cap_text(s: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tex_comment_respects_escaped_percent() {
-        assert_eq!(tex_comment(r"50\% done % TODO: fix"), Some(" TODO: fix"));
-        assert_eq!(tex_comment(r"no comment here"), None);
-    }
 
     #[test]
     fn scans_tex_comment_and_todonotes() {

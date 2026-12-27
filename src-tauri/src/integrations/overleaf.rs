@@ -25,7 +25,7 @@ use thiserror::Error;
 use zip::ZipArchive;
 
 use crate::fs_ops::StagedDir;
-use crate::project::{self, Project, ProjectFormat};
+use crate::project::{self, Project};
 
 #[derive(Debug, Error, Serialize)]
 pub enum OverleafError {
@@ -122,7 +122,10 @@ fn import_zip(
     let staged = StagedDir::new(parent)?;
     extract_zip(zip_path, staged.path())?;
     let content = single_folder(staged.path())?.unwrap_or_else(|| staged.path().to_path_buf());
-    let (root_file, format) = discover_root_file(&content)?;
+    let (root_file, format) = project::discover_root_file(&content).map_err(|e| match e {
+        project::ProjectError::NoRootFile => OverleafError::NoRootFile,
+        other => other.into(),
+    })?;
     staged.publish(&content, dest)?;
 
     let project = Project {
@@ -277,38 +280,6 @@ fn sanitize(name: &str) -> String {
         .collect::<String>()
         .trim_matches('-')
         .to_string()
-}
-
-fn discover_root_file(dest: &Path) -> Result<(String, ProjectFormat), OverleafError> {
-    // Prefer `main.tex` at the project root; then any `.tex`; then
-    // any `.typ`. Overleaf projects are almost always LaTeX so the
-    // search is heavily TeX-biased.
-    if dest.join("main.tex").exists() {
-        return Ok(("main.tex".into(), ProjectFormat::Latex));
-    }
-    if let Some(found) = find_by_ext(dest, "tex")? {
-        return Ok((found, ProjectFormat::Latex));
-    }
-    if let Some(found) = find_by_ext(dest, "typ")? {
-        return Ok((found, ProjectFormat::Typst));
-    }
-    Err(OverleafError::NoRootFile)
-}
-
-fn find_by_ext(dir: &Path, ext: &str) -> Result<Option<String>, OverleafError> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        if path.extension().and_then(|s| s.to_str()) == Some(ext)
-            && let Some(name) = path.file_name().and_then(|s| s.to_str())
-        {
-            return Ok(Some(name.to_string()));
-        }
-    }
-    Ok(None)
 }
 
 #[cfg(test)]

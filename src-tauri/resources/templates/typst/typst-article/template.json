@@ -1,7 +1,7 @@
 {
   "id": "typst-article",
   "name": "Typst article",
-  "description": "Modern Typst article with title, author, and a starter body. Compiles with the bundled Typst CLI.",
+  "description": "Modern Typst article with title, author, and a starter body. Compiles with the built-in Typst compiler.",
   "format": "typst",
   "tags": ["typst", "article"],
   "rootFile": "main.typ",

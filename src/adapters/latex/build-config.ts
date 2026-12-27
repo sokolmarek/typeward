@@ -14,7 +14,7 @@ export type EffectiveEngine =
 
 const OVERRIDE_ENGINES = ["pdflatex", "xelatex", "lualatex", "tectonic"] as const;
 
-/** The curated multi-pass recipe values; mirrors `compile.rs`'s `BuildRecipe`. */
+/** The curated multi-pass recipe values; mirrors `BuildRecipe` in `compile/options.rs`. */
 export type BuildRecipe = NonNullable<ProjectBuild["recipe"]>;
 
 export interface EffectiveBuild {

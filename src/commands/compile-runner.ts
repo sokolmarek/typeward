@@ -38,7 +38,7 @@ export const runDraftChapter = (): Promise<void> | void => draftChapter();
 
 /**
  * Stable marker a cancelled `compile_latex`/`compile_typst` rejects with.
- * Mirrors `COMPILE_CANCELLED` in `src-tauri/src/compile.rs` (cross-referenced
+ * Mirrors `COMPILE_CANCELLED` in `src-tauri/src/compile/cancel.rs` (cross-referenced
  * there); commands reject with the plain Display string, so the rejection
  * message equals this constant verbatim. Lives here — not in `~/ipc` — so the
  * orchestration can compare against it even when tests mock the IPC module.

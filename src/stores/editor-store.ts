@@ -353,14 +353,14 @@ function adoptDiskContent(
   opts?: { inPlace?: boolean },
 ): void {
   patchTab(openFiles().find((f) => f.path === path)?.tabId, (f) => {
-    const gen = f.adoptGeneration ?? 0;
+    const remount = !opts?.inPlace && f.content !== content;
     return {
       content,
       dirty: false,
       baseHash,
       diskConflict: undefined,
       saveError: undefined,
-      adoptGeneration: opts?.inPlace || f.content === content ? gen : gen + 1,
+      adoptGeneration: remount ? (f.adoptGeneration ?? 0) + 1 : f.adoptGeneration,
     };
   });
 }
@@ -437,16 +437,20 @@ function remapOpenFilesUnderDir(
 
 /** Close a tab by index. Adjusts activeIndex to a sibling. */
 function closeFile(index: number): void {
-  setOpenFiles((prev) => prev.filter((_, i) => i !== index));
-  const remaining = openFiles().length;
-  if (remaining === 0) {
-    setActiveIndex(-1);
-  } else {
-    const i = activeIndex();
-    // If we closed the active or anything to its left, shift index left.
-    if (index <= i) setActiveIndex(Math.max(0, i - 1));
-    // Otherwise activeIndex still points at the same tab.
-  }
+  // One step for observers, or the tab to the right of a closed one would be
+  // the active file for a moment and get an editor built for it.
+  batch(() => {
+    setOpenFiles((prev) => prev.filter((_, i) => i !== index));
+    const remaining = openFiles().length;
+    if (remaining === 0) {
+      setActiveIndex(-1);
+    } else {
+      const i = activeIndex();
+      // If we closed the active or anything to its left, shift index left.
+      if (index <= i) setActiveIndex(Math.max(0, i - 1));
+      // Otherwise activeIndex still points at the same tab.
+    }
+  });
 }
 
 /**

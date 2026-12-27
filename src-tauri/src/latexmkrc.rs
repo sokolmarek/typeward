@@ -197,12 +197,14 @@ fn write_perl(path: &Path, code: &str) -> Result<PathBuf, String> {
 /// folder and starts latexmk there to learn the output folders, which runs the
 /// Perl in it. We do not control that command line, but latexmk reads the file
 /// named here first, and this one tells it to read no others.
+#[cfg(desktop)]
 pub fn ignore_rc_files_env(app: &tauri::AppHandle) -> Result<(&'static str, PathBuf), String> {
     use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     write_ignore_file(&dir.join("latexmk-ignore-rc.pl"))
 }
 
+#[cfg(desktop)]
 fn write_ignore_file(path: &Path) -> Result<(&'static str, PathBuf), String> {
     let path = write_perl(path, "$auto_rc_use = 0;\n1;\n")?;
     Ok(("LATEXMKRCSYS", perl_readable(&path)))

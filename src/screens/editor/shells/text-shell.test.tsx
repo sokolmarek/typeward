@@ -1,26 +1,72 @@
+import { undo } from "@codemirror/commands";
 import { cleanup, render } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The languages the main file declares.
+const declared = vi.hoisted(() => ({ languages: ["en"] }));
 
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   return ipcMock({
+    asGrammarDialect: vi.fn(() => undefined),
+    grammarCheck: vi.fn(async () => ({
+      diagnostics: [],
+      languages: declared.languages,
+      missing: declared.languages.filter((tag) => tag !== "en"),
+      unclear: declared.languages[0] === "en",
+      complete: true,
+    })),
     loadSettings: vi.fn(async () => Promise.reject(new Error("no IPC"))),
     saveSettings: vi.fn(async () => undefined),
     scanProjectTodos: vi.fn(async () => []),
   });
 });
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
-vi.mock("~/components/pdf/PdfViewer", () => ({ PdfViewer: () => null }));
+// The viewer shows either pages, which jsdom cannot draw, or the console.
+vi.mock("~/components/pdf/PdfViewer", async () => {
+  const { LogsView } = await import("~/components/editor/LogsDrawer");
+  const { previewMode } = await import("~/stores/ui-store");
+  return { PdfViewer: () => () => (previewMode() === "console" ? LogsView({}) : null) };
+});
 vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }));
 vi.mock("~/components/editor/EditorSidebar", () => ({ EditorSidebar: () => null }));
 
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 import {
+  closeFile,
+  openFile,
+  openFiles,
+  renameOpenFile,
   resetCompileState,
+  resetTabs,
+  setActiveIndex,
   setCompileState,
   setLastResult,
   setProject,
 } from "~/stores/editor-store";
-import { previewMode, setEditorLayout, setFocusMode, setPreviewMode } from "~/stores/ui-store";
+import type { GrammarDiagnostic } from "~/ipc";
+import { setGrammarFileReport } from "~/stores/grammar-store";
+import { setIntegrationsSettings } from "~/stores/settings-store";
+import {
+  logsTabIntent,
+  previewMode,
+  resetProjectUi,
+  setConsolePosition,
+  setEditorLayout,
+  setFocusMode,
+  setPreviewDetached,
+  setPreviewMode,
+} from "~/stores/ui-store";
+import { getActiveEditorView } from "~/stores/editor-view-store";
+import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
 
 const show = () => render(() => <TextShell onSelectFile={() => {}} />);
@@ -28,6 +74,12 @@ const failBuild = () => {
   setCompileState("compiling");
   setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 1 });
   setCompileState("error");
+};
+
+const passBuild = () => {
+  setCompileState("compiling");
+  setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 1 });
+  setCompileState("ok");
 };
 
 beforeEach(() => {
@@ -63,5 +115,216 @@ describe("the console after a failed build", () => {
 
     show();
     expect(previewMode()).toBe("console");
+  });
+
+  it("opens on the errors and gives the pane back after the next good build", async () => {
+    show();
+    setPreviewMode("ai");
+    failBuild();
+    await Promise.resolve();
+    expect(logsTabIntent()?.tab).toBe("errors");
+    failBuild();
+    expect(previewMode()).toBe("console");
+    passBuild();
+    expect(previewMode()).toBe("ai");
+  });
+
+  it("stays where the user put it", () => {
+    show();
+    failBuild();
+    setPreviewMode("pdf");
+    setPreviewMode("console");
+    passBuild();
+    expect(previewMode()).toBe("console");
+
+    // A mode remembered in one project is not for the next one.
+    setPreviewMode("ai");
+    failBuild();
+    resetProjectUi();
+    passBuild();
+    expect(previewMode()).toBe("pdf");
+  });
+});
+
+describe("the build indicator in the status bar", () => {
+  const indicator = () =>
+    document.querySelector<HTMLButtonElement>('[title="Compile project"], [title="Show compile errors"]')!;
+
+  it("shows no duration for a build it did not run", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    setFocusMode(false);
+    show();
+    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 0, seeded: true });
+    setCompileState("ok");
+    expect(indicator().textContent).toBe("Last build");
+    expect(indicator().getAttribute("aria-label")).toBe("Showing the last build, compile project");
+
+    // The compiler could not even start.
+    setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 0 });
+    setCompileState("error");
+    expect(indicator().textContent).toBe("");
+    expect(indicator().getAttribute("aria-label")).toBe("Compile failed, show errors");
+
+    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 842 });
+    setCompileState("ok");
+    expect(indicator().textContent).toBe("842ms");
+  });
+});
+
+describe("the problem count in the status bar", () => {
+  const issue: GrammarDiagnostic = {
+    severity: "warning",
+    message: "Unknown word",
+    file: "main.tex",
+    line: 1,
+    col: 1,
+    endLine: 1,
+    endCol: 5,
+    source: "harper",
+    replacements: [],
+    kind: "Spelling",
+    word: "xylo",
+    contextHash: "1",
+  };
+
+  beforeEach(() => {
+    setFocusMode(false);
+    setConsolePosition("pdf-tab");
+    setIntegrationsSettings((s) => ({ ...s, grammar: { enabled: true } }));
+  });
+  afterEach(() => {
+    declared.languages = ["en"];
+    resetTabs();
+    setPreviewDetached(false);
+    setIntegrationsSettings((s) => ({ ...s, grammar: { enabled: false } }));
+  });
+
+  it.each<[string, () => void]>([
+    ["only the editor is shown", () => setEditorLayout("editor")],
+    ["the preview has its own window", () => setPreviewDetached(true)],
+  ])("shows the list of problems when %s", async (_case, arrange) => {
+    arrange();
+    const { getByTitle, findByText } = show();
+    setGrammarFileReport({
+      file: "main.tex",
+      items: [issue],
+      languages: ["en"],
+      missing: [],
+      unclear: false,
+    });
+
+    getByTitle("Show spelling and grammar problems").click();
+
+    expect(await findByText("Unknown word")).toBeTruthy();
+  });
+
+  it("follows the language of the main file when a tab comes back into view", async () => {
+    setEditorLayout("editor");
+    for (const relPath of ["main.tex", "chapter.tex"]) {
+      openFile({ path: `/A/${relPath}`, relPath, content: "Závěr práce.", dirty: false });
+    }
+    const { findByText } = show();
+    await findByText("Language not clear");
+    setActiveIndex(0);
+    await findByText("Language not clear");
+
+    // Declared in a file of its own that the main one loads.
+    declared.languages = ["cs"];
+    setActiveIndex(1);
+    await findByText("No Czech dictionary");
+  });
+});
+
+describe("a tab that closes or is renamed", () => {
+  const text = "one two three\n";
+  const typeAtStart = (insert: string) => {
+    const view = getActiveEditorView()!;
+    view.dispatch({ changes: { from: 0, insert }, userEvent: "input.type" });
+    return view;
+  };
+
+  beforeEach(() => {
+    resetTabs();
+    _resetForTests();
+    openFile({ path: "/A/a.tex", relPath: "a.tex", content: text, dirty: false });
+  });
+
+  it("hands the keyboard to the editor that takes its place", () => {
+    openFile({ path: "/A/c.tex", relPath: "c.tex", content: "c", dirty: false });
+    show();
+    const editorOf = (content: string) => {
+      const view = getActiveEditorView()!;
+      expect(view.state.doc.toString()).toBe(content);
+      return view.contentDOM;
+    };
+    editorOf("c").focus();
+    setActiveIndex(0);
+    expect(document.activeElement).toBe(editorOf(text));
+    closeFile(0);
+    expect(document.activeElement).toBe(editorOf("c"));
+
+    // Not when it was somewhere else.
+    (document.activeElement as HTMLElement).blur();
+    renameOpenFile("c.tex", "d.tex", "/A/d.tex");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("does so while another window is in front", () => {
+    openFile({ path: "/A/c.tex", relPath: "c.tex", content: "c", dirty: false });
+    show();
+    getActiveEditorView()!.contentDOM.focus();
+    const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      setActiveIndex(0);
+      const view = getActiveEditorView()!;
+      expect(view.state.doc.toString()).toBe(text);
+      expect(document.activeElement).toBe(view.contentDOM);
+      closeFile(0);
+      expect(document.activeElement).toBe(getActiveEditorView()!.contentDOM);
+    } finally {
+      inFront.mockRestore();
+    }
+  });
+
+  it("can still undo past the rename", () => {
+    show();
+    typeAtStart("zero ");
+
+    renameOpenFile("a.tex", "b.tex", "/A/b.tex");
+
+    const view = getActiveEditorView()!;
+    expect(view.state.doc.toString()).toBe(`zero ${text}`);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(text);
+    expect(openFiles()[0]).toMatchObject({ relPath: "b.tex", content: text });
+  });
+
+  it("keeps a comment on the words it was made about", () => {
+    addThread({
+      id: "t1",
+      fileRelPath: "a.tex",
+      fromOffset: 4,
+      toOffset: 7,
+      anchorText: "two",
+      status: "open",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      authorId: "me",
+      author: { id: "me", name: "Me" },
+      comments: [],
+    } as unknown as Parameters<typeof addThread>[0]);
+    show();
+    typeAtStart("zero ");
+
+    closeFile(0);
+
+    expect(allThreads()[0]).toMatchObject({ fromOffset: 9, toOffset: 12, anchorText: "two" });
   });
 });

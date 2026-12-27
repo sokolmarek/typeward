@@ -24,6 +24,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 *.log
+# Recorded engine logs the parser tests read.
+!src-tauri/src/compile/fixtures/*.log
 
 # Env
 .env

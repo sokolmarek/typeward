@@ -1,6 +1,31 @@
-import { describe, expect, it } from "vitest";
-import { findDanglingRefs, findDuplicateLabels } from "./ref-diagnostics";
+import { diagnosticCount } from "@codemirror/lint";
+import { EditorView } from "@codemirror/view";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const index = vi.hoisted(() => ({ labels: [] as string[] }));
+vi.mock("~/ipc", async () => {
+  const { ipcMock } = await import("~/test/ipc-mock");
+  return ipcMock({
+    indexProject: vi.fn(async () => ({
+      labels: index.labels.map((key) => ({ key, file: "b.tex", line: 1, context: "" })),
+      citations: [],
+      truncated: false,
+    })),
+    unindexProject: vi.fn(async () => undefined),
+  });
+});
+
+import {
+  findDanglingRefs,
+  findDuplicateLabels,
+  refDiagnosticsExtension,
+} from "./ref-diagnostics";
 import type { IndexEntry } from "~/ipc";
+import {
+  clearProjectIndex,
+  loadProjectIndex,
+  noteProjectFilesChanged,
+} from "~/stores/index-store";
 
 const labels = new Set(["sec:intro", "eq:euler", "fig:plot"]);
 
@@ -31,6 +56,13 @@ describe("findDanglingRefs", () => {
     const doc = "x \\ref{sec:missing} y";
     const [d] = findDanglingRefs(doc, labels);
     expect(doc.slice(d.from, d.to)).toBe("sec:missing");
+  });
+
+  it("leaves a macro's parameter and a computed key alone", () => {
+    expect(dangling("\\newcommand{\\figref}[1]{Fig.~\\ref{#1}}")).toEqual([]);
+    expect(dangling("\\ref{fig:\\thechapter-a}, \\ref{sec:missing}")).toEqual([
+      "sec:missing",
+    ]);
   });
 
   it("ignores references inside a comment", () => {
@@ -78,5 +110,34 @@ describe("findDuplicateLabels", () => {
 
   it("ignores a commented-out label", () => {
     expect(dupes("% \\label{a}\n\\label{a}", [])).toEqual([]);
+  });
+});
+
+describe("the check in the editor", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    clearProjectIndex();
+  });
+
+  it("follows the project index without an edit in this file", async () => {
+    vi.useFakeTimers();
+    const view = new EditorView({
+      doc: "see \\ref{sec:new}",
+      extensions: refDiagnosticsExtension("a.tex"),
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(diagnosticCount(view.state)).toBe(0);
+
+    index.labels = ["sec:old"];
+    loadProjectIndex("/p");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(diagnosticCount(view.state)).toBe(1);
+
+    index.labels = ["sec:old", "sec:new"];
+    noteProjectFilesChanged();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(diagnosticCount(view.state)).toBe(0);
+
+    view.destroy();
   });
 });

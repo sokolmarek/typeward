@@ -206,51 +206,78 @@ const GalleryGrid: Component<{
         </div>
       }
     >
-      <div class="grid grid-cols-2 gap-2">
-        <For each={props.templates}>
-          {(t) => (
-            <button
-              type="button"
-              onClick={() => props.onSelect(t)}
-              class="lift glass-inset flex flex-col items-start gap-1 rounded-lg border border-glass-stroke p-3 text-left hover:border-[var(--color-accent-1)]/40 hover:bg-[var(--color-control-fill)]"
-            >
-              <div class="flex w-full items-center gap-2">
-                <FileText class="ui-icon-sm text-fg-3" />
-                <span class="text-sm font-medium text-fg-1">
-                  {t.name}
-                </span>
-                <span
-                  class="mono ml-auto rounded-full px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
-                  style={{
-                    background: "var(--color-control-fill)",
-                    color: "var(--color-fg-3)",
-                  }}
-                >
-                  {t.format}
-                </span>
-              </div>
-              <Show when={t.description}>
-                <p class="line-clamp-2 text-xs leading-relaxed text-fg-3">
-                  {t.description}
-                </p>
-              </Show>
-              <Show when={t.tags.length > 0}>
-                <div class="flex flex-wrap gap-1">
-                  <For each={t.tags}>
-                    {(tag) => (
-                      <span class="mono rounded-full bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[10px] text-fg-3">
-                        {tag}
-                      </span>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </button>
+      <For each={groups(props.templates)}>
+        {(group) => (
+          <section aria-label={group.heading} class="flex flex-col gap-2">
+            <Show when={group.heading}>
+              <h3 class="label-xs text-fg-3">{group.heading}</h3>
+            </Show>
+            <div class="grid grid-cols-2 gap-2">
+              <For each={group.templates}>
+                {(t) => <TemplateCard template={t} onSelect={() => props.onSelect(t)} />}
+              </For>
+            </div>
+          </section>
+        )}
+      </For>
+    </Show>
+  </div>
+);
+
+/** The user's own templates apart from the shipped ones, once there are any. */
+function groups(
+  templates: ipc.TemplateManifest[],
+): { heading?: string; templates: ipc.TemplateManifest[] }[] {
+  const custom = templates.filter((t) => t.source === "custom");
+  if (custom.length === 0) return [{ templates }];
+  const builtin = templates.filter((t) => t.source !== "custom");
+  return [
+    { heading: "Custom", templates: custom },
+    { heading: "Built in", templates: builtin },
+  ].filter((group) => group.templates.length > 0);
+}
+
+const TemplateCard: Component<{
+  template: ipc.TemplateManifest;
+  onSelect: () => void;
+}> = (props) => (
+  <button
+    type="button"
+    onClick={() => props.onSelect()}
+    class="lift glass-inset flex flex-col items-start gap-1 rounded-lg border border-glass-stroke p-3 text-left hover:border-[var(--color-accent-1)]/40 hover:bg-[var(--color-control-fill)]"
+  >
+    <div class="flex w-full items-center gap-2">
+      <FileText class="ui-icon-sm text-fg-3" />
+      <span class="text-sm font-medium text-fg-1">
+        {props.template.name}
+      </span>
+      <span
+        class="mono ml-auto rounded-full px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
+        style={{
+          background: "var(--color-control-fill)",
+          color: "var(--color-fg-3)",
+        }}
+      >
+        {props.template.format}
+      </span>
+    </div>
+    <Show when={props.template.description}>
+      <p class="line-clamp-2 text-xs leading-relaxed text-fg-3">
+        {props.template.description}
+      </p>
+    </Show>
+    <Show when={props.template.tags.length > 0}>
+      <div class="flex flex-wrap gap-1">
+        <For each={props.template.tags}>
+          {(tag) => (
+            <span class="mono rounded-full bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[10px] text-fg-3">
+              {tag}
+            </span>
           )}
         </For>
       </div>
     </Show>
-  </div>
+  </button>
 );
 
 const VariableForm: Component<{

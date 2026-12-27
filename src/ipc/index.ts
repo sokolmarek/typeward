@@ -358,12 +358,16 @@ export interface RenameResult {
   /** Project-relative paths of the files that were rewritten. */
   filesChanged: string[];
   totalOccurrences: number;
+  /** Files that may still use the old key, because they could not be read. */
+  unread: string[];
+  /** The project has more TeX files than the limit, and the rest was skipped. */
+  truncated: boolean;
 }
 
 /**
  * Rename a `\label` and every `\ref`-family reference to it across the
- * project's `.tex` files. Only changed files are rewritten (atomically). The
- * caller must save dirty buffers first and reload the affected open files after.
+ * project's `.tex` files. Either every file that uses the key is rewritten, or
+ * none. The caller must save dirty buffers first and reload the affected open files after.
  */
 export const renameProjectLabel = (
   projectRoot: string,
@@ -414,6 +418,15 @@ export const setProjectBuild = (
 ): Promise<Project> => invoke("set_project_build", { projectRoot, build });
 
 /**
+ * Set the languages a project is checked in, as BCP-47 tags with the main one
+ * first. An empty list goes back to reading them from the main file.
+ */
+export const setProjectLanguages = (
+  projectRoot: string,
+  languages: string[],
+): Promise<Project> => invoke("set_project_languages", { projectRoot, languages });
+
+/**
  * The two ways a project can run programs of its own choosing during a compile,
  * each approved separately: `\write18` in the document, and the Perl in a
  * `latexmkrc`. Mirrors `TrustKind` in trust.rs.
@@ -443,6 +456,14 @@ export const trustSet = (
   kind: TrustKind,
   grant: TrustDecision,
 ): Promise<TrustDecision> => invoke("trust_set", { projectRoot, kind, grant });
+
+/**
+ * Open a web or mail address that came out of a document. Rust shows it in a
+ * native question first. Resolves to whether it was opened; rejects for any
+ * other kind of address.
+ */
+export const openExternalLink = (url: string): Promise<boolean> =>
+  invoke("open_external_link", { url });
 
 /**
  * Clear a stored DENIAL so the trust prompt can run again, the reverse path for
@@ -567,6 +588,7 @@ export interface AppSettings {
     highlightActiveLine: boolean;
     autocomplete: boolean;
     bracketMatching: boolean;
+    mathPreview: boolean;
     autoCloseBrackets: boolean;
     tabSize: number;
     lineHeight: string;
@@ -1035,7 +1057,7 @@ export const overleafImportZip = (
   name: string,
 ): Promise<Project> => invoke("overleaf_import_zip", { zipPath, parentDir, name });
 
-// ----- Grammar -----------------------------------------------------------
+// ----- Spelling and grammar ----------------------------------------------
 
 export type GrammarSyntax = "plain" | "markdown" | "latex" | "typst";
 
@@ -1068,20 +1090,38 @@ export interface GrammarDiagnostic {
   endLine: number;
   endCol: number;
   source: string;
+  /** What to put in place of the text. An empty one removes it. */
   replacements: string[];
   /** Harper `LintKind` key, e.g. "Spelling", "WordChoice". */
   kind: string;
+  /** The word that is not in the dictionary, for a spelling issue. */
+  word: string | null;
   /** Position-agnostic lint hash (decimal string) for `grammarIgnoreLint`. */
   contextHash: string;
 }
 
+/** The findings in one file, and what they can be relied on for. */
+export interface GrammarReport {
+  diagnostics: GrammarDiagnostic[];
+  /** Languages of the document as BCP-47 tags, the main one first. */
+  languages: string[];
+  /** Those of them that need a dictionary first. */
+  missing: string[];
+  /** Most words are in none of the languages, so nothing is reported. */
+  unclear: boolean;
+  /** False when time ran out. The next check goes on from there. */
+  complete: boolean;
+}
+
+/** `file` is relative to the project, whose languages decide what is right. */
 export const grammarCheck = (
+  projectRoot: string | null,
   text: string,
   file: string,
-  syntax: GrammarSyntax = "plain",
+  syntax: GrammarSyntax,
   dialect?: GrammarDialect,
-): Promise<GrammarDiagnostic[]> =>
-  invoke("grammar_check", { text, file, syntax, dialect: dialect ?? null });
+): Promise<GrammarReport> =>
+  invoke("grammar_check", { projectRoot, text, file, syntax, dialect: dialect ?? null });
 
 /** Add a word to the app-global personal dictionary (Harper stops flagging it). */
 export const grammarAddWord = (word: string): Promise<void> =>
@@ -1099,6 +1139,36 @@ export const grammarIgnoreLint = (contextHash: string): Promise<void> =>
 
 export const grammarClearIgnored = (): Promise<void> =>
   invoke("grammar_clear_ignored");
+
+/** A dictionary on this device, or one of those on offer. */
+export interface SpellDictionary {
+  /** BCP-47 tag of its language. */
+  id: string;
+  name: string;
+  license: string | null;
+  source: string;
+  /** Bytes on disk, or to download. */
+  size: number;
+  installed: boolean;
+}
+
+export const spellDictionaries = (): Promise<SpellDictionary[]> =>
+  invoke("spell_dictionaries");
+
+export const spellDownloadDictionary = (id: string): Promise<void> =>
+  invoke("spell_download_dictionary", { id });
+
+/** Import by the path of either file, as the file dialog gave it. Resolves to
+ *  the tag of the language it is for. */
+export const spellImportDictionary = (path: string): Promise<string> =>
+  invoke("spell_import_dictionary", { path });
+
+export const spellRemoveDictionary = (id: string): Promise<void> =>
+  invoke("spell_remove_dictionary", { id });
+
+/** Corrections for a word the last check flagged, the best one first. */
+export const spellSuggest = (word: string): Promise<string[]> =>
+  invoke("spell_suggest", { word });
 
 // ----- Templates --------------------------------------------------------
 

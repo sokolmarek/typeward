@@ -82,7 +82,8 @@ Typeward links and bundles third-party code, each piece under its own license. `
 | KaTeX | MIT |
 | DOMPurify | MPL-2.0 OR Apache-2.0 |
 | Inter and JetBrains Mono | SIL Open Font License 1.1 |
-| `harper-core`, `harper-tex`, `harper-typst` | Apache-2.0 |
+| `harper-core`, English spelling and grammar | Apache-2.0 |
+| `spellbook`, spelling with Hunspell dictionaries | MPL-2.0 |
 | The Typst compiler crates | Apache-2.0 |
 | `git2`, the Rust bindings | MIT OR Apache-2.0 |
 | libgit2, the C library | GPL-2.0-only WITH a linking exception |
@@ -90,11 +91,15 @@ Typeward links and bundles third-party code, each piece under its own license. `
 
 No third-party component is redistributed in the Typeward repository as source. Every dependency resolves from its registry at build time.
 
-Two entries need more explanation than a row holds.
+Three entries need more explanation than a row holds.
 
 libgit2 provides git support in Typeward and is GPL-2.0-only, which on its own would force its terms onto anything it is linked into. It ships a linking exception giving unlimited permission to link the compiled library into combinations with other programs and to distribute those combinations without restriction, and that exception is what makes shipping it inside an MIT-licensed application lawful. libgit2 is used unmodified, and [the libgit2 repository](https://github.com/libgit2/libgit2) is the corresponding source. See [Git in Typeward](/projects/git/).
 
-`tao` is the second. Unlike the rest of the Tauri stack it offers no MIT option, so Apache-2.0 governs it. Apache-2.0 conflicts with nothing in MIT, but it carries obligations MIT does not: preserve the license and any `NOTICE` file with redistributions, state significant changes, and accept its patent grant along with the termination clause attached to it. PDF.js, the `harper-*` grammar crates, and the Typst compiler crates are Apache-2.0 on the same footing, and DOMPurify is taken under its Apache-2.0 option. The `harper-*` crates are the engine behind on-device [grammar and spell checking](/editor/grammar-checking/).
+`tao` is the second. Unlike the rest of the Tauri stack it offers no MIT option, so Apache-2.0 governs it. Apache-2.0 conflicts with nothing in MIT, but it carries obligations MIT does not: preserve the license and any `NOTICE` file with redistributions, state significant changes, and accept its patent grant along with the termination clause attached to it. PDF.js, `harper-core`, and the Typst compiler crates are Apache-2.0 on the same footing, and DOMPurify is taken under its Apache-2.0 option.
+
+`spellbook` is the third. MPL-2.0 covers its own files and asks that their source stay available, which [the spellbook repository](https://github.com/helix-editor/spellbook) provides, because Typeward uses the crate unmodified. It does not extend to the rest of the app.
+
+Typeward ships no spelling dictionaries. Each one you download for the [spelling and grammar](/editor/grammar-checking/) check carries a license of its own, which Typeward shows before the download and stores next to the files.
 
 ## What the notices file leaves out
 

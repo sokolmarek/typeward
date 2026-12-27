@@ -15,6 +15,8 @@ export interface PoolEntry {
   /** Absolute file path — the supersession identity (at most one live view per path). */
   path: string;
   relPath: string;
+  /** The tab the view belongs to. Unlike the path it survives a rename. */
+  tabId?: number;
 }
 
 /**

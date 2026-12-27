@@ -10,6 +10,7 @@
  *   - textDocument/didClose on plugin destroy
  *   - textDocument/publishDiagnostics → CM6 linter diagnostics
  *   - textDocument/completion → CM6 autocompletion source
+ *   - hover, definition and formatting, in ./features
  *
  * Initialize / initialized live in {@link initSession}; per-document
  * lifecycle is handled by {@link lspDocumentExtensions}.
@@ -25,12 +26,21 @@ import { linter, type Diagnostic } from "@codemirror/lint";
 import { ChangeSet, StateEffect, StateField, type Extension, type Text } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { JsonRpcClient } from "./client";
+import { serverFeatures } from "./features";
+import {
+  cmOffsetToLspPos,
+  lspPosToOffset,
+  sameDocumentUri,
+  type LspRange,
+} from "./protocol";
 import { perfMeasure, perfRecord } from "../perf-marks";
 import { isRefCiteContext, refCiteSource } from "./ref-cite-completion";
 
 // ---- Session setup --------------------------------------------------------
 
 export interface LspSession {
+  /** Different for every server started, so that an editor can tell them apart. */
+  id: number;
   client: JsonRpcClient;
   rootUri: string;
   /**
@@ -45,6 +55,8 @@ export interface LspSession {
   /** Send shutdown/exit and tear down the transport. Safe to call once. */
   stop(): Promise<void>;
 }
+
+let sessionCount = 0;
 
 /**
  * Spawn the LSP for `languageId` and complete the LSP initialize handshake.
@@ -74,11 +86,18 @@ export async function initSession(
 
   let stopped = false;
   return {
+    id: ++sessionCount,
     client,
     rootUri,
     serverCapabilities,
     document(opts) {
-      return lspDocumentExtensions({ client, changeSync, ...opts });
+      return lspDocumentExtensions({
+        client,
+        changeSync,
+        rootUri,
+        capabilities: serverCapabilities ?? {},
+        ...opts,
+      });
     },
     async stop() {
       if (stopped) return;
@@ -104,6 +123,9 @@ interface LspDocOptions {
   languageId: string;
   /** How to sync edits — from the server's advertised textDocumentSync. */
   changeSync?: ChangeSync;
+  rootUri: string;
+  /** What the server said it can do. */
+  capabilities: Record<string, unknown>;
 }
 
 /** Lets the completion source force-flush the lifecycle plugin's pending
@@ -125,7 +147,7 @@ function lspDocumentExtensions(opts: LspDocOptions): Extension {
       : [completionSource(opts, sync)];
   return [diagnosticsField, lifecyclePlugin(opts, sync), linter((view) =>
     view.state.field(diagnosticsField),
-  ), autocompletion({ override: sources })];
+  ), autocompletion({ override: sources }), serverFeatures(opts, () => sync.flush())];
 }
 
 const setLspDiagnostics = StateEffect.define<Diagnostic[]>();
@@ -267,16 +289,6 @@ function lifecyclePlugin(opts: LspDocOptions, sync: DocSync) {
 
 // ---- Diagnostic conversion ------------------------------------------------
 
-export interface LspPosition {
-  line: number;
-  character: number;
-}
-
-export interface LspRange {
-  start: LspPosition;
-  end: LspPosition;
-}
-
 export interface LspDiagnostic {
   range: LspRange;
   severity?: 1 | 2 | 3 | 4; // Error | Warning | Information | Hint
@@ -301,18 +313,6 @@ export function lspToCmDiagnostic(d: LspDiagnostic, view: EditorView): Diagnosti
     message: d.message,
     source: d.source,
   };
-}
-
-export function lspPosToOffset(pos: LspPosition, view: EditorView): number | null {
-  const doc = view.state.doc;
-  if (pos.line >= doc.lines) return doc.length;
-  const line = doc.line(pos.line + 1); // CM6 lines are 1-based
-  return Math.min(line.from + pos.character, line.to);
-}
-
-export function cmOffsetToLspPos(offset: number, view: EditorView): LspPosition {
-  const line = view.state.doc.lineAt(offset);
-  return { line: line.number - 1, character: offset - line.from };
 }
 
 // ---- Completion source ----------------------------------------------------
@@ -426,7 +426,9 @@ const DEFAULT_CLIENT_CAPABILITIES = {
       },
       contextSupport: true,
     },
-    hover: { contentFormat: ["plaintext"] },
+    hover: { contentFormat: ["markdown", "plaintext"] },
+    definition: { linkSupport: false },
+    formatting: {},
     documentSymbol: {
       hierarchicalDocumentSymbolSupport: true,
     },
@@ -435,49 +437,3 @@ const DEFAULT_CLIENT_CAPABILITIES = {
     workspaceFolders: true,
   },
 };
-
-// Re-export so callers can build URIs the same way.
-export function pathToFileUri(absPath: string): string {
-  // Windows: C:\foo\bar -> file:///C:/foo/bar
-  // Unix: /foo/bar -> file:///foo/bar
-  const normalized = absPath.replace(/\\/g, "/");
-  // Escape the characters that would otherwise change the URI's *structure*
-  // before parsing: `#`/`?` start a fragment/query, and a bare `%` followed by
-  // hex digits would be read as an escape and decoded server-side into a
-  // different path. Spaces and non-ASCII are left for the URL parser.
-  const escaped = normalized
-    .replace(/%/g, "%25")
-    .replace(/#/g, "%23")
-    .replace(/\?/g, "%3F");
-  const raw = /^[a-zA-Z]:/.test(normalized)
-    ? `file:///${escaped}`
-    : `file://${escaped}`;
-  // Round-trip through the WHATWG URL parser so the URI we register is already
-  // in the normalized form a server re-serializes to. texlab/tinymist parse our
-  // URI with Rust's `url` crate (same standard) and echo the normalized spelling
-  // on publishDiagnostics; handing them an unencoded space meant their
-  // `.../First%20Last/...` never string-equalled our raw-space URI and every
-  // diagnostic was silently discarded.
-  try {
-    return new URL(raw).href;
-  } catch {
-    return raw;
-  }
-}
-
-/// Compare two document URIs for identity, tolerating equivalent spellings.
-/// Percent-encoding sets differ between implementations (`@`, `!`, `(`… are
-/// escaped by some and not others), so raw string equality is too strict for
-/// matching a server notification to the document we opened.
-export function sameDocumentUri(a: string, b: string): boolean {
-  if (a === b) return true;
-  return canonicalUri(a) === canonicalUri(b);
-}
-
-function canonicalUri(uri: string): string {
-  try {
-    return decodeURIComponent(new URL(uri).href);
-  } catch {
-    return uri;
-  }
-}

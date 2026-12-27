@@ -1,10 +1,14 @@
+import { createEffect, createRoot } from "solid-js";
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  activeFile,
+  closeFile,
   openFile,
   openFiles,
   project,
   restoreFileContent,
   resetTabs,
+  setActiveIndex,
   setProject,
   updateProject,
   type OpenFile,
@@ -73,5 +77,22 @@ describe("editor-store updateProject", () => {
     setProject(null);
     updateProject(at("/a"));
     expect(project()).toBeNull();
+  });
+});
+
+describe("editor-store closeFile", () => {
+  it("goes to the tab on the left without showing the one on the right", () => {
+    resetTabs();
+    for (const name of ["a", "b", "c"]) openFile(mk({ path: `/${name}`, relPath: name }));
+    setActiveIndex(1);
+    const shown: (string | undefined)[] = [];
+    createRoot((dispose) => {
+      createEffect(() => shown.push(activeFile()?.relPath));
+      queueMicrotask(dispose);
+    });
+
+    closeFile(1);
+
+    expect(shown).toEqual(["b", "a"]);
   });
 });

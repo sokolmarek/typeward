@@ -7,6 +7,7 @@
 //!   - [`http`] — shared `reqwest` client with rate-limited, retry-aware
 //!     outbound requests. Funnelling all network traffic through one place
 //!     lets us add 401-refresh, logging, and offline detection in one spot.
+//!   - [`grammar`] / [`spell`]: checking the text of a document, on this device.
 //!   - [`oauth`] — PKCE state machine + a single-shot `axum` callback server
 //!     bound to a random loopback port. Browser launch goes through
 //!     `tauri-plugin-opener`.
@@ -21,6 +22,7 @@ pub mod http;
 pub mod ipc;
 pub mod oauth;
 pub mod overleaf;
+pub mod spell;
 pub mod templates;
 // libgit2 is a desktop-only dependency (Cargo.toml): git2's `https` feature
 // links openssl-sys on non-Apple unix targets, which includes Android. The

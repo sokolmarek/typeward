@@ -1,0 +1,194 @@
+//! Reads what the `typst` command-line tool prints. The built-in engine reports
+//! its problems as data and never comes through here.
+
+use std::path::Path;
+
+use super::Diagnostic;
+
+/// Split a codespan location tail (`path:line:col` or `path:line`) into its
+/// path and line. Peeled from the right so a Windows drive letter in the path
+/// (`C:\work\main.typ:12:5`) doesn't get mistaken for the line number.
+fn split_typst_location(s: &str) -> Option<(String, u32)> {
+    let (head, last) = s.trim().rsplit_once(':')?;
+    let last_num = last.parse::<u32>().ok()?;
+    if let Some((head2, mid)) = head.rsplit_once(':')
+        && let Ok(line) = mid.parse::<u32>()
+    {
+        // `path:line:col` — `last_num` was the column.
+        return Some((head2.to_string(), line));
+    }
+    Some((head.to_string(), last_num))
+}
+
+/// The place a line names: `┌─ file:line:col` below a message, or the end of
+/// `while calling ... at file:line:col` further down, which older versions
+/// print as another `┌─`.
+fn parse_typst_location(line: &str) -> Option<(String, u32)> {
+    let place = match line.split_once("┌─").or_else(|| line.split_once("-->")) {
+        Some((_, place)) => place,
+        None => line.strip_prefix("while ")?.rsplit_once(" at ")?.1,
+    };
+    split_typst_location(place)
+}
+
+/// Lists the errors and warnings with their hints, in the wording of the
+/// built-in engine.
+///
+/// The line is always a source line, never a line of the output: the Issues tab
+/// jumps to it. An error inside a package belongs to the place in the project
+/// that led there, which Typst prints further down.
+pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagnostic> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut out: Vec<Diagnostic> = Vec::new();
+    // Whether the last one still waits for its place in the project.
+    let mut unplaced = false;
+    for line in log.lines() {
+        if let Some((severity @ ("error" | "warning"), message)) = line.split_once(':') {
+            out.push(Diagnostic {
+                source: "typst".into(),
+                ..Diagnostic::for_entry(severity, message.trim(), entry)
+            });
+            unplaced = true;
+            continue;
+        }
+        let Some(d) = out.last_mut() else {
+            continue;
+        };
+        let line = line.trim();
+        if let Some(hint) = line
+            .strip_prefix("= ")
+            .unwrap_or(line)
+            .strip_prefix("hint:")
+        {
+            d.message.push_str(&format!(" Hint: {}.", hint.trim()));
+        } else if unplaced && let Some((file, number)) = parse_typst_location(line) {
+            if let Some(file) = super::project_file(&root, &file) {
+                d.file = file;
+                d.line = number;
+                d.scope = "project".into();
+                unplaced = false;
+            } else if file.starts_with('@') && d.scope != "external" {
+                // `@preview/name:version/path/in/it.typ`
+                let package: Vec<&str> = file.splitn(3, '/').take(2).collect();
+                d.message.push_str(&format!(" (in {})", package.join("/")));
+                d.scope = "external".into();
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compile::{COMPILE_TIMEOUT, test_dir};
+
+    fn project() -> std::path::PathBuf {
+        let root = test_dir("typst-log");
+        std::fs::create_dir_all(root.join("chapters")).unwrap();
+        for file in ["main.typ", "chapters/intro.typ"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        root
+    }
+
+    fn summary(diags: &[Diagnostic]) -> Vec<String> {
+        diags
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} {}:{} {} {}",
+                    d.severity, d.file, d.line, d.scope, d.message
+                )
+            })
+            .collect()
+    }
+
+    /// What typst 0.15.1 printed for small documents. `{root}` stands for the
+    /// project folder, which it prints in full on Windows.
+    const REAL_OUTPUT: &str = "\
+error: can only be used when context is known
+  ┌─ {root}main.typ:3:1
+  │
+3 │ #counter(page).display()
+  │  ^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = hint: try wrapping this in a `context` expression
+  = hint: the `context` expression should wrap everything that depends on this function
+
+warning: unknown font family: nosuch font
+  ┌─ {root}chapters{sep}intro.typ:1:12
+  │
+1 │ #text(font: \"Nosuch Font\")[x]
+  │             ^^^^^^^^^^^^^
+
+error: cannot add integer and string
+  ┌─ @preview/broken:1.0.0/lib.typ:2:2
+  │
+2 │   x + \"a\"
+  │   ^^^^^^^
+
+  while calling `boom` at {root}main.typ:2:1
+    boom(1)
+
+error: cannot add integer and string
+  ┌─ @preview/broken:1.0.0/lib.typ:2:2
+  │
+";
+
+    #[test]
+    fn real_output_leads_to_the_project_file_and_keeps_its_hints() {
+        let root = project();
+        let expected = [
+            "error main.typ:3 project can only be used when context is known \
+             Hint: try wrapping this in a `context` expression. \
+             Hint: the `context` expression should wrap everything that depends on this function.",
+            "warning chapters/intro.typ:1 project unknown font family: nosuch font",
+            "error main.typ:2 project cannot add integer and string (in @preview/broken:1.0.0)",
+            "error main.typ:1 external cannot add integer and string (in @preview/broken:1.0.0)",
+        ];
+        let folder = root.canonicalize().unwrap();
+        let sep = std::path::MAIN_SEPARATOR_STR;
+        let folder = format!("{}{sep}", folder.display());
+        for printed in [folder.as_str(), ""] {
+            let log = REAL_OUTPUT.replace("{root}", printed).replace("{sep}", sep);
+            assert_eq!(summary(&parse_typst_log(&log, "main.typ", &root)), expected);
+        }
+    }
+
+    #[test]
+    fn a_place_outside_the_project_is_not_offered() {
+        let root = project();
+        let log = "error: file not found\n  ┌─ ../elsewhere.typ:7:1\n";
+        assert_eq!(
+            summary(&parse_typst_log(log, "main.typ", &root)),
+            ["error main.typ:1 root-fallback file not found"]
+        );
+    }
+
+    #[test]
+    fn typst_location_parsing_survives_a_windows_drive_letter() {
+        // Peeled from the right, so `C:` is not mistaken for a line number.
+        assert_eq!(
+            split_typst_location(r"C:\work\main.typ:12:5"),
+            Some((r"C:\work\main.typ".to_string(), 12))
+        );
+        assert_eq!(
+            split_typst_location("main.typ:9"),
+            Some(("main.typ".to_string(), 9))
+        );
+        assert_eq!(split_typst_location("no-numbers-here"), None);
+    }
+
+    #[test]
+    fn typst_timeout_line_parses_as_an_error_diagnostic() {
+        let log = format!(
+            "\nerror: typst timed out after {} minutes; build aborted\n",
+            COMPILE_TIMEOUT.as_secs() / 60
+        );
+        let diags = parse_typst_log(&log, "main.typ", &project());
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].severity, "error");
+        assert!(diags[0].message.contains("timed out"));
+    }
+}

@@ -176,8 +176,11 @@ const NAV: NavGroup[] = [
     items: [
       { id: "int-references", label: "References", icon: BookMarked },
       { id: "int-cloud", label: "Cloud storage", icon: Cloud },
-      { id: "int-ai", label: "AI providers", icon: Sparkles },
-      { id: "int-grammar", label: "Grammar", icon: SpellCheck },
+      // The one provider on offer is a program on the same machine.
+      ...(isTauriMobile()
+        ? []
+        : [{ id: "int-ai" as const, label: "AI providers", icon: Sparkles }]),
+      { id: "int-grammar", label: "Spelling and grammar", icon: SpellCheck },
     ],
   },
 ];
@@ -225,7 +228,7 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
   "int-references": ["zotero", "mendeley", "bibtex", "citations", "bibliography", "doi", "arxiv"],
   "int-cloud": ["webdav", "nextcloud", "owncloud", "sync", "cloud storage"],
   "int-ai": ["ai", "claude", "anthropic", "openai", "chatgpt", "gemini", "ollama", "chat", "models"],
-  "int-grammar": ["harper", "grammar", "spelling", "spell check", "dictionary"],
+  "int-grammar": ["harper", "hunspell", "spell check", "dictionary", "dictionaries", "language"],
 };
 
 /** The active section's content — the same panel chain feeds the desktop
@@ -381,7 +384,7 @@ const SettingsScreen: Component = () => {
 
         {/* Desktop: the two-pane layout, unchanged. */}
         <Show when={!isTabletViewport()}>
-          <div class="flex min-h-0 flex-1 gap-2 p-2">
+          <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
             {/* Sidebar */}
             <div
               class="glass flex flex-col overflow-hidden rounded-xl"
@@ -458,7 +461,7 @@ const SettingsScreen: Component = () => {
             section drills to level 2 — the same panel components behind a
             back header. */}
         <Show when={isTabletViewport()}>
-          <div class="flex min-h-0 flex-1 flex-col p-2">
+          <div class="safe-page flex min-h-0 flex-1 flex-col p-2">
             <Show
               when={drilled()}
               fallback={
@@ -913,7 +916,10 @@ const AppearancePanel: Component = () => {
         </Show>
       </Card>
 
-      <CustomThemesCard />
+      {/* Theme files go into a folder that no other app on a tablet can reach. */}
+      <Show when={!isTauriMobile()}>
+        <CustomThemesCard />
+      </Show>
 
       <Card title="Density & motion">
         <Row label="UI density" hint="Affects padding and row heights across the app.">
@@ -1025,29 +1031,31 @@ const ProjectsFilesPanel: Component = () => {
 
   return (
     <div class="space-y-3">
-      <Card title="Storage" subtitle="Where Typeward keeps your work on this machine.">
-        <Row
-          label="Projects folder"
-          hint="New projects are created here. Existing projects stay where they are."
-        >
-          <div class="flex items-center gap-2">
-            <span
-              class="mono select-text text-xs text-fg-2"
-              title={projectsRoot() || undefined}
-            >
-              {projectsRoot() ? truncatePathMiddle(projectsRoot()) : "…"}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              class="h-8"
-              onClick={() => void changeProjectsRoot()}
-            >
-              Change…
-            </Button>
-          </div>
-        </Row>
-      </Card>
+      <Show when={!isTauriMobile()}>
+        <Card title="Storage" subtitle="Where Typeward keeps your work on this machine.">
+          <Row
+            label="Projects folder"
+            hint="New projects are created here. Existing projects stay where they are."
+          >
+            <div class="flex items-center gap-2">
+              <span
+                class="mono select-text text-xs text-fg-2"
+                title={projectsRoot() || undefined}
+              >
+                {projectsRoot() ? truncatePathMiddle(projectsRoot()) : "…"}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                class="h-8"
+                onClick={() => void changeProjectsRoot()}
+              >
+                Change…
+              </Button>
+            </div>
+          </Row>
+        </Card>
+      </Show>
 
       <Card title="Projects screen">
         <ToggleRow
@@ -1070,7 +1078,7 @@ const ProjectsFilesPanel: Component = () => {
         />
         <ToggleRow
           label="Word count on project cards"
-          hint="Show an approximate word count on each card. Reads each project's root file when the library loads."
+          hint="Show how many words each project has. Reads the files of every project when the library loads."
           checked={projectCardWords()}
           onChange={setProjectCardWords}
         />
@@ -1699,15 +1707,21 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Bracket matching"
-          hint="Highlight the matching bracket at the cursor."
+          hint="Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX."
           checked={editorSettings().bracketMatching}
           onChange={(v) => update("bracketMatching", v)}
         />
         <ToggleRow
           label="Auto-close brackets"
-          hint="Insert the closing bracket/quote automatically."
+          hint="Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other."
           checked={editorSettings().autoCloseBrackets}
           onChange={(v) => update("autoCloseBrackets", v)}
+        />
+        <ToggleRow
+          label="Math preview"
+          hint="Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only."
+          checked={editorSettings().mathPreview}
+          onChange={(v) => update("mathPreview", v)}
         />
         <Row
           label="Keybindings"
@@ -1736,8 +1750,8 @@ const EditorPanel: Component = () => {
           onChange={(v) => update("visualModeLatex", v)}
         />
         <ToggleRow
-          label="Spell & grammar check"
-          hint="Powered by Harper. Configure it under Settings → Integrations → Grammar."
+          label="Spelling and grammar"
+          hint="Dictionaries and languages are under Integrations, Spelling and grammar."
           checked={integrationsSettings().grammar.enabled}
           onChange={(v) =>
             setIntegrationsSettings((prev) => ({
@@ -1929,6 +1943,24 @@ const ShortcutsPanel: Component = () => {
           </Row>
         )}
       </For>
+      <Row
+        label="Add a cursor"
+        hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
+      >
+        <KbdHint shortcut="Alt" size="md" />
+      </Row>
+      <Row
+        label="Select a column"
+        hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
+      >
+        <KbdHint shortcut="Shift+Alt" size="md" />
+      </Row>
+      <Row
+        label="Follow a definition"
+        hint="Click a label, a citation, or another name in the source while you hold the key."
+      >
+        <KbdHint shortcut="Mod" size="md" />
+      </Row>
       <Row
         label="Jump to source"
         hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."

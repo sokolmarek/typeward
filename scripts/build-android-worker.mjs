@@ -4,7 +4,7 @@
 // such a name. Runs before every Android build (src-tauri/tauri.android.conf.json).
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TRIPLE = "aarch64-linux-android";
@@ -19,16 +19,22 @@ if (!ndk || !existsSync(ndk)) {
   console.error("Set NDK_HOME to the folder of the Android NDK.");
   process.exit(1);
 }
-const prebuilt = join(ndk, "toolchains", "llvm", "prebuilt");
-const bin = join(prebuilt, readdirSync(prebuilt)[0], "bin");
+const prebuilt = "toolchains/llvm/prebuilt";
+const host = readdirSync(join(ndk, prebuilt))[0];
+// Spelled the way the Tauri CLI spells it, mixed slashes included: cargo
+// compares these paths as text and rebuilds half the tree over a slash.
+const bin = [ndk, `${prebuilt}/${host}`, "bin"].join(sep);
 const windows = process.platform === "win32";
-const tool = (name, suffix) => join(bin, name + (windows ? suffix : ""));
+const tool = (name, suffix) => bin + sep + name + (windows ? suffix : "");
 
 const { default: config } = await import("../src-tauri/tauri.android.conf.json", {
   with: { type: "json" },
 });
 const api = config.bundle.android.minSdkVersion;
 const clang = tool(`${TRIPLE}${api}-clang`, ".cmd");
+const { default: app } = await import("../src-tauri/tauri.conf.json", { with: { type: "json" } });
+const java = `java/${app.identifier.replaceAll(".", "/")}`;
+const generated = [tauriDir, "gen/android", "app/src/main", java, "generated"].join(sep);
 
 const cargo = (args) =>
   execFileSync("cargo", args, {
@@ -47,6 +53,9 @@ const cargo = (args) =>
       CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: clang,
       CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:
         "-Clink-arg=-landroid -Clink-arg=-llog -Clink-arg=-lOpenSLES",
+      WRY_ANDROID_PACKAGE: app.identifier,
+      WRY_ANDROID_LIBRARY: "typeward_lib",
+      WRY_ANDROID_KOTLIN_FILES_OUT_DIR: generated,
     },
   });
 
