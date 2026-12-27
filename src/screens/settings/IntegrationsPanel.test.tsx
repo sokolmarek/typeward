@@ -132,3 +132,44 @@ describe("the assistant card", () => {
     expect(ai().ollamaBaseUrl).toBeUndefined();
   });
 });
+
+describe("the Mendeley row", () => {
+  const show = () => render(() => <IntegrationsPanel section="references" />);
+  const mendeley = () => integrationsSettings().references.mendeley;
+
+  it("offers the sign-in only when it can work, and says what is missing", async () => {
+    vi.stubEnv("VITE_MENDELEY_CLIENT_ID", "");
+    show();
+    await screen.findByText("To sign in, enter the client ID and save the client secret.");
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+    await type("Client ID", " 4711 ");
+    await screen.findByText("To sign in, save the client secret.");
+    await type("Client secret", "s3cret");
+    await fireEvent.click(await button("Save secret"));
+
+    await fireEvent.click(await button("Sign in"));
+    await fireEvent.click(await button("Disconnect"));
+    await button("Sign in");
+    expect(h.oauth.mock.calls[0][0].clientId).toBe("4711");
+    // Token refreshes need it too, and so does the next sign-in.
+    expect(mendeley()).toEqual({
+      clientId: "4711",
+      redirectUri: "http://localhost:5000/callback",
+    });
+  });
+
+  it("prefers the ID the user entered over the built-in one", async () => {
+    vi.stubEnv("VITE_MENDELEY_CLIENT_ID", "built-in");
+    h.secrets.add("app-secret");
+    show();
+    await fireEvent.click(await button("Sign in"));
+    await fireEvent.click(await button("Disconnect"));
+    await type("Client ID", "4711");
+    await fireEvent.click(await button("Sign in"));
+    await button("Disconnect");
+    expect(h.oauth.mock.calls.map(([req]) => req.clientId)).toEqual(["built-in", "4711"]);
+    const { mendeleyAuthRef } = await import("~/integrations/references/mendeley/auth");
+    expect(mendeleyAuthRef("p1").clientId).toBe("4711");
+  });
+});

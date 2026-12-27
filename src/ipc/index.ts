@@ -724,7 +724,12 @@ export interface ReferencesProvidersSettings {
   activeProvider?: string;
   betterBibTex: { enabled: boolean };
   zoteroWeb: { userId?: string };
-  mendeley: { profileId?: string; displayName?: string; redirectUri?: string };
+  mendeley: {
+    profileId?: string;
+    displayName?: string;
+    redirectUri?: string;
+    clientId?: string;
+  };
 }
 
 export const loadSettings = (): Promise<AppSettings> => invoke("load_settings");

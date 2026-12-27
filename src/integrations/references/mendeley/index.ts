@@ -1,4 +1,5 @@
 export {
+  builtInMendeleyClientId,
   connectMendeley,
   disconnectMendeley,
   hasMendeleyClientSecret,

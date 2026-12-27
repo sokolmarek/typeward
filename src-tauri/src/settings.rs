@@ -315,6 +315,10 @@ pub struct MendeleyAccountSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub redirect_uri: Option<String>,
+    /// The client id of the user's own Mendeley app. Not secret. The app's
+    /// secret is in the OS keyring.
+    #[serde(rename = "clientId", default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

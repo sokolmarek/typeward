@@ -28,6 +28,7 @@ import { httpRequest } from "~/integrations/http";
 import { createOllamaProvider, parseOllamaUrl } from "~/integrations/ai/ollama";
 import { type AiProviderId, getProvider } from "~/integrations/ai/registry";
 import {
+  builtInMendeleyClientId,
   connectMendeley,
   disconnectMendeley,
   hasMendeleyClientSecret,
@@ -336,6 +337,7 @@ const MendeleyRow: Component = () => {
   const settings = () => integrationsSettings().references.mendeley;
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [clientIdInput, setClientIdInput] = createSignal(settings().clientId ?? "");
   const [secretInput, setSecretInput] = createSignal("");
   const [secretSaved, { refetch: refetchSecret }] = createResource(
     // Read unguarded in JSX below, so a keyring failure must not reject — an
@@ -347,6 +349,13 @@ const MendeleyRow: Component = () => {
     settings().redirectUri ?? "http://localhost:5000/callback",
   );
   const isConnected = () => Boolean(settings().profileId);
+  const missing = () => {
+    const parts = [
+      ...(clientIdInput().trim() || builtInMendeleyClientId() ? [] : ["enter the client ID"]),
+      ...(secretSaved() ? [] : ["save the client secret"]),
+    ];
+    return parts.join(" and ");
+  };
 
   const persistMendeley = (
     extra: { profileId?: string; displayName?: string } = {},
@@ -355,7 +364,11 @@ const MendeleyRow: Component = () => {
       ...integrationsSettings(),
       references: {
         ...integrationsSettings().references,
-        mendeley: { ...extra, redirectUri: redirectInput().trim() },
+        mendeley: {
+          ...extra,
+          redirectUri: redirectInput().trim(),
+          clientId: clientIdInput().trim() || undefined,
+        },
       },
     });
   };
@@ -377,7 +390,7 @@ const MendeleyRow: Component = () => {
     setError(null);
     setBusy(true);
     try {
-      persistMendeley(); // keep the redirect URL even if sign-in fails
+      persistMendeley(); // keep the app's details even if sign-in fails
       const account = await connectMendeley(redirectInput().trim());
       persistMendeley({
         profileId: account.profileId,
@@ -399,7 +412,7 @@ const MendeleyRow: Component = () => {
       notifyError("Couldn't disconnect Mendeley", errorText(e));
       return;
     }
-    persistMendeley(); // drop the account but keep the redirect URL for reconnect
+    persistMendeley(); // drop the account but keep the app's details for reconnect
   };
 
   return (
@@ -415,15 +428,17 @@ const MendeleyRow: Component = () => {
         <Show
           when={isConnected()}
           fallback={
-            <Button
-              variant="primary"
-              size="sm"
-              class="h-8"
-              onClick={handleConnect}
-              disabled={busy() || !secretSaved()}
-            >
-              {busy() ? "Connecting…" : "Sign in"}
-            </Button>
+            <Show when={!missing()}>
+              <Button
+                variant="primary"
+                size="sm"
+                class="h-8"
+                onClick={handleConnect}
+                disabled={busy()}
+              >
+                {busy() ? "Connecting…" : "Sign in"}
+              </Button>
+            </Show>
           }
         >
           <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
@@ -435,13 +450,32 @@ const MendeleyRow: Component = () => {
       <Show when={!isConnected()}>
         <div class="mt-3 flex flex-col gap-2">
           <div class="text-xs text-fg-3">
-            Mendeley is a confidential OAuth client. The Redirect URL below must match the
-            one registered in your app at dev.mendeley.com{" "}
-            <strong>character-for-character</strong> (host, port, path, and any trailing
-            slash). Set both to the same value (e.g.{" "}
-            <span class="mono">http://localhost:5000/callback</span>), then paste the app
-            secret (stored in your OS keyring).
+            Mendeley lets a program in only through an app that is registered with it.
+            Register your own at dev.mendeley.com, then enter its ID and secret here. The
+            redirect URL must match the one in your app{" "}
+            <strong>character for character</strong> (host, port, path, and any trailing
+            slash).
           </div>
+          <Show when={missing()}>
+            <div role="status" class="text-sm text-fg-2">
+              To sign in, {missing()}.
+            </div>
+          </Show>
+          <TextField
+            label="Client ID"
+            size="sm"
+            mono
+            type="text"
+            placeholder={builtInMendeleyClientId() ? "Built in" : ""}
+            description={
+              builtInMendeleyClientId()
+                ? "The built-in ID works only with the secret of the same app. Enter the ID of your own app to use its secret."
+                : undefined
+            }
+            value={clientIdInput()}
+            onInput={(e) => setClientIdInput(e.currentTarget.value)}
+            onChange={() => persistMendeley()}
+          />
           <TextField
             label="Redirect URL"
             size="sm"
@@ -466,7 +500,7 @@ const MendeleyRow: Component = () => {
                 size="sm"
                 mono
                 type="password"
-                placeholder={secretSaved() ? "Saved (paste to replace)" : ""}
+                placeholder={secretSaved() ? "Saved (paste to replace)" : "Stored in the system keyring"}
                 value={secretInput()}
                 onInput={(e) => setSecretInput(e.currentTarget.value)}
               />
@@ -732,8 +766,12 @@ const AI_PROVIDER_LIST: AiKnownProvider[] = [AI_PROVIDERS.ollama];
 
 const AiCard: Component = () => {
   const ai = () => integrationsSettings().ai;
+  // Set by a user who is setting the assistant up right now. Opening this page
+  // is no such moment, or it would undo a click on "Active".
+  let settingUp = false;
 
   const setActive = (id: string | undefined) => {
+    settingUp = false;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), activeProvider: id },
@@ -741,6 +779,7 @@ const AiCard: Component = () => {
   };
 
   const setEnabled = (enabled: boolean) => {
+    settingUp = enabled;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), enabled },
@@ -777,20 +816,20 @@ const AiCard: Component = () => {
     </Card>
   );
 };
-  // Set by a user who is setting the assistant up right now. Opening this page
-  // is no such moment, or it would undo a click on "Active".
-  let settingUp = false;
 
 const AiProviderRow: Component<{
-    settingUp = false;
   provider: AiKnownProvider;
   onActivate: (id: string | undefined) => void;
+  /** The user asked to look for the provider again. */
+  onSetUp: () => void;
+  /** The provider answered and has a model to talk to. */
+  onReady: () => void;
 }> = (props) => {
   const ai = () => integrationsSettings().ai;
   const [apiKeyInput, setApiKeyInput] = createSignal("");
   const [baseUrlInput, setBaseUrlInput] = createSignal(ai().ollamaBaseUrl ?? "");
+  const [baseUrlError, setBaseUrlError] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
-    settingUp = enabled;
   const [error, setError] = createSignal<string | null>(null);
 
   const [hasKey, { refetch: refetchKey }] = createResource(
@@ -815,20 +854,20 @@ const AiProviderRow: Component<{
       if (base === null) return null;
       const provider = createOllamaProvider(base || undefined);
       try {
+        // Rust lets a request through to a new port once the setting is saved.
+        // The effect that notices the change runs after this function starts.
+        await Promise.resolve();
+        await flushSettings();
         const models = await provider.models();
+        if (models.length > 0) props.onReady();
         return { ok: true as const, models: models.map((m) => m.id) };
       } catch {
         return { ok: false as const, models: [] as string[] };
       }
-  /** The user asked to look for the provider again. */
-  onSetUp: () => void;
-  /** The provider answered and has a model to talk to. */
-  onReady: () => void;
     },
   );
 
   const isActive = () => ai().activeProvider === props.provider.id;
-  const [baseUrlError, setBaseUrlError] = createSignal<string>();
 
   const status = (): ProviderStatus => {
     if (props.provider.id === "ollama") {
@@ -854,12 +893,7 @@ const AiProviderRow: Component<{
       // through Rust so the bearer never crosses the IPC the wrong way.
       const { setCredential, deleteCredential } = await import(
         "~/integrations/auth/credentials"
-        // Rust lets a request through to a new port once the setting is saved.
-        // The effect that notices the change runs after this function starts.
-        await Promise.resolve();
-        await flushSettings();
       );
-        if (models.length > 0) props.onReady();
       await setCredential({ service, account: "default" }, value);
       const probe = await probeProvider(props.provider.id);
       if (!probe.ok) {
