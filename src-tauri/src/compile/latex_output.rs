@@ -125,6 +125,12 @@ fn read_runner_lines(build: &FinishedBuild, found: &mut Findings) {
         } else if line.contains(" exit: not found on PATH; ") {
             let message = line.trim_matches(['[', ']']);
             found.add(Diagnostic::for_entry("warning", message, entry));
+        } else if !build.success
+            && let Some((_, reason)) = line.split_once("dvipdfmx:fatal: ")
+        {
+            // The program that writes the PDF for XeTeX has no log of its own.
+            let message = format!("xdvipdfmx: {reason}");
+            found.add(Diagnostic::for_entry("error", message, entry));
         }
     }
 }
@@ -553,6 +559,29 @@ mod tests {
                 "error main.tex:1 Bibliography file not found: nofile.bib",
             ]
         );
+    }
+
+    #[test]
+    fn a_pdf_that_could_not_be_written_is_listed_once() {
+        let root = project(&[("main.tex", "")]);
+        // From latexmk, then from XeTeX itself in the run after it.
+        let output = "xdvipdfmx:fatal: Unable to open \"main.pdf\".\n\n\
+                      No output PDF file written.\n\
+                      Error 1 (driver return code) generating output;\n\
+                      file main.pdf may not be valid.\n\
+                      \ndvipdfmx:fatal: Unable to open \"main.pdf\".\n";
+        let mut build = FinishedBuild {
+            engine: LatexEngine::Xelatex,
+            success: false,
+            ..finished(&root, output)
+        };
+        assert_eq!(
+            summary(&latex_diagnostics(&build)),
+            ["error main.tex:1 xdvipdfmx: Unable to open \"main.pdf\"."]
+        );
+        // The second run got through.
+        build.success = true;
+        assert!(latex_diagnostics(&build).is_empty());
     }
 
     #[test]

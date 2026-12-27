@@ -142,6 +142,16 @@ pub(super) fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an engine pass did all of its work. XeTeX hands its pages to a second
+/// program that writes the PDF. When that one fails, MiKTeX's XeTeX still exits
+/// with success, and the PDF of the build before would pass for the new one.
+fn pass_succeeded(output: &BoundedOutput, printed: &str) -> bool {
+    let driver_failed = |line: &str| {
+        line.starts_with("Error ") && line.trim_end().ends_with(") generating output;")
+    };
+    output.success() && !printed.lines().any(driver_failed)
+}
+
 /// `latex_output` lifts this line into an error in the Issues tab.
 pub(super) fn latex_timeout_line(tool: &str) -> String {
     format!(
@@ -222,7 +232,8 @@ pub(super) async fn run_system_tex(
             return Err(format!("compile failed:\n{}", accumulated_log));
         }
     };
-    accumulated_log.push_str(&merge_io(&output.stdout, &output.stderr));
+    let printed = merge_io(&output.stdout, &output.stderr);
+    accumulated_log.push_str(&printed);
     if output.cancelled {
         return Err(COMPILE_CANCELLED.into());
     }
@@ -230,7 +241,7 @@ pub(super) async fn run_system_tex(
         accumulated_log.push_str(&latex_timeout_line(bin_name));
         return Ok((accumulated_log, false));
     }
-    Ok((accumulated_log, output.success()))
+    Ok((accumulated_log, pass_succeeded(&output, &printed)))
 }
 
 /// One subprocess pass in a recipe. `program` is the logical tool name (engine
@@ -340,7 +351,7 @@ pub(super) async fn run_engine_recipe(
                     return Ok((log, false));
                 }
                 if pass.is_engine {
-                    last_engine_ok = output.success();
+                    last_engine_ok = pass_succeeded(&output, &merged);
                     // An engine pass that aborted WITHOUT producing a PDF
                     // poisons everything after it: bibtex reads a truncated
                     // .aux, and each rerun re-reports the same errors into the
@@ -802,6 +813,38 @@ mod tests {
         assert!(!root.join("PROJECT_RAN.txt").exists());
         assert!(!log.contains("LuaHBTeX"), "{log}");
         assert!(!log.contains("falling back"), "{log}");
+    }
+
+    /// A PDF viewer that keeps the file open. MiKTeX's XeTeX says it succeeded.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_pdf_that_could_not_be_written_is_a_failed_build() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        if crate::detect::resolve_program("xelatex").is_err() {
+            eprintln!("xelatex is not installed; skipping");
+            return;
+        }
+        let root = test_dir("locked");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        std::fs::write(root.join("main.pdf"), "the old one").unwrap();
+        let _viewer = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(root.join("main.pdf"))
+            .unwrap();
+        let build = LatexBuild {
+            root: root.clone(),
+            engine: LatexEngine::Xelatex,
+            ..build("main.tex")
+        };
+        let rc_args = rc_args(&root, "main.tex", false);
+        let (log, ok) = run_system_tex(&build, rc_args).await.unwrap();
+        assert!(!ok, "{log}");
+        let (log, ok) = run_engine_recipe(&build, BuildRecipe::EngineOnly)
+            .await
+            .unwrap();
+        assert!(!ok, "{log}");
     }
 
     #[tokio::test]
