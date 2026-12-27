@@ -55,6 +55,7 @@ export const PreviewBridge: Component = () => {
     pdfPath: lastResult()?.outputPath ?? null,
     pdfVersion: pdfVersion(),
     compiling: compileState() === "compiling",
+    stale: compileState() === "error" && !!lastResult()?.outputPath,
     theme: theme(),
     accent: accent(),
     annotations: annotations(),

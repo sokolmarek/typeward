@@ -697,9 +697,11 @@ export async function compileActiveProject(opts?: {
     const result = await adapter.compile(p, opts);
     if (!isCurrent()) return;
     // Typst can say where a source line is only once it has compiled, so the
-    // first build is news to the preview even when it made the same bytes.
-    const firstBuild = lastResult()?.seeded === true;
-    setLastResult(result);
+    // first good build is news to the preview even when it made the same bytes.
+    const before = lastResult();
+    const firstBuild = !before?.ok || before.seeded === true;
+    // A failed build has no PDF of its own, and the preview keeps the last one.
+    setLastResult(result.ok ? result : { ...result, outputPath: before?.outputPath });
     setCompileState(result.ok ? "ok" : "error");
     if (result.ok && result.outputPath && (!result.pdfUnchanged || firstBuild)) {
       perfMark("pdf-reload");
@@ -732,6 +734,7 @@ export async function compileActiveProject(opts?: {
     }
     setLastResult({
       ok: false,
+      outputPath: lastResult()?.outputPath,
       diagnostics: [
         {
           severity: "error",

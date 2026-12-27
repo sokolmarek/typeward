@@ -301,7 +301,12 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
 
       <Show when={!props.host.embedded}>
         <div class="flex-shrink-0">
-          <ExportMenu pdfPath={props.host.path} highlightGeometry={props.highlightGeometry} />
+          {/* A failed build may have left half a PDF at the path of the good one
+              that is still on screen. */}
+          <ExportMenu
+            pdfPath={props.host.stale ? null : props.host.path}
+            highlightGeometry={props.highlightGeometry}
+          />
         </div>
       </Show>
 

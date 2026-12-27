@@ -331,6 +331,34 @@ describe("compileActiveProject", () => {
     expect(pdfVersion()).toBe(shown + 1);
   });
 
+  it("keeps showing the last good PDF when a build fails", async () => {
+    setProject(projectA);
+    await compileActiveProject();
+    const shown = pdfVersion();
+
+    h.latexCompile.mockResolvedValue({ ok: false, diagnostics: [], log: "", durationMs: 1 });
+    await compileActiveProject();
+    expect(compileState()).toBe("error");
+    expect(lastResult()).toMatchObject({ ok: false, outputPath: "/A/out.pdf" });
+
+    h.latexCompile.mockRejectedValue("no TeX engine found");
+    await compileActiveProject();
+    expect(lastResult()).toMatchObject({ ok: false, outputPath: "/A/out.pdf" });
+    expect(pdfVersion()).toBe(shown);
+  });
+
+  it("refreshes the preview after the first good build, also when earlier ones failed", async () => {
+    setProject(projectA);
+    setLastResult({ ...okResult("/A/out.pdf"), seeded: true });
+    h.latexCompile.mockResolvedValue({ ok: false, diagnostics: [], log: "", durationMs: 1 });
+    await compileActiveProject();
+    const shown = pdfVersion();
+
+    h.latexCompile.mockResolvedValue({ ...okResult("/A/out.pdf"), pdfUnchanged: true });
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
+  });
+
   it("is a no-op while a compile is already in flight (guards dueling latexmk runs)", async () => {
     setProject(projectA);
     let resolveFirst!: (r: CompileResult) => void;

@@ -27,6 +27,8 @@ export interface PreviewState {
   pdfPath: string | null;
   pdfVersion: number;
   compiling: boolean;
+  /** The PDF is older than a build that failed since. */
+  stale: boolean;
   theme: string;
   accent: string;
   annotations: PdfAnnotation[];

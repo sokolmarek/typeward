@@ -29,9 +29,9 @@ describe("PDF toolbar", () => {
     vi.unstubAllGlobals();
   });
 
-  const setup = () => {
+  const setup = (host: Partial<PdfToolbarProps["host"]> = {}) => {
     const props: PdfToolbarProps = {
-      host: { path: "/p/main.pdf", version: 1, onCompile: vi.fn() },
+      host: { path: "/p/main.pdf", version: 1, onCompile: vi.fn(), ...host },
       loading: false,
       totalPages: 12,
       currentPage: 3,
@@ -85,6 +85,14 @@ describe("PDF toolbar", () => {
     next.focus();
     fireEvent.keyDown(next, { key: "Enter" });
     expect(props.onPage).toHaveBeenCalledWith(4);
+  });
+
+  it("does not offer the PDF for export after a failed build", async () => {
+    room = 900;
+    setup({ stale: true });
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const item = await screen.findByRole<HTMLButtonElement>("menuitem", { name: /^Export PDF/ });
+    expect(item.disabled).toBe(true);
   });
 
   it("goes to a typed page and puts the number back after a wrong one", async () => {

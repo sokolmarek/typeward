@@ -35,6 +35,7 @@ export const PreviewWindowApp: Component = () => {
   const [pdfPath, setPdfPath] = createSignal<string | null>(null);
   const [pdfVersion, setPdfVersion] = createSignal(0);
   const [compiling, setCompiling] = createSignal(false);
+  const [stale, setStale] = createSignal(false);
   const [annotations, setAnnotations] = createSignal<PdfAnnotation[]>([]);
   const [scrollTarget, setScrollTarget] = createSignal<PreviewScroll | null>(null);
 
@@ -44,6 +45,7 @@ export const PreviewWindowApp: Component = () => {
         setPdfPath(s.pdfPath);
         setPdfVersion(s.pdfVersion);
         setCompiling(s.compiling);
+        setStale(s.stale);
         setAnnotations(s.annotations);
         if ((THEMES as readonly string[]).includes(s.theme)) setTheme(s.theme as Theme);
         if ((ACCENTS as readonly string[]).includes(s.accent)) setAccent(s.accent as Accent);
@@ -69,6 +71,7 @@ export const PreviewWindowApp: Component = () => {
         path={pdfPath()}
         version={pdfVersion()}
         compiling={compiling()}
+        stale={stale()}
         embedded
         onCompile={() => sendPreviewUp({ type: "recompile" })}
         onPageClick={(page, x, y, selectedText) =>
