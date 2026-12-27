@@ -10,7 +10,6 @@ Open a project in the editor before you start. Every route here except the comma
 ## Known limitations
 
 - Search covers the open file only. Typeward has no project-wide text search.
-- Typeward has no multiple cursors. The editor keeps one selection range, so `Ctrl+D` (`Cmd+D` on macOS) steps between occurrences rather than adding a cursor.
 - The find bar in visual editing mode has no replace field and no regexp toggle.
 
 ## Find and replace in the open file
@@ -27,7 +26,7 @@ The search panel opens in the source pane and acts on the file in the active tab
 The panel also carries the **match case**, **regexp**, and **by word** checkboxes, plus the **next**, **previous**, and **all** buttons.
 
 :::tip
-`Ctrl+D` selects the word under the cursor, and each further press moves the selection to the next occurrence of it.
+`Ctrl+D` selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
 :::
 
 ## Find text in visual editing mode
