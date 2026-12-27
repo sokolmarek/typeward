@@ -22,7 +22,7 @@ import { Dynamic } from "solid-js/web";
 import { citationSnippet } from "~/adapters/format-tables";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import {
   readyProviders,
   refreshAvailability,
@@ -308,12 +308,8 @@ export const ReferencesPanel: Component = () => {
     refreshAvailability();
     try {
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
-      }
+      const problem = refreshProblem(result);
+      if (problem) notifyError(problem.title, problem.detail);
     } catch (e) {
       notifyError("Couldn't refresh references", errorText(e));
       return;

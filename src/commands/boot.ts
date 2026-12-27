@@ -18,7 +18,7 @@ import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
 import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
 import {
   paletteOpen_,
@@ -176,11 +176,9 @@ const CORE_COMMANDS: EditorCommand[] = [
       const proj = project();
       if (!proj) return;
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
+      const problem = refreshProblem(result);
+      if (problem) {
+        notifyError(problem.title, problem.detail);
       } else {
         notifySuccess("Reference library refreshed", `${result.totalKeys} citations`);
       }
