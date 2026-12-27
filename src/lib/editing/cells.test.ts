@@ -63,6 +63,10 @@ describe("a table from cells", () => {
     expect(tableMarkup("latex", [["a", "b"], ["[1]", "c"]], { booktabs: false }).text).toContain(
       "{[}1] & c",
     );
+    // So would a star, as in the note below a table of results.
+    expect(tableMarkup("latex", [["a", "b"], ["* p", ""]], { booktabs: false }).text).toContain(
+      "{*} p & ",
+    );
   });
 
   it("prints every character of a cell in LaTeX", () => {
@@ -106,5 +110,8 @@ describe("a table from cells", () => {
       const { text, select } = tableMarkup(lang, rows, { booktabs: true });
       expect(text.slice(...select!)).toBe("Caption");
     }
+    // Markdown has none, and a cell is not one.
+    const cells = [["Caption", "n"], ["x", "1"]];
+    expect(tableMarkup("markdown", cells, { booktabs: false }).select).toBeUndefined();
   });
 });

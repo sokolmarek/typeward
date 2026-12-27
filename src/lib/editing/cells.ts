@@ -9,6 +9,7 @@ export interface Block {
 
 export const CAPTION = "Caption";
 
+/** `text` with the last thing in it that reads "Caption" as its placeholder. */
 export const blockOf = (text: string): Block => {
   const at = text.lastIndexOf(CAPTION);
   return at < 0 ? { text } : { text, select: [at, at + CAPTION.length] };
@@ -61,7 +62,7 @@ export function tableMarkup(
     const cells = rows.map((row) => line(row.map((cell) => cell.replace(/[\\|]/g, "\\$&"))));
     // The first row is always the header there.
     cells.splice(1, 0, line(numeric.map((right) => (right ? "--:" : "---"))));
-    return blockOf(cells.join("\n"));
+    return { text: cells.join("\n") };
   }
 
   if (lang === "typst") {
@@ -88,8 +89,8 @@ export function tableMarkup(
     `${row
       .map(escapeLatex)
       .join(" & ")
-      // Behind the end of a row, or a rule, it would open an option.
-      .replace(/^\[/, "{[}")} \\\\`;
+      // Behind the end of a row, or a rule, these would belong to its command.
+      .replace(/^[[*]/, "{$&}")} \\\\`;
   return blockOf(
     [
       "\\begin{table}[h]",
