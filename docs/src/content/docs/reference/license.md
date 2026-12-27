@@ -109,7 +109,7 @@ Three kinds of software sit outside the main dependency table.
 
 Issues and pull requests are welcome in [the Typeward repository](https://github.com/sokolmarek/typeward).
 
-`CLAUDE.md` in the repository root, mirrored as `AGENTS.md`, is the architecture guide. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read its "Architecture seams" and "Security invariants" sections.
+`CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Architectural seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read "Security invariants" in `src-tauri/CLAUDE.md`.
 
 Five checks must pass before a change lands, and CI runs all of them:
 

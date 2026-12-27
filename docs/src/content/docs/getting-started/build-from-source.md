@@ -134,7 +134,7 @@ Typeward bundles none of these tools, and the build needs none of them.
 
 ## Contribute a change
 
-File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root, mirrored as `AGENTS.md`, is the architecture guide. Read its "Architecture seams" and "Security invariants" sections before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project.
+File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Architectural seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read "Security invariants" in `src-tauri/CLAUDE.md`.
 
 Every change must pass these checks before it lands, and CI runs all of them.
 

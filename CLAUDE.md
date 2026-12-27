@@ -12,9 +12,9 @@ Multiplatform editor for LaTeX and Typst, in the spirit of Overleaf but fully lo
 npm run tauri dev            # full app (Vite + Rust + window)
 npm run build                # tsc + vite build (hermetic, no network)
 npm run tauri build          # native bundle
-npm test                     # vitest
-npm run typecheck            # tsc --noEmit
-cargo test --manifest-path src-tauri/Cargo.toml
+npm test                     # vitest; one file: npx vitest run <path>
+npm run typecheck            # app, then the benchmark and script tests
+cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its name
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)
 npm run release -- <x.y.z>   # bump every version source, commit, tag. Add --dry-run to preview
@@ -31,7 +31,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 - **No gating, ever.** There is no entitlement layer, tier check, sign-in, or billing surface. Do not add one, and do not write code that branches on "is this user allowed".
 - **No telemetry, crash reporting, error submission, or usage tracking of any kind.** All of it was removed deliberately, and the CSP has no external origins. Do not reintroduce any part of it. `recordError` is a local `console.error` wrapper, nothing more.
 - **No emojis** in code, files, or commit messages unless asked.
-- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Notes written before 2026-08-14 still carry them.
+- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Older private notes still carry them.
 - **No `Co-Authored-By:` trailers** on commits. The local git identity is the user.
 - **No new docs or README files** unless requested.
 - **Comments explain why, not what**, and only when non-obvious. Do not reference tasks, PRs, or callers in comments.
@@ -80,7 +80,7 @@ Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-loc
 - **ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
 - **The auto-updater's install call does not return on Windows.** The plugin calls `std::process::exit(0)` inside `downloadAndInstall`, so anything that must survive the swap has to be flushed *before* it, on every platform. Releases publish to this repo, which must stay public for the feed to resolve. Full contract in the `release` skill.
 - **Engines are user-installed.** TeX distributions, Typst, and pandoc are detected on PATH, not bundled. Tectonic is the one historical exception, shipped as a sidecar on non-ARM desktop.
-- **Themes** swap via `<html data-theme>` and `<html data-accent>`. Exactly four ship: **Daylight** (default, light), **Lamplight** (dark), **Aurora**, **Paper**. Per-theme `--syntax-*` tokens drive CodeMirror colors. User custom themes are JSON validated in `themes.rs` and layered over a built-in base.
+- **Themes** swap via `<html data-theme>` and `<html data-accent>`. Six ship: **Light** and **Dark** (plain), **Daylight** (default), **Lamplight**, **Aurora** and **Paper** (styled), plus a **System** setting that follows the OS. `theme-store.ts` holds the roster. Per-theme `--syntax-*` tokens drive CodeMirror colors. User custom themes are JSON validated in `themes.rs` and layered over a built-in base.
 - **Out of scope**: Jupyter `.ipynb`, Quarto, R Markdown, and Markdown-as-project. Do not add them back.
 
 ## Known gaps, deliberately open

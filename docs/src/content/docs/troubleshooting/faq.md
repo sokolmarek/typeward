@@ -79,4 +79,4 @@ Because the installers carry no code signing certificate, and SmartScreen and Ga
 
 ## Where do I report a bug?
 
-Open an issue in the [Typeward issue tracker](https://github.com/sokolmarek/typeward/issues). Typeward has no in-app bug report or feedback form and sends nothing on its own, so bring the details with you. Include what you did, what happened, your operating system, the version shown under **Settings → About**, and for a compile problem the raw log from the **All logs** tab. See [Troubleshooting](/troubleshooting/troubleshooting/).
+Open an issue in the [Typeward issue tracker](https://github.com/sokolmarek/typeward/issues), or use **Report a vulnerability** on the repository's Security tab for a security problem. Typeward has no in-app bug report or feedback form and sends nothing on its own, so bring the details with you. Include what you did, what happened, your operating system, the version shown under **Settings → About**, and for a compile problem the raw log from the **All logs** tab. See [Troubleshooting](/troubleshooting/troubleshooting/).
