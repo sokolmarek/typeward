@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "~/adapters/types";
-import { bibliographyErrors, explain, missingNames } from "./texlive-wasm-log";
+import {
+  bibliographyErrors,
+  explain,
+  locateBibliographyErrors,
+  missingNames,
+} from "./texlive-wasm-log";
 
 const error = (message: string): Diagnostic => ({
   severity: "error",
@@ -8,6 +13,30 @@ const error = (message: string): Diagnostic => ({
   file: "main.tex",
   line: 3,
   source: "compile",
+});
+
+describe("locateBibliographyErrors", () => {
+  const files = (entries: Record<string, string>) =>
+    new Map(Object.entries(entries).map(([name, s]) => [name, new TextEncoder().encode(s)]));
+  const bbl = "\\begin{thebibliography}{1}\n\n\\bibitem{ok}\nFine.\n\n\\bibitem{bad}\nR & D.\n";
+  const sources = files({
+    "main.tex": "",
+    "refs.bib": "@book{ok, title={Fine}}\n\n@book{bad,\n  title={R & D}}\n",
+  });
+  const misplaced = { ...error("Misplaced alignment tab character &."), line: 7 };
+
+  it("moves an error in the generated bibliography to its .bib entry", () => {
+    const log = "(./main.tex (./main.aux)\n(./main.bbl\n! Misplaced alignment tab character &.\nl.7 R &\n";
+    const [d] = locateBibliographyErrors([misplaced], log, files({ "main.bbl": bbl }), sources);
+    expect([d.file, d.line]).toEqual(["refs.bib", 3]);
+    expect(d.message).toContain("bibliography entry bad");
+  });
+
+  it("leaves an error after the bibliography where it is", () => {
+    const log = "(./main.tex\n(./main.bbl)\n! Misplaced alignment tab character &.\nl.7 a &\n";
+    const found = locateBibliographyErrors([misplaced], log, files({ "main.bbl": bbl }), sources);
+    expect(found).toEqual([misplaced]);
+  });
 });
 
 describe("missingNames", () => {

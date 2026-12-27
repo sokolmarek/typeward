@@ -5,7 +5,12 @@ import * as ipc from "~/ipc";
 import { appendLiveLog } from "~/stores/editor-store";
 import { offerLatexPackages } from "~/stores/latex-packages-store";
 import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
-import { bibliographyErrors, explain, missingNames } from "./texlive-wasm-log";
+import {
+  bibliographyErrors,
+  explain,
+  locateBibliographyErrors,
+  missingNames,
+} from "./texlive-wasm-log";
 import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-passes";
 
 /** The limit the desktop engines have. */
@@ -172,7 +177,12 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       outputPath = `${project.rootPath}/${job}.pdf`;
     }
 
-    const parsed = await ipc.parseLatexLog(outcome.log, project.rootFile, project.rootPath);
+    const parsed = locateBibliographyErrors(
+      await ipc.parseLatexLog(outcome.log, project.rootFile, project.rootPath),
+      outcome.log,
+      outcome.carry.files,
+      sources,
+    );
     const fromTools = bibliographyErrors(outcome.toolLog).map(({ message, file, line }) =>
       problem(project, "error", message, sources.has(file) ? file : undefined, line),
     );

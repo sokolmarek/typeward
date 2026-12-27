@@ -1,4 +1,5 @@
 import type { Diagnostic } from "~/adapters/types";
+import type { Files } from "./texlive-wasm-passes";
 
 /**
  * How TeX and the packages say that they did not find something. Every pattern
@@ -57,6 +58,47 @@ export function bibliographyErrors(
     });
   }
   return errors;
+}
+
+const text = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
+const lineAt = (content: string, index: number): number => content.slice(0, index).split("\n").length;
+
+/**
+ * LaTeX reads the bibliography from a file that is not in the project folder, so
+ * an error in it arrives with a line of that file and the name of the main one.
+ * This moves it to the .bib entry that the line was made from.
+ */
+export function locateBibliographyErrors(
+  diagnostics: Diagnostic[],
+  log: string,
+  generated: Files,
+  sources: Files,
+): Diagnostic[] {
+  let from = 0;
+  return diagnostics.map((d) => {
+    const at = d.severity === "error" ? log.indexOf(`! ${d.message}`, from) : -1;
+    if (at < 0) return d;
+    from = at + 1;
+    const opened = [...log.slice(0, at).matchAll(/\(\.\/([^()\n]*?\.bbl)/g)].at(-1);
+    if (!opened || sources.has(opened[1])) return d;
+    const since = log.slice(opened.index, at);
+    if (since.split("(").length <= since.split(")").length) return d;
+
+    const read = text(generated.get(opened[1])).split("\n").slice(0, d.line).join("\n");
+    const items = /\\(?:entry|bibitem\s*(?:\[[^]*?\])?[\s%]*)\{([^}]+)\}/g;
+    const key = [...read.matchAll(items)].at(-1)?.[1];
+    if (!key) return d;
+    const message = `${d.message} This comes from the bibliography entry ${key}.`;
+    for (const [file, bytes] of sources) {
+      if (!file.endsWith(".bib")) continue;
+      const content = text(bytes);
+      const entry = [...content.matchAll(/@\w+\s*[{(]\s*([^,\s]+)\s*,/g)].find((m) => m[1] === key);
+      if (entry) {
+        return { ...d, message, file, line: lineAt(content, entry.index), scope: "project" };
+      }
+    }
+    return { ...d, message, line: 1 };
+  });
 }
 
 /** Files that come with a package. Anything else that is missing, such as a
