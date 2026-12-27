@@ -1,9 +1,12 @@
 import { navigateTo } from "~/commands/palette-store";
-import { takePendingOpen } from "~/ipc";
+import { importFileAsProject, importFilesIntoProject, takePendingOpen } from "~/ipc";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
+import { describeIpcError } from "~/lib/errors";
+import { isTauriAndroid } from "~/lib/platform";
 import { relPathWithin } from "~/lib/project-paths";
-import { requestOpenFile } from "~/stores/editor-store";
+import { project, requestOpenFile } from "~/stores/editor-store";
 import { projects, refresh as refreshProjects } from "~/stores/projects-store";
-import { notifyInfo } from "~/lib/toast";
+import { notifyError, notifyInfo } from "~/lib/toast";
 
 /**
  * OS "Open with Typeward" bridge, with two delivery routes (see the `open_with`
@@ -17,7 +20,40 @@ import { notifyInfo } from "~/lib/toast";
  * Resolution is deliberately read-only: the file opens only when a library
  * project already contains it. Auto-importing the parent folder would turn
  * a double-click into a silent library mutation — scope decision.
+ *
+ * Android is different: the file is a copy of one in another app, so there is no
+ * folder that the user could open as a project instead. There the user is asked
+ * whether to import it, which also keeps another app from filling the library.
  */
+
+const importHandedOverFile = async (path: string): Promise<void> => {
+  const name = path.split("/").pop() ?? path;
+  const { ask } = await import("@tauri-apps/plugin-dialog");
+  const confirm = (question: string) =>
+    ask(question, { title: "Open with Typeward", okLabel: "Import", cancelLabel: "Cancel" });
+  try {
+    if (/\.bib$/i.test(name)) {
+      const target = project();
+      if (!target) {
+        notifyInfo("Open the project it belongs to first", `Then open ${name} again.`);
+        return;
+      }
+      if (!(await confirm(`Add a copy of ${name} to the project "${target.name}"?`))) return;
+      const [rel] = await importFilesIntoProject(target.rootPath, "", [path]);
+      notifyLocalPathsChanged(target.rootPath, { changed: [rel] });
+      requestOpenFile(target.rootPath, rel);
+      navigateTo(`/editor?path=${encodeURIComponent(target.rootPath)}`);
+      return;
+    }
+    const question = `Import ${name} as a new project? Typeward works on its own copy, so the original file stays as it is.`;
+    if (!(await confirm(question))) return;
+    const created = await importFileAsProject(path);
+    await refreshProjects();
+    navigateTo(`/editor?path=${encodeURIComponent(created.rootPath)}`);
+  } catch (e) {
+    notifyError(`Couldn't import ${name}`, describeIpcError(e));
+  }
+};
 
 const handleOpenPath = async (rawPath: string): Promise<void> => {
   const path = typeof rawPath === "string" ? rawPath.trim() : "";
@@ -38,6 +74,10 @@ const handleOpenPath = async (rawPath: string): Promise<void> => {
     // takes to open.
     requestOpenFile(p.rootPath, relPath);
     navigateTo(`/editor?path=${encodeURIComponent(p.rootPath)}`);
+    return;
+  }
+  if (isTauriAndroid()) {
+    await importHandedOverFile(path);
     return;
   }
   notifyInfo("Open its folder as a project first", path);

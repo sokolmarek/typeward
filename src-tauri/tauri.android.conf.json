@@ -5,6 +5,7 @@
   },
   "bundle": {
     "externalBin": [],
+    "fileAssociations": [],
     "resources": [
       "resources/templates/**/*",
       "resources/texlive-wasm/**/*"

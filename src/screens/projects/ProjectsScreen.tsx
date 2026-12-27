@@ -1,4 +1,6 @@
 import { describeIpcError } from "~/lib/errors";
+import { pickFiles } from "~/lib/pick-files";
+import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { trashLabel } from "~/lib/platform-nouns";
 import { useNavigate } from "@solidjs/router";
 import {
@@ -25,6 +27,7 @@ import {
   createMemo,
   createResource,
   createSignal,
+  onCleanup,
   onMount,
 } from "solid-js";
 import type { Project, ProjectFormat } from "~/adapters/types";
@@ -213,10 +216,32 @@ const ProjectsScreen: Component = () => {
     if (!loading()) void refresh();
   });
 
+  // Projects can change while the Files app is in front.
+  if (isTauriAndroid()) {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
+  }
+
   // Import an EXISTING folder (a manually-copied repo / unzipped project) as a
   // Typeward project — distinct from "New project", which scaffolds a starter.
   const importFolder = async () => {
     setImportError(null);
+    // Android gives an app no path to a folder. One that is copied into Typeward
+    // in the Files app shows up by itself; everything else arrives as a zip.
+    if (isTauriAndroid()) {
+      try {
+        const project = await pickZipProject("Pick the .zip file of a project");
+        if (!project) return;
+        await refresh();
+        openProject(project);
+      } catch (e) {
+        setImportError(`Could not import the zip file: ${describeIpcError(e)}`);
+      }
+      return;
+    }
     const root = projectsRoot();
     const picked = await openFileDialog({
       title: "Pick a project folder to import",
@@ -1420,7 +1445,10 @@ const DeleteConfirmDialog: Component<{
         <p>
           Remove{" "}
           <span class="font-semibold text-fg-1">{props.project?.name}</span> from
-          your library and move its folder to the {trashLabel()}?
+          your library and{" "}
+          {isTauriMobile()
+            ? "delete its folder? You cannot undo this."
+            : `move its folder to the ${trashLabel()}?`}
         </p>
         {/* Raw field, not readCloudOrigin: the reassurance holds even for a
             project bound to a provider this build dropped — deleting the local
@@ -1524,22 +1552,12 @@ const NewProjectDialog: Component<{
   const [galleryOpen, setGalleryOpen] = createSignal(false);
 
   const importOverleafZip = async () => {
-    const picked = await openFileDialog({
-      title: "Pick an Overleaf-exported .zip",
-      filters: [{ name: "Zip", extensions: ["zip"] }],
-      multiple: false,
-    });
-    if (!picked || typeof picked !== "string") return;
-    const root = projectsRoot();
-    if (!root) {
-      setErr("Set a projects root in Settings first.");
-      return;
-    }
     setErr(null);
-    setSubmitting(true);
     try {
-      const projectName = inferNameFromPath(picked);
-      const project = await ipc.overleafImportZip(picked, root, projectName);
+      const project = await pickZipProject("Pick an Overleaf-exported .zip", () =>
+        setSubmitting(true),
+      );
+      if (!project) return;
       reset();
       props.onCreated(project);
     } catch (e) {
@@ -1872,6 +1890,20 @@ const NewProjectDialog: Component<{
     </Dialog>
   );
 };
+
+/** Import the zip file the user picks; null when none was picked. */
+async function pickZipProject(title: string, onPicked?: () => void): Promise<Project | null> {
+  const [picked] = await pickFiles("zip", {
+    title,
+    filters: [{ name: "Zip", extensions: ["zip"] }],
+    multiple: false,
+  });
+  if (!picked) return null;
+  const root = projectsRoot();
+  if (!root) throw new Error("Set a projects root in Settings first.");
+  onPicked?.();
+  return ipc.overleafImportZip(picked, root, inferNameFromPath(picked));
+}
 
 function inferNameFromPath(absPath: string): string {
   const trimmed = absPath.replace(/[\\/]+$/, "");

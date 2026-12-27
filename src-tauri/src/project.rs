@@ -689,12 +689,7 @@ pub fn duplicate_project(
         return Err(ProjectError::InvalidProjectName(display_name));
     }
 
-    let mut dest = parent.join(&base);
-    let mut n = 2;
-    while dest.exists() {
-        dest = parent.join(format!("{base}-{n}"));
-        n += 1;
-    }
+    let dest = free_sibling(parent, &base);
 
     copy_project_tree(source_root, &dest)?;
 
@@ -883,6 +878,53 @@ pub fn create_project(
     };
     write_project(&project)?;
     Ok(project)
+}
+
+/// A project around one file that arrived on its own, named after it.
+#[cfg(any(target_os = "android", test))]
+pub fn create_project_from_file(parent: &Path, source: &Path) -> Result<Project, ProjectError> {
+    let file_name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| is_importable_name(n))
+        .ok_or_else(|| ProjectError::InvalidRelativePath(source.to_string_lossy().into()))?;
+    let extension = source.extension().unwrap_or_default().to_ascii_lowercase();
+    let format = match extension.to_str() {
+        Some("tex") => ProjectFormat::Latex,
+        Some("typ") => ProjectFormat::Typst,
+        _ => return Err(ProjectError::NoRootFile),
+    };
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    let mut base = sanitize_folder_name(&stem);
+    if base.is_empty() {
+        base = "imported".into();
+    }
+    let dest = free_sibling(parent, &base);
+
+    let staged = crate::fs_ops::StagedDir::new(parent)?;
+    fs::copy(source, staged.path().join(file_name))?;
+    staged.publish(staged.path(), &dest)?;
+
+    let project = Project {
+        root_path: dest.to_string_lossy().to_string(),
+        root_file: file_name.to_string(),
+        format,
+        name: stem.chars().take(MAX_PROJECT_NAME_LEN).collect(),
+        ..Default::default()
+    };
+    write_project(&project)?;
+    Ok(project)
+}
+
+/// `base` in `parent`, or `base-2`, `base-3` and so on when that is taken.
+fn free_sibling(parent: &Path, base: &str) -> PathBuf {
+    let mut dest = parent.join(base);
+    let mut n = 2;
+    while dest.exists() {
+        dest = parent.join(format!("{base}-{n}"));
+        n += 1;
+    }
+    dest
 }
 
 fn sanitize_folder_name(name: &str) -> String {
@@ -1171,6 +1213,63 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_file_on_its_own_becomes_a_project() {
+        let parent = temp_dir();
+        let incoming = temp_dir();
+        let source = incoming.join("Má práce.tex");
+        fs::write(&source, "hello").unwrap();
+
+        let first = create_project_from_file(&parent, &source).unwrap();
+        assert_eq!(first.name, "Má práce");
+        assert_eq!(first.root_file, "Má práce.tex");
+        assert!(matches!(first.format, ProjectFormat::Latex));
+        let root = PathBuf::from(&first.root_path);
+        assert_eq!(
+            fs::read_to_string(root.join("Má práce.tex")).unwrap(),
+            "hello"
+        );
+        assert_eq!(read_project(&root).unwrap().root_file, "Má práce.tex");
+
+        // The same file again must not land in the first project.
+        fs::write(&source, "other").unwrap();
+        let second = create_project_from_file(&parent, &source).unwrap();
+        assert_ne!(second.root_path, first.root_path);
+        assert_eq!(
+            fs::read_to_string(root.join("Má práce.tex")).unwrap(),
+            "hello"
+        );
+        assert_eq!(list_projects(&parent).unwrap().len(), 2);
+
+        for bad in ["-shell-escape.tex", "refs.bib", "photo.png"] {
+            let source = incoming.join(bad);
+            fs::write(&source, "x").unwrap();
+            assert!(create_project_from_file(&parent, &source).is_err(), "{bad}");
+        }
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_folder_copied_in_from_outside_becomes_a_project() {
+        let parent = temp_dir();
+        for (dir, file) in [
+            ("thesis", "main.tex"),
+            ("pictures", "cat.png"),
+            (".remote-cache", "main.tex"),
+        ] {
+            fs::create_dir_all(parent.join(dir)).unwrap();
+            fs::write(parent.join(dir).join(file), "x").unwrap();
+        }
+        adopt_plain_folders(&parent);
+        let found = list_projects(&parent).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].name.as_str(), found[0].root_file.as_str()),
+            ("thesis", "main.tex")
+        );
+        assert!(!sidecar_dir(&parent.join("pictures")).exists());
     }
 
     #[test]

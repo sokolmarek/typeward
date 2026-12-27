@@ -18,7 +18,7 @@ use crate::settings;
 /// Generous for a picture that renders at ~64px, tight enough that a mistaken
 /// pick (a RAW photo, a video with a renamed extension) is refused instead of
 /// being copied into app data.
-const MAX_AVATAR_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_AVATAR_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Formats the webview can render as an `<img>` source. The stored file always
 /// uses the lowercased extension, so exactly one lookup name exists per format.

@@ -717,6 +717,35 @@ export const loadSettings = (): Promise<AppSettings> => invoke("load_settings");
 export const takePendingOpen = (): Promise<string | null> =>
   invoke("take_pending_open");
 
+// ----- Files outside the app, Android only (src-tauri/src/android.rs) ------
+
+export type PickKind = "any" | "image" | "zip";
+
+/** Open the system picker. Resolves to paths that the import commands accept. */
+export const pickFiles = (kind: PickKind, multiple: boolean): Promise<string[]> =>
+  invoke("pick_files", { kind, multiple });
+
+/**
+ * Ask where to save a copy of a project file and write it there. Resolves to
+ * false when the user picked no place.
+ */
+export const exportFile = (
+  projectRoot: string,
+  relPath: string,
+  name: string,
+): Promise<boolean> => invoke("export_file", { projectRoot, relPath, name });
+
+/** Open the share sheet with a copy of a compiled PDF. */
+export const sharePdf = (
+  projectRoot: string,
+  relPath: string,
+  name: string,
+): Promise<void> => invoke("share_pdf", { projectRoot, relPath, name });
+
+/** Make a project out of one file that another app handed over. */
+export const importFileAsProject = (sourcePath: string): Promise<Project> =>
+  invoke("import_file_as_project", { sourcePath });
+
 /**
  * How this build was installed, in the updater plugin's own vocabulary:
  * `deb` | `rpm` | `appimage` | `nsis` | `msi` | `app` | `unknown`.

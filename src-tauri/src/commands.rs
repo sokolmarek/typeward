@@ -11,7 +11,7 @@ use crate::settings::{self, Settings};
 /// can serialize it cleanly. Domain modules keep their own typed errors.
 type CmdResult<T> = Result<T, String>;
 
-const MAX_PROJECT_TEXT_READ_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_PROJECT_TEXT_READ_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PROJECT_BINARY_READ_BYTES: u64 = 128 * 1024 * 1024;
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -533,8 +533,8 @@ pub async fn duplicate_project_file(project_root: String, rel_path: String) -> C
     .map_err(err)?
 }
 
-const MAX_IMPORT_FILE_BYTES: u64 = 200 * 1024 * 1024;
-const MAX_IMPORT_FILES: usize = 100;
+pub(crate) const MAX_IMPORT_FILE_BYTES: u64 = 200 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_FILES: usize = 100;
 
 /// Join a (possibly empty = project root) rel dir with a leaf name using the
 /// forward-slash convention the frontend uses for rel paths.

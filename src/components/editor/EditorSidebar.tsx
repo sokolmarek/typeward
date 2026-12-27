@@ -72,6 +72,8 @@ import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { installDismiss } from "~/lib/dismiss";
 import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
+import { pickFiles } from "~/lib/pick-files";
+import { isTauriMobile } from "~/lib/platform";
 import { fileManagerLabel } from "~/lib/platform-nouns";
 import {
   openCommentThreadCount,
@@ -341,12 +343,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const addFiles = async (dirRel: string) => {
     const p = project();
     if (!p) return;
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({ multiple: true, title: "Add files to project" });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    if (paths.length === 0) return;
     try {
+      const paths = await pickFiles("any", { multiple: true, title: "Add files to project" });
+      if (paths.length === 0) return;
       const created = await ipc.importFilesIntoProject(p.rootPath, dirRel, paths);
       if (created.length === 0) return;
       notifyLocalPathsChanged(p.rootPath, { changed: created });
@@ -415,12 +414,20 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     const p = project();
     if (!p) return;
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    const ok = await ask(
-      node.isDir
-        ? `Move the folder "${node.name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
-        : `Move "${node.name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
-      { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
-    );
+    // A tablet has no trash that an app could move a file to.
+    const ok = isTauriMobile()
+      ? await ask(
+          node.isDir
+            ? `Delete the folder "${node.name}" and its contents? You cannot undo this.`
+            : `Delete "${node.name}"? You cannot undo this.`,
+          { title: "Delete", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" },
+        )
+      : await ask(
+          node.isDir
+            ? `Move the folder "${node.name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
+            : `Move "${node.name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
+          { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
+        );
     if (!ok) return;
     try {
       // Review threads are left in place: the file is trash-recoverable.

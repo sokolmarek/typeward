@@ -6,6 +6,7 @@ import {
   Loader2,
   MessageSquare,
   Package,
+  Share2,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
@@ -17,7 +18,8 @@ import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { offsetToLine } from "~/lib/reviews/lines";
 import { notifyInfo, notifySuccess } from "~/lib/toast";
 import { recordError } from "~/lib/telemetry";
-import { isTauriMobile } from "~/lib/platform";
+import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
+import { relPathWithin } from "~/lib/project-paths";
 import { openFiles, project } from "~/stores/editor-store";
 import { allThreads } from "~/stores/review-store";
 
@@ -59,6 +61,8 @@ function washedTint(token: string): [number, number, number] | undefined {
   }) as [number, number, number];
 }
 
+const MENU_WIDTH = 260;
+
 export const ExportMenu: Component<{
   pdfPath: string | null;
   /** The viewer's resolved highlight geometry for a thread, top-origin pt.
@@ -74,19 +78,40 @@ export const ExportMenu: Component<{
   let rootRef: HTMLDivElement | undefined;
   installDismiss(() => rootRef, open, () => setOpen(false));
   useMenuOpenFocus(open, () => rootRef);
+  const [menuShift, setMenuShift] = createSignal(0);
   const onTrigger = () => {
     setError(null);
+    // The preview pane cuts off what sticks out of the window, and a narrow pane
+    // leaves the button too close to the edge for the menu to open to the right.
+    const left = rootRef?.getBoundingClientRect().left ?? 0;
+    setMenuShift(Math.min(0, window.innerWidth - left - MENU_WIDTH - 16));
     setOpen((v) => !v);
+  };
+
+  /** A build artifact as the backend names it: relative to the open project. */
+  const artifact = (source: string): { root: string; rel: string } => {
+    const root = project()?.rootPath ?? "";
+    const rel = relPathWithin(root, source);
+    if (!rel) throw new Error("The file is outside the open project.");
+    return { root, rel };
   };
 
   // Shared save-dialog + byte-copy tail for the real exports. The dialog
   // plugin extends the fs scope with the picked path, so the write is
-  // allowed even outside $DOCUMENT.
+  // allowed even outside $DOCUMENT. On Android the picked place belongs to
+  // another app, so the backend does both.
   const copyToChosenDest = async (
     source: string,
     suggested: string,
     filter: { name: string; extensions: string[] },
   ): Promise<void> => {
+    if (isTauriAndroid()) {
+      const { root, rel } = artifact(source);
+      if (!(await ipc.exportFile(root, rel, suggested))) return;
+      setOpen(false);
+      notifySuccess(`Saved ${suggested}`);
+      return;
+    }
     const { save } = await import("@tauri-apps/plugin-dialog");
     const { readFile, writeFile } = await import("@tauri-apps/plugin-fs");
     const dest = await save({ defaultPath: suggested, filters: [filter] });
@@ -107,6 +132,24 @@ export const ExportMenu: Component<{
     } catch (e) {
       setError(describeIpcError(e));
       recordError("export-pdf", "PDF export failed", e);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const sharePdf = async () => {
+    const source = props.pdfPath;
+    const p = project();
+    if (!source || !p || busy()) return;
+    setError(null);
+    setBusyKey("share");
+    try {
+      const { root, rel } = artifact(source);
+      await ipc.sharePdf(root, rel, `${p.name}.pdf`);
+      setOpen(false);
+    } catch (e) {
+      setError(describeIpcError(e));
+      recordError("share-pdf", "sharing the PDF failed", e);
     } finally {
       setBusyKey(null);
     }
@@ -283,8 +326,13 @@ export const ExportMenu: Component<{
           aria-label="Export as"
           tabindex={-1}
           onKeyDown={(e) => handleMenuKeydown(e, rootRef, () => setOpen(false))}
-          class="glass absolute left-0 top-full z-50 mt-1 w-[260px] rounded-xl"
-          style={{ padding: "var(--ui-pad-section)", background: "var(--color-popover-bg)" }}
+          class="glass absolute top-full z-50 mt-1 rounded-xl"
+          style={{
+            width: `${MENU_WIDTH}px`,
+            left: `${menuShift()}px`,
+            padding: "var(--ui-pad-section)",
+            background: "var(--color-popover-bg)",
+          }}
         >
           <span class="label-xs mb-1 block px-1 text-fg-3">Export as</span>
           <OptionRow
@@ -295,6 +343,16 @@ export const ExportMenu: Component<{
             spinning={busyKey() === "pdf"}
             onSelect={() => void exportPdf()}
           />
+          <Show when={isTauriAndroid()}>
+            <OptionRow
+              label="Share PDF"
+              hint={props.pdfPath ? "Send a copy to another app" : "Compile first"}
+              icon={<Share2 size={13} />}
+              disabled={!props.pdfPath || busy()}
+              spinning={busyKey() === "share"}
+              onSelect={() => void sharePdf()}
+            />
+          </Show>
           <OptionRow
             label="Source bundle (.zip)"
             hint="Sources only; excludes build junk, .git and .typeward"
