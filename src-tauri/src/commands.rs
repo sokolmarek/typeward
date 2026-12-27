@@ -84,16 +84,7 @@ fn ensure_read_size(path: &Path, max_bytes: u64) -> CmdResult<()> {
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn detect_tex() -> EngineProbe {
-    // Off the event-loop thread: probe() does up to seven blocking `which` +
-    // `<engine> --version` spawns in series, which would otherwise freeze the
-    // window during onboarding.
-    tokio::task::spawn_blocking(detect::probe)
-        .await
-        .unwrap_or(EngineProbe {
-            engines: Vec::new(),
-            any_latex_available: false,
-            tectonic_bundled: false,
-        })
+    detect::probe().await
 }
 
 #[tauri::command]

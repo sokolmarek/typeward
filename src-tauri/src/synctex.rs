@@ -2,9 +2,9 @@
 //!
 //! We invoke the system `synctex` CLI rather than hand-parsing `.synctex.gz`.
 //! Every TeX Live / MiKTeX / MacTeX install ships it, and shelling out
-//! avoids pulling in `synctex-sys` (which requires linking against the
-//! distro's C runtime — painful for Windows builds and irrelevant for
-//! Tectonic users, who don't get SyncTeX features anyway).
+//! avoids pulling in `synctex-sys`, which requires linking against the
+//! distro's C runtime. Tectonic writes the same data but does not bring the
+//! CLI, so without a TeX distribution there is no sync.
 //!
 //! When the CLI isn't on PATH we return `Ok(None)` so the frontend can
 //! quietly disable sync features instead of erroring.
