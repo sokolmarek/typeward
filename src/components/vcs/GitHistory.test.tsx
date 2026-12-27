@@ -24,7 +24,9 @@ vi.mock("~/ipc", async () => {
       ? null
       : text.startsWith("\0")
         ? { kind: "binary", text: null }
-        : { kind: "text", text };
+        : text.startsWith("[large]")
+          ? { kind: "large", text: null }
+          : { kind: "text", text, lossy: text.startsWith("[latin1]") };
   const kind = (before?: string, after?: string): GitChangeKind =>
     before === after ? "none" : before === undefined ? "added" : after === undefined ? "deleted" : "modified";
   const head = () => git.commits[0]?.files ?? {};
@@ -249,6 +251,32 @@ describe("a change that is not committed", () => {
     await click("Discard changes");
     await waitFor(() => expect(fakeDisk.files.get("fig.png")).toBe("\0old"));
     expect(git.kept).toEqual([]);
+  });
+
+  it.each([
+    ["is too long to compare", "[large]new"],
+    ["has a replacement character in it", "copied from a PDF: \uFFFD"],
+  ])("keeps a text that %s", async (_why, text) => {
+    git.commits[0].files["data.csv"] = "old";
+    fakeDisk.files.set("data.csv", text);
+    render(() => <CommitPanel />);
+    await click("data.csv");
+    await click("Discard changes…");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("stays available");
+    await click("Discard changes");
+    await waitFor(() => expect(fakeDisk.files.get("data.csv")).toBe("old"));
+    expect(git.kept).toEqual([["data.csv", text]]);
+  });
+
+  it("warns about text in an encoding that Project history cannot keep", async () => {
+    git.commits[0].files["old.tex"] = "[latin1]a";
+    fakeDisk.files.set("old.tex", "[latin1]b");
+    render(() => <CommitPanel />);
+    await click("old.tex");
+    await click("Discard changes…");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("You cannot undo this");
+    await click("Discard changes");
+    await waitFor(() => expect(fakeDisk.files.get("old.tex")).toBe("[latin1]a"));
   });
 
   it("brings a deleted file back, and moves a new one to the trash", async () => {

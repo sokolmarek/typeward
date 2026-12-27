@@ -925,9 +925,13 @@ export interface GitCommitDetail {
   more: number;
 }
 
-/** One side of a comparison. "other" is a link, a folder or a submodule. */
+/**
+ * One side of a comparison. "other" is a link, a folder or a submodule. `lossy`
+ * text is in another encoding than UTF-8, with characters replaced. A "large"
+ * file on disk is text, and one in a commit can be anything.
+ */
 export type GitFileSide =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; lossy: boolean }
   | { kind: "binary" | "large" | "other"; text: null };
 
 /** A side is null when the file does not exist there. */

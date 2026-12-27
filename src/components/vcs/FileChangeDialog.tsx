@@ -35,17 +35,14 @@ const textOf = (side: ipc.GitFileSide | null | undefined): string => side?.text 
 
 const isReadable = (side: ipc.GitFileSide | null): boolean => !side || side.kind === "text";
 
-/**
- * Project history keeps text only. A replaced character means the file is in an
- * older encoding, which it cannot keep either.
- */
+/** Whether Project history can hold the file on disk. It keeps UTF-8 text only. */
 const canBeKept = (side: ipc.GitFileSide | null): boolean =>
-  side?.kind === "text" && !side.text.includes("\uFFFD");
+  side?.kind === "large" || (side?.kind === "text" && !side.lossy);
 
 /** What the file holds now, as the user sees it: the tab before the disk. */
 const current = (path: string, disk: ipc.GitFileSide | null): ipc.GitFileSide | null => {
   const tab = openFiles().find((f) => f.relPath === path);
-  return tab?.dirty ? { kind: "text", text: tab.content } : disk;
+  return tab?.dirty ? { kind: "text", text: tab.content, lossy: false } : disk;
 };
 
 /**
@@ -139,7 +136,7 @@ export const FileChangeDialog: Component<{
   const keptNote = (side: ipc.GitFileSide | null): string =>
     canBeKept(side)
       ? "The text you have now stays available in Project history."
-      : "The current file cannot be kept in Project history, because it is not plain text. You cannot undo this.";
+      : "The current file cannot be kept in Project history, because it is not plain UTF-8 text. You cannot undo this.";
 
   const discard = (change: FileChange, texts: ipc.GitFileDiff) => {
     const keep = canBeKept(texts.after);
@@ -414,9 +411,9 @@ const Comparison: Component<{
         <div class="glass-inset rounded-md px-3 py-6 text-center text-sm text-fg-2">
           {kinds().includes("other")
             ? "This is a link or a folder of its own, so there is no text to compare."
-            : kinds().includes("large")
-              ? "This file is larger than 2 MB, so it is not compared here."
-              : "This is not a text file, so there is no text to compare."}
+            : kinds().includes("binary")
+              ? "This is not a text file, so there is no text to compare."
+              : "This file is larger than 2 MB, so it is not compared here."}
         </div>
       }
     >

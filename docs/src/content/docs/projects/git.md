@@ -175,7 +175,7 @@ Two kinds of file work differently:
 - A deleted file has the button **Bring the file back**.
 
 :::danger
-Version history keeps text only. Discarding changes to an image or another binary file cannot be undone, and Typeward says so before you confirm.
+Version history keeps UTF-8 text only. Discarding changes to an image, to another binary file, or to text in an older encoding cannot be undone, and Typeward says so before you confirm.
 :::
 
 ## Look at earlier commits

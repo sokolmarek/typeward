@@ -68,9 +68,12 @@ pub struct GitCommitDetail {
 #[serde(rename_all = "camelCase")]
 pub struct GitFileSide {
     /// "text" | "binary" | "large" | "other" (a link, a folder, a submodule).
+    /// A large file on disk is text; a large one in a commit was not looked at.
     pub kind: &'static str,
     /// Set for "text" only.
     pub text: Option<String>,
+    /// The file is in another encoding than UTF-8, so `text` is not exactly it.
+    pub lossy: bool,
 }
 
 /// A side is None when the file does not exist there.
@@ -205,23 +208,30 @@ fn is_regular(mode: u32) -> bool {
 }
 
 fn without_text(kind: &'static str) -> GitFileSide {
-    GitFileSide { kind, text: None }
+    GitFileSide {
+        kind,
+        text: None,
+        lossy: false,
+    }
 }
 
 /// Text in an older encoding is still text: show it with the characters that
 /// do not translate replaced. Bytes that are neither UTF-8 nor free of control
 /// characters are not.
-fn side_of(bytes: &[u8]) -> GitFileSide {
+fn is_binary(bytes: &[u8]) -> bool {
     let start = &bytes[..bytes.len().min(8000)];
     let control = |b: &u8| *b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0c);
-    let binary =
-        start.contains(&0) || (std::str::from_utf8(bytes).is_err() && start.iter().any(control));
-    if binary {
+    start.contains(&0) || (std::str::from_utf8(bytes).is_err() && start.iter().any(control))
+}
+
+fn side_of(bytes: &[u8]) -> GitFileSide {
+    if is_binary(bytes) {
         return without_text("binary");
     }
     GitFileSide {
         kind: "text",
         text: Some(String::from_utf8_lossy(bytes).into_owned()),
+        lossy: std::str::from_utf8(bytes).is_err(),
     }
 }
 
@@ -304,7 +314,13 @@ fn disk_side(root: &Path, name: &Path) -> Result<Option<GitFileSide>, GitError> 
     let mut bytes = Vec::new();
     file.take(MAX_DIFF_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_DIFF_BYTES {
-        return Ok(Some(without_text("large")));
+        // Large text can be kept before it is overwritten, a large image cannot.
+        let kind = if is_binary(&bytes) {
+            "binary"
+        } else {
+            "large"
+        };
+        return Ok(Some(without_text(kind)));
     }
     Ok(Some(side_of(&bytes)))
 }
@@ -622,11 +638,21 @@ mod tests {
         };
         assert_eq!(kind("fig.png", Change::Unstaged), "binary");
         assert_eq!(kind("data.csv", Change::Unstaged), "large");
+        // Only text can be kept when a change is discarded.
+        let mut scan = b"%PDF-1.7\n\0".to_vec();
+        scan.resize(MAX_DIFF_BYTES as usize + 10, b'x');
+        std::fs::write(file(&repo, "scan.pdf"), scan).unwrap();
+        assert_eq!(kind("scan.pdf", Change::Unstaged), "binary");
         let commit = commit_all(&repo, "add");
         assert_eq!(kind("fig.png", Change::Commit(commit)), "binary");
         assert_eq!(kind("data.csv", Change::Commit(commit)), "large");
         let latin1 = diff(&repo, "latin1.tex", Change::Commit(commit));
         assert_eq!(text(&latin1.after), Some("caf\u{fffd}\n"));
+        assert!(latin1.after.unwrap().lossy);
+        // The character itself is ordinary text, often copied out of a PDF.
+        write(&repo, "pasted.tex", "caf\u{fffd}\n");
+        let pasted = diff(&repo, "pasted.tex", Change::Unstaged);
+        assert!(!pasted.after.unwrap().lossy);
     }
 
     #[test]
