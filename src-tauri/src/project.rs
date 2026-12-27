@@ -193,6 +193,7 @@ pub enum ProjectError {
     TooManyTags,
     #[error("invalid space id: {0}")]
     InvalidSpace(String),
+    #[cfg(desktop)]
     #[error("could not move project to trash: {0}")]
     Trash(String),
     #[error("invalid build engine: {0}")]
@@ -1102,6 +1103,7 @@ pub fn require_registered_root(root: &Path) -> Result<(), ProjectError> {
 /// Like `require_registered_root` but also accepts a brand-new destination
 /// under the configured projects root (clone/init/template targets that aren't
 /// projects yet). Route new-destination commands through this.
+#[cfg(desktop)]
 pub fn require_new_or_registered_root(root: &Path) -> Result<(), ProjectError> {
     if is_registered_root(root) || is_new_path_under_projects_root(root) {
         Ok(())

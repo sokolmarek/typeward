@@ -153,6 +153,7 @@ pub const NO_CWD_LOOKUP: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "
 
 /// Windows safety settings every std subprocess needs: no console window, no
 /// program lookup in the working directory. No-op elsewhere.
+#[cfg(desktop)]
 pub fn prepare_child(cmd: &mut std::process::Command) {
     #[cfg(windows)]
     {

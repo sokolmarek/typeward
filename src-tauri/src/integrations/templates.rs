@@ -18,6 +18,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
