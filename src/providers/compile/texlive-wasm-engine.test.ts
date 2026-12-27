@@ -7,7 +7,7 @@ vi.mock("@typeward/texlive-wasm", () => ({
   createBundleFs: async () => ({ id: "bundlefs", list: () => [], read: () => null }),
 }));
 
-const RESULT = { exitCode: 0 };
+const RESULT = { exitCode: 0, log: "", stdout: "" };
 
 function engine(run: () => Promise<unknown> = async () => RESULT) {
   let ready = true;
@@ -57,6 +57,25 @@ describe("runTex", () => {
     ({ runTex } = await import("./texlive-wasm-engine"));
     createEngine.mockResolvedValue(full());
     await expect(compile()).rejects.toThrow("more memory");
+  });
+
+  it("says in plain words that the engine crashed", async () => {
+    createEngine.mockResolvedValue(
+      engine(async () => {
+        throw Object.assign(new Error("Aborted(). Build with -sASSERTIONS for more info."), {
+          name: "RuntimeError",
+        });
+      }),
+    );
+    await expect(compile()).rejects.toThrow("The LaTeX engine crashed");
+  });
+
+  it("keeps the start and the end of an endless log", async () => {
+    const log = `first${"x".repeat(9_000_000)}last`;
+    createEngine.mockResolvedValue(engine(async () => ({ ...RESULT, log })));
+    const kept = (await compile()).log;
+    expect(kept.length).toBeLessThan(5_000_000);
+    expect(kept.startsWith("first") && kept.endsWith("last")).toBe(true);
   });
 
   it("does not start a run after Stop, and frees an engine that was still starting", async () => {

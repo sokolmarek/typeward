@@ -10,6 +10,15 @@ const asset = (path: string): string => new URL(`/texlive-wasm/${path}`, window.
 
 const enginePath = (id: EngineId) => asset(`${id}/emscripten/${id}.wasm`);
 
+/** What the desktop engines keep of a program's output. TeX sums its errors up at
+ *  the end, and a macro that prints without end must not fill the memory. */
+const KEPT_HEAD = 4 * 1024 * 1024;
+const KEPT_TAIL = 256 * 1024;
+const shortened = (output: string): string =>
+  output.length <= KEPT_HEAD + KEPT_TAIL
+    ? output
+    : `${output.slice(0, KEPT_HEAD)}\n[...]\n${output.slice(-KEPT_TAIL)}`;
+
 /** Long enough to look something up in another app and come back. */
 const HIDDEN_BEFORE_DROP_MS = 60_000;
 
@@ -85,7 +94,7 @@ async function run(
 ): Promise<RunResult> {
   signal.throwIfAborted();
   try {
-    return await handle.run({
+    const result = await handle.run({
       args,
       files: [...files].map(([path, content]) => ({ path, content })),
       lazyFetch: false,
@@ -93,9 +102,18 @@ async function run(
       // Otherwise TeX breaks the lines of its log in the middle of file names.
       env: { max_print_line: "2000" },
     });
+    result.log = shortened(result.log);
+    result.stdout = shortened(result.stdout);
+    return result;
   } catch (e) {
     // The package ends a stopped run with an error of its own.
     signal.throwIfAborted();
+    // What WebAssembly says when a program crashes means nothing to a writer.
+    if (e instanceof Error && e.name === "RuntimeError") {
+      throw new Error(
+        "The LaTeX engine crashed on this document. Look for a macro that never ends or prints without end.",
+      );
+    }
     throw e;
   }
 }
