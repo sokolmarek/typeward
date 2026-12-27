@@ -1,4 +1,4 @@
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import { toLF } from "~/lib/reviews/lines";
@@ -41,8 +41,8 @@ const [cursorCol, setCursorColSignal] = createSignal<number | null>(null);
 
 // Undo history, cursor, and scroll are preserved across the keyed CodeMirror
 // remount (LSP attach, grammar toggle) and multi-file tab switches by
-// CodeMirror's own per-path state stash (see `stashKey` there), which keeps
-// the full serialized EditorState for up to a dozen recent files. This store
+// the per-path states of lib/editing/kept-states, which hold the full
+// serialized EditorState of the most recent files. This store
 // only tracks the live view handle + cursor signals.
 export const setActiveEditorView = (v: EditorView | null): void => {
   _view = v;
@@ -95,6 +95,14 @@ export const rememberCursor = (path: string, line: number, col: number): void =>
 export const rememberedCursor = (
   path: string,
 ): { line: number; col: number } | undefined => cursors.get(path);
+
+/** The same as an offset into the document, or 0 when there is none. */
+export const rememberedOffset = (path: string, doc: Text): number => {
+  const last = cursors.get(path);
+  if (!last) return 0;
+  const line = doc.line(Math.min(last.line, doc.lines));
+  return Math.min(line.from + last.col - 1, line.to);
+};
 
 export const forgetCursors = (): void => cursors.clear();
 

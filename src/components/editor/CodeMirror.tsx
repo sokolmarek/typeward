@@ -3,13 +3,12 @@ import {
   closeBrackets,
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyField, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
   StreamLanguage,
   syntaxHighlighting,
   HighlightStyle,
   bracketMatching,
-  foldState,
   indentUnit,
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
@@ -45,6 +44,7 @@ import {
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
+import { keepState, keptState, setLiveView } from "~/lib/editing/kept-states";
 import { mathPreview } from "~/lib/editing/math-preview";
 import { richPaste } from "~/lib/editing/paste";
 import { changesBetween } from "~/lib/editing/replace-text";
@@ -54,7 +54,7 @@ import {
   getActiveEditorView,
   pushCursor,
   rememberCursor,
-  rememberedCursor,
+  rememberedOffset,
   setActiveEditorView,
 } from "~/stores/editor-view-store";
 
@@ -138,18 +138,6 @@ interface CodeMirrorProps {
   active?: boolean;
 }
 
-/**
- * Serialized editor state (doc + selection + history) plus scroll offset, kept
- * per file across the editor's remounts, bounded LRU. `doc` is retained
- * separately so restoration can verify the buffer hasn't diverged before
- * replaying stale history. Scroll is DOM state, not part of EditorState, so it
- * rides alongside and is re-applied after the first layout pass.
- */
-interface StashEntry {
-  json: unknown;
-  doc: string;
-  scrollTop: number;
-}
 /** Keys of the CodeMirror keymaps that belong to the command registry. */
 const ROUTED_KEYS = new Set([
   "Mod-Enter",
@@ -160,19 +148,6 @@ const ROUTED_KEYS = new Set([
   "Mod-Alt-ArrowUp",
   "Mod-Alt-ArrowDown",
 ]);
-
-const STASHED_FIELDS = { history: historyField, folds: foldState };
-const STASH_LIMIT = 12;
-const stateStash = new Map<string, StashEntry>();
-function stashPut(key: string, entry: StashEntry): void {
-  stateStash.delete(key);
-  stateStash.set(key, entry);
-  while (stateStash.size > STASH_LIMIT) {
-    const oldest = stateStash.keys().next().value;
-    if (oldest === undefined) break;
-    stateStash.delete(oldest);
-  }
-}
 
 /** Unlike `view.hasFocus`, also true while the window is in the background. */
 const isActiveElement = (view: EditorView): boolean =>
@@ -536,28 +511,19 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         ...(props.extraExtensions ?? []),
     ];
 
-    // Restore undo/selection from the last time this file was mounted, but
-    // only when the buffer hasn't diverged since (an out-of-editor content
-    // replace or a stale stash falls through to a fresh state on `value`).
-    const stashed = props.stashKey ? stateStash.get(props.stashKey) : undefined;
-    const restoring = !!stashed && stashed.doc === toLF(props.value);
-    let state: EditorState;
+    // Restore undo and selection from the last time this file was mounted.
+    const kept = props.stashKey
+      ? keptState(props.stashKey, props.value, extensions, props.visualMode ?? false)
+      : undefined;
+    let state = kept?.state;
     let start = 0;
-    if (restoring) {
-      state = EditorState.fromJSON(
-        stashed.json,
-        { extensions },
-        props.visualMode ? { history: historyField } : STASHED_FIELDS,
-      );
-    } else {
-      // Without a usable stash, start where the cursor was last seen here.
+    if (!state) {
+      // Without one, start where the cursor was last seen here.
       const doc = Text.of(props.value.split(/\r\n?|\n/));
-      const last = props.stashKey ? rememberedCursor(props.stashKey) : undefined;
-      if (last) {
-        const line = doc.line(Math.min(last.line, doc.lines));
-        start = Math.min(line.from + last.col - 1, line.to);
-      }
+      start = props.stashKey ? rememberedOffset(props.stashKey, doc) : 0;
       state = EditorState.create({ doc, extensions, selection: { anchor: start } });
+    } else if (kept?.scrollTop === undefined) {
+      start = state.selection.main.head;
     }
 
     view = new EditorView({
@@ -565,13 +531,14 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
       parent,
       scrollTo: start > 0 ? EditorView.scrollIntoView(start, { y: "center" }) : undefined,
     });
+    if (props.stashKey) setLiveView(props.stashKey, view);
     // Claim the active handle only when this view is the visible one; a pooled
     // view pre-warmed in the background must not steal it from the active view.
     if (props.active ?? true) claimActiveView();
-    if (restoring && stashed) {
+    const top = kept?.scrollTop;
+    if (top !== undefined) {
       // Scroll is DOM state — re-apply after CM6's first layout pass, or the
       // initial measure clobbers it back to the top.
-      const top = stashed.scrollTop;
       view.requestMeasure({
         read: () => null,
         write: () => {
@@ -591,11 +558,8 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // LSP-attach remount) preserves them. Runs before destroy, while the
         // view and its scroll DOM are still live.
         if (props.stashKey) {
-          stashPut(props.stashKey, {
-            json: mine.state.toJSON(STASHED_FIELDS),
-            doc: mine.state.doc.toString(),
-            scrollTop: mine.scrollDOM.scrollTop,
-          });
+          keepState(props.stashKey, mine.state, mine.scrollDOM.scrollTop);
+          setLiveView(props.stashKey, null, mine);
         }
         if (getActiveEditorView() === mine) {
           if (isActiveElement(mine)) {
