@@ -129,7 +129,8 @@ tauri = { version = "2.13.1", features = ["test"] }
 [profile.release]
 # Unwinding contains a panic in a parser (PDF, zip, grammar) to the command
 # that hit it. With "abort" it closes the editor together with whatever was typed
-# since the last snapshot.
+# since the last snapshot. The price on Windows is a 33.0 MB executable instead of
+# 22.6 MB, and about 1.6 MB of extra download.
 panic = "unwind"
 codegen-units = 1
 lto = true
