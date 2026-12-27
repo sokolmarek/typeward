@@ -30,6 +30,13 @@ describe("the comparison of two texts", () => {
     expect(comparison().querySelector(".cm-collapsedLines")).toBeNull();
   });
 
+  it("explains only the marks it uses for a text that is new", () => {
+    show("", "one\ntwo\n");
+    expect(screen.getByText("Added")).toBeTruthy();
+    expect(screen.queryByText("Removed")).toBeNull();
+    expect(screen.queryByLabelText("Show the whole file")).toBeNull();
+  });
+
   it("does not call every line changed when only the line endings are", () => {
     show("one\r\ntwo\r\n", "one\ntwo\n");
     expect(screen.getByText(/Only the line endings differ/)).toBeTruthy();

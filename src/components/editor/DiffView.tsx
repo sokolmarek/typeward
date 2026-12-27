@@ -34,17 +34,24 @@ export const DiffView: Component<{
       }
     >
       <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-2">
-        <Legend sign={"\u2212"} color="var(--color-err)" label={props.removedLabel} />
-        <Legend sign="+" color="var(--color-ok)" label={props.addedLabel} />
-        <label class="ml-auto flex items-center gap-1.5 select-none">
-          <input
-            type="checkbox"
-            checked={showAll()}
-            onChange={(e) => setShowAll(e.currentTarget.checked)}
-            class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
-          />
-          Show the whole file
-        </label>
+        <Show when={props.before !== ""}>
+          <Legend sign={"\u2212"} color="var(--color-err)" label={props.removedLabel} />
+        </Show>
+        <Show when={props.after !== ""}>
+          <Legend sign="+" color="var(--color-ok)" label={props.addedLabel} />
+        </Show>
+        {/* With one side empty every line is marked, and none is folded away. */}
+        <Show when={props.before !== "" && props.after !== ""}>
+          <label class="ml-auto flex items-center gap-1.5 select-none">
+            <input
+              type="checkbox"
+              checked={showAll()}
+              onChange={(e) => setShowAll(e.currentTarget.checked)}
+              class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
+            />
+            Show the whole file
+          </label>
+        </Show>
       </div>
       <Show when={failed()}>
         <div role="alert" class="mb-2 text-xs text-[var(--color-err)]">
