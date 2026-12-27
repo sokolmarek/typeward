@@ -63,12 +63,11 @@ impl Context<'_> {
                 .any(|l| super::languages::base(l) == super::languages::base(tag))
     }
 
-    /// Babel turns `"a` into an umlaut for German only. For everybody else a
-    /// straight quote is a quote.
-    fn german(&self) -> bool {
+    /// Whether the document uses `language`, for what babel does in that one only.
+    fn uses(&self, language: &str) -> bool {
         self.languages
             .iter()
-            .any(|l| super::languages::base(l) == "de")
+            .any(|l| super::languages::base(l) == language)
     }
 }
 

@@ -61,7 +61,8 @@ fn trace(name: &str) -> char {
         | "sf" | "sl" | "rm" | "tt" | "selectlanguage" | "color" | "setlength" | "addtolength"
         | "setcounter" | "addtocounter" | "phantomsection" | "protect" | "relax"
         | "ignorespaces" | "footnotemark" | "allowbreak" | "maketitle" | "tableofcontents"
-        | "input" | "include" | "includegraphics" => BREAK,
+        | "input" | "include" | "includegraphics" | "hline" | "cline" | "toprule" | "midrule"
+        | "cmidrule" | "bottomrule" => BREAK,
         _ => REFERENCE,
     }
 }
@@ -186,6 +187,20 @@ fn is_not_prose(name: &str) -> bool {
     )
 }
 
+fn is_table(name: &str) -> bool {
+    matches!(
+        name,
+        "tabular"
+            | "tabularx"
+            | "tabulary"
+            | "longtable"
+            | "xltabular"
+            | "supertabular"
+            | "tblr"
+            | "longtblr"
+    )
+}
+
 /// The `{...}` arguments that follow `\begin{name}`.
 fn environment_arguments(name: &str) -> &'static [Arg] {
     match name {
@@ -267,6 +282,7 @@ struct Scanner<'a> {
     src: &'a [char],
     context: &'a Context<'a>,
     german: bool,
+    dutch: bool,
     out: Vec<Glyph>,
     at: usize,
     /// For every `{` the place of its `}`, 0 where there is none.
@@ -276,6 +292,8 @@ struct Scanner<'a> {
     /// The text around the footnote being read, and the footnotes read so far.
     outer: Vec<Vec<Glyph>>,
     asides: Vec<Vec<Glyph>>,
+    /// How many tables are open here. In one, `\\` ends a row.
+    tables: usize,
     /// Up to here nothing is printed (the preamble), unless it is before `shown`
     /// (the argument of a title command in it).
     hidden: usize,
@@ -286,13 +304,15 @@ pub(super) fn scan(source: &[char], context: &Context) -> Vec<Glyph> {
     let mut scanner = Scanner {
         src: source,
         context,
-        german: context.german(),
+        german: context.uses("de"),
+        dutch: context.uses("nl"),
         out: Vec::with_capacity(source.len()),
         at: 0,
         closing: Vec::new(),
         pending: Vec::new(),
         outer: Vec::new(),
         asides: Vec::new(),
+        tables: 0,
         hidden: 0,
         shown: 0,
     };
@@ -381,7 +401,9 @@ impl Scanner<'_> {
                     }
                 }
                 '}' => self.at += 1,
-                '~' | '&' => self.print(' ', 1),
+                '~' => self.print(' ', 1),
+                // The next cell of a table does not continue this one.
+                '&' => self.print(PARAGRAPH, 1),
                 '"' => self.quote(),
                 '-' if self.starts_with(at, "---") => self.print('—', 3),
                 '-' if self.starts_with(at, "--") => self.print('–', 2),
@@ -580,6 +602,8 @@ impl Scanner<'_> {
         let next = self.peek(1);
         let before_letter = self.peek(2).is_some_and(is_letter);
         match next {
+            // Dutch prints a hyphen where German only allows a break.
+            Some('-') if self.dutch && after_letter => self.print('-', 2),
             // An optional break in a word, with or without a hyphen.
             Some('-' | '"' | '|') if after_letter && before_letter => self.absorb(2),
             // A hard hyphen that still allows breaks, and one that forbids them.
@@ -596,6 +620,9 @@ impl Scanner<'_> {
             Some('c' | 'f' | 'l' | 'm' | 'n' | 'p' | 'r' | 't') if self.german && after_letter => {
                 self.absorb(1)
             }
+            // Some other language's shorthand, such as the Dutch `re"eel`. Neither
+            // side of it is a word.
+            Some(c) if after_letter && is_letter(c) => self.print(OBJECT, 1),
             _ => self.print('"', 1),
         }
     }
@@ -706,7 +733,7 @@ impl Scanner<'_> {
             '-' | '/' => self.absorb(2),
             '!' | '@' => self.at += 2,
             '\\' => {
-                self.print(' ', 2);
+                self.print(if self.tables > 0 { PARAGRAPH } else { ' ' }, 2);
                 if self.peek(0) == Some('*') {
                     self.at += 1;
                 }
@@ -729,8 +756,10 @@ impl Scanner<'_> {
                 let ended = self.environment_at(start, "end");
                 self.skip_group();
                 self.emit(PARAGRAPH, start, start);
-                if ended.as_deref() == Some("document") {
-                    self.at = self.src.len();
+                match ended.as_deref() {
+                    Some("document") => self.at = self.src.len(),
+                    Some(name) if is_table(name) => self.tables = self.tables.saturating_sub(1),
+                    _ => {}
                 }
                 return;
             }
@@ -979,6 +1008,9 @@ impl Scanner<'_> {
             return;
         }
         self.skip_optional();
+        if is_table(&name) {
+            self.tables += 1;
+        }
         match environment_arguments(&name) {
             [] => {
                 self.guess_arguments();
@@ -1166,6 +1198,38 @@ za\% tím"
             ]
         );
         assert_eq!(words(r#"řekl "ahoj" a "Ota""#), ["řekl", "ahoj", "Ota"]);
+    }
+
+    #[test]
+    fn shorthands_of_other_languages_do_not_leave_half_a_word() {
+        let dutch = |source| words_in(source, Syntax::Latex, &["nl"]);
+        assert_eq!(dutch(r#"ge"interesseerd in re"eel werk"#), ["in", "werk"]);
+        assert_eq!(
+            dutch(r#"auto"-ongeluk zee"-egel"#),
+            ["auto-ongeluk", "zee-egel"]
+        );
+        assert_eq!(dutch(r#"zei "ja" en "nee"."#), ["zei", "ja", "en", "nee"]);
+    }
+
+    #[test]
+    fn table_cells_and_rows_stand_for_themselves() {
+        assert_eq!(
+            printed(
+                r"\begin{tabular}{ll} Yes & Yes \\ \hline Yes & no\\[2mm] no \\ no & a \end{tabular}
+A line\\ and its end.",
+                Syntax::Latex
+            ),
+            [
+                "Yes",
+                "Yes",
+                "Yes",
+                "no",
+                "no",
+                "no",
+                "a",
+                "A line and its end."
+            ]
+        );
     }
 
     #[test]
