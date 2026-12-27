@@ -81,6 +81,28 @@ describe("compileWithTexliveWasm", () => {
     expect(diagnostics[0].message).toContain("scan.pdf (80 MB)");
   });
 
+  it("fetches a large project in several answers", async () => {
+    mocks.latexProjectFiles
+      .mockResolvedValueOnce({
+        files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+        leftOut: [],
+        more: true,
+      })
+      .mockResolvedValueOnce({
+        files: [
+          { path: "main.tex", stamp: "1" },
+          { path: "a.png", stamp: "2", bytes: bytes("image") },
+        ],
+        leftOut: [],
+        more: false,
+      });
+    await compileWithTexliveWasm(project());
+    expect(mocks.latexProjectFiles.mock.calls[1][2]).toEqual({ "main.tex": "1" });
+    const files = mocks.runTex.mock.lastCall?.[1] as Map<string, Uint8Array>;
+    expect([...files.keys()]).toEqual(["main.tex", "a.png"]);
+    expect(mocks.runTex.mock.lastCall?.[0]).toContain("-8bit");
+  });
+
   it("keeps the last PDF when a compile fails", async () => {
     mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
     const result = await compileWithTexliveWasm(project());
@@ -150,6 +172,8 @@ describe("compileWithTexliveWasm", () => {
   });
 
   it("ends as a stopped compile when the user stops it", async () => {
+    // Older versions of iPadOS do not have it.
+    vi.stubGlobal("AbortSignal", { any: undefined });
     beginCompileAttempt();
     mocks.runTex.mockImplementation(
       (_args, _files, _paths, _read, signal: AbortSignal) =>
@@ -159,8 +183,6 @@ describe("compileWithTexliveWasm", () => {
     await vi.waitFor(() => expect(mocks.runTex).toHaveBeenCalled());
     await cancelCompile();
     await expect(compiling).rejects.toBe(COMPILE_CANCELLED);
+    vi.unstubAllGlobals();
   });
 });
-    // Older versions of iPadOS do not have it.
-    vi.stubGlobal("AbortSignal", { any: undefined });
-    vi.unstubAllGlobals();

@@ -17,6 +17,8 @@ import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-pa
 const TIME_LIMIT_MINUTES = 10;
 /** Each round costs a new engine, and most documents need none. */
 const MAX_SEARCH_ROUNDS = 12;
+/** Enough to see what is wrong with a project. */
+const MAX_LEFT_OUT_NOTES = 20;
 
 /** What is kept in memory about the project compiled last. */
 interface Session {
@@ -25,11 +27,11 @@ interface Session {
   carry: Carry;
   /** What the engine once asked for in vain. */
   asked: Set<string>;
-}
-let session: Session | null = null;
   /** Whether the user was pointed to the packages. With compiling on every save,
    *  a message per compile would never leave the screen. */
   offered: boolean;
+}
+let session: Session | null = null;
 
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
@@ -42,21 +44,34 @@ const problem = (
 ): Diagnostic => ({ severity, message, file, line, source: "compile" });
 
 /** Brings the session's files up to date and says which ones do not fit. */
-async function readSources(project: Project, current: Session): Promise<Diagnostic[]> {
-  const known = Object.fromEntries([...current.sources].map(([path, f]) => [path, f.stamp]));
-  const listing = await ipc.latexProjectFiles(project.rootPath, project.rootFile, known);
-  const next: Session["sources"] = new Map();
-  for (const { path, stamp, bytes } of listing.files) {
-    next.set(path, { stamp, bytes: bytes ?? current.sources.get(path)!.bytes });
+async function readSources(
+  project: Project,
+  current: Session,
+  signal: AbortSignal,
+): Promise<Diagnostic[]> {
+  let listing: ipc.LatexProjectFiles;
+  do {
+    const known = Object.fromEntries([...current.sources].map(([path, f]) => [path, f.stamp]));
+    listing = await ipc.latexProjectFiles(project.rootPath, project.rootFile, known);
+    signal.throwIfAborted();
+    const next: Session["sources"] = new Map();
+    for (const { path, stamp, bytes } of listing.files) {
+      next.set(path, { stamp, bytes: bytes ?? current.sources.get(path)!.bytes });
+    }
+    current.sources = next;
+  } while (listing.more);
+
+  const { leftOut } = listing;
+  const notes = leftOut
+    .slice(0, MAX_LEFT_OUT_NOTES)
+    .map(
+      ({ path, size }) =>
+        `${path} (${megabytes(size)}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.`,
+    );
+  if (leftOut.length > notes.length) {
+    notes.push(`${leftOut.length - notes.length} more files were left out for the same reason.`);
   }
-  current.sources = next;
-  return listing.leftOut.map(({ path, size }) =>
-    problem(
-      project,
-      "warning",
-      `${path} (${megabytes(size)}) is too large to compile with on this tablet and was left out.`,
-    ),
-  );
+  return notes.map((note) => problem(project, "warning", note));
 }
 
 /** Forgets everything the last compile left behind. */
@@ -94,8 +109,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       session = { key, sources: new Map(), carry: emptyCarry(), asked: new Set(), offered: false };
     }
     const current = session;
-    const notes = await readSources(project, current);
-    signal.throwIfAborted();
+    const notes = await readSources(project, current, signal);
     if (project.build?.engine === "xelatex" || project.build?.engine === "lualatex") {
       const name = project.build.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX";
       notes.push(

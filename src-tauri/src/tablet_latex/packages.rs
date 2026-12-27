@@ -41,8 +41,9 @@ const INSTALLED_BYTES: u64 = 198_884_000;
 
 const MAX_UNPACKED_BYTES: u64 = 400 * 1024 * 1024;
 const MAX_FILES: usize = 40_000;
-/// More than any document needs, and what a tablet can still hold in memory.
-const MAX_READ_BYTES: u64 = 160 * 1024 * 1024;
+/// Four times what a thesis with TikZ and biblatex needs. One answer to the
+/// webview must not be larger, see `project_files`.
+const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const STALLED: Duration = Duration::from_secs(60);
 
 const CONTENTS: &str = "contents.bin";

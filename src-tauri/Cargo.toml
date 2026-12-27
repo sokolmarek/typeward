@@ -55,7 +55,7 @@ zip = { version = "9.10", default-features = false, features = ["deflate"] }
 # it to a direct dep adds zero compile weight.
 flate2 = "1"
 # Reads package archives: Typst Universe (typst_engine/packages.rs) and the full
-# LaTeX set (latex_packages). Already in the graph through the updater.
+# LaTeX set (tablet_latex/packages.rs). Already in the graph through the updater.
 tar = { version = "0.4", default-features = false }
 
 # PDF annotation export (E7). `lopdf` edits existing PDFs (appends `/Annot`

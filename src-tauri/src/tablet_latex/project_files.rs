@@ -12,9 +12,13 @@ use crate::integrations::ipc::frame_meta_body;
 use crate::integrations::templates::collect_export_files;
 use crate::project;
 
-/// The files are in memory several times while a compile runs.
+/// Android copies every answer into one Java array, and an array that does not
+/// fit into what is left of the Java heap ends the whole app. An answer holds one
+/// file of this size or several smaller ones.
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
+/// The files are in memory several times while a compile runs, and the PDF with
+/// all the pictures in it has to go through that heap twice.
+const MAX_TOTAL_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_FILES: usize = 5_000;
 
 #[derive(Debug, Serialize)]
@@ -38,6 +42,9 @@ struct LeftOut {
 struct Listing {
     files: Vec<ProjectFile>,
     left_out: Vec<LeftOut>,
+    /// Some changed files are not in this answer. The caller asks again, with
+    /// the stamps of what it got.
+    more: bool,
 }
 
 /// Every file a document can use, with the contents of those that changed since
@@ -92,16 +99,22 @@ fn collect(
     let mut listing = Listing {
         files: Vec::new(),
         left_out: Vec::new(),
+        more: false,
     };
     let mut body = Vec::new();
-    let mut total = 0;
+    let (mut total, mut count) = (0, 0);
     for (path, rel, size, stamp) in candidates {
-        if size > max_file || total + size > max_total || listing.files.len() == MAX_FILES {
+        if size > max_file || total + size > max_total || count == MAX_FILES {
             listing.left_out.push(LeftOut { path: rel, size });
             continue;
         }
         total += size;
+        count += 1;
         let sent = known.get(&rel) != Some(&stamp);
+        if sent && !body.is_empty() && body.len() as u64 + size > max_file {
+            listing.more = true;
+            continue;
+        }
         let mut length = size;
         if sent {
             let contents = fs::read(&path).map_err(|e| format!("could not read {rel}: {e}"))?;
@@ -193,6 +206,41 @@ mod tests {
         let (second, body) = collect(&root, "main.tex", &known, 100, 1000).unwrap();
         assert_eq!(paths(&second), ["a.sty", "main.tex"]);
         assert_eq!(body, b"two");
+    }
+
+    #[test]
+    fn splits_the_contents_into_answers_of_a_limited_size() {
+        let root = project(
+            "pieces",
+            &[
+                ("main.tex", b"text"),
+                ("a.png", &[1; 60]),
+                ("b.png", &[2; 61]),
+                ("c.png", &[3; 90]),
+            ],
+        );
+        let mut known = HashMap::new();
+        let mut answers = Vec::new();
+        loop {
+            let (listing, body) = collect(&root, "main.tex", &known, 100, 1000).unwrap();
+            assert!(body.len() <= 100);
+            answers.push(body.len());
+            known.extend(
+                listing
+                    .files
+                    .iter()
+                    .map(|f| (f.path.clone(), f.stamp.clone())),
+            );
+            if !listing.more {
+                assert_eq!(
+                    paths(&listing),
+                    ["a.png", "b.png", "c.png", "main.tex"],
+                    "the last answer lists everything"
+                );
+                break;
+            }
+        }
+        assert_eq!(answers, [64, 61, 90]);
     }
 
     #[test]

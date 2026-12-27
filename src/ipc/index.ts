@@ -339,6 +339,8 @@ export interface LatexProjectFiles {
   files: { path: string; stamp: string; bytes?: Uint8Array }[];
   /** Files that are too large to hand to the engine. */
   leftOut: { path: string; size: number }[];
+  /** Changed files did not fit into this answer. Ask again with the new stamps. */
+  more: boolean;
 }
 
 export const latexProjectFiles = async (
@@ -349,11 +351,13 @@ export const latexProjectFiles = async (
   const { meta, body } = unframeMetaBody<{
     files: { path: string; size: number; stamp: string; sent: boolean }[];
     leftOut: LatexProjectFiles["leftOut"];
+    more: boolean;
   }>(await invoke<ArrayBuffer>("latex_project_files", { projectRoot, mainFile, known }));
   const files = [...framedFiles(meta.files, body, (f) => f.sent)];
   return {
     files: files.map(([{ path, stamp }, bytes]) => ({ path, stamp, bytes })),
     leftOut: meta.leftOut,
+    more: meta.more,
   };
 };
 
