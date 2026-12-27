@@ -605,14 +605,14 @@ const IssueCard: Component<{
         {props.icon}
       </div>
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-2">
           <span
-            class="select-text text-sm font-semibold"
+            class="min-w-0 select-text break-words text-sm font-semibold"
             style={{ color: SEVERITY_FG[props.severity] }}
           >
             {props.title}
           </span>
-          <span class="mono select-text text-xs text-fg-3">{props.meta}</span>
+          <span class="mono min-w-0 select-text break-all text-xs text-fg-3">{props.meta}</span>
         </div>
         <Show when={props.context}>
           <div class="mono-output select-text mt-1 break-words text-xs text-fg-2">
