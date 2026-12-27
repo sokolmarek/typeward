@@ -3,7 +3,7 @@ title: Keyboard shortcuts
 description: Every keyboard shortcut in Typeward for Windows, Linux, and macOS, with the command palette, the macOS menu bar, and the Vim and Emacs setting.
 ---
 
-The tables on this page list Typeward's keyboard shortcuts, Windows and Linux first, macOS second. They cover the application and the source pane; the keys that drive a panel, a popover, or a menu while it is open are described alongside that feature. Where the macOS column shows `Ctrl`, the shortcut uses the physical Control key, not `Cmd`. Commands with no shortcut still run from the command palette, `Ctrl+K` (`Cmd+K` on macOS).
+The tables on this page list Typeward's keyboard shortcuts, Windows and Linux first, macOS second. They cover the application and the source pane; the keys that drive a panel, a popover, or a menu while it is open are described alongside that feature. Where the macOS column shows `Ctrl`, the shortcut uses the physical Control key, not `Cmd`. They are the keys that Typeward comes with: you can give every command others under **Settings → Keyboard**, see [Change a shortcut](#change-a-shortcut). Commands with no shortcut still run from the command palette, `Ctrl+K` (`Cmd+K` on macOS).
 
 ## Application
 
@@ -150,7 +150,7 @@ Both of these commands require a non-empty selection in the source pane.
 
 The thread anchors to the selection. Each command opens a compose popover first, and Typeward creates the thread only when you submit it. `Ctrl+Enter` (`Cmd+Enter` on macOS) adds it, and `Esc` closes the popover without adding. Replies in the review panel send the same way.
 
-The popover prints its hint as the literal string "Mod+Enter to add"; read `Mod` as `Ctrl`, or as `Cmd` on macOS. See [Review comments and TODOs](/editor/review-comments/).
+See [Review comments and TODOs](/editor/review-comments/).
 
 ## Command palette
 
@@ -164,7 +164,7 @@ Start typing and the view flattens into one ranked **Results** list across comma
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 
-Many commands have no shortcut at all and run from the palette only. They include **Save project as template**, **Project history**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
+Many commands come with no shortcut and run from the palette until you give them one. They include **Save project as template**, **Project history**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
 
 ## macOS menu bar
 
@@ -184,6 +184,8 @@ On macOS, Typeward installs a native menu bar. Its items use the same keys as th
 
 **Close Window** is the one shortcut with no Windows or Linux equivalent. The Edit menu carries the standard system **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, and **Select All** entries.
 
+The menu follows the shortcuts you choose under **Settings → Keyboard**. Quit and **Close Window** are not commands of Typeward, so their keys stay.
+
 Two behaviors follow from the menu owning these keys:
 
 - Menu items skip the editor-focus check, because selecting a menu is an explicit request no matter where the cursor sits.
@@ -191,17 +193,29 @@ Two behaviors follow from the menu owning these keys:
 
 ## Keybindings
 
-**Settings → Editor** has a **Keybindings** row with three options: **None**, **Vim**, and **Emacs**. The default is **None**. Its hint reads "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings."
+**Settings → Editor** has a **Keybindings** row with three options: **None**, **Vim**, and **Emacs**. The default is **None**. Its hint reads "Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves."
 
-The setting affects the source pane only, and every application shortcut on this page keeps working alongside the Vim or Emacs bindings. Visual editing mode suspends the engine while it is on, because modal keys and the widget navigation of visual mode do not combine coherently. The setting itself is untouched, and the engine returns when you leave visual mode. See [Focus mode and keybindings](/editor/focus-and-vim/).
+The setting affects the source pane only. There, Vim and Emacs take the keys they know before any shortcut on this page does. [Focus mode and keybindings](/editor/focus-and-vim/#keys-that-the-app-also-uses) lists which ones. Visual editing mode suspends the engine while it is on, because modal keys and the widget navigation of visual mode do not combine coherently. The setting itself is untouched, and the engine returns when you leave visual mode.
 
-## Shortcut customization
+## Change a shortcut
 
-Typeward has no per-command remapping. **Settings → Keyboard** lists the application shortcuts read-only. The card subtitle states the situation: "Bindings come from the command registry; format-specific commands appear while a matching project is open. Remapping isn't supported yet."
+**Settings → Keyboard** lists every command with its keys, and you can filter the list by name or by keys.
 
-Typeward generates that list from the same command registry the palette and the shortcuts read, so the list cannot drift from the tables on this page. Format commands appear in it while a project of the matching format is open.
+1. Select **Change** beside the command.
+2. Press the new keys together. The dialog shows them, and says what they do now.
+3. Select **Save**, or press `Enter`.
 
-The panel adds four rows that are mouse gestures rather than shortcuts: **Add a cursor**, **Select a column**, **Follow a definition**, and **Jump to source**. For the last one, a double-click anywhere on the preview pane, or a `Shift+click`, jumps the source pane to that line.
+A shortcut works at once, on every screen, and menus, tooltips, and the command palette show it. **Remove shortcut** in the same dialog leaves the command without keys. The arrow beside a changed command gives it back the keys it came with, and **Reset all** does that for every command.
+
+What the dialog reports before you save depends on who has the keys:
+
+- **Another command.** Saving moves the keys, and the other command has no shortcut until you give it one.
+- **The source pane or the PDF preview.** Saving is possible, and the keys then run your command in place of what the source pane does with them. In the preview, its own keys for finding and going back come first.
+- **Typing, the clipboard, undo, or the system.** These keys cannot be a shortcut. A shortcut needs `Ctrl`, `Alt`, or `Cmd`, or it is a function key.
+
+Commands for a project or a PDF are in the list at all times and work while one is open. Compile and **Jump to PDF** each have one shortcut for LaTeX and Typst projects.
+
+The choices are part of the local settings on this computer. The keys to hold while you click are listed under **With the mouse** and cannot be changed: **Add a cursor**, **Select a column**, **Follow a definition**, and **Jump to source**.
 
 ## See also
 

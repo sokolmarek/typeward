@@ -96,7 +96,7 @@ The card subtitle reads "Behaviour of the source pane." The app uses the British
 | **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
 | **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
 | **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
-| **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings." |
+| **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves." |
 | **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
 | **Spelling and grammar** | Off | The same switch as **Check spelling and grammar** under **Spelling and grammar**, where the dictionaries are. |
 
@@ -155,7 +155,7 @@ Four rows set spacing, scale, and motion.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **UI density** | **Cozy** | **Compact**, **Cozy**, or **Comfortable**: "Affects padding and row heights across the app." On a touch device with no previous choice, the first launch switches to **Comfortable** and remembers that it did. |
-| **Interface scale** | 100% | 90 to 150% in steps of 5. The hint is exact: "Scales text and controls together. Cmd/Ctrl + and − adjust it from anywhere; Cmd/Ctrl 0 resets." |
+| **Interface scale** | 100% | 90 to 150% in steps of 5. Scales text and controls together. The hint names the shortcuts that change it from anywhere. |
 | **Animations** | On | "Toggles transitions, easings, and ambient motion across the app." With Reduce Motion enabled in the operating system, the hint changes to "Your system's Reduce Motion setting is on, so animations stay off regardless of this toggle." |
 | **Ambient lights** | On | "Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop." Like **Glow**, this row appears only while a Styled theme is active. |
 
@@ -163,11 +163,11 @@ The **Interface scale** slider is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zo
 
 ### Keyboard
 
-**Keyboard** holds no settings. The panel is a live, read-only list of every registered command that has a shortcut, sorted by command name. Its subtitle states the limitation exactly: "Bindings come from the command registry; format-specific commands appear while a matching project is open. Remapping isn't supported yet."
+**Keyboard** lists every command of the app with its keys. **Change** beside a command asks for new ones and says what they do now, and **Reset all** brings back the keys the app came with. See [Change a shortcut](/reference/keyboard-shortcuts/#change-a-shortcut).
 
-Format-specific commands appear only while a matching project is open, so a LaTeX project adds rows a Typst project does not, and the reverse. The panel also carries one hard-coded row, **Jump to source**: "Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."
+The card **With the mouse** names the keys to hold while you click, such as `Shift` for **Jump to source**. These cannot be changed.
 
-Shortcut chips render `Ctrl` on Windows and Linux and `⌘` on macOS. See [Keyboard shortcuts](/reference/keyboard-shortcuts/) for the full list, including editor bindings that are not registered commands.
+Shortcuts read `Ctrl` on Windows and Linux and `⌘` on macOS. The keys of the source pane that belong to no command are only in [Keyboard shortcuts](/reference/keyboard-shortcuts/).
 
 ### Projects & files
 

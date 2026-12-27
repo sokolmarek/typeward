@@ -929,8 +929,9 @@ const AppearancePanel: Component = () => {
             unit="%"
           />
           <div class="mt-1.5 text-xs leading-relaxed text-fg-3">
-            Scales text and controls together. Cmd/Ctrl + and − adjust it from
-            anywhere; Cmd/Ctrl 0 resets.
+            Scales text and controls together. From anywhere:{" "}
+            {withShortcut("Zoom In", "core.zoomIn")}, {withShortcut("Zoom Out", "core.zoomOut")},
+            and {withShortcut("Reset Zoom", "core.zoomReset")}.
           </div>
         </div>
         <ToggleRow
