@@ -92,7 +92,7 @@ Open tabs follow the disk when Typeward pulls from git, and when it notices that
 - A tab with unsaved edits keeps them. A message names the file and offers **Reload**, which takes the version on disk and drops your edits, and **Keep mine**, which saves your version and keeps the other one as a conflict copy.
 - A tab whose file is gone keeps its text. A message offers **Save it again**, or you can close the tab.
 
-Until you choose, Typeward does not autosave that file. The status bar shows **Not saved** with the file name, and selecting it brings the question back. Your text is kept as a [recovery copy](/projects/autosave-recovery/) in the meantime.
+Until you choose, Typeward does not autosave that file. Pressing `Ctrl+S` (`Cmd+S` on macOS) in that tab saves your version; pressing it in another tab leaves the question open. The status bar shows **Not saved** with the file name, and selecting it brings the question back. Your text is kept as a [recovery copy](/projects/autosave-recovery/) in the meantime.
 
 After any other change made outside Typeward, an open tab stays as it is, and the collision is settled at save time. If the file changed on disk after you opened it, your save keeps the newer disk version beside the original:
 

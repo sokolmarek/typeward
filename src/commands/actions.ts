@@ -196,24 +196,27 @@ export class UnsavedFilesError extends Error {
  * names each failure.
  *
  * `undecided` says what to do with a file that also changed on disk and still
- * waits for the user's choice: `overwrite` when the user asked for this save,
- * `skip` when the disk version will do, and otherwise it counts as a failure.
+ * waits for the user's choice: `settle-active` when the user pressed save, which
+ * answers for the file in front but not for one in another tab; `skip` when the
+ * disk version will do; otherwise it counts as a failure.
  */
 export async function saveAllDirtyFiles(opts?: {
-  undecided?: "overwrite" | "skip";
+  undecided?: "settle-active" | "skip";
 }): Promise<string[]> {
   const p = project();
-  if (!p) return [];
+  const dirty = openFiles().filter((f) => f.dirty);
+  if (!p || dirty.length === 0) return [];
+  const active = activeFile()?.tabId;
   const saved: string[] = [];
   const failed: { relPath: string; reason: string }[] = [];
-  for (const file of openFiles()) {
-    if (!file.dirty) continue;
+  const save = async (file: OpenFile): Promise<void> => {
     try {
       await queueOnFile(file.path, async () => {
         const current = pendingSave(p.rootPath, file);
         if (!current) return;
-        if (current.diskConflict && opts?.undecided !== "overwrite") {
-          if (opts?.undecided === "skip") return;
+        const settles = opts?.undecided === "settle-active" && current.tabId === active;
+        if (current.diskConflict && !settles) {
+          if (opts?.undecided) return;
           throw current.diskConflict === "deleted"
             ? "it was deleted on disk. Save it again or close it first."
             : "it also changed on disk. Choose which version to keep first.";
@@ -224,7 +227,11 @@ export async function saveAllDirtyFiles(opts?: {
     } catch (e) {
       failed.push({ relPath: file.relPath, reason: describeIpcError(e) });
     }
-  }
+  };
+  // Every file joins its queue now. One that waited for the others first could
+  // be edited, saved and closed by then, and its captured text would go over
+  // the newer text.
+  await Promise.all(dirty.map(save));
   if (saved.length > 0) {
     notifyLocalSave(p.rootPath, saved);
     recordHistorySnapshots(p.rootPath, saved);
@@ -742,7 +749,7 @@ export async function compileActiveProject(opts?: {
  * per-file save path does), so compile fires exactly once here.
  */
 export async function saveAndCompileActiveProject(): Promise<void> {
-  const saved = await saveAllDirtyFiles({ undecided: "overwrite" });
+  const saved = await saveAllDirtyFiles({ undecided: "settle-active" });
   if (saved.length > 0) compileSavedText();
   else void compileActiveProject();
 }

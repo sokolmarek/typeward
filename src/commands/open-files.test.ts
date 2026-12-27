@@ -160,6 +160,27 @@ describe("saves that queue behind another save", () => {
     expect(tab("m.tex").dirty).toBe(false);
   });
 
+  it("does not write an older text over a tab that was saved and closed meanwhile", async () => {
+    fakeDisk.reset({ "a.tex": "a0", "m.tex": "m0" });
+    await openFromDisk("a.tex");
+    await openFromDisk("m.tex");
+    type("a.tex", "a1");
+    type("m.tex", "m1");
+    const disk = slowDisk();
+    const slow = fakeDisk.beforeWrite;
+    fakeDisk.beforeWrite = (rel, content) => (rel === "a.tex" ? slow(rel, content) : undefined);
+    const all = saveAllDirtyFiles();
+    await disk.writing;
+    type("m.tex", "m2");
+    await saveOpenFile(projectA, tab("m.tex"), { auto: true });
+    expect(tab("m.tex").dirty).toBe(false);
+    await closeTabs([tab("m.tex")], "Discard?", async () => false);
+    disk.open();
+    await all;
+
+    expect(Object.fromEntries(fakeDisk.files)).toEqual({ "a.tex": "a1", "m.tex": "m2" });
+  });
+
   it("does not bring back a file that was renamed while its save waited", async () => {
     fakeDisk.reset({ "old.tex": "v0" });
     await openFromDisk("old.tex");
@@ -372,6 +393,25 @@ describe("files that change on disk under an open tab", () => {
 
     await expect(saveAllDirtyFiles()).rejects.toThrow(/main\.tex/);
     expect(Object.fromEntries(fakeDisk.files)).toEqual({ "main.tex": "theirs", "b.tex": "b1" });
+  });
+
+  it("save and compile settles the file in front, not one in another tab", async () => {
+    fakeDisk.reset({ "main.tex": "m0", "gone.tex": "g0", "other.tex": "o0" });
+    for (const rel of ["gone.tex", "other.tex", "main.tex"]) await openFromDisk(rel);
+    type("other.tex", "mine");
+    type("main.tex", "mine too");
+    fakeDisk.files.delete("gone.tex");
+    fakeDisk.files.set("other.tex", "theirs");
+    fakeDisk.files.set("main.tex", "theirs too");
+    await reconcileOpenFilesWithDisk("/A");
+
+    await saveAndCompileActiveProject();
+
+    expect(fakeDisk.files.get("main.tex")).toBe("mine too");
+    expect(fakeDisk.files.has("gone.tex")).toBe(false);
+    expect(fakeDisk.files.get("other.tex")).toBe("theirs");
+    expect(tab("gone.tex").diskConflict).toBe("deleted");
+    expect(tab("other.tex")).toMatchObject({ content: "mine", diskConflict: "changed" });
   });
 
   it("does not ask about edits when the disk did not change", async () => {
