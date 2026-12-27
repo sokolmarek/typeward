@@ -99,7 +99,9 @@ export interface AiActionRequestInfo {
   label: string;
   /** The exact outbound message list (assembled + capped in context.ts). */
   messages: ChatMessage[];
-  snapshot: { from: number; to: number; text: string };
+  /** `doc` is the whole text of the file at that moment, to find the place again
+   *  when the file has changed since. */
+  snapshot: { path: string; doc: string; from: number; to: number; text: string };
   /**
    * Pre-computed result (chat bubble "Apply to selection") — the dialog
    * skips streaming and goes straight to the diff preview. Nothing is sent.

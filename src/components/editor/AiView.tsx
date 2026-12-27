@@ -69,7 +69,7 @@ import {
   stopChatStream,
   streamingConversationId,
 } from "~/stores/ai-chat-store";
-import { cursorCol, cursorLine, getActiveEditorView, insertAtCursor } from "~/stores/editor-view-store";
+import { cursorCol, cursorLine, getActiveEditorView, insertAfterSelection } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 
 /**
@@ -668,7 +668,7 @@ const MessageBubble: Component<{
   };
 
   const insertTurn = () => {
-    insertAtCursor(extractInsertText(props.turn.content));
+    insertAfterSelection(extractInsertText(props.turn.content));
   };
 
   const applyTurn = () => {
@@ -722,6 +722,14 @@ const MessageBubble: Component<{
             <Show when={props.turn.interrupted}>
               <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
                 stopped
+              </span>
+            </Show>
+            <Show when={props.turn.cutOff}>
+              <span
+                title="The model reached its length limit. Ask it to continue."
+                class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3"
+              >
+                cut off
               </span>
             </Show>
             <BubbleAction

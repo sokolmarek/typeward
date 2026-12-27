@@ -206,6 +206,13 @@ export const insertAtCursor = (text: string): boolean =>
     replaceAndFocus(view, from, to, text);
   });
 
+/** Like {@link insertAtCursor}, but what is selected stays and the text follows it. */
+export const insertAfterSelection = (text: string): boolean =>
+  editOpenFile((view) => {
+    const { to } = view.state.selection.main;
+    replaceAndFocus(view, to, to, text);
+  });
+
 const replaceAndFocus = (view: EditorView, from: number, to: number, text: string): void => {
   const insert = toLF(text);
   view.focus();

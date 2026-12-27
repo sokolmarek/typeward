@@ -17,16 +17,26 @@ import {
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { mountHistoryDiff } from "~/components/editor/history-diff";
+import {
+  type TextRange,
+  bareReply,
+  continueAfter,
+  endOfLines,
+  fitToSelection,
+  mapRange,
+} from "~/integrations/ai/apply";
 import { activeProvider } from "~/integrations/ai/registry";
+import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { toLF } from "~/lib/reviews/lines";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { resolveSelectedModel } from "~/stores/ai-chat-store";
-import {
-  getActiveEditorView,
-  insertAtCursor,
-  replaceRange,
-} from "~/stores/editor-view-store";
+import { activeFile } from "~/stores/editor-store";
+import { getActiveEditorView, replaceRange } from "~/stores/editor-view-store";
 import { integrationsSettings } from "~/stores/settings-store";
+
+/** How a reply ended. Only a complete one may replace the user's text. */
+type Outcome = "complete" | "stopped" | "cut-off" | "failed";
 
 /**
  * Streaming preview for the transform/continue AI editor actions. Lazy-mounted
@@ -35,16 +45,15 @@ import { integrationsSettings } from "~/stores/settings-store";
  * of selection → result (via `@codemirror/merge`, dynamic-imported through
  * `mountHistoryDiff`) with Replace / Insert / Copy apply mechanics.
  *
- * Stale-selection guard: the request carries `{from, to, text}` captured at
- * invoke; Replace verifies `doc.sliceString(from, to) === text` and disables
- * itself on mismatch — Insert and Copy stay live.
+ * The request carries the file and its text from the moment it was made. The
+ * place is looked up again when the reply is applied, so a change elsewhere in
+ * the file moves it and a change of the passage itself leaves only Copy.
  */
 export const AiActionDialog: Component = () => {
   const [result, setResult] = createSignal("");
   const [streaming, setStreaming] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // Bumped when the doc may have changed under the dialog; Replace re-derives.
-  const [staleCheck, setStaleCheck] = createSignal(0);
+  const [outcome, setOutcome] = createSignal<Outcome>("complete");
 
   let abortController: AbortController | null = null;
   let diffHost: HTMLDivElement | undefined;
@@ -64,14 +73,37 @@ export const AiActionDialog: Component = () => {
     if (diffHost) diffHost.innerHTML = "";
   };
 
-  const selectionValid = (): boolean => {
-    staleCheck();
+  /** The text of the file the request was made in, while it is the open one. */
+  const currentDoc = (): string | null => {
+    const file = activeFile();
+    if (!file || file.path !== request()?.snapshot.path) return null;
+    return getActiveEditorView()?.state.doc.toString() ?? toLF(file.content);
+  };
+
+  /** Where the passage is now, or null when it is gone. */
+  const target = (doc = currentDoc()): TextRange | null => {
     const req = request();
-    const view = getActiveEditorView();
-    if (!req || !view) return false;
-    const { from, to, text } = req.snapshot;
-    if (to > view.state.doc.length) return false;
-    return view.state.doc.sliceString(from, to) === text;
+    return req && doc !== null ? mapRange(req.snapshot.doc, doc, req.snapshot) : null;
+  };
+
+  const canReplace = () => outcome() === "complete" && target() !== null;
+
+  /** What the user has to know before applying the reply. */
+  const note = (): string | null => {
+    if (streaming() || !result()) return null;
+    if (target() === null) {
+      return "This passage has changed since the action started. Copy the reply and put it in by hand.";
+    }
+    switch (outcome()) {
+      case "stopped":
+        return "You stopped this reply before it was complete, so it cannot replace the selection.";
+      case "cut-off":
+        return request()?.kind === "transform"
+          ? "The model reached its length limit and the end is missing, so this cannot replace the selection. Select a shorter passage."
+          : "The model reached its length limit, so the end is missing.";
+      default:
+        return null;
+    }
   };
 
   function mountDiff(req: AiActionRequestInfo, text: string): void {
@@ -94,21 +126,24 @@ export const AiActionDialog: Component = () => {
     abortController?.abort();
     abortController = null;
     destroyDiff();
+    const finished = (reply: string) =>
+      req.kind === "transform" ? fitToSelection(reply, req.snapshot.text) : bareReply(reply);
+    setError(null);
+    setOutcome("complete");
     // Chat-bubble "Apply to selection" arrives final — no request to send.
     if (req.presetResult !== undefined) {
-      setError(null);
+      const text = finished(req.presetResult);
       setStreaming(false);
-      setResult(req.presetResult);
-      setStaleCheck((n) => n + 1);
-      mountDiff(req, req.presetResult);
+      setResult(text);
+      mountDiff(req, text);
       return;
     }
     setResult("");
-    setError(null);
     setStreaming(true);
     const controller = new AbortController();
     abortController = controller;
     let acc = "";
+    let ended: Outcome = "complete";
     try {
       const prov = activeProvider(integrationsSettings().ai.ollamaBaseUrl);
       if (!prov) {
@@ -116,7 +151,8 @@ export const AiActionDialog: Component = () => {
           "No AI provider active. Pick one in Settings → Integrations → AI.",
         );
       }
-      const model = await resolveSelectedModel(prov);
+      const model = await untilAborted(resolveSelectedModel(prov), controller.signal);
+      if (model === undefined) return;
       if (!model) {
         throw new Error(
           "No model available; the provider may be unreachable. Check Settings → Integrations → AI.",
@@ -133,18 +169,22 @@ export const AiActionDialog: Component = () => {
           acc += chunk.delta;
           setResult(acc);
         }
+        if (chunk.cutOff) ended = "cut-off";
         if (chunk.done) break;
       }
     } catch (e) {
+      ended = "failed";
       if (request()?.generation === req.generation) {
         setError(describeIpcError(e));
       }
     } finally {
       if (request()?.generation === req.generation) {
+        const text = finished(acc);
+        setOutcome(controller.signal.aborted ? "stopped" : ended);
+        setResult(text);
         setStreaming(false);
-        setStaleCheck((n) => n + 1);
         abortController = null;
-        mountDiff(req, acc);
+        mountDiff(req, text);
       }
     }
   }
@@ -166,20 +206,21 @@ export const AiActionDialog: Component = () => {
   });
 
   const applyReplace = () => {
-    const req = request();
-    if (!req || !selectionValid() || !result()) return;
-    if (replaceRange(req.snapshot.from, req.snapshot.to, result())) close();
+    const at = target();
+    if (!at || !canReplace() || !result()) return;
+    if (replaceRange(at.from, at.to, result())) close();
   };
 
   const applyInsert = () => {
-    const req = request();
-    if (!req || !result()) return;
-    const { to } = req.snapshot;
-    const inserted =
-      req.kind === "transform"
-        ? replaceRange(to, to, `\n${result()}`)
-        : insertAtCursor(result());
-    if (inserted) close();
+    const doc = currentDoc();
+    const at = target(doc);
+    if (doc === null || !at || !result()) return;
+    const below = request()?.kind === "transform";
+    const pos = below ? endOfLines(doc, at) : at.to;
+    const text = below
+      ? `\n${result().replace(/^\n+|\s+$/g, "")}`
+      : continueAfter(doc.slice(0, pos), result());
+    if (replaceRange(pos, pos, text)) close();
   };
 
   const copyResult = async () => {
@@ -226,7 +267,12 @@ export const AiActionDialog: Component = () => {
             >
               Copy
             </Button>
-            <Button size="compact" class="rounded-lg" onClick={applyInsert}>
+            <Button
+              size="compact"
+              class="rounded-lg"
+              disabled={target() === null}
+              onClick={applyInsert}
+            >
               {request()?.kind === "transform" ? "Insert below" : "Insert at cursor"}
             </Button>
             <Show when={request()?.kind === "transform"}>
@@ -234,12 +280,7 @@ export const AiActionDialog: Component = () => {
                 variant="primary"
                 size="compact"
                 class="rounded-lg font-semibold"
-                disabled={!selectionValid()}
-                title={
-                  selectionValid()
-                    ? undefined
-                    : "The selection changed since this action started. Use Insert or Copy."
-                }
+                disabled={!canReplace()}
                 onClick={applyReplace}
                 leadingIcon={<Check size={12} stroke-width={2.2} />}
               >
@@ -280,7 +321,17 @@ export const AiActionDialog: Component = () => {
         />
 
         <Show when={!streaming() && !result() && !error()}>
-          <div class="text-sm text-fg-3">Nothing came back from the provider.</div>
+          <div class="text-sm text-fg-3">
+            {outcome() === "stopped"
+              ? "Stopped before anything came back."
+              : "Nothing came back from the provider."}
+          </div>
+        </Show>
+
+        <Show when={note()}>
+          <div role="status" class="select-text text-sm text-fg-2">
+            {note()}
+          </div>
         </Show>
 
         <Show when={error()}>
