@@ -76,6 +76,13 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
             Err(e) => return Err(e),
         };
 
+        // The temp file replaces the target, so it has to take over its mode, or
+        // saving a script would drop the executable bit.
+        #[cfg(unix)]
+        if let Ok(meta) = fs::metadata(path) {
+            let _ = f.set_permissions(meta.permissions());
+        }
+
         if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
             drop(f);
             let _ = fs::remove_file(&tmp);
@@ -258,6 +265,21 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn saving_keeps_the_mode_of_an_existing_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir();
+        let script = dir.join("build.sh");
+        fs::write(&script, "old").unwrap();
+        for mode in [0o755, 0o600] {
+            fs::set_permissions(&script, fs::Permissions::from_mode(mode)).unwrap();
+            atomic_write(&script, b"new").unwrap();
+            let now = fs::metadata(&script).unwrap().permissions().mode() & 0o777;
+            assert_eq!(now, mode);
+        }
+        assert_eq!(fs::read_to_string(&script).unwrap(), "new");
     }
 
     #[test]
