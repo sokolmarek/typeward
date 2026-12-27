@@ -19,7 +19,7 @@ export const ENGINE_LABEL: Record<string, string> = {
   xelatex: "XeLaTeX",
   lualatex: "LuaLaTeX",
   tectonic: "Tectonic",
-  "texlive-wasm": "TeX Live (WASM)",
+  "texlive-wasm": "Built-in pdfLaTeX",
 };
 
 export const ENGINES: { id: OverrideEngine; label: string }[] = [
@@ -175,6 +175,22 @@ export const latexmkrcHint = (trust: string): string =>
         ? "Changed since you allowed it. Read it, then turn on again"
         : "Not used, because it can run programs (needs approval)";
 
+/** What a tablet has in place of the engine and recipe lists: one engine, which
+ *  makes the bibliography and the index by itself. */
+export const TabletEngineNote: Component = () => {
+  const asksFor = () => project()?.build?.engine;
+  return (
+    <p class="text-xs leading-relaxed text-fg-3">
+      <Show when={asksFor() === "xelatex" || asksFor() === "lualatex"}>
+        This project is set to {ENGINE_LABEL[asksFor()!]}, which does not run on
+        tablets yet.{" "}
+      </Show>
+      Tablets compile with the pdfLaTeX that is built into the app. It makes the
+      bibliography and the index when the document needs them.
+    </p>
+  );
+};
+
 interface BuildConfigMenuProps {
   /** Which way the popover expands from its trigger. */
   direction: "up" | "down";
@@ -208,12 +224,10 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
     onToggleLatexmkrc,
   } = usePerProjectBuild(() => true);
 
-  // Tectonic and the WASM engine run their own bibliography passes, so a curated
-  // recipe would be ignored — hide it and say so instead.
-  const recipeApplies = () => {
-    const e = eff()?.engine;
-    return e !== undefined && e !== "tectonic" && e !== "texlive-wasm";
-  };
+  // Tectonic runs its own bibliography passes, so a curated recipe would be
+  // ignored — hide it and say so instead.
+  const recipeApplies = () => eff()?.engine !== "tectonic";
+  const onTablet = () => eff()?.engine === "texlive-wasm";
 
   const doReset = async () => {
     await reset();
@@ -226,6 +240,12 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
     if (!p) return;
     try {
       const removed = await ipc.compileClean(p);
+      if (onTablet()) {
+        const { forgetGeneratedFiles } = await import(
+          "~/providers/compile/texlive-wasm-provider"
+        );
+        forgetGeneratedFiles();
+      }
       notifySuccess(
         "Auxiliary files cleaned",
         removed === 0
@@ -256,62 +276,28 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
       style={{ background: "var(--color-popover-bg)" }}
     >
       <Show when={eff()}>
-        <div class="label-xs px-3 py-1 text-fg-3">Engine</div>
-        <div role="listbox" aria-label="Engine">
-          <For each={ENGINES}>
-            {(en) => {
-              const activeEngine = () => eff()!.engine === en.id;
-              return (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={activeEngine()}
-                  tabindex={-1}
-                  onClick={() => void patch({ engine: en.id })}
-                  class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
-                >
-                  <span class={activeEngine() ? "font-medium text-fg-1" : "text-fg-2"}>
-                    {en.label}
-                  </span>
-                  <Show when={activeEngine()}>
-                    <Check size={12} class="ml-auto" style={{ color: "var(--color-accent-1)" }} />
-                  </Show>
-                </button>
-              );
-            }}
-          </For>
-        </div>
-
-        <div class="my-1.5 border-t border-glass-stroke" />
-
         <Show
-          when={recipeApplies()}
-          fallback={
-            <div class="px-3 py-1 text-[10px] leading-tight text-fg-3">
-              {ENGINE_LABEL[eff()!.engine] ?? eff()!.engine} runs its own
-              bibliography passes, so the recipe is ignored.
-            </div>
-          }
+          when={!onTablet()}
+          fallback={<div class="px-3 py-1"><TabletEngineNote /></div>}
         >
-          <div class="label-xs px-3 py-1 text-fg-3">Recipe</div>
-          <div role="listbox" aria-label="Recipe">
-            <For each={RECIPES}>
-              {(rc) => {
-                const activeRecipe = () => eff()!.recipe === rc.id;
+          <div class="label-xs px-3 py-1 text-fg-3">Engine</div>
+          <div role="listbox" aria-label="Engine">
+            <For each={ENGINES}>
+              {(en) => {
+                const activeEngine = () => eff()!.engine === en.id;
                 return (
                   <button
                     type="button"
                     role="option"
-                    aria-selected={activeRecipe()}
+                    aria-selected={activeEngine()}
                     tabindex={-1}
-                    onClick={() => void patch({ recipe: rc.id })}
-                    title={rc.hint}
+                    onClick={() => void patch({ engine: en.id })}
                     class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
                   >
-                    <span class={activeRecipe() ? "font-medium text-fg-1" : "text-fg-2"}>
-                      {rc.label}
+                    <span class={activeEngine() ? "font-medium text-fg-1" : "text-fg-2"}>
+                      {en.label}
                     </span>
-                    <Show when={activeRecipe()}>
+                    <Show when={activeEngine()}>
                       <Check size={12} class="ml-auto" style={{ color: "var(--color-accent-1)" }} />
                     </Show>
                   </button>
@@ -319,29 +305,69 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
               }}
             </For>
           </div>
+
+          <div class="my-1.5 border-t border-glass-stroke" />
+
+          <Show
+            when={recipeApplies()}
+            fallback={
+              <div class="px-3 py-1 text-[10px] leading-tight text-fg-3">
+                {ENGINE_LABEL[eff()!.engine] ?? eff()!.engine} runs its own
+                bibliography passes, so the recipe is ignored.
+              </div>
+            }
+          >
+            <div class="label-xs px-3 py-1 text-fg-3">Recipe</div>
+            <div role="listbox" aria-label="Recipe">
+              <For each={RECIPES}>
+                {(rc) => {
+                  const activeRecipe = () => eff()!.recipe === rc.id;
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={activeRecipe()}
+                      tabindex={-1}
+                      onClick={() => void patch({ recipe: rc.id })}
+                      title={rc.hint}
+                      class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
+                    >
+                      <span class={activeRecipe() ? "font-medium text-fg-1" : "text-fg-2"}>
+                        {rc.label}
+                      </span>
+                      <Show when={activeRecipe()}>
+                        <Check size={12} class="ml-auto" style={{ color: "var(--color-accent-1)" }} />
+                      </Show>
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+          </Show>
+
+          <div class="my-1.5 border-t border-glass-stroke" />
+
+          <BuildToggle
+            label="Shell-escape"
+            hint={
+              <Show
+                when={trust() === "denied"}
+                fallback={<>Lets the document run programs (needs approval)</>}
+              >
+                <button
+                  type="button"
+                  onClick={() => void reapproveShellEscape()}
+                  class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
+                >
+                  Blocked on this machine. Re-approve…
+                </button>
+              </Show>
+            }
+            checked={eff()!.shellEscape}
+            onChange={(v) => void onToggleShellEscape(v)}
+          />
         </Show>
 
-        <div class="my-1.5 border-t border-glass-stroke" />
-
-        <BuildToggle
-          label="Shell-escape"
-          hint={
-            <Show
-              when={trust() === "denied"}
-              fallback={<>Lets the document run programs (needs approval)</>}
-            >
-              <button
-                type="button"
-                onClick={() => void reapproveShellEscape()}
-                class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
-              >
-                Blocked on this machine. Re-approve…
-              </button>
-            </Show>
-          }
-          checked={eff()!.shellEscape}
-          onChange={(v) => void onToggleShellEscape(v)}
-        />
         <Show when={rcTrust()}>
           {(state) => (
             <BuildToggle
