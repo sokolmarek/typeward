@@ -78,35 +78,51 @@ pub struct GrammarReport {
 /// Rules run for at most this long before what is there so far is shown.
 const RULES_BUDGET: Duration = Duration::from_millis(300);
 
+/// Who says which languages a document is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NamedBy {
+    User,
+    Document,
+    Nobody,
+}
+
 /// The languages to check a document in, the main one first.
 struct Languages {
     tags: Vec<String>,
-    /// The user picked them, as opposed to the document or nobody at all.
-    chosen: bool,
+    named_by: NamedBy,
+}
+
+impl Languages {
+    /// The ones a document declares. One that declares none counts as English.
+    fn of_document(tags: Vec<String>) -> Self {
+        if tags.is_empty() {
+            Self {
+                tags: vec!["en".to_string()],
+                named_by: NamedBy::Nobody,
+            }
+        } else {
+            Self {
+                tags,
+                named_by: NamedBy::Document,
+            }
+        }
+    }
 }
 
 fn languages_of(project_root: Option<&Path>, file: &str, text: &str) -> Languages {
-    let assumed = |tags: Vec<String>| Languages {
-        tags: if tags.is_empty() {
-            vec!["en".to_string()]
-        } else {
-            tags
-        },
-        chosen: false,
-    };
     let Some((root, project)) =
         project_root.and_then(|root| Some((root, project::read_project(root).ok()?)))
     else {
-        return assumed(Vec::new());
+        return Languages::of_document(Vec::new());
     };
     if !project.languages.is_empty() {
         return Languages {
             tags: project.languages,
-            chosen: true,
+            named_by: NamedBy::User,
         };
     }
     let main_file = &project.root_file;
-    assumed(if file == main_file {
+    Languages::of_document(if file == main_file {
         languages::detect(root, project.format, main_file, text)
     } else {
         project::resolve_existing_project_path(root, main_file)
@@ -196,6 +212,10 @@ impl Tally {
     fn is_english(self) -> bool {
         self.words >= 3 && self.english * 3 >= self.words * 2
     }
+
+    fn is_mostly_known(self) -> bool {
+        self.unknown * 3 <= self.words
+    }
 }
 
 impl Checker {
@@ -270,9 +290,14 @@ impl Checker {
             misspelled.extend(wrong.into_iter().map(|w| (index, w)));
         }
         let unknown: usize = tallies.iter().map(|t| t.unknown).sum();
-        if knows_main && !request.languages.chosen && words.len() >= 20 {
-            report.unclear = unknown * 2 > words.len();
-        }
+        // A few unknown words can be names and typos, unless nobody ever said that
+        // the text is in English.
+        let enough = match request.languages.named_by {
+            NamedBy::User => usize::MAX,
+            NamedBy::Document => 20,
+            NamedBy::Nobody => 3,
+        };
+        report.unclear = knows_main && words.len() >= enough && unknown * 2 > words.len();
         if report.unclear {
             return Ok(report);
         }
@@ -323,7 +348,10 @@ impl Checker {
             // Without the main dictionary nearly every word would be wrong, except
             // in an English abstract. A heading like "Reform in Berlin" is none.
             let is_abstract = tally.is_english() && tally.words >= 8;
-            if tally.is_foreign() || !(knows_main || is_abstract) {
+            // Without the dictionary of another one, a heading full of unknown
+            // words is most likely in that language.
+            let explained = report.missing.is_empty() || tally.is_mostly_known();
+            if tally.is_foreign() || !explained || !(knows_main || is_abstract) {
                 continue;
             }
             add(
@@ -612,10 +640,7 @@ mod tests {
             text,
             file: "test.txt",
             syntax,
-            languages: Languages {
-                tags: tags.iter().map(|t| t.to_string()).collect(),
-                chosen: false,
-            },
+            languages: Languages::of_document(tags.iter().map(|t| t.to_string()).collect()),
             dialect: None,
             words: &words,
             ignored,
@@ -907,6 +932,46 @@ mod tests {
     }
 
     #[test]
+    fn a_short_text_nobody_declared_is_not_bad_english_either() {
+        let dir = Path::new("no dictionaries");
+        let words = HashSet::new();
+        let ignored = Ignored::default();
+        let run = |text: &str, tags: &[&str]| {
+            let tags = tags.iter().map(|t| t.to_string()).collect();
+            let request = Request {
+                text,
+                file: "chapter.tex",
+                syntax: Syntax::Latex,
+                languages: Languages::of_document(tags),
+                dialect: None,
+                words: &words,
+                ignored: &ignored,
+                budget: Duration::MAX,
+            };
+            Checker::default().check(dir, &request).unwrap()
+        };
+        let chapter = "\\chapter{Závěr}\nZde bude shrnutí výsledků.";
+        let report = run(chapter, &[]);
+        assert!(report.unclear);
+        assert!(report.diagnostics.is_empty());
+
+        // A name or a typo in a few English words does not raise the question.
+        let report = run("\\chapter{Results} We thank Zbyněk for teh data.", &[]);
+        assert!(!report.unclear);
+        assert_eq!(words_of(&report.diagnostics), ["Zbyněk", "teh"]);
+        // Neither does a list of names in a document that says it is English.
+        assert!(!run("Zbyněk Hradčanský, Jiří Krč", &["en"]).unclear);
+    }
+
+    #[test]
+    fn a_second_language_without_a_dictionary_is_not_bad_english() {
+        let text = "Úvod do problému\n\nCíle práce\n\nWe show teh results of the experiment.";
+        let report = report(text, Syntax::Plain, &["en", "sk"]);
+        assert_eq!(report.missing, ["sk"]);
+        assert_eq!(words_of(&report.diagnostics), ["teh"]);
+    }
+
+    #[test]
     fn a_paragraph_in_another_language_is_left_alone() {
         let text = "Dobrá česká kniha je slvoo.\n\n\
                     The abstract of of this thesis is written in a language that nobody declared.\n\n\
@@ -995,7 +1060,7 @@ mod tests {
         // A chapter has no preamble of its own.
         let found = languages_of(Some(root), "chapters/one.tex", "Text");
         assert_eq!(found.tags, ["cs", "en"]);
-        assert!(!found.chosen);
+        assert_eq!(found.named_by, NamedBy::Document);
         // What is in the editor counts before it is saved.
         let unsaved = "\\usepackage[polish]{babel}";
         assert_eq!(languages_of(Some(root), "main.tex", unsaved).tags, ["pl"]);
@@ -1003,7 +1068,7 @@ mod tests {
         project::set_languages(root, vec!["sk".into()]).unwrap();
         let found = languages_of(Some(root), "main.tex", main);
         assert_eq!(found.tags, ["sk"]);
-        assert!(found.chosen);
+        assert_eq!(found.named_by, NamedBy::User);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
