@@ -227,8 +227,14 @@ pub fn build_output_path(root: &Path, name: &str) -> Result<PathBuf, ProjectErro
     let mut path = root.to_path_buf();
     for folder in [SIDECAR_DIR, "build"] {
         path.push(folder);
-        if !refuse_link(&path)? {
-            fs::create_dir(&path)?;
+        if !refuse_link(&path)?
+            && let Err(e) = fs::create_dir(&path)
+        {
+            // Another export may have been faster.
+            let made_by_another = e.kind() == std::io::ErrorKind::AlreadyExists;
+            if !(made_by_another && refuse_link(&path)?) {
+                return Err(e.into());
+            }
         }
     }
     path.push(name);
@@ -1588,6 +1594,23 @@ mod tests {
         fs::create_dir_all(root.join(".typeward")).unwrap();
         crate::fs_ops::test_link_dir(&elsewhere, &root.join(".typeward/build"));
         assert!(resolve_project_write_path(&root, ".typeward/build/main.pdf").is_err());
+    }
+
+    #[test]
+    fn two_first_exports_at_once_both_get_their_folder() {
+        for _ in 0..50 {
+            let root = temp_dir();
+            let at_once = std::sync::Barrier::new(4);
+            std::thread::scope(|s| {
+                for n in 0..4 {
+                    let (root, at_once) = (&root, &at_once);
+                    s.spawn(move || {
+                        at_once.wait();
+                        build_output_path(root, &format!("{n}.pdf")).unwrap();
+                    });
+                }
+            });
+        }
     }
 
     #[test]
