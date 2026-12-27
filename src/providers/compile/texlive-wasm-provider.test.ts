@@ -111,8 +111,10 @@ describe("compileWithTexliveWasm", () => {
         source: "compile",
       },
     ]);
-    await compileWithTexliveWasm(project());
-    expect(mocks.offerLatexPackages).toHaveBeenCalled();
+    const p = project();
+    await compileWithTexliveWasm(p);
+    await compileWithTexliveWasm(p);
+    expect(mocks.offerLatexPackages).toHaveBeenCalledTimes(1);
   });
 
   it("looks missing files up in the packages and runs again", async () => {

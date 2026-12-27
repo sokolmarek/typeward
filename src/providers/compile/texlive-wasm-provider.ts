@@ -27,6 +27,9 @@ interface Session {
   asked: Set<string>;
 }
 let session: Session | null = null;
+  /** Whether the user was pointed to the packages. With compiling on every save,
+   *  a message per compile would never leave the screen. */
+  offered: boolean;
 
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
@@ -84,7 +87,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
   try {
     const key = `${project.rootPath}\n${project.rootFile}`;
     if (session?.key !== key) {
-      session = { key, sources: new Map(), carry: emptyCarry(), asked: new Set() };
+      session = { key, sources: new Map(), carry: emptyCarry(), asked: new Set(), offered: false };
     }
     const current = session;
     const notes = await readSources(project, current);
@@ -187,7 +190,10 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       problem(project, "error", message, sources.has(file) ? file : undefined, line),
     );
     const { diagnostics, needsMore } = explain([...parsed, ...fromTools], installed);
-    if (needsMore) void offerLatexPackages();
+    if (needsMore && !current.offered) {
+      current.offered = true;
+      void offerLatexPackages();
+    }
     return {
       ok,
       outputPath,
