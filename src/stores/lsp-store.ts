@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { isTauriMobile } from "~/lib/platform";
 import * as lspIpc from "~/lib/lsp/client";
 import type { LspSession } from "~/lib/lsp/cm6";
 import { pathToFileUri } from "~/lib/lsp/protocol";
@@ -88,6 +89,8 @@ async function startSession(
   project: Project,
   isCurrent: () => boolean = () => true,
 ): Promise<LspSession | null> {
+  // A tablet has no language servers and may not start programs.
+  if (isTauriMobile()) return null;
   if (isCurrent()) launches.set(language, { project, isCurrent });
   // Avoid duplicate sessions per language.
   const existing = findSession(language);

@@ -38,11 +38,6 @@ export const PaneSwitcher: Component = () => {
   return (
     <div
       class="glass-soft mx-2 mb-2 flex min-h-[52px] flex-shrink-0 items-center gap-1 rounded-xl border border-glass-stroke p-1"
-      // Bottom-anchored bar: keep the tap targets above iPad/Android
-      // gesture-nav insets (viewport-fit=cover exposes the env() values).
-      style={{
-        "padding-bottom": "calc(0.25rem + env(safe-area-inset-bottom, 0px))",
-      }}
       role="tablist"
       aria-label="Editor panes"
       onKeyDown={(e) =>

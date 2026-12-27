@@ -21,7 +21,7 @@ vi.mock("~/stores/settings-store", () => ({
   editorSettings: () => ({ autosaveEnabled: h.enabled, autosaveDelayMs: 0 }),
 }));
 
-import { setupAutosave } from "./index";
+import { flushAutosave, setupAutosave } from "./index";
 import {
   openFile,
   renameOpenFile,
@@ -165,5 +165,18 @@ describe("autosave while the project changes", () => {
     openFile({ path: "c:/work/thesis/ch/one.tex", relPath: "ch/one.tex", content: "text", dirty: true });
     await flush();
     expect(h.saveOpenFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("flushing at once", () => {
+  it("saves every unsaved tab of the project without the delay", async () => {
+    h.enabled = true;
+    openFile({ path: "/A/one.tex", relPath: "one.tex", content: "1", dirty: true });
+    openFile({ path: "/A/two.tex", relPath: "two.tex", content: "2", dirty: true });
+    openFile({ path: "/A/saved.tex", relPath: "saved.tex", content: "3", dirty: false });
+    await flushAutosave();
+    const written = h.saveOpenFile.mock.calls.map(([, f]) => f.relPath);
+    expect(written).toEqual(expect.arrayContaining(["one.tex", "two.tex"]));
+    expect(written).not.toContain("saved.tex");
   });
 });

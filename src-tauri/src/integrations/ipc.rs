@@ -15,6 +15,10 @@
 //! that happens to contain JSON-looking bytes is never mis-split. The frontend
 //! reads it back with `unframeMetaBody` (src/integrations/ipc-frame.ts); the
 //! two layouts are kept in lockstep and cross-checked by tests on each side.
+use base64::Engine as _;
+use serde_json::Value;
+use tauri::ipc::InvokeBody;
+
 pub fn frame_meta_body(meta_json: &[u8], body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 + meta_json.len() + body.len());
     out.extend_from_slice(&(meta_json.len() as u32).to_le_bytes());
@@ -23,29 +27,55 @@ pub fn frame_meta_body(meta_json: &[u8], body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The raw byte body of a binary-upload command's request. The bytes arrive as
-/// the IPC ArrayBuffer body (not a JSON number array); a non-raw or absent body
-/// (e.g. a metadata-only call) reads as empty.
+/// The bytes a binary-write command was sent, at most `cap` of them.
 ///
-/// Callers whose contract is "this command must carry a byte body" want
-/// [`raw_body_required`] instead — the empty fallback here silently uploads a
-/// zero-length file when the body is missing.
-pub fn raw_body(request: &tauri::ipc::Request<'_>) -> Vec<u8> {
-    match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
-        _ => Vec::new(),
+/// Raw bytes are only one of the shapes they arrive in. Tauri sends requests as
+/// JSON on Android, always, and on every platform once its custom protocol has
+/// failed a single time; an `ArrayBuffer` then becomes an array of numbers. The
+/// renderer sends `{ "base64": ... }` where it knows that in advance.
+///
+/// Anything else is an error. Reading it as "no bytes" would replace a file with
+/// an empty one and report success.
+pub fn request_bytes(body: &InvokeBody, cap: usize) -> Result<Vec<u8>, BodyError> {
+    let within = |len: usize| {
+        if len > cap {
+            Err(BodyError::TooLarge { len, cap })
+        } else {
+            Ok(())
+        }
+    };
+    match body {
+        InvokeBody::Raw(bytes) => {
+            within(bytes.len())?;
+            Ok(bytes.clone())
+        }
+        InvokeBody::Json(Value::Array(numbers)) => {
+            within(numbers.len())?;
+            numbers
+                .iter()
+                .map(|n| n.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect::<Option<_>>()
+                .ok_or(BodyError::NotBytes)
+        }
+        InvokeBody::Json(value) => {
+            let text = value
+                .get("base64")
+                .and_then(Value::as_str)
+                .ok_or(BodyError::NotBytes)?;
+            within(text.len() / 4 * 3)?;
+            base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .map_err(|_| BodyError::NotBytes)
+        }
     }
 }
 
-/// Like [`raw_body`] but errors when the request has no raw byte body, so a
-/// write command can't be tricked into persisting an empty file. This is the
-/// variant the binary-write commands use; `raw_body` stays lenient for callers
-/// where a metadata-only body is a legitimate shape.
-pub fn raw_body_required(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
-    match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-        _ => Err("expected a raw request body".to_string()),
-    }
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum BodyError {
+    #[error("expected a request body with bytes")]
+    NotBytes,
+    #[error("the file is {len} bytes, more than the {cap} allowed")]
+    TooLarge { len: usize, cap: usize },
 }
 
 /// Decode a percent-encoded header value. Binary-upload commands carry their
@@ -132,6 +162,46 @@ mod tests {
             "figures/a b%c.png"
         );
         assert_eq!(percent_decode("h", "caf%C3%A9").unwrap(), "café");
+    }
+
+    #[test]
+    fn bytes_survive_every_shape_tauri_sends_them_in() {
+        let bytes = vec![0u8, 1, 127, 128, 255];
+        for body in [
+            InvokeBody::Raw(bytes.clone()),
+            InvokeBody::Json(serde_json::json!([0, 1, 127, 128, 255])),
+            InvokeBody::Json(serde_json::json!({ "base64": "AAF/gP8=" })),
+        ] {
+            assert_eq!(request_bytes(&body, 6).unwrap(), bytes);
+            assert!(matches!(
+                request_bytes(&body, 2),
+                Err(BodyError::TooLarge { .. })
+            ));
+        }
+        for empty in [
+            InvokeBody::Raw(vec![]),
+            InvokeBody::Json(serde_json::json!([])),
+            InvokeBody::Json(serde_json::json!({ "base64": "" })),
+        ] {
+            assert_eq!(request_bytes(&empty, 4).unwrap(), Vec::<u8>::new());
+        }
+    }
+
+    #[test]
+    fn a_body_without_bytes_is_an_error_and_not_an_empty_file() {
+        for body in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({ "base64": "not base64!" }),
+            serde_json::json!([1, 256]),
+            serde_json::json!([1, -1]),
+            serde_json::json!([1, "2"]),
+        ] {
+            assert_eq!(
+                request_bytes(&InvokeBody::Json(body), 100),
+                Err(BodyError::NotBytes)
+            );
+        }
     }
 
     #[test]

@@ -18,6 +18,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
@@ -715,6 +716,7 @@ fn is_template_internal_segment(part: &std::ffi::OsStr) -> bool {
 /// `resource_dir()` differs per platform (`Contents/Resources` on macOS, the exe
 /// directory on Windows/Linux), and a tolerant lookup cannot silently regress
 /// the way the single hard-coded path did.
+#[cfg(not(target_os = "android"))]
 fn builtin_root(app: &AppHandle) -> Result<PathBuf, TemplateError> {
     let resolve = |rel: &str| {
         app.path()
@@ -732,6 +734,61 @@ fn builtin_root(app: &AppHandle) -> Result<PathBuf, TemplateError> {
     // Neither exists: hand back the expected location so the (empty) scan and
     // any error message name the path a packager should have populated.
     Ok(prefixed)
+}
+
+/// Android keeps the resources inside the package, where no path leads, so the
+/// built-in templates are compiled in and written out once per start.
+#[cfg(target_os = "android")]
+fn builtin_root(app: &AppHandle) -> Result<PathBuf, TemplateError> {
+    static WRITTEN: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| TemplateError::BadPath(e.to_string()))?
+        .join("templates")
+        .join("builtin");
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !*written {
+        write_embedded(&root)?;
+        *written = true;
+    }
+    Ok(root)
+}
+
+#[cfg(any(target_os = "android", test))]
+macro_rules! embedded {
+    ($($path:literal),* $(,)?) => {
+        &[$(($path, include_bytes!(concat!("../../resources/templates/", $path)))),*]
+    };
+}
+
+#[cfg(any(target_os = "android", test))]
+const EMBEDDED: &[(&str, &[u8])] = embedded![
+    "latex/article/main.tex",
+    "latex/article/template.json",
+    "latex/beamer/main.tex",
+    "latex/beamer/template.json",
+    "latex/ieee-conference/main.tex",
+    "latex/ieee-conference/references.bib",
+    "latex/ieee-conference/template.json",
+    "typst/typst-article/main.typ",
+    "typst/typst-article/template.json",
+];
+
+#[cfg(any(target_os = "android", test))]
+fn write_embedded(root: &Path) -> Result<(), TemplateError> {
+    // A template that a newer version no longer ships has to go.
+    if root.exists() {
+        std::fs::remove_dir_all(root)?;
+    }
+    for (rel, bytes) in EMBEDDED {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, bytes)?;
+    }
+    Ok(())
 }
 
 fn custom_root(app: &AppHandle) -> Result<PathBuf, TemplateError> {
@@ -857,6 +914,28 @@ mod tests {
             variables: vec![],
             files,
         }
+    }
+
+    #[test]
+    fn every_built_in_template_is_embedded_for_android() {
+        let dir = temp_dir("embedded");
+        write_embedded(&dir).unwrap();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/templates");
+        let relative = |root: &Path| -> Vec<PathBuf> {
+            let mut files: Vec<_> = walk_files(root, &|_| true)
+                .unwrap()
+                .iter()
+                .map(|f| f.strip_prefix(root).unwrap().to_path_buf())
+                .collect();
+            files.sort();
+            files
+        };
+        assert_eq!(relative(&dir), relative(&shipped));
+
+        let mut found = Vec::new();
+        scan_root(&dir, TemplateSource::Builtin, &mut found).unwrap();
+        assert_eq!(found.len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

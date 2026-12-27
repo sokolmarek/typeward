@@ -831,6 +831,9 @@ function hasTauriIpc(): boolean {
   );
 }
 
+/** Write a change that still waits for its delay. Replaced once the store runs. */
+let flushSettings: () => Promise<void> = async () => {};
+
 createRoot(() => {
   // Seeded from the just-loaded state so the persistence effect's first run
   // (triggered when `persistArmed` flips) is a no-op instead of echoing an
@@ -925,6 +928,14 @@ createRoot(() => {
     }, delay);
   }
 
+  flushSettings = async () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    await flushSave();
+  };
+
   function noteLateSaveSuccess(json: string): void {
     // Settlement order mirrors write-completion order, so a hung write that
     // succeeds after its timeout overwrote whatever a faster retry put on
@@ -1012,6 +1023,7 @@ createRoot(() => {
 });
 
 export {
+  flushSettings,
   compileEngine,
   typstEngine,
   compileOffline,

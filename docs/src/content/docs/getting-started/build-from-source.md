@@ -106,6 +106,52 @@ That overlay zeroes `bundle.externalBin`, so the build neither validates nor pac
 
 `npm run fetch:tectonic` does have an entry for Windows on ARM. It installs the x86_64 Tectonic under the aarch64 triple name, and Windows runs it under x64 emulation, which unblocks local ARM64 development builds.
 
+## Build for an Android tablet
+
+The Android app needs its own toolchain. Install these on Windows, macOS, or Linux:
+
+- [Android Studio](https://developer.android.com/studio), which brings the Java runtime and the SDK Manager.
+- In the SDK Manager, the platform **Android 37**, the **Android SDK Build-Tools** 36, and the **NDK (Side by side)** 30.
+- The Rust target for 64-bit ARM:
+
+  ```sh
+  rustup target add aarch64-linux-android
+  ```
+
+Then point three variables at what you installed. The paths differ by platform, and this example is for Linux.
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+export NDK_HOME="$ANDROID_HOME/ndk/<version>"
+export JAVA_HOME="/opt/android-studio/jbr"
+```
+
+1. Download the LaTeX engine for tablets. It replaces Tectonic, which has no Android build.
+
+   ```sh
+   npm run fetch:texlive
+   ```
+
+2. Build an APK that you can install next to a released copy.
+
+   ```sh
+   npm run tauri android build -- --debug --apk --target aarch64
+   ```
+
+3. Turn on USB debugging on the tablet, connect it, and install the APK.
+
+   ```sh
+   adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+   ```
+
+The app needs Android 10 or newer and a tablet with a 64-bit ARM processor.
+
+To sign a release build, create `src-tauri/gen/android/keystore.properties` with the entries `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Git ignores that file. Without it, a build without `--debug` produces an unsigned APK, and Android refuses to install it.
+
+:::caution
+Do not run `tauri android init`. The project in `src-tauri/gen/android/` is part of the repository, and that command overwrites it.
+:::
+
 ## Check that it worked
 
 `npm run tauri dev` opens the Typeward window on your desktop, and a saved frontend change reloads in that window without a restart. After `npm run tauri build`, `src-tauri/target/release/bundle/` holds an installer for your host platform.

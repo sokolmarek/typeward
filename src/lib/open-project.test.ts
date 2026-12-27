@@ -136,7 +136,7 @@ import {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 /** Long enough for a read that was let go to be hashed and land where it should not. */
-const settle = () => new Promise((r) => setTimeout(r, 30));
+const settle = () => new Promise((r) => setTimeout(r, 100));
 const until = (check: () => void) => vi.waitFor(check, { timeout: 4_000, interval: 5 });
 const opened = async (path: string) => {
   const outcome = await openProject(path);

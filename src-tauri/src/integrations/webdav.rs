@@ -37,6 +37,7 @@ use url::Url;
 use crate::integrations::http::{
     BodyCapError, OutboundRedirect, blocking, outbound_client_builder, read_body_capped_raw,
 };
+use crate::integrations::ipc::BodyError;
 use crate::{integrations::credentials, settings};
 
 const KEYRING_SERVICE: &str = "webdav";
@@ -1204,25 +1205,16 @@ struct PutRequest {
     body: Bytes,
 }
 
-fn ensure_upload_within_cap(len: usize) -> Result<(), WebdavError> {
-    if len > MAX_FILE_BYTES {
-        return Err(WebdavError::TooLarge(format!(
-            "upload body is {len} bytes (cap {MAX_FILE_BYTES})"
-        )));
-    }
-    Ok(())
-}
-
-/// Upload bytes ride as the raw IPC body; account/path/condition as
-/// percent-encoded headers (the JSON arg slot is taken by the raw body).
+/// Upload bytes ride as the IPC body; account/path/condition as
+/// percent-encoded headers (the JSON arg slot is taken by the body).
 /// Parsed synchronously so the borrowed `Request` never crosses an await.
-/// The size cap runs before the body is copied out of the request so an
-/// oversized upload is rejected without ever being duplicated.
 fn parse_put_request(request: &tauri::ipc::Request<'_>) -> Result<PutRequest, WebdavError> {
-    if let tauri::ipc::InvokeBody::Raw(bytes) = request.body() {
-        ensure_upload_within_cap(bytes.len())?;
-    }
-    let body = Bytes::from(crate::integrations::ipc::raw_body(request));
+    let body = crate::integrations::ipc::request_bytes(request.body(), MAX_FILE_BYTES)
+        .map(Bytes::from)
+        .map_err(|e| match e {
+            BodyError::TooLarge { .. } => WebdavError::TooLarge(e.to_string()),
+            BodyError::NotBytes => WebdavError::Network(e.to_string()),
+        })?;
     let account: WebdavAccount = serde_json::from_str(
         &crate::integrations::ipc::decode_header(request, "x-webdav-account")
             .map_err(WebdavError::Network)?,
@@ -1842,16 +1834,6 @@ mod tests {
         assert_eq!(entries[0].rel_path, "main.tex");
         assert_eq!(entries[0].etag.as_deref(), Some("e1"));
         assert_eq!(entries[0].last_modified, None);
-    }
-
-    #[test]
-    fn put_upload_cap_rejects_oversized_bodies() {
-        assert!(ensure_upload_within_cap(0).is_ok());
-        assert!(ensure_upload_within_cap(MAX_FILE_BYTES).is_ok());
-        assert!(matches!(
-            ensure_upload_within_cap(MAX_FILE_BYTES + 1),
-            Err(WebdavError::TooLarge(_))
-        ));
     }
 
     #[test]

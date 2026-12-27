@@ -799,14 +799,16 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
                         void copyRelPath(pl().node);
                       }}
                     />
-                    <ContextMenuItem
-                      icon={ExternalLink}
-                      label={fileManagerLabel()}
-                      onClick={() => {
-                        fileMenu.close();
-                        void revealInFileManager(pl().node);
-                      }}
-                    />
+                    <Show when={ipc.isDesktop()}>
+                      <ContextMenuItem
+                        icon={ExternalLink}
+                        label={fileManagerLabel()}
+                        onClick={() => {
+                          fileMenu.close();
+                          void revealInFileManager(pl().node);
+                        }}
+                      />
+                    </Show>
                     <ContextMenuSeparator />
                     <ContextMenuItem
                       icon={Trash2}

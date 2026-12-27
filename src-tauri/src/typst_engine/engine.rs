@@ -251,7 +251,10 @@ impl Engine {
             None => {
                 let mut store = FontStore::new();
                 store.extend(fonts::embedded());
+                #[cfg(not(target_os = "android"))]
                 store.extend(fonts::system());
+                #[cfg(target_os = "android")]
+                store.extend(fonts::scan(Path::new("/system/fonts")));
                 store
             }
         };

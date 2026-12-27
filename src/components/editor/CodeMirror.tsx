@@ -34,6 +34,7 @@ import { tags as t } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
+import { androidModifierKeys } from "./android-keys";
 import type { EditorLanguage } from "~/adapters/languages";
 import {
   fileText,
@@ -476,6 +477,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
           completionExtension(props.lspActive ?? false, props.autocomplete ?? true),
         ),
         search(),
+        androidModifierKeys,
         // Mod+S and Mod+Enter intentionally aren't bound here — they go
         // through the global keyboard router (src/commands/keyboard.ts)
         // which reads the CommandRegistry, so the registry's `when()`

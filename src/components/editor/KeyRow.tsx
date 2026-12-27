@@ -1,0 +1,104 @@
+import { ArrowLeft, ArrowRight, IndentIncrease, Redo2, Undo2 } from "lucide-solid";
+import { indentMore, redo, undo, cursorCharLeft, cursorCharRight } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
+import type { Component, JSX } from "solid-js";
+import { For } from "solid-js";
+import { languageForFile } from "~/adapters/languages";
+import { activeFile } from "~/stores/editor-store";
+import { getActiveEditorView, typeText } from "~/stores/editor-view-store";
+
+/** What each language needs all the time and a touch keyboard hides behind two taps. */
+const SYMBOLS: Record<string, string[]> = {
+  latex: ["\\", "{", "}", "$", "^", "_", "&", "[", "]", "%", "~", "=", "|"],
+  typst: ["#", "$", "[", "]", "(", ")", "*", "_", "^", "=", "@", "<", ">", "\\"],
+  markdown: ["#", "*", "_", "`", "[", "]", "(", ")", "$", "|", ">", "~"],
+};
+const PLAIN = ["{", "}", "=", "\"", ",", "\\", "#", "_"];
+
+const NAMES: Record<string, string> = {
+  "\\": "backslash",
+  "{": "opening brace",
+  "}": "closing brace",
+  $: "dollar sign",
+  "^": "caret",
+  _: "underscore",
+  "&": "ampersand",
+  "[": "opening bracket",
+  "]": "closing bracket",
+  "%": "percent sign",
+  "~": "tilde",
+  "=": "equals sign",
+  "|": "vertical bar",
+  "#": "hash",
+  "(": "opening parenthesis",
+  ")": "closing parenthesis",
+  "*": "asterisk",
+  "@": "at sign",
+  "<": "less than",
+  ">": "greater than",
+  "`": "backtick",
+  '"': "quotation mark",
+  ",": "comma",
+};
+
+const ACTIONS: { label: string; icon: () => JSX.Element; run: (v: EditorView) => void }[] = [
+  { label: "Undo", icon: () => <Undo2 size={18} />, run: undo },
+  { label: "Redo", icon: () => <Redo2 size={18} />, run: redo },
+  { label: "Move left", icon: () => <ArrowLeft size={18} />, run: cursorCharLeft },
+  { label: "Move right", icon: () => <ArrowRight size={18} />, run: cursorCharRight },
+  { label: "Indent", icon: () => <IndentIncrease size={18} />, run: indentMore },
+];
+
+/** Shown above an on-screen keyboard, in place of the status bar. */
+export const KeyRow: Component = () => {
+  const symbols = () => {
+    const file = activeFile();
+    return (file && SYMBOLS[languageForFile(file.relPath)]) || PLAIN;
+  };
+  return (
+    <div
+      role="toolbar"
+      aria-label="Symbols"
+      class="scroll flex h-12 flex-shrink-0 items-center gap-1 overflow-x-auto border-t border-glass-stroke px-1.5"
+      // Focus has to stay in the editor, or the keyboard closes on every tap.
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <For each={symbols()}>
+        {(symbol) => (
+          <Key label={`Insert ${NAMES[symbol]}`} onPress={() => typeText(symbol)}>
+            <span class="mono text-lg">{symbol}</span>
+          </Key>
+        )}
+      </For>
+      <span class="mx-1 h-6 w-px flex-shrink-0 bg-glass-stroke" aria-hidden />
+      <For each={ACTIONS}>
+        {(action) => (
+          <Key
+            label={action.label}
+            onPress={() => {
+              const view = getActiveEditorView();
+              if (view) action.run(view);
+            }}
+          >
+            {action.icon()}
+          </Key>
+        )}
+      </For>
+    </div>
+  );
+};
+
+const Key: Component<{ label: string; onPress: () => void; children: JSX.Element }> = (
+  props,
+) => (
+  <button
+    type="button"
+    tabIndex={-1}
+    aria-label={props.label}
+    onClick={() => props.onPress()}
+    class="flex h-10 min-w-11 flex-1 items-center justify-center rounded-lg text-fg-1 active:bg-[var(--color-control-fill-hover)]"
+    style={{ background: "var(--color-control-fill)" }}
+  >
+    {props.children}
+  </button>
+);

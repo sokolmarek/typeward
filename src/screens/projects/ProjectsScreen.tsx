@@ -401,7 +401,7 @@ const ProjectsScreen: Component = () => {
         {/* The sidebar stays pinned to the left edge at every window width;
             the content column fills all remaining width, which the card grid
             spends on more auto-fill columns rather than on wider cards. */}
-        <div class="relative flex min-h-0 w-full flex-1 gap-2 p-2">
+        <div class="safe-page relative flex min-h-0 w-full flex-1 gap-2 p-2">
           <Show when={!isTabletViewport()}>
             <LibrarySidebar
               projects={projects()}

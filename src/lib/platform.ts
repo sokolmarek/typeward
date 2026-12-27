@@ -27,3 +27,7 @@ export function isTauriMobile(): boolean {
   } catch { /* fall through */ }
   return isMobilePlatform();
 }
+
+export function isTauriAndroid(): boolean {
+  return /Android/i.test(globalThis.navigator?.userAgent ?? "");
+}

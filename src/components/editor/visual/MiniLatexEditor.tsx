@@ -5,6 +5,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import type { Component } from "solid-js";
 import { onCleanup, onMount } from "solid-js";
+import { androidModifierKeys } from "../android-keys";
 
 /**
  * The popover's tiny LaTeX field: its own EditorView with its own history —
@@ -29,6 +30,7 @@ export const MiniLatexEditor: Component<{
         extensions: [
           history(),
           drawSelection(),
+          androidModifierKeys,
           keymap.of([
             {
               key: "Mod-Enter",

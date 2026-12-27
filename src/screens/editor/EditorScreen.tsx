@@ -312,7 +312,7 @@ const EditorScreen: Component = () => {
               />
               </div>
             </Show>
-            <div class="flex min-h-0 flex-1 gap-2 p-2">
+            <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
               <TextShell onSelectFile={(rel) => void openProjectFile(rel)} />
             </div>
           </div>
@@ -370,7 +370,7 @@ const EditorTopBar: Component<{
 
   return (
     <div
-      class="glass relative z-20 flex h-[44px] flex-shrink-0 items-center border-b border-glass-stroke px-3"
+      class="glass safe-bar relative z-20 flex h-[44px] flex-shrink-0 items-center border-b border-glass-stroke px-3"
       style={{ background: "var(--color-topbar-bg)" }}
     >
       <ProjectSwitcherMenu onBack={props.onBack} />

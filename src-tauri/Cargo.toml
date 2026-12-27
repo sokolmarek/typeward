@@ -100,17 +100,6 @@ tauri-plugin-window-state = "2.5"
 # switched on only by the release workflow, so a local build needs no key.
 tauri-plugin-updater = "2.14"
 tauri-plugin-process = "2.4"
-# Built-in Typst compiler (typst_engine/): the official crates, pinned exactly
-# because they are released together and make no stability promise between
-# versions. typst-kit's own package loader stays off; typst_engine/packages.rs
-# downloads through the shared outbound client instead.
-typst = "=0.15.1"
-typst-ide = "=0.15.1"
-typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
-typst-layout = "=0.15.1"
-typst-pdf = "=0.15.1"
-# Reads Typst Universe package archives. Already in the graph through the updater.
-tar = { version = "0.4", default-features = false }
 # VCS — Phase 3. libgit2 bindings; the "https" feature uses the OS-native TLS
 # stack (WinHTTP/SChannel) on Windows and Security.framework on macOS, but
 # OpenSSL on every other unix — including aarch64-linux-android, where
@@ -122,12 +111,31 @@ git2 = { version = "0.22", default-features = false, features = ["https"] }
 # only — mobile has no trash concept, so project.rs falls back to a hard delete.
 trash = "5.4"
 
+# Everywhere the engine can run as a process of its own, which iOS forbids.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+# Built-in Typst compiler (typst_engine/): the official crates, pinned exactly
+# because they are released together and make no stability promise between
+# versions. typst-kit's own package loader stays off; typst_engine/packages.rs
+# downloads through the shared outbound client instead.
+typst = "=0.15.1"
+typst-ide = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+# Reads Typst Universe package archives. Already in the graph through the updater.
+tar = { version = "0.4", default-features = false }
+
 # Compile-timeout tree kill (compile.rs): each compiler child is setsid'd into
 # its own process group so the deadline can SIGKILL latexmk together with the
 # engine grandchild it spawned — Windows uses `taskkill /T` instead. Already
 # in the transitive graph, so this adds no new compile weight.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Mozilla's root certificates (see `outbound_client_builder`). Already in the
+# transitive graph.
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
 
 # Job object that ends running compilers with the app (child_guard.rs), and
 # short (8.3) path lookup for tools that cannot open a non-ASCII path. Already in
@@ -140,6 +148,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
+
+# The Typst engine as a program for Android, where the app itself is a library
+# and cannot be started a second time (scripts/build-android-worker.mjs). An
+# example rather than a binary, because the bundler ships every binary.
+[[example]]
+name = "typst_worker"
 
 [dev-dependencies]
 # Mock runtime, to send a command through the real dispatch in a test.

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { bytesBody } from "~/integrations/ipc-frame";
 import { isTauriMobile } from "~/lib/platform";
 import type {
   CompileResult,
@@ -191,7 +192,7 @@ export const writeProjectBinaryFile = (
   relPath: string,
   bytes: Uint8Array,
 ): Promise<void> =>
-  invoke("write_project_binary_file", bytes, {
+  invoke("write_project_binary_file", bytesBody(bytes), {
     headers: {
       "x-project-root": encodeURIComponent(projectRoot),
       "x-rel-path": encodeURIComponent(relPath),
@@ -557,7 +558,6 @@ export const typstForward = (
   sourceFile: string,
   line: number,
 ): Promise<{ page: number; x: number; y: number } | null> => {
-  assertDesktopCommand("typst_forward");
   return invoke("typst_forward", { projectRoot, sourceFile, line });
 };
 
@@ -568,7 +568,6 @@ export const typstInverse = (
   x: number,
   y: number,
 ): Promise<{ file: string; line: number } | null> => {
-  assertDesktopCommand("typst_inverse");
   return invoke("typst_inverse", { projectRoot, page, x, y });
 };
 

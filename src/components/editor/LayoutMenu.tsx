@@ -8,6 +8,7 @@ import {
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
+import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { detachPreview, getPreviewWindow } from "~/lib/preview-window/bridge";
@@ -91,7 +92,7 @@ export const LayoutMenu: Component = () => {
             />
             {/* Detach leaves editorLayout untouched so reattach restores the
                 prior split; it's a separate mode, not a fourth layout. */}
-            <Show when={!isTabletViewport()}>
+            <Show when={!isTabletViewport() && isDesktop()}>
               <LayoutOption
                 active={previewDetached()}
                 onChoose={() => void detachPreview()}

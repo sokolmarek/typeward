@@ -17,6 +17,27 @@ svg {
   background: var(--color-text-selection);
 }
 
+/* Room for the status and gesture bars that tablets draw over the page; both
+ * are 0 on desktop. These rules sit outside Tailwind's layers and win over the
+ * p-* utility on the same element. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* A bar at the top edge: its height utility stays the height of its content. */
+.safe-bar {
+  box-sizing: content-box;
+  padding-top: var(--safe-top);
+}
+/* The page below such a bar. */
+.safe-page {
+  padding-bottom: max(0.5rem, var(--safe-bottom));
+}
+.safe-overlay {
+  padding-top: max(1.5rem, var(--safe-top));
+  padding-bottom: max(1.5rem, var(--safe-bottom));
+}
+
 /* Keyboard focus ring — scoped to click-targets (not text inputs, which
  * match :focus-visible on every focus and carry their own ring styles). */
 button:focus-visible,
@@ -245,6 +266,14 @@ body {
 .md-preview .katex-display::-webkit-scrollbar {
   width: 10px;
   height: 10px;
+}
+/* Nobody drags a scrollbar with a finger, and in a toolbar it takes the height
+ * the buttons need. */
+@media (pointer: coarse) {
+  .scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 0;
+  }
 }
 .scroll::-webkit-scrollbar-track,
 .scroll::-webkit-scrollbar-corner,

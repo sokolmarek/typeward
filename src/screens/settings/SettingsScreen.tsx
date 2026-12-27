@@ -176,7 +176,10 @@ const NAV: NavGroup[] = [
     items: [
       { id: "int-references", label: "References", icon: BookMarked },
       { id: "int-cloud", label: "Cloud storage", icon: Cloud },
-      { id: "int-ai", label: "AI providers", icon: Sparkles },
+      // The one provider on offer is a program on the same machine.
+      ...(isTauriMobile()
+        ? []
+        : [{ id: "int-ai" as const, label: "AI providers", icon: Sparkles }]),
       { id: "int-grammar", label: "Spelling and grammar", icon: SpellCheck },
     ],
   },
@@ -381,7 +384,7 @@ const SettingsScreen: Component = () => {
 
         {/* Desktop: the two-pane layout, unchanged. */}
         <Show when={!isTabletViewport()}>
-          <div class="flex min-h-0 flex-1 gap-2 p-2">
+          <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
             {/* Sidebar */}
             <div
               class="glass flex flex-col overflow-hidden rounded-xl"
@@ -458,7 +461,7 @@ const SettingsScreen: Component = () => {
             section drills to level 2 — the same panel components behind a
             back header. */}
         <Show when={isTabletViewport()}>
-          <div class="flex min-h-0 flex-1 flex-col p-2">
+          <div class="safe-page flex min-h-0 flex-1 flex-col p-2">
             <Show
               when={drilled()}
               fallback={
@@ -913,7 +916,10 @@ const AppearancePanel: Component = () => {
         </Show>
       </Card>
 
-      <CustomThemesCard />
+      {/* Theme files go into a folder that no other app on a tablet can reach. */}
+      <Show when={!isTauriMobile()}>
+        <CustomThemesCard />
+      </Show>
 
       <Card title="Density & motion">
         <Row label="UI density" hint="Affects padding and row heights across the app.">
@@ -1025,29 +1031,31 @@ const ProjectsFilesPanel: Component = () => {
 
   return (
     <div class="space-y-3">
-      <Card title="Storage" subtitle="Where Typeward keeps your work on this machine.">
-        <Row
-          label="Projects folder"
-          hint="New projects are created here. Existing projects stay where they are."
-        >
-          <div class="flex items-center gap-2">
-            <span
-              class="mono select-text text-xs text-fg-2"
-              title={projectsRoot() || undefined}
-            >
-              {projectsRoot() ? truncatePathMiddle(projectsRoot()) : "…"}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              class="h-8"
-              onClick={() => void changeProjectsRoot()}
-            >
-              Change…
-            </Button>
-          </div>
-        </Row>
-      </Card>
+      <Show when={!isTauriMobile()}>
+        <Card title="Storage" subtitle="Where Typeward keeps your work on this machine.">
+          <Row
+            label="Projects folder"
+            hint="New projects are created here. Existing projects stay where they are."
+          >
+            <div class="flex items-center gap-2">
+              <span
+                class="mono select-text text-xs text-fg-2"
+                title={projectsRoot() || undefined}
+              >
+                {projectsRoot() ? truncatePathMiddle(projectsRoot()) : "…"}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                class="h-8"
+                onClick={() => void changeProjectsRoot()}
+              >
+                Change…
+              </Button>
+            </div>
+          </Row>
+        </Card>
+      </Show>
 
       <Card title="Projects screen">
         <ToggleRow

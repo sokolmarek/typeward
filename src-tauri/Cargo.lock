@@ -9358,6 +9358,7 @@ dependencies = [
  "typst-syntax",
  "unicode-normalization",
  "url",
+ "webpki-root-certs",
  "which",
  "windows-sys 0.61.2",
  "zip 9.10.1",

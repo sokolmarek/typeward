@@ -43,8 +43,10 @@ export const NotificationsPanel: Component = () => {
   return (
     <div
       ref={panelRef}
-      class="glass fixed right-2 top-[60px] bottom-2 z-40 flex flex-col overflow-hidden rounded-xl"
+      class="glass fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
       style={{
+        top: "calc(60px + var(--safe-top))",
+        bottom: "max(0.5rem, var(--safe-bottom))",
         width: "320px",
         // Near-opaque like the other floating surfaces: a floating bare-glass
         // panel over live page content depends on backdrop-filter sampling

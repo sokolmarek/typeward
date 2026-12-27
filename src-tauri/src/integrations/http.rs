@@ -90,9 +90,20 @@ pub(crate) fn outbound_client_builder(redirect: OutboundRedirect) -> reqwest::Cl
         OutboundRedirect::None => reqwest::redirect::Policy::none(),
         OutboundRedirect::SameHost(host) => same_host_https_redirect_policy(&host),
     };
-    Client::builder()
+    let builder = Client::builder()
         .user_agent(concat!("Typeward/", env!("CARGO_PKG_VERSION")))
-        .redirect(policy)
+        .redirect(policy);
+    // The default verifier asks Android itself, through Java code that nobody
+    // has set up here, and panics on the first connection without it. The cost
+    // of a fixed list is that a certificate the user added to the tablet is not
+    // trusted.
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|der| reqwest::Certificate::from_der(der).ok()),
+    );
+    builder
 }
 
 /// Redirect policy for user-supplied-host clients (WebDAV): follow only
