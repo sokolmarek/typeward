@@ -1070,7 +1070,7 @@ const ProjectsFilesPanel: Component = () => {
         />
         <ToggleRow
           label="Word count on project cards"
-          hint="Show an approximate word count on each card. Reads each project's root file when the library loads."
+          hint="Show how many words each project has. Reads the files of every project when the library loads."
           checked={projectCardWords()}
           onChange={setProjectCardWords}
         />

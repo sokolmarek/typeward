@@ -305,9 +305,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     if (focusLeftBehind || (previous !== view && previous?.hasFocus)) view.focus();
     focusLeftBehind = false;
     setActiveEditorView(view);
-    const head = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(head);
-    pushCursor(line.number, head - line.from + 1);
+    pushCursor(view.state);
   };
 
   const langCompartment = new Compartment();
@@ -496,12 +494,8 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             selfActive &&
             !applyingExternal
           ) {
-            const pos = update.state.selection.main.head;
-            const lineInfo = update.state.doc.lineAt(pos);
-            pushCursor(lineInfo.number, pos - lineInfo.from + 1);
-            if (props.stashKey) {
-              rememberCursor(props.stashKey, lineInfo.number, pos - lineInfo.from + 1);
-            }
+            const { line, col } = pushCursor(update.state);
+            if (props.stashKey) rememberCursor(props.stashKey, line, col);
           }
         }),
         lineEndingsOf(() => props.value),

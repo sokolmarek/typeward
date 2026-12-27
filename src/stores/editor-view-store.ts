@@ -1,3 +1,4 @@
+import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import { toLF } from "~/lib/reviews/lines";
@@ -31,6 +32,10 @@ let _waiting: { path: string; run: (view: EditorView) => void } | null = null;
  * subscribe through Solid. 1-based for both line and column to match the
  * editor's own display + SyncTeX conventions.
  */
+interface TextRange {
+  from: number;
+  to: number;
+}
 const [cursorLine, setCursorLineSignal] = createSignal<number | null>(null);
 const [cursorCol, setCursorColSignal] = createSignal<number | null>(null);
 
@@ -44,6 +49,7 @@ export const setActiveEditorView = (v: EditorView | null): void => {
   if (!v) {
     setCursorLineSignal(null);
     setCursorColSignal(null);
+    setSelectedRanges([]);
     return;
   }
   const waiting = _waiting;
@@ -58,10 +64,21 @@ export const setActiveEditorView = (v: EditorView | null): void => {
 
 export const getActiveEditorView = (): EditorView | null => _view;
 
-/** Called from the CodeMirror updateListener. */
-export const pushCursor = (line: number, col: number): void => {
-  setCursorLineSignal(line);
-  setCursorColSignal(col);
+/** What is selected, as document ranges. Empty when nothing is. */
+const [selectedRanges, setSelectedRanges] = createSignal<readonly TextRange[]>([], {
+  equals: (a, b) => a === b || (a.length === 0 && b.length === 0),
+});
+export { selectedRanges };
+
+/** Called when the cursor of the active editor moves. Returns where it is. */
+export const pushCursor = (state: EditorState): { line: number; col: number } => {
+  const { main, ranges } = state.selection;
+  const line = state.doc.lineAt(main.head);
+  const at = { line: line.number, col: main.head - line.from + 1 };
+  setCursorLineSignal(at.line);
+  setCursorColSignal(at.col);
+  setSelectedRanges(ranges.filter((r) => !r.empty).map(({ from, to }) => ({ from, to })));
+  return at;
 };
 
 /**

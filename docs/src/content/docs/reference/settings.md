@@ -191,7 +191,7 @@ Four toggles change what the [projects library](/projects/library/) shows.
 | **Enable Spaces** | On | "Show the Spaces grouping in the projects sidebar." |
 | **Enable Tags** | On | "Show the Tags list in the projects sidebar." |
 | **Notifications panel default** | Off | "Show the right-side notifications drawer on every projects-screen visit." |
-| **Word count on project cards** | Off | "Show an approximate word count on each card. Reads each project's root file when the library loads." |
+| **Word count on project cards** | Off | "Show how many words each project has. Reads the files of every project when the library loads." |
 
 ## Integrations
 

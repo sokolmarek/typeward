@@ -29,7 +29,7 @@ The sidebar is tabbed. **Files**, **Review**, and **TODO** are always present, a
 - **SCM** appears when the project folder is a git repository, and holds staging and commits. See [Git in Typeward](/projects/git/).
 - **Review** and **TODO** carry live counters: open comment threads on **Review**, and scanned markers plus open TODO threads on **TODO**. See [Review comments and TODOs](/editor/review-comments/).
 
-The sidebar footer holds a **Project settings** gear and live **Words** and **Lines** counts for the active file. In LaTeX projects it also carries an **Engine** pill naming the effective engine, for example **pdfLaTeX**. Selecting the pill opens the build menu. See [Per-project build configuration](/compiling/build-configuration/).
+The sidebar footer holds a **Project settings** gear and live word counts. **Words in file** covers the active file and becomes **Words selected** while text is selected. **In project** adds up the main file and every file it includes. The counts take in text, headings, captions, and footnotes, and leave out commands, math, comments, code, tables, and the bibliography. In LaTeX projects it also carries an **Engine** pill naming the effective engine, for example **pdfLaTeX**. Selecting the pill opens the build menu. See [Per-project build configuration](/compiling/build-configuration/).
 
 ## Outline
 

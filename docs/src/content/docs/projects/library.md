@@ -107,9 +107,9 @@ Three settings under **Settings → Projects & files** change what the library s
 | --- | --- | --- |
 | **Enable Spaces** | On | Shows the **Spaces** group in the sidebar. |
 | **Enable Tags** | On | Shows the **Tags** list in the sidebar. |
-| **Word count on project cards** | Off | Adds an approximate word count to every card. |
+| **Word count on project cards** | Off | Adds the word count of the project to every card. |
 
-The word count reads only each project's root file when the library loads, so `\input` children are never counted, and the number carries a `~` prefix to say so.
+The word count starts at the root file and follows every file it includes, in the same way as the counts [in the editor](/editor/overview/). It reads those files of every project when the library loads.
 
 ## See also
 
