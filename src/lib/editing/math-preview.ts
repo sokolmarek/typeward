@@ -35,7 +35,7 @@ interface MathSpan {
 const OPENER_RE =
   /%[^\n]*|\\verb\*?([^a-zA-Z\s*])[^\n]*?\1|\\begin\{([a-zA-Z]+\*?)\}|\$\$?|\\[^]/g;
 const MATH_ENV_RE =
-  /^(?:equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math)\*?$/;
+  /^(?:equation|align|alignat|flalign|gather|multline|eqnarray|IEEEeqnarray|dmath|displaymath|math)\*?$/;
 
 /** The part of the document around `pos` that math at `pos` can be in. */
 function paragraphAt(doc: Text, pos: number): { from: number; to: number } {

@@ -173,6 +173,8 @@ describe("a trigger", () => {
     for (const doc of [
       "logarithm|", "xfrc|", "frc|tion", "2frc|", "\\frc|", "\\begin{thm|}", "\\label{fig:fig|}",
       "\\ref{thm|}", "\\cite[p. 2]{a, thm|}", "re-frc|", "l'env|",
+      // A letter with its accent as a character of its own.
+      "caf\u0065\u0301frc|",
     ]) {
       open(doc, "main.tex", refCiteCompletionExtension());
       expect(press("Tab"), doc).toBe(false);

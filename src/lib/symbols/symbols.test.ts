@@ -96,6 +96,9 @@ describe("inserting into LaTeX", () => {
     expect(inserted("\\begin{equation}\n  |\n\\end{equation}", "latex", alpha)).toBe(
       "\\begin{equation}\n  \\alpha|\n\\end{equation}",
     );
+    expect(inserted("\\begin{IEEEeqnarray}{rCl}\n  a |\n\\end{IEEEeqnarray}", "latex", alpha)).toBe(
+      "\\begin{IEEEeqnarray}{rCl}\n  a \\alpha|\n\\end{IEEEeqnarray}",
+    );
     expect(inserted("\\begin{equation}\n  a\n\\end{equation}|", "latex", alpha)).toBe(
       "\\begin{equation}\n  a\n\\end{equation}$\\alpha$|",
     );

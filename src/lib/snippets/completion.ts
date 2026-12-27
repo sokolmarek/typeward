@@ -16,7 +16,7 @@ import { previewSnippet } from "./template";
 
 const WORD_START_RE = /^[\p{L}\p{N}]/u;
 /** What a word trigger cannot stand behind: a word, or the start of a name. */
-const JOINED_RE = /(?:[\p{L}\p{N}\\@#.:'’<_]|[\p{L}\p{N}]-)$/u;
+const JOINED_RE = /(?:[\p{L}\p{M}\p{N}\\@#.:'’<_]|[\p{L}\p{M}\p{N}]-)$/u;
 /** Commands whose argument is a name and no text. */
 const NAME_ARGUMENT_RE =
   /\\(?:begin|end|label|[a-zA-Z]*ref(?:range)?|[a-zA-Z]*cite[a-zA-Z]*|usepackage|RequirePackage|documentclass|input|include|includeonly|subfile|includegraphics|graphicspath|bibliography|bibliographystyle|addbibresource|pagestyle|thispagestyle|(?:re)?newcommand|newtheorem|newenvironment|url|hypersetup)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*$/;
