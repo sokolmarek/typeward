@@ -20,7 +20,7 @@ use tokio::sync::oneshot;
 
 use crate::integrations::http::{
     AuthRef, HttpError, OutboundBody, OutboundRedirect, build_outbound_request,
-    outbound_client_builder,
+    outbound_client_builder, short_server_text,
 };
 
 const MAX_AI_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -272,8 +272,8 @@ async fn run_stream(
     if !status.is_success() {
         let body = read_text_capped(response, MAX_AI_ERROR_BODY_BYTES)
             .await
-            .unwrap_or_else(|e| format!("failed to read error body: {e}"));
-        return Err(format!("status {} body {}", status.as_u16(), body));
+            .unwrap_or_default();
+        return Err(provider_error(status.as_u16(), &body));
     }
 
     let mut stream = response.bytes_stream();
@@ -318,6 +318,27 @@ async fn run_stream(
                 }
             }
         }
+    }
+}
+
+/// What the user sees for a failed request. The body can echo the prompt or the
+/// key, so only the provider's own error message is taken from it.
+fn provider_error(status: u16, body: &str) -> String {
+    if status == 401 {
+        return "The AI provider did not accept the API key (status 401).".into();
+    }
+    let json: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    // Gemini wraps the object in an array, Ollama puts the text directly in
+    // `error`.
+    let error = json.get(0).unwrap_or(&json).get("error");
+    let message = error
+        .and_then(|e| e.get("message").unwrap_or(e).as_str())
+        .map(short_server_text)
+        .unwrap_or_default();
+    if message.is_empty() {
+        format!("The AI provider answered with an error (status {status}).")
+    } else {
+        format!("The AI provider answered with an error (status {status}): {message}")
     }
 }
 
@@ -634,5 +655,55 @@ mod tests {
             ai_error_from_http(HttpError::BlockedUrl("https://evil.test".into())),
             AiError::BlockedRequest(_)
         ));
+    }
+
+    #[test]
+    fn a_provider_error_shows_its_message_and_never_the_body() {
+        let secret = r#""request":{"prompt":"my unpublished thesis"}"#;
+        for (body, message) in [
+            (
+                format!(r#"{{"error":{{"message":"Overloaded","type":"x"}},{secret}}}"#),
+                "Overloaded",
+            ),
+            (
+                format!(r#"[{{"error":{{"code":429,"message":"Quota exceeded"}},{secret}}}]"#),
+                "Quota exceeded",
+            ),
+            (
+                format!(r#"{{"error":"model 'llama9' not found",{secret}}}"#),
+                "model 'llama9' not found",
+            ),
+        ] {
+            let shown = provider_error(429, &body);
+            assert!(shown.contains("429") && shown.contains(message), "{shown}");
+            assert!(!shown.contains("thesis") && !shown.contains('{'), "{shown}");
+        }
+        // Nothing usable in the body: the status alone.
+        for body in [
+            "<html><h1>Bad gateway</h1></html>",
+            "",
+            "{}",
+            "[]",
+            "{\"error\":7}",
+        ] {
+            let shown = provider_error(502, body);
+            assert!(
+                shown.contains("502") && !shown.contains(['<', '{', '[']),
+                "{shown}"
+            );
+        }
+        let long = format!(r#"{{"error":{{"message":"{}"}}}}"#, "é".repeat(5000));
+        assert!(provider_error(400, &long).chars().count() < 300);
+    }
+
+    #[test]
+    fn a_rejected_key_is_not_echoed() {
+        let body = r#"{"error":{"message":"Incorrect API key provided: sk-proj-abcd1234"}}"#;
+        let shown = provider_error(401, body);
+        assert!(
+            shown.contains("401") && shown.contains("API key"),
+            "{shown}"
+        );
+        assert!(!shown.contains("sk-proj"), "{shown}");
     }
 }
