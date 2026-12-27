@@ -164,7 +164,7 @@ jobs:
         with:
           # Pinned to match rust-toolchain.toml (reproducible builds);
           # bump both together, deliberately.
-          toolchain: '1.96.0'
+          toolchain: '1.100.0'
           targets: ${{ matrix.target }}
 
       - name: Cargo cache

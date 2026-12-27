@@ -159,7 +159,7 @@ jobs:
         with:
           # Pinned (matches rust-toolchain.toml) so rebuilding a tag
           # later uses the same compiler instead of the moving stable channel.
-          toolchain: '1.96.0'
+          toolchain: '1.100.0'
           targets: ${{ matrix.target }}
 
       - name: Cargo cache

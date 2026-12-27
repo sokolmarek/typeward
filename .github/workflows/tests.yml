@@ -109,7 +109,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           # Pinned to an explicit version for reproducible CI — bump deliberately.
-          toolchain: "1.96.0"
+          toolchain: "1.100.0"
 
       # Was `install-action@cargo-audit`, a per-tool alias tag that MOVES with
       # every release of the action. The versioned action + explicit `tool` is
@@ -187,7 +187,7 @@ jobs:
         with:
           # Pinned to match rust-toolchain.toml; rustfmt + clippy for
           # the static-analysis gates below.
-          toolchain: '1.96.0'
+          toolchain: '1.100.0'
           components: rustfmt, clippy
 
       - name: Cargo cache

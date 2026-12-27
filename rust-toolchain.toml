@@ -11,5 +11,5 @@
 # the new compiler first, and re-check that harper-core still builds, since it
 # is the dependency that has historically broken on a new rustc.
 [toolchain]
-channel = "1.96.0"
+channel = "1.100.0"
 components = ["rustfmt", "clippy"]
