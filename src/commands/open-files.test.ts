@@ -298,6 +298,55 @@ describe("compiling after a save", () => {
     await vi.waitFor(() => expect(compiler.inputs).toEqual(["v1", "v2"]));
   });
 
+  it("compiles text that autosave had already written when the user asks again", async () => {
+    fakeDisk.reset({ "main.tex": "v0" });
+    await openFromDisk("main.tex");
+    const compiler = recordingCompiler();
+    type("main.tex", "v1");
+    await saveAndCompileActiveProject();
+    await vi.waitFor(() => expect(compiler.inputs).toEqual(["v1"]));
+
+    type("main.tex", "v2");
+    await saveOpenFile(projectA, tab("main.tex"), { auto: true });
+    await saveAndCompileActiveProject();
+    compiler.finish();
+
+    await vi.waitFor(() => expect(compiler.inputs).toEqual(["v1", "v2"]));
+  });
+
+  it("does so in a project opened while the previous one was still compiling", async () => {
+    h.autoCompile = true;
+    const projectB: Project = { ...projectA, rootPath: "/B", name: "B" };
+    fakeDisk.reset({ "main.tex": "a0" });
+    fakeDisk.files.set("/B/main.tex", "b0");
+    const inputs: string[] = [];
+    const finish: (() => void)[] = [];
+    h.compile.mockImplementation(async (p: Project) => {
+      inputs.push(fakeDisk.files.get(p === projectB ? "/B/main.tex" : "main.tex")!);
+      await new Promise<void>((r) => finish.push(r));
+      return okResult;
+    });
+    const firstRun = compileActiveProject();
+    await vi.waitFor(() => expect(inputs).toEqual(["a0"]));
+
+    setProject(projectB);
+    resetTabs();
+    resetCompileState();
+    openFile({ path: "/B/main.tex", relPath: "main.tex", content: "b0", dirty: false });
+    updateFileContentByPath("/B/main.tex", "b1");
+    await saveActiveFile();
+    await vi.waitFor(() => expect(inputs).toEqual(["a0", "b1"]));
+    updateFileContentByPath("/B/main.tex", "b2");
+    await saveActiveFile();
+
+    finish[0]();
+    await firstRun;
+    finish[1]();
+    await vi.waitFor(() => expect(inputs).toEqual(["a0", "b1", "b2"]));
+    finish[2]();
+    await vi.waitFor(() => expect(compileState()).toBe("ok"));
+  });
+
   it("does not run again when nothing was saved meanwhile", async () => {
     fakeDisk.reset({ "main.tex": "v0" });
     const compiler = recordingCompiler();

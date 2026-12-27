@@ -265,6 +265,7 @@ async function writeBufferWithConflictGuard(p: Project, file: OpenFile): Promise
   }
   noteWritten(file.path, hash);
   markFileSaved(file.tabId, file.content, hash);
+  if (compileRun && p.rootPath === project()?.rootPath) compileRun.missedText = true;
 }
 
 async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<void> {
@@ -613,14 +614,18 @@ function captureScrollAnchor(isCurrent: () => boolean): void {
     });
 }
 
-// Set when saved text missed the running compile. Without it the preview stays
-// one edit behind until the user types again.
-let compileAgain = false;
+/**
+ * The compile in progress. `missedText` is set when a file is saved after the
+ * run started; `again` asks for one more run, without which the preview stays
+ * one edit behind until the user types again. One object per run, because a run
+ * of the previous project can still be finishing next to this one.
+ */
+let compileRun: { missedText: boolean; again: boolean } | null = null;
 
-/** Compile text that was just saved, now or right after the running compile. */
+/** Compile what is on disk, now or right after the running compile. */
 function compileSavedText(): void {
-  if (compileState() === "compiling") compileAgain = true;
-  else void compileActiveProject();
+  if (compileState() !== "compiling") void compileActiveProject();
+  else if (compileRun?.missedText) compileRun.again = true;
 }
 
 /**
@@ -647,6 +652,8 @@ export async function compileActiveProject(opts?: {
   const compileRoot = p.rootPath;
   const isCurrent = () => project()?.rootPath === compileRoot;
 
+  const run = { missedText: false, again: false };
+  compileRun = run;
   setCompileState("compiling");
   setCompileStartedAtInternal(Date.now());
   perfMark("compile");
@@ -678,7 +685,7 @@ export async function compileActiveProject(opts?: {
     // honor it here instead of starting the subprocess it meant to prevent.
     if (wasCancelledEarly(compileId)) throw COMPILE_CANCELLED;
     // Everything saved up to here is part of this run.
-    compileAgain = false;
+    run.missedText = run.again = false;
     const result = await adapter.compile(p, opts);
     if (!isCurrent()) return;
     setLastResult(result);
@@ -707,7 +714,7 @@ export async function compileActiveProject(opts?: {
     // A user-initiated cancel is a return to idle, not an error: no
     // diagnostics, no drawer auto-open, just a quiet confirmation.
     if (describeIpcError(e) === COMPILE_CANCELLED) {
-      compileAgain = false;
+      run.again = false;
       setCompileState("idle");
       notifyInfo("Compile stopped");
       return;
@@ -735,9 +742,8 @@ export async function compileActiveProject(opts?: {
     void logListener.then((un) => un()).catch(() => {});
     endCompileAttempt(compileId);
     setCompileStartedAtInternal(null);
-    const again = compileAgain && isCurrent();
-    compileAgain = false;
-    if (again) void compileActiveProject();
+    if (compileRun === run) compileRun = null;
+    if (run.again && isCurrent()) void compileActiveProject();
   }
 }
 
@@ -749,9 +755,8 @@ export async function compileActiveProject(opts?: {
  * per-file save path does), so compile fires exactly once here.
  */
 export async function saveAndCompileActiveProject(): Promise<void> {
-  const saved = await saveAllDirtyFiles({ undecided: "settle-active" });
-  if (saved.length > 0) compileSavedText();
-  else void compileActiveProject();
+  await saveAllDirtyFiles({ undecided: "settle-active" });
+  compileSavedText();
 }
 
 // ----- Global actions ------------------------------------------------------
