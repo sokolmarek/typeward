@@ -9,7 +9,10 @@ import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { DoiLookupDialog } from "./DoiLookupDialog";
 
-const h = vi.hoisted(() => ({ disk: new Map<string, string>() }));
+const h = vi.hoisted(() => ({
+  disk: new Map<string, string>(),
+  answer: async (_url: string): Promise<string> => "",
+}));
 
 vi.mock("~/ipc", async () =>
   (await import("~/test/ipc-mock")).ipcMock({
@@ -25,10 +28,10 @@ vi.mock("~/ipc", async () =>
   }),
 );
 vi.mock("~/integrations/http", () => ({
-  httpRequest: async () => ({
+  httpRequest: async ({ url }: { url: string }) => ({
     status: 200,
     headers: {},
-    body: "@article{Smith_2020, title={A paper}, year={2020}}",
+    body: await h.answer(url),
   }),
 }));
 
@@ -48,6 +51,7 @@ async function lookUp(text: string) {
 describe("adding a citation by DOI", () => {
   beforeEach(() => {
     h.disk.clear();
+    h.answer = async () => "@article{Smith_2020, title={A paper}, year={2020}}";
     resetTabs();
     bootCoreCommands();
     setProject({ rootPath: "/p", rootFile: "main.tex", format: "latex", name: "P" });
@@ -80,6 +84,42 @@ describe("adding a citation by DOI", () => {
 
     setProject(null);
     expect(command().when!()).toBe(false);
+  });
+
+  it("does not take another paper with the same key for the one in the library", async () => {
+    // Crossref makes its keys from the first author and the year.
+    h.answer = async (url) =>
+      `@article{Wang_2021, title={${url.slice(-1)}}, DOI={${url.replace("https://doi.org/", "")}}}`;
+    await lookUp("10.1000/a");
+    await screen.findByText("Wang_2021");
+    await lookUp("10.1000/b");
+    await screen.findByText("Wang_2021a");
+    expect(h.disk.get(LIBRARY)).toMatch(/\{Wang_2021, title=\{a\}[\s\S]*\{Wang_2021a, title=\{b\}/);
+
+    await lookUp("10.1000/B");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Already in"));
+    expect(screen.getByText("Wang_2021a")).toBeTruthy();
+    expect(h.disk.get(LIBRARY)!.match(/Wang/g)).toHaveLength(2);
+
+    // A reference manager can have the key as well.
+    h.disk.set(LIBRARY, "% Source: zotero\n\n@book{Li_2020, title={Z}, doi={10.1000/z}}\n");
+    h.answer = async () => "@article{Li_2020, title={New}, DOI={10.1000/li}}";
+    await lookUp("10.1000/li");
+    await screen.findByText("Li_2020a");
+  });
+
+  it("gives an arXiv paper a key that can be cited", async () => {
+    // As DataCite answers for arXiv and Zenodo.
+    h.answer = async () =>
+      "@misc{https://doi.org/10.48550/arxiv.2403.04132,\n  doi = {10.48550/ARXIV.2403.04132},\n  author = {Mu\u0308ller-Lu\u0308denscheidt, Wei and Li, Tianle},\n  year = {2024}\n}";
+    setProject({ rootPath: "/p", rootFile: "main.typ", format: "typst", name: "P" });
+    const view = new EditorView({ doc: "", parent: document.body });
+    openFile({ path: "/p/main.typ", relPath: "main.typ", content: "", dirty: false });
+    setActiveEditorView(view);
+    await lookUp("arXiv:2403.04132");
+    await fireEvent.click(await screen.findByRole("button", { name: "Insert citation" }));
+    expect(view.state.doc.toString()).toBe("@Muller_Ludenscheidt_2024");
+    expect(h.disk.get(LIBRARY)).toContain("@misc{Muller_Ludenscheidt_2024,");
   });
 
   it("says when a reference manager did not answer, and keeps its entries", async () => {

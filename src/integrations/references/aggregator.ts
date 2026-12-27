@@ -28,10 +28,10 @@ import { describeIpcError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
 
 import { dedupeBibTex, entriesBySource } from "./bibtex";
-import { readLocalAdditions } from "./doi-lookup/cache";
+import { LIBRARY_REL_PATH, readLocalAdditions } from "./doi-lookup/cache";
 import { citationProviders } from "./registry";
 
-export const LIBRARY_REL_PATH = ".typeward/citations/library.bib";
+export { LIBRARY_REL_PATH };
 
 export interface RefreshResult {
   /** Number of providers whose exports succeeded. */

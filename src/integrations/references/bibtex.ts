@@ -74,6 +74,11 @@ export function parseBibTex(input: string): ParsedEntry[] {
   return out;
 }
 
+/** The same entry under another key. */
+export function withKey(entrySource: string, key: string): string {
+  return entrySource.replace(/^(@\w+\s*\{\s*)[^,}\s]+/, (_, start: string) => start + key);
+}
+
 interface Scan {
   value: string;
   end: number;
