@@ -197,10 +197,32 @@ fn read_index(store: &Path) -> Result<HistoryIndex, HistoryError> {
         return Ok(HistoryIndex::default());
     }
     let bytes = fs::read(path)?;
-    // A corrupt index degrades to empty rather than wedging history forever;
-    // writes are atomic so this is a crash-mid-rename edge, not an expected
-    // path.
-    Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+    match serde_json::from_slice(&bytes) {
+        Ok(index) => Ok(index),
+        Err(e) => {
+            let aside = set_damaged_aside(store)?;
+            eprintln!(
+                "history index is damaged ({e}); moved it to {}",
+                aside.display()
+            );
+            Ok(HistoryIndex::default())
+        }
+    }
+}
+
+/// Start over beside a damaged index instead of over it. The blobs go with it:
+/// a new index refers to none of them, so the next sweep would delete every
+/// recorded version. They move first, so a failure in between leaves the
+/// damaged index in place and this runs again.
+fn set_damaged_aside(store: &Path) -> Result<PathBuf, HistoryError> {
+    let aside = store.join(format!("damaged-{}", now_ms()));
+    fs::create_dir_all(&aside)?;
+    let blobs = store.join(BLOBS_DIR);
+    if blobs.is_dir() {
+        fs::rename(&blobs, aside.join(BLOBS_DIR))?;
+    }
+    fs::rename(store.join(INDEX_JSON), aside.join(INDEX_JSON))?;
+    Ok(aside)
 }
 
 fn write_index(store: &Path, index: &HistoryIndex) -> Result<(), HistoryError> {
@@ -945,15 +967,31 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_index_degrades_to_empty() {
+    fn a_damaged_index_is_set_aside_with_its_versions() {
         let (root, store) = setup();
         write_file(&root, "main.tex", "v1");
         assert!(record(&store, &root, "main.tex", T0));
+        let v1 = list_in_store(&store, "main.tex").unwrap()[0].hash.clone();
         fs::write(store.join(INDEX_JSON), "{ not json").unwrap();
         assert!(list_in_store(&store, "main.tex").unwrap().is_empty());
         // Recording keeps working from the fresh slate.
         write_file(&root, "main.tex", "v2");
         assert!(record(&store, &root, "main.tex", T0 + FIVE_MIN));
         assert_eq!(list_in_store(&store, "main.tex").unwrap().len(), 1);
+        // Neither the damaged file nor what it pointed to is gone.
+        let aside: Vec<PathBuf> = fs::read_dir(&store)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("damaged-"))
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            fs::read_to_string(aside[0].join(INDEX_JSON)).unwrap(),
+            "{ not json"
+        );
+        assert_eq!(read_blob(&aside[0], &v1).unwrap(), "v1");
     }
 }

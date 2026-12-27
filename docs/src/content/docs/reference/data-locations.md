@@ -75,7 +75,7 @@ That folder holds one file or subfolder per kind of app data.
 | `templates/custom/` | [Custom templates](/projects/templates/) you saved from your own projects, one folder per template |
 | `grammar/dictionary.txt` | Words you added to the [grammar checker](/editor/grammar-checking/) personal dictionary |
 | `grammar/ignored.json` | Grammar suggestions you dismissed |
-| `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json` |
+| `history/` | [Version history](/projects/version-history/): one folder per project, holding gzip-compressed blobs named by content hash plus one `index.json`. When the index cannot be read, Typeward moves it and its blobs into a `damaged-<time>/` folder beside it and starts a new history |
 | `shell-escape-trust.json` | Per-machine [shell-escape and latexmkrc approvals](/compiling/build-configuration/), granted or denied, keyed by project path and never stored in the project itself |
 | `latexmk-ignore-rc.pl` | A two-line `latexmk` configuration that tells the `latexmk` run by the `texlab` language server to load no configuration files |
 
