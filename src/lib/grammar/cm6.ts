@@ -14,8 +14,8 @@
  * grammar tab of the Logs panel and the status bar.
  */
 
-import { linter, type Action } from "@codemirror/lint";
-import type { Extension } from "@codemirror/state";
+import { forEachDiagnostic, linter, type Action, type Diagnostic } from "@codemirror/lint";
+import type { Extension, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
@@ -54,60 +54,91 @@ export interface GrammarLinterOptions {
 }
 
 export function harperLinter(opts: GrammarLinterOptions): Extension {
+  /** What the last check found, until CodeMirror has come for it. */
+  let found: { doc: Text; marks: Diagnostic[] } | null = null;
+  let checks = 0;
+
+  /** The marks for the text as it is now, or nothing if there is no use for them. */
+  const check = async (view: EditorView): Promise<Diagnostic[] | null> => {
+    let report: ipc.GrammarReport;
+    try {
+      report = await ipc.grammarCheck(
+        opts.projectRoot,
+        view.state.doc.toString(),
+        opts.file,
+        opts.syntax,
+        opts.dialect,
+      );
+    } catch (e) {
+      recordError("grammar", `checking ${opts.file} failed`, e);
+      return [];
+    }
+    // The editor remounts (destroying this view) on project/file switch. If
+    // this check resolved after that, writing the cross-file grammar store
+    // would re-populate an entry the switch just cleared, with another
+    // project's diagnostics under a colliding relPath. Skip the write on a
+    // detached view.
+    if (!view.dom.isConnected) return null;
+    const { diagnostics: items, languages, missing, unclear } = report;
+    const before = grammarReports().get(opts.file)?.languages;
+    setGrammarFileReport({ file: opts.file, items, languages, missing, unclear });
+    // All files of a project share them. This compares with the same file only:
+    // the main file is read from the editor and by the others from disk, so
+    // two files can disagree until it is saved.
+    if (before && before.join() !== languages.join()) setTimeout(languagesChanged);
+    // Shows what there is so far first.
+    if (!report.complete) setTimeout(() => recheckView(view));
+    return items.map((d): GrammarCmDiagnostic => {
+      const from = lineColToPos(view, d.line, d.col);
+      const to = lineColToPos(view, d.endLine, d.endCol);
+      return {
+        from,
+        to,
+        severity: d.severity === "warning" ? "warning" : "info",
+        message: d.message,
+        source: d.source,
+        markClass: `cm-lint-${d.kind.toLowerCase()}`,
+        issue: d,
+        renderMessage: (v) => renderMessage(v, d),
+        actions: buildActions(d),
+      };
+    });
+  };
+
   const lint = linter(
-    async (view) => {
-      const text = view.state.doc.toString();
-      if (!text.trim()) {
+    (view) => {
+      const { doc } = view.state;
+      const number = ++checks;
+      if (found?.doc === doc) {
+        const { marks } = found;
+        found = null;
+        return marks;
+      }
+      if (!doc.toString().trim()) {
         removeGrammarFileReport(opts.file);
         return [];
       }
-      let report: ipc.GrammarReport;
-      try {
-        report = await ipc.grammarCheck(
-          opts.projectRoot,
-          text,
-          opts.file,
-          opts.syntax,
-          opts.dialect,
-        );
-      } catch (e) {
-        recordError("grammar", `checking ${opts.file} failed`, e);
-        return [];
-      }
-      // The editor remounts (destroying this view) on project/file switch. If
-      // this check resolved after that, writing the cross-file grammar store
-      // would re-populate an entry the switch just cleared — with another
-      // project's diagnostics under a colliding relPath. Skip the write on a
-      // detached view.
-      if (!view.dom.isConnected) return [];
-      const { diagnostics: items, languages, missing, unclear } = report;
-      const before = grammarReports().get(opts.file)?.languages;
-      setGrammarFileReport({ file: opts.file, items, languages, missing, unclear });
-      // All files of a project share them. This compares with the same file only:
-      // the main file is read from the editor and by the others from disk, so
-      // two files can disagree until it is saved.
-      if (before && before.join() !== languages.join()) setTimeout(languagesChanged);
-      // Shows what there is so far first.
-      if (!report.complete) setTimeout(() => recheckView(view));
-      return items.map((d): GrammarCmDiagnostic => {
-        const from = lineColToPos(view, d.line, d.col);
-        const to = lineColToPos(view, d.endLine, d.endCol);
-        return {
-          from,
-          to,
-          severity: d.severity === "warning" ? "warning" : "info",
-          message: d.message,
-          source: d.source,
-          markClass: `cm-lint-${d.kind.toLowerCase()}`,
-          issue: d,
-          renderMessage: (v) => renderMessage(v, d),
-          actions: buildActions(d),
-        };
+      void check(view).then((marks) => {
+        if (!marks || number !== checks || view.state.doc !== doc) return;
+        found = { doc, marks };
+        recheckView(view);
       });
+      // CodeMirror waits 200 ms for a linter once another one is done, and then
+      // draws without it. A long file takes more, so its marks would go out with
+      // every check. They stay until there are new ones.
+      return shownMarks(view);
     },
     { delay: DEBOUNCE_MS, needsRefresh: asksForRecheck },
   );
   return [lint, trackCheckedView(opts.file)];
+}
+
+function shownMarks(view: EditorView): Diagnostic[] {
+  const marks: Diagnostic[] = [];
+  forEachDiagnostic(view.state, (d, from, to) => {
+    if ("issue" in d) marks.push({ ...d, from, to });
+  });
+  return marks;
 }
 
 function buildActions(d: ipc.GrammarDiagnostic): Action[] {

@@ -1,4 +1,4 @@
-import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
+import { forEachDiagnostic, linter, type Diagnostic } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GrammarDiagnostic } from "~/ipc";
@@ -11,6 +11,7 @@ const backend = vi.hoisted(() => ({
   ignored: new Set<string>(),
   checks: 0,
   linesPerCheck: Infinity,
+  duration: 0,
   diskFull: false,
   languages: ["en"],
 }));
@@ -27,6 +28,7 @@ vi.mock("~/ipc", async () => {
       backend.checks += 1;
       const lines = text.split("\n");
       const done = backend.checks * backend.linesPerCheck;
+      await new Promise((resolve) => setTimeout(resolve, backend.duration));
       const diagnostics = lines.slice(0, done).flatMap((line, row) =>
         [...line.matchAll(/\b[xy]\w*/g)]
           .filter(([word]) => !backend.dictionary.has(word) && !backend.ignored.has(`h-${word}`))
@@ -79,7 +81,8 @@ const views: EditorView[] = [];
 async function open(doc: string, file = "main.tex"): Promise<EditorView> {
   const view = new EditorView({
     doc,
-    extensions: [harperLinter({ projectRoot: null, syntax: "latex", file })],
+    // The references of a LaTeX file have a linter of their own, which is quick.
+    extensions: [harperLinter({ projectRoot: null, syntax: "latex", file }), linter(() => [])],
     parent: document.body,
   });
   views.push(view);
@@ -113,6 +116,7 @@ beforeEach(() => {
   backend.checks = 0;
   backend.diskFull = false;
   backend.linesPerCheck = Infinity;
+  backend.duration = 0;
   backend.languages = ["en"];
   clearGrammarReports();
 });
@@ -195,6 +199,25 @@ describe("grammar underlines in the editor", () => {
     const { checks } = backend;
     await settle();
     expect(backend.checks).toBe(checks);
+  });
+
+  it("keeps the underlines on screen for as long as a check takes", async () => {
+    const view = await open("xa\nxb\nxc");
+    backend.duration = 900;
+    backend.linesPerCheck = 1;
+    backend.checks = 2;
+    view.dispatch({ changes: { from: 0, insert: "Now " } });
+    for (let ms = 0; ms < 1200; ms += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(underlined(view)).toEqual(["xa", "xb", "xc"]);
+    }
+    // The text moves on while it is checked.
+    view.dispatch({ changes: { from: 0, to: 6, insert: "Then" } });
+    await vi.advanceTimersByTimeAsync(700);
+    view.dispatch({ changes: { from: 0, insert: "xd " } });
+    expect(underlined(view)).toEqual(["xb", "xc"]);
+    await settle();
+    expect(underlined(view)).toEqual(["xd", "xb", "xc"]);
   });
 
   it("looks for corrections once the tooltip opens", async () => {
