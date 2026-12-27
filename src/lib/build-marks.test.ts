@@ -42,6 +42,7 @@ describe("problemRange", () => {
   it("marks what a compiler with columns names", () => {
     expect(marked({ col: 3, endLine: 2, endCol: 7 })).toBe("Some");
     expect(marked({ col: 3 })).toBe("Some");
+    expect(marked({ col: 8, endLine: 4, endCol: 2 })).toBe("\\textbf{bold} and \\badcommand here");
     // The end of a line, where there is nothing to underline.
     expect(marked({ line: 4, col: 14 })).toBe("Last $x line.");
   });

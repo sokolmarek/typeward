@@ -67,6 +67,7 @@ pub(super) fn ignored_rc_diagnostic(rc: &str, why: RcIgnored, built: bool) -> Di
         source: "compile".into(),
         scope: "project".into(),
         context: None,
+        columns: Default::default(),
     }
 }
 

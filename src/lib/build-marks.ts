@@ -29,8 +29,9 @@ export function problemRange(
 
   if (problem.col !== undefined) {
     const from = Math.min(line.from + problem.col - 1, line.to);
-    const endLine = doc.line(Math.max(line.number, Math.min(doc.lines, problem.endLine ?? line.number)));
-    const end = problem.endCol === undefined ? 0 : Math.min(endLine.from + problem.endCol - 1, endLine.to);
+    // A call can go on for a page. Its first line is enough to find it.
+    const goesOn = (problem.endLine ?? line.number) > line.number;
+    const end = goesOn ? whole.to : Math.min(line.from + (problem.endCol ?? 1) - 1, line.to);
     if (end > from) return { from, to: end };
     const word = /^\S+/.exec(doc.sliceString(from, line.to))?.[0].length ?? 0;
     return word > 0 ? { from, to: from + word } : whole;

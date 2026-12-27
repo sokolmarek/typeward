@@ -6,24 +6,24 @@ use std::path::Path;
 use super::Diagnostic;
 
 /// Split a codespan location tail (`path:line:col` or `path:line`) into its
-/// path and line. Peeled from the right so a Windows drive letter in the path
-/// (`C:\work\main.typ:12:5`) doesn't get mistaken for the line number.
-fn split_typst_location(s: &str) -> Option<(String, u32)> {
+/// path, line and column. Peeled from the right so a Windows drive letter in the
+/// path (`C:\work\main.typ:12:5`) doesn't get mistaken for the line number.
+fn split_typst_location(s: &str) -> Option<(String, u32, Option<u32>)> {
     let (head, last) = s.trim().rsplit_once(':')?;
     let last_num = last.parse::<u32>().ok()?;
     if let Some((head2, mid)) = head.rsplit_once(':')
         && let Ok(line) = mid.parse::<u32>()
     {
-        // `path:line:col` — `last_num` was the column.
-        return Some((head2.to_string(), line));
+        // `path:line:col`, so `last_num` was the column.
+        return Some((head2.to_string(), line, Some(last_num)));
     }
-    Some((head.to_string(), last_num))
+    Some((head.to_string(), last_num, None))
 }
 
 /// The place a line names: `┌─ file:line:col` below a message, or the end of
 /// `while calling ... at file:line:col` further down, which older versions
 /// print as another `┌─`.
-fn parse_typst_location(line: &str) -> Option<(String, u32)> {
+fn parse_typst_location(line: &str) -> Option<(String, u32, Option<u32>)> {
     let place = match line.split_once("┌─").or_else(|| line.split_once("-->")) {
         Some((_, place)) => place,
         None => line.strip_prefix("while ")?.rsplit_once(" at ")?.1,
@@ -60,11 +60,12 @@ pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagno
             .unwrap_or(line)
             .strip_prefix("hint:")
         {
-            d.message.push_str(&format!(" Hint: {}.", hint.trim()));
-        } else if unplaced && let Some((file, number)) = parse_typst_location(line) {
+            d.push_hint(hint.trim());
+        } else if unplaced && let Some((file, number, col)) = parse_typst_location(line) {
             if let Some(file) = super::project_file(&root, &file) {
                 d.file = file;
                 d.line = number;
+                d.columns.col = col;
                 d.scope = "project".into();
                 unplaced = false;
             } else if file.starts_with('@') && d.scope != "external" {
@@ -140,7 +141,7 @@ error: cannot add integer and string
     fn real_output_leads_to_the_project_file_and_keeps_its_hints() {
         let root = project();
         let expected = [
-            "error main.typ:3 project can only be used when context is known \
+            "error main.typ:3 project can only be used when context is known. \
              Hint: try wrapping this in a `context` expression. \
              Hint: the `context` expression should wrap everything that depends on this function.",
             "warning chapters/intro.typ:1 project unknown font family: nosuch font",
@@ -200,11 +201,11 @@ error: cannot add integer and string
         // Peeled from the right, so `C:` is not mistaken for a line number.
         assert_eq!(
             split_typst_location(r"C:\work\main.typ:12:5"),
-            Some((r"C:\work\main.typ".to_string(), 12))
+            Some((r"C:\work\main.typ".to_string(), 12, Some(5)))
         );
         assert_eq!(
             split_typst_location("main.typ:9"),
-            Some(("main.typ".to_string(), 9))
+            Some(("main.typ".to_string(), 9, None))
         );
         assert_eq!(split_typst_location("no-numbers-here"), None);
     }

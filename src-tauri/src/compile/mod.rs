@@ -67,6 +67,22 @@ pub struct Diagnostic {
     /// error. Names the command that an "Undefined control sequence" does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
+    /// Only Typst names more than a line.
+    #[serde(flatten)]
+    pub columns: Columns,
+}
+
+/// The part of the source a problem is about, as far as it is known. One-based,
+/// in the UTF-16 units the editor counts in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Columns {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub col: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_col: Option<u32>,
 }
 
 impl Diagnostic {
@@ -80,7 +96,17 @@ impl Diagnostic {
             source: "compile".into(),
             scope: "root-fallback".into(),
             context: None,
+            columns: Columns::default(),
         }
+    }
+
+    /// Adds advice that belongs to the message. Typst writes its messages
+    /// without a full stop.
+    pub(crate) fn push_hint(&mut self, hint: &str) {
+        if !self.message.ends_with(['.', ':', '!', '?']) {
+            self.message.push('.');
+        }
+        self.message.push_str(&format!(" Hint: {hint}."));
     }
 }
 

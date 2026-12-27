@@ -171,6 +171,7 @@ fn read_tectonic(build: &FinishedBuild, sources: &Sources, logged: bool, found: 
                     source: "compile".into(),
                     scope: if known { "project" } else { "root-fallback" }.into(),
                     context: None,
+                    columns: Default::default(),
                 });
             }
             Some(_) => {}
@@ -273,6 +274,7 @@ fn read_bibliography_log(
             source: "compile".into(),
             scope: "project".into(),
             context: None,
+            columns: Default::default(),
         });
     }
 }

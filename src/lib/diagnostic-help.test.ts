@@ -81,7 +81,7 @@ describe("diagnosticHelp", () => {
   it("stays quiet when it has nothing to add", () => {
     expect(help("Something nobody has seen before.")).toBeNull();
     // The compiler's own hint says it already.
-    expect(help("unknown variable: ab Hint: try adding spaces between each letter.")).toBeNull();
+    expect(help("unknown variable: ab. Hint: try adding spaces between each letter.")).toBeNull();
     expect(help("LaTeX Font Info: Checking defaults")).toBeNull();
     // The same number means a locked file on Windows only.
     expect(help("Broken pipe (os error 32)")).toBeNull();

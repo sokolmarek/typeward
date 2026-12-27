@@ -144,10 +144,20 @@ pub(crate) struct Issue {
     pub error: bool,
     pub message: String,
     pub hints: Vec<String>,
-    /// Project-relative path and one-based line, when the problem has one.
-    pub at: Option<(String, u32)>,
+    pub at: Option<Place>,
     /// The problem sits inside a package, so there is no project file to open.
     pub external: bool,
+}
+
+/// A piece of a project file. One-based; columns count UTF-16 units, as the
+/// editor does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Place {
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
+    pub end_line: u32,
+    pub end_col: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -201,7 +211,16 @@ mod tests {
             ok: true,
             pages: 2,
             unchanged: true,
-            diagnostics: vec![issue(None), issue(Some(("a.typ".into(), 4)))],
+            diagnostics: vec![
+                issue(None),
+                issue(Some(Place {
+                    file: "a.typ".into(),
+                    line: 4,
+                    col: 1,
+                    end_line: 4,
+                    end_col: 7,
+                })),
+            ],
             missing: vec!["@preview/x:1.0.0".into()],
         }));
         trip(&Response::Location { at: None });

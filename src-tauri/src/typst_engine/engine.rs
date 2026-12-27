@@ -22,7 +22,7 @@ use typst_kit::files::{FileLoader, FileStore};
 use typst_kit::fonts::{self, FontStore};
 use typst_layout::PagedDocument;
 
-use super::{CompileReply, CompileRequest, Issue, Location};
+use super::{CompileReply, CompileRequest, Issue, Location, Place};
 
 /// Largest single file a document may pull in. Typst holds every file in
 /// memory, so an unbounded read is an easy way to exhaust it.
@@ -400,23 +400,34 @@ fn issue(world: &ProjectWorld, d: &SourceDiagnostic) -> Issue {
     }
 }
 
-fn locate(world: &ProjectWorld, span: impl Into<DiagSpan>) -> Option<(String, u32)> {
+fn locate(world: &ProjectWorld, span: impl Into<DiagSpan>) -> Option<Place> {
     let span = span.into();
     let id = span.id()?;
     if !matches!(id.root(), VirtualRoot::Project) {
         return None;
     }
-    let start = world.range(span)?.start;
+    let range = world.range(span)?;
     // Not every located file is Typst source: a bad CSV or bibliography is
     // reported by its own range.
-    let line = match world.source(id) {
-        Ok(source) => source.lines().byte_to_line(start)?,
-        Err(_) => world.file(id).ok()?.lines().ok()?.byte_to_line(start)?,
+    let lines = match world.source(id) {
+        Ok(source) => source.lines().clone(),
+        Err(_) => world.file(id).ok()?.lines().ok()?,
     };
-    Some((
-        id.vpath().get_without_slash().to_string(),
-        u32::try_from(line).ok()? + 1,
-    ))
+    let place = |byte: usize| {
+        let line = lines.byte_to_line(byte)?;
+        let from = lines.byte_to_utf16(lines.line_to_byte(line)?)?;
+        let col = lines.byte_to_utf16(byte)? - from;
+        Some((u32::try_from(line).ok()? + 1, u32::try_from(col).ok()? + 1))
+    };
+    let (line, col) = place(range.start)?;
+    let (end_line, end_col) = place(range.end).unwrap_or((line, col));
+    Some(Place {
+        file: id.vpath().get_without_slash().to_string(),
+        line,
+        col,
+        end_line,
+        end_col,
+    })
 }
 
 /// Returns whether the file already held exactly these bytes.
@@ -504,12 +515,22 @@ mod tests {
             "err",
             &[
                 ("main.typ", "#include \"parts/one.typ\""),
-                ("parts/one.typ", "= Čeština\n\n#missing-name"),
+                ("parts/one.typ", "= Čeština\n\nž😀 #missing-name"),
             ],
         );
         let reply = p.compile();
         assert!(!reply.ok);
-        assert_eq!(reply.diagnostics[0].at, Some(("parts/one.typ".into(), 3)));
+        // Columns count as the editor does: the emoji before it takes two.
+        assert_eq!(
+            reply.diagnostics[0].at,
+            Some(Place {
+                file: "parts/one.typ".into(),
+                line: 3,
+                col: 6,
+                end_line: 3,
+                end_col: 18,
+            })
+        );
         assert!(reply.diagnostics[0].message.contains("missing-name"));
     }
 

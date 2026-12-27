@@ -12,7 +12,9 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{Mutex, watch};
 
 use super::{CompileReply, CompileRequest, Issue, Location, Request, Response, WORKER_ARG};
-use crate::compile::{COMPILE_CANCELLED, CompileResult, Diagnostic, LogSink, wait_cancelled};
+use crate::compile::{
+    COMPILE_CANCELLED, Columns, CompileResult, Diagnostic, LogSink, wait_cancelled,
+};
 
 /// For the whole job, downloads and repeated runs included.
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -346,8 +348,8 @@ fn stopped(message: String) -> CompileReply {
 fn describe(issue: &Issue) -> String {
     let severity = if issue.error { "error" } else { "warning" };
     let mut text = format!("{severity}: {}", issue.message);
-    if let Some((file, line)) = &issue.at {
-        text.push_str(&format!("\n  at {file}:{line}"));
+    if let Some(at) = &issue.at {
+        text.push_str(&format!("\n  at {}:{}:{}", at.file, at.line, at.col));
     }
     for hint in &issue.hints {
         text.push_str(&format!("\n  hint: {hint}"));
@@ -356,16 +358,24 @@ fn describe(issue: &Issue) -> String {
 }
 
 fn to_diagnostic(issue: &Issue, main: &str) -> Diagnostic {
-    let mut message = issue.message.clone();
-    for hint in &issue.hints {
-        message.push_str(&format!(" Hint: {hint}."));
-    }
     let severity = if issue.error { "error" } else { "warning" };
-    match &issue.at {
-        Some((file, line)) => diagnostic(severity, message, file, *line, "project"),
+    let message = issue.message.clone();
+    let mut found = match &issue.at {
+        Some(at) => Diagnostic {
+            columns: Columns {
+                col: Some(at.col),
+                end_line: Some(at.end_line),
+                end_col: Some(at.end_col),
+            },
+            ..diagnostic(severity, message, &at.file, at.line, "project")
+        },
         None if issue.external => diagnostic(severity, message, main, 1, "external"),
         None => diagnostic(severity, message, main, 1, "root-fallback"),
+    };
+    for hint in &issue.hints {
+        found.push_hint(hint);
     }
+    found
 }
 
 fn diagnostic(severity: &str, message: String, file: &str, line: u32, scope: &str) -> Diagnostic {
@@ -377,6 +387,7 @@ fn diagnostic(severity: &str, message: String, file: &str, line: u32, scope: &st
         source: "typst".into(),
         scope: scope.into(),
         context: None,
+        columns: Columns::default(),
     }
 }
 

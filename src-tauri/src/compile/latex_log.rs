@@ -351,6 +351,7 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
                     } else {
                         swallowed.or(block.context)
                     },
+                    columns: Default::default(),
                 };
                 pending = Some((error, block.line.is_some()));
             }
@@ -376,6 +377,7 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
                 source: "compile".into(),
                 scope,
                 context: None,
+                columns: Default::default(),
             });
         } else if (trimmed.starts_with("Overfull") || trimmed.starts_with("Underfull"))
             && trimmed.contains("box")
@@ -391,6 +393,7 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
                 source: "compile".into(),
                 scope,
                 context: None,
+                columns: Default::default(),
             });
             next = after_box_excerpt(&lines, i);
         } else if trimmed.starts_with("Runaway ") && trimmed.trim_end().ends_with('?') {
