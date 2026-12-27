@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -43,6 +43,10 @@ pub struct Settings {
     pub history: HistorySettings,
     #[serde(default)]
     pub compile: CompileSettings,
+    /// The keyboard shortcuts the user chose, by command id. "" is a command
+    /// with none. The frontend checks them when it loads them.
+    #[serde(default)]
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 fn default_typst_engine() -> String {
@@ -474,6 +478,7 @@ impl Default for Settings {
             updates: UpdatesSettings::default(),
             history: HistorySettings::default(),
             compile: CompileSettings::default(),
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -1044,6 +1049,27 @@ mod tests {
         assert!(String::from_utf8_lossy(&json).contains("\"autosaveEnabled\""));
         let reloaded: Settings = serde_json::from_slice(&json).unwrap();
         assert!(!reloaded.editor.autosave_enabled);
+    }
+
+    #[test]
+    fn chosen_shortcuts_survive_a_settings_roundtrip() {
+        let mut settings = Settings::default();
+        settings
+            .shortcuts
+            .insert("format.bold".into(), "Mod+Shift+B".into());
+        settings.shortcuts.insert("core.save".into(), String::new());
+
+        let json = serde_json::to_vec(&settings).unwrap();
+        let reloaded: Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(reloaded.shortcuts, settings.shortcuts);
+    }
+
+    #[test]
+    fn a_settings_file_that_predates_shortcuts_has_none() {
+        let mut payload = serde_json::to_value(Settings::default()).unwrap();
+        payload.as_object_mut().unwrap().remove("shortcuts");
+        let loaded: Settings = serde_json::from_value(payload).unwrap();
+        assert!(loaded.shortcuts.is_empty());
     }
 
     #[test]

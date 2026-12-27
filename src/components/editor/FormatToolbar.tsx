@@ -24,6 +24,7 @@ import {
   type FormattingLanguage,
 } from "~/commands/format-actions";
 import { isVisualEligibleFile } from "~/adapters/languages";
+import { shortcutOf, withShortcut } from "~/commands/registry";
 import { IconButton } from "~/components/primitives/IconButton";
 import { activeFile } from "~/stores/editor-store";
 import { editorSettings, setEditorSettings } from "~/stores/settings-store";
@@ -33,20 +34,13 @@ import { touchAffordances } from "~/stores/viewport-store";
 interface ToolBtn {
   kind: FormatKind;
   label: string;
-  /** Advertised in the tooltip only — the binding lives in boot.ts. */
-  shortcut?: string;
   icon: (size: number) => JSX.Element;
 }
 
 const STYLE_GROUP: ToolBtn[] = [
-  { kind: "bold", label: "Bold", shortcut: "Mod+B", icon: (s) => <Bold size={s} /> },
-  { kind: "italic", label: "Italic", shortcut: "Mod+I", icon: (s) => <Italic size={s} /> },
-  {
-    kind: "underline",
-    label: "Underline",
-    shortcut: "Mod+U",
-    icon: (s) => <Underline size={s} />,
-  },
+  { kind: "bold", label: "Bold", icon: (s) => <Bold size={s} /> },
+  { kind: "italic", label: "Italic", icon: (s) => <Italic size={s} /> },
+  { kind: "underline", label: "Underline", icon: (s) => <Underline size={s} /> },
   { kind: "code", label: "Inline code", icon: (s) => <Code2 size={s} /> },
 ];
 
@@ -165,7 +159,7 @@ const VisualModeToggle: Component = () => {
           title={
             paused()
               ? VISUAL_PAUSED_TOOLTIP
-              : "Edit as a formatted document (Mod+Shift+V)"
+              : withShortcut("Edit as a formatted document", "core.toggleVisualMode")
           }
           onClick={() => setMode(true)}
           class={segClass(visualOn())}
@@ -189,7 +183,7 @@ const ToolGroup: Component<{
       // designed for (the container grows to h-12 alongside it).
       <IconButton
         label={`${props.labelPrefix ?? ""}${b.label}`}
-        shortcut={b.shortcut}
+        shortcut={shortcutOf(`format.${b.kind}`)}
         size="md"
         touchTarget
         onClick={() => applyFormat(b.kind)}

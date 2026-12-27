@@ -6,6 +6,7 @@ import { Button } from "~/components/primitives/Button";
 import { installDismiss } from "~/lib/dismiss";
 import { localAuthor } from "~/lib/reviews/identity";
 import { createThread } from "~/lib/reviews/types";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
@@ -112,7 +113,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
             {isTodo ? "New TODO" : "New comment"}
           </span>
           <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
-            Mod+Enter to add
+            {formatShortcutForDisplay("Mod+Enter")} to add
           </span>
         </div>
         <textarea

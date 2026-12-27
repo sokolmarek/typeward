@@ -3,6 +3,7 @@ import type { Component } from "solid-js";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { ThreadCard } from "./ThreadCard";
+import { shortcutOf } from "~/commands/registry";
 import { activeFile } from "~/stores/editor-store";
 import {
   allThreads,
@@ -20,6 +21,13 @@ import { recoverThreads } from "~/lib/reviews/recovery";
 import { offsetToLine, toLF } from "~/lib/reviews/lines";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { setCursorLine } from "~/stores/editor-view-store";
+
+const howToStartReview = (): string => {
+  const shortcut = shortcutOf("review.addComment");
+  return shortcut
+    ? `Select text and press ${formatShortcutForDisplay(shortcut)} to start a review thread.`
+    : "Select text and run Add Review Comment to start a review thread.";
+};
 
 export type ReviewScope = "file" | "all";
 
@@ -146,7 +154,7 @@ export const ReviewPanel: Component<ReviewPanelProps> = (props) => {
               </div>
               <div class="text-base font-semibold text-fg-1">No review threads</div>
               <div class="text-xs leading-relaxed text-fg-3">
-                Select text and press {formatShortcutForDisplay("Mod+Shift+M")} to start a review thread.
+                {howToStartReview()}
               </div>
             </div>
           }

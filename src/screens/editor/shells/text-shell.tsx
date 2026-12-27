@@ -180,7 +180,7 @@ import {
   type PoolEntry,
 } from "~/screens/editor/editor-pool";
 import { anchoredMenuEvent } from "~/lib/menu-position";
-import { formatShortcutForDisplay } from "~/lib/shortcuts";
+import { withShortcut } from "~/commands/registry";
 import { createSidebarResize } from "~/lib/sidebar-resize";
 import {
   findSession,
@@ -578,7 +578,7 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <button
         type="button"
         onClick={() => toggleFocusMode()}
-        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+F")})`}
+        title={withShortcut("Exit focus mode", "core.toggleFocusMode")}
         class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
         style={{
           background: "var(--color-popover-bg)",

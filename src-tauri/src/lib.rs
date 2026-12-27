@@ -27,6 +27,8 @@ mod ipc_guard;
 mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
+#[cfg(desktop)]
+mod menu_shortcuts;
 mod panic_guard;
 mod profile;
 mod project;
@@ -353,6 +355,8 @@ pub fn run() {
         #[cfg(desktop)]
         export_annotated::export_pdf_annotated,
         external_link::open_external_link,
+        #[cfg(desktop)]
+        menu_shortcuts::set_menu_shortcuts,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,

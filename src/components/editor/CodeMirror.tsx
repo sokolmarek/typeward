@@ -42,6 +42,7 @@ import {
   readLineEndings,
   setLineEndings,
 } from "~/lib/editing/line-endings";
+import { appKeys } from "~/lib/editing/app-keys";
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
@@ -150,17 +151,6 @@ interface StashEntry {
   doc: string;
   scrollTop: number;
 }
-/** Keys of the CodeMirror keymaps that belong to the command registry. */
-const ROUTED_KEYS = new Set([
-  "Mod-Enter",
-  "Mod-i",
-  "Mod-u",
-  "Mod-d",
-  "Mod-Shift-l",
-  "Mod-Alt-ArrowUp",
-  "Mod-Alt-ArrowDown",
-]);
-
 const STASHED_FIELDS = { history: historyField, folds: foldState };
 const STASH_LIMIT = 12;
 const stateStash = new Map<string, StashEntry>();
@@ -452,6 +442,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // Vim/emacs must precede the other keymaps so their handlers win.
         // Loaded on demand once an engine is selected.
         keybindingsCompartment.of([]),
+        appKeys,
         lineNumbersCompartment.of(toggle(props.lineNumbers ?? true, lineNumbers)),
         sourceCompartment.of(sourceExtension(props.visualMode ?? false)),
         history(),
@@ -478,24 +469,11 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         ),
         search(),
         androidModifierKeys,
-        // Mod+S and Mod+Enter intentionally aren't bound here — they go
-        // through the global keyboard router (src/commands/keyboard.ts)
-        // which reads the CommandRegistry, so the registry's `when()`
-        // predicate stays authoritative. defaultKeymap ships its own
-        // Mod-Enter (insertBlankLine); left in place it fires *alongside*
-        // the router's compile dispatch and a stray blank line gets saved
-        // to disk on every keyboard-triggered compile. The same collision
-        // exists for the format shortcuts: defaultKeymap's Mod-i
-        // (selectParentSyntax) doubles format.italic and historyKeymap's
-        // Mod-u (undoSelection) doubles format.underline, so both are
-        // filtered too (Mod-b is unbound in CM6, nothing to drop there).
-        // The commands in src/commands/editor-commands.ts own the rest of
-        // the list. A new keymap source must not bring any of these back.
-        keymap.of(
-          [...defaultKeymap, ...historyKeymap, ...searchKeymap].filter(
-            (b) => !b.key || !ROUTED_KEYS.has(b.key),
-          ),
-        ),
+        // The app's own shortcuts are not bound here: they go through the
+        // keyboard router (src/commands/keyboard.ts), which reads the command
+        // registry. These keymaps have some of the same keys, like Mod-Enter
+        // for a blank line, and `appKeys` above keeps those from them.
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         baseTheme,
         syntaxHighlighting(latexHighlight),
         langCompartment.of(langExtension(props.language ?? "latex")),

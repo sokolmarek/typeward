@@ -5,6 +5,7 @@ import { Portal } from "solid-js/web";
 
 import { Button } from "~/components/primitives/Button";
 import { installDismiss } from "~/lib/dismiss";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { notifyError } from "~/lib/toast";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -209,7 +210,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
           {HEADER[props.intent.kind] ?? "Edit LaTeX"}
         </span>
         <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
-          Mod+Enter to apply
+          {formatShortcutForDisplay("Mod+Enter")} to apply
         </span>
       </div>
       <MiniLatexEditor initial={snapshot} onChange={setDraft} onSubmit={apply} />

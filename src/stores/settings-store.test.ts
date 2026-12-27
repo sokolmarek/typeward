@@ -175,6 +175,16 @@ describe("settings-store editor persisted shape", () => {
   });
 });
 
+describe("settings-store shortcuts", () => {
+  it("persists the chosen ones and drops what cannot be a shortcut", () => {
+    expect(buildSettings().shortcuts).toEqual({});
+    hydrateSettings(loadedWith("shortcuts", { "format.bold": "Mod+Shift+B", "core.save": "s" }));
+    expect(buildSettings().shortcuts).toEqual({ "format.bold": "Mod+Shift+B" });
+    hydrateSettings(loadedWith("shortcuts", undefined));
+    expect(buildSettings().shortcuts).toEqual({});
+  });
+});
+
 // "system" is a persisted theme SETTING (resolves to daylight/lamplight at
 // render time) — the load boundary must accept it and round-trip it verbatim,
 // never the resolved theme.

@@ -16,6 +16,7 @@ import {
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { COMPILE_COMMAND_IDS, shortcutOf } from "~/commands/registry";
 import { ExportMenu } from "~/components/editor/ExportMenu";
 import { Switch } from "~/components/forms/Switch";
 import type { PdfViewerProps } from "~/components/pdf/PdfViewer";
@@ -247,7 +248,11 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             wrapper from leaving phantom trailing space in the button. */}
         <Show when={!stoppable() && !isTabletViewport()}>
           <span class="ml-1 inline-flex" style={hiddenFrom(STEP.hints)}>
-            <KbdHint shortcut="Mod+Enter" size="md" tone="dark" />
+            <KbdHint
+              shortcut={shortcutOf(...COMPILE_COMMAND_IDS)}
+              size="md"
+              tone="dark"
+            />
           </span>
         </Show>
       </Button>
@@ -358,7 +363,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             <div style={hiddenFrom(STEP.tight)}>
               <IconButton
                 label="Back to where you were"
-                shortcut="Alt+ArrowLeft"
+                shortcut={shortcutOf("pdf.back") ?? "Alt+ArrowLeft"}
                 size="md"
                 touchTarget
                 onClick={props.onBack}
@@ -385,7 +390,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
 
           <IconButton
             label="Find in PDF"
-            shortcut="Mod+F"
+            shortcut={shortcutOf("pdf.find") ?? "Mod+F"}
             size="md"
             touchTarget
             disabled={props.totalPages === 0}

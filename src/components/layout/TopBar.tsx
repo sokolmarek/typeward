@@ -7,6 +7,7 @@ import {
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
 import { openPalette } from "~/commands/actions";
+import { shortcutOf } from "~/commands/registry";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
@@ -61,7 +62,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
               <Search class="ui-icon-chrome" style={{ opacity: 0.6 }} />
               <span>Search commands and projects…</span>
               <span class="ml-auto">
-                <KbdHint shortcut="Mod+K" />
+                <KbdHint shortcut={shortcutOf("core.togglePalette")} />
               </span>
             </button>
           }
@@ -103,7 +104,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
                 aria-label="Open command palette"
                 class="lift flex-shrink-0 rounded"
               >
-                <KbdHint shortcut="Mod+K" />
+                <KbdHint shortcut={shortcutOf("core.togglePalette")} />
               </button>
             </div>
           )}

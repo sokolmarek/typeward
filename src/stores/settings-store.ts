@@ -69,6 +69,12 @@ import {
   statsCards,
   widgetEnabled,
 } from "~/stores/workspace-store";
+import {
+  setShortcutOverrides,
+  type ShortcutOverrides,
+  shortcutOverrides,
+  validOverrides,
+} from "~/stores/shortcut-store";
 import { isCoarsePointer } from "~/stores/viewport-store";
 
 export type CompileEngine = "system-tex" | "tectonic" | "texlive-wasm";
@@ -692,6 +698,16 @@ const FIELDS: FieldSpec[] = [
     },
     validate: (raw) => clampNumber(raw, 10, 200, 50),
   }),
+  field<ShortcutOverrides>({
+    key: "shortcuts",
+    read: (s) => s.shortcuts ?? {},
+    value: shortcutOverrides,
+    apply: setShortcutOverrides,
+    write: (out, v) => {
+      out.shortcuts = { ...v };
+    },
+    validate: validOverrides,
+  }),
 ];
 
 // --ui-scale multiplies the density px tokens (density.css wraps each one in
@@ -788,6 +804,7 @@ export function buildSettings(): ipc.AppSettings {
     updates: undefined,
     history: undefined,
     compile: undefined,
+    shortcuts: undefined,
   } as unknown as ipc.AppSettings;
   for (const f of FIELDS) f.serialize(out);
   return out;

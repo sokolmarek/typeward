@@ -614,6 +614,8 @@ export interface AppSettings {
   history?: HistorySettings;
   // Optional: absent until the offline switch was first used.
   compile?: { strictOffline?: boolean };
+  // Optional: settings.json files predating it lack it. "" is no shortcut.
+  shortcuts?: Record<string, string>;
 }
 
 /** Local file-history retention (versions kept per file, clamped 10–200). */
@@ -841,6 +843,12 @@ export const setProfileAvatar = (sourcePath: string): Promise<string> =>
 /** Forget the stored picture. Succeeds whether or not one was set. */
 export const clearProfileAvatar = (): Promise<void> =>
   invoke("clear_profile_avatar");
+
+// ----- macOS menu bar --------------------------------------------------------
+
+/** Give the menu items their shortcuts. An item left out has none. */
+export const setMenuShortcuts = (shortcuts: Record<string, string>): Promise<void> =>
+  invoke("set_menu_shortcuts", { shortcuts });
 
 // ----- Custom themes -------------------------------------------------------
 

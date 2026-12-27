@@ -21,6 +21,7 @@ import {
   untrack,
 } from "solid-js";
 import type { EditorCommand } from "~/adapters/types";
+import { PDF_COMMANDS } from "~/commands/pdf-commands";
 import { registerCommand, unregisterCommand } from "~/commands/registry";
 import { AiView } from "~/components/editor/AiView";
 import { LogsView } from "~/components/editor/LogsDrawer";
@@ -902,16 +903,16 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (props.embedded) return;
     const hasPdf = () => previewMode() === "pdf" && totalPages() > 0;
     const paletteCommands: EditorCommand[] = [
-      { id: "pdf.find", title: "Find in PDF", when: hasPdf, run: openSearch },
+      { id: "pdf.find", title: PDF_COMMANDS["pdf.find"], when: hasPdf, run: openSearch },
       {
         id: "pdf.outline",
-        title: "Toggle PDF outline",
+        title: PDF_COMMANDS["pdf.outline"],
         when: () => hasPdf() && outline().length > 0,
         run: toggleOutline,
       },
       {
         id: "pdf.back",
-        title: "Go back in PDF",
+        title: PDF_COMMANDS["pdf.back"],
         when: () => hasPdf() && backStack().length > 0,
         run: goBack,
       },

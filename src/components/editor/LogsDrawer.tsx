@@ -36,7 +36,7 @@ import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
 import { currentProblem } from "~/lib/problem-nav";
-import { formatShortcutForDisplay } from "~/lib/shortcuts";
+import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { errorText, notifyError, notifySuccess } from "~/lib/toast";
 import { touchAffordances } from "~/stores/viewport-store";
@@ -372,7 +372,7 @@ const LogsTabBody: Component = () => {
           body={
             compileState() === "compiling"
               ? "Waiting for compiler output."
-              : `Hit Compile (${formatShortcutForDisplay("Mod+Enter")}) to see compiler output here.`
+              : `Hit ${withShortcut("Compile", ...COMPILE_COMMAND_IDS)} to see compiler output here.`
           }
         />
       }
