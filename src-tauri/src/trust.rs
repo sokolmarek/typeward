@@ -31,6 +31,7 @@ struct TrustStore {
     /// its name: existing files must go on working.
     #[serde(default)]
     entries: HashMap<String, String>, // canonical root -> "granted" | "denied"
+    /// Canonical root -> "granted:<fingerprint of the rc files>" | "denied".
     #[serde(default)]
     latexmkrc: HashMap<String, String>,
 }
@@ -109,30 +110,51 @@ fn clear_denial(path: &Path, kind: TrustKind, key: &str) -> Result<(), String> {
     })
 }
 
-/// Record a decision and return the effective one. `confirm` raises the OS
-/// dialog and runs without the store lock held.
+/// Record a decision and return the effective one. `grant` is what to store for
+/// a yes, or `None` to withdraw. `confirm` raises the OS dialog and runs without
+/// the store lock held.
 fn decide(
     path: &Path,
     kind: TrustKind,
     key: &str,
-    grant: bool,
+    grant: Option<&str>,
     confirm: impl FnOnce() -> bool,
 ) -> Result<&'static str, String> {
-    if grant && stored(path, kind, key).is_some_and(|v| v == "denied") {
+    if grant.is_some() && stored(path, kind, key).is_some_and(|v| v == "denied") {
         return Ok("denied");
     }
-    let effective = if grant && confirm() {
-        "granted"
-    } else {
-        "denied"
-    };
+    let granted = grant.filter(|_| confirm());
     update(path, |store| {
         store
             .entries_mut(kind)
-            .insert(key.to_string(), effective.to_string());
+            .insert(key.to_string(), granted.unwrap_or("denied").to_string());
         true
     })?;
-    Ok(effective)
+    Ok(if granted.is_some() {
+        "granted"
+    } else {
+        "denied"
+    })
+}
+
+const RC_GRANT_PREFIX: &str = "granted:";
+
+/// What a stored latexmkrc decision means for the files as they are now.
+/// "changed" is an approval given to other content, and allows nothing.
+fn rc_decision(
+    stored: Option<&str>,
+    fingerprint: impl FnOnce() -> Option<String>,
+) -> Option<&'static str> {
+    let stored = stored?;
+    if stored == "denied" {
+        return Some("denied");
+    }
+    let approved = stored.strip_prefix(RC_GRANT_PREFIX)?;
+    Some(if fingerprint().is_some_and(|now| now == approved) {
+        "granted"
+    } else {
+        "changed"
+    })
 }
 
 fn forget_key(path: &Path, key: &str) -> Result<(), String> {
@@ -143,11 +165,27 @@ fn forget_key(path: &Path, key: &str) -> Result<(), String> {
     })
 }
 
-/// True when this project's canonical root has a `granted` entry of this kind.
-pub fn is_granted(app: &tauri::AppHandle, root: &Path, kind: TrustKind) -> bool {
+/// True when the user allowed this project to use shell-escape.
+pub fn shell_escape_granted(app: &tauri::AppHandle, root: &Path) -> bool {
     trust_path(app)
-        .and_then(|path| stored(&path, kind, &canon(root)))
+        .and_then(|path| stored(&path, TrustKind::ShellEscape, &canon(root)))
         .is_some_and(|v| v == "granted")
+}
+
+/// "granted", "denied" or "changed" for the project's latexmkrc files, `None`
+/// when never decided. Only "granted" lets latexmk load them. The path alone is
+/// not enough here: a pull or a sync can replace the file without anyone
+/// opening it.
+pub fn latexmkrc_decision(
+    app: &tauri::AppHandle,
+    root: &Path,
+    root_file: &str,
+) -> Option<&'static str> {
+    let path = trust_path(app)?;
+    let stored = stored(&path, TrustKind::Latexmkrc, &canon(root));
+    rc_decision(stored.as_deref(), || {
+        crate::latexmkrc::fingerprint(root, root_file)
+    })
 }
 
 /// Drop every decision recorded for this folder. Trust belongs to the project
@@ -175,7 +213,17 @@ pub async fn trust_get(
     tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
         let root = Path::new(&project_root);
         project::require_registered_root(root).map_err(|e| e.to_string())?;
-        Ok(trust_path(&app).and_then(|path| stored(&path, kind, &canon(root))))
+        Ok(match kind {
+            TrustKind::ShellEscape => {
+                trust_path(&app).and_then(|path| stored(&path, kind, &canon(root)))
+            }
+            TrustKind::Latexmkrc => {
+                let root_file = project::read_project(root)
+                    .map_err(|e| e.to_string())?
+                    .root_file;
+                latexmkrc_decision(&app, root, &root_file).map(str::to_string)
+            }
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -228,9 +276,23 @@ pub async fn trust_set(
         let root = Path::new(&project_root);
         project::require_registered_root(root).map_err(|e| e.to_string())?;
         let path = trust_path(&app).ok_or_else(|| "no app data dir".to_string())?;
+        let grant = match kind {
+            _ if grant == "denied" => None,
+            TrustKind::ShellEscape => Some("granted".to_string()),
+            // Taken before the dialog: a file that changes while it is open was
+            // not the one approved.
+            TrustKind::Latexmkrc => {
+                let root_file = project::read_project(root)
+                    .map_err(|e| e.to_string())?
+                    .root_file;
+                let now = crate::latexmkrc::fingerprint(root, &root_file)
+                    .ok_or("The project's latexmkrc could not be read, so it cannot be allowed.")?;
+                Some(format!("{RC_GRANT_PREFIX}{now}"))
+            }
+        };
         // Already inside spawn_blocking, which is where the plugin's blocking
         // dialog API must run (it parks the thread on the OS dialog).
-        decide(&path, kind, &canon(root), grant == "granted", || {
+        decide(&path, kind, &canon(root), grant.as_deref(), || {
             confirm(&app, root, kind)
         })
         .map(str::to_string)
@@ -259,7 +321,7 @@ fn confirm(app: &tauri::AppHandle, root: &Path, kind: TrustKind) -> bool {
         TrustKind::Latexmkrc => (
             "Allow this project's latexmkrc?",
             format!(
-                "\"{name}\" contains a latexmkrc file. latexmk runs the code in that file on this machine every time you compile.\n\nOnly allow this for projects you trust."
+                "\"{name}\" contains a latexmkrc file. latexmk runs the code in that file on this machine every time you compile.\n\nOnly allow this for projects you trust. If the file changes, you will be asked to allow it again."
             ),
             "Allow latexmkrc",
         ),
@@ -305,7 +367,7 @@ mod tests {
         );
         assert_eq!(stored(&file, TrustKind::Latexmkrc, "/p"), None);
 
-        decide(&file, TrustKind::Latexmkrc, "/p", true, || true).unwrap();
+        decide(&file, TrustKind::Latexmkrc, "/p", Some("granted"), || true).unwrap();
         assert_eq!(
             stored(&file, TrustKind::ShellEscape, "/p").as_deref(),
             Some("granted")
@@ -319,16 +381,22 @@ mod tests {
     #[test]
     fn a_shell_escape_grant_does_not_allow_the_rc_file() {
         let file = store_file("kinds");
-        decide(&file, TrustKind::ShellEscape, "/p", true, || true).unwrap();
+        decide(&file, TrustKind::ShellEscape, "/p", Some("granted"), || {
+            true
+        })
+        .unwrap();
         assert_eq!(stored(&file, TrustKind::Latexmkrc, "/p"), None);
     }
 
     #[test]
     fn a_remembered_refusal_answers_without_asking_again() {
         let file = store_file("denied");
-        let first = decide(&file, TrustKind::ShellEscape, "/p", true, || false).unwrap();
+        let first = decide(&file, TrustKind::ShellEscape, "/p", Some("granted"), || {
+            false
+        })
+        .unwrap();
         assert_eq!(first, "denied");
-        let second = decide(&file, TrustKind::ShellEscape, "/p", true, || {
+        let second = decide(&file, TrustKind::ShellEscape, "/p", Some("granted"), || {
             panic!("a stored refusal must not raise the dialog")
         })
         .unwrap();
@@ -336,14 +404,17 @@ mod tests {
 
         // The menu's re-approve path clears the refusal first, then asks.
         clear_denial(&file, TrustKind::ShellEscape, "/p").unwrap();
-        let third = decide(&file, TrustKind::ShellEscape, "/p", true, || true).unwrap();
+        let third = decide(&file, TrustKind::ShellEscape, "/p", Some("granted"), || {
+            true
+        })
+        .unwrap();
         assert_eq!(third, "granted");
     }
 
     #[test]
     fn clearing_a_denial_leaves_a_grant_alone() {
         let file = store_file("clear");
-        decide(&file, TrustKind::Latexmkrc, "/p", true, || true).unwrap();
+        decide(&file, TrustKind::Latexmkrc, "/p", Some("granted"), || true).unwrap();
         clear_denial(&file, TrustKind::Latexmkrc, "/p").unwrap();
         assert_eq!(
             stored(&file, TrustKind::Latexmkrc, "/p").as_deref(),
@@ -352,10 +423,44 @@ mod tests {
     }
 
     #[test]
+    fn an_rc_approval_ends_when_the_file_changes() {
+        let file = store_file("rc");
+        let now = |hash: &str| {
+            let stored = stored(&file, TrustKind::Latexmkrc, "/p");
+            rc_decision(stored.as_deref(), || Some(hash.to_string()))
+        };
+        assert_eq!(now("aa"), None);
+        decide(
+            &file,
+            TrustKind::Latexmkrc,
+            "/p",
+            Some("granted:aa"),
+            || true,
+        )
+        .unwrap();
+        assert_eq!(now("aa"), Some("granted"));
+        assert_eq!(now("bb"), Some("changed"));
+        let stored_value = stored(&file, TrustKind::Latexmkrc, "/p");
+        assert_eq!(
+            rc_decision(stored_value.as_deref(), || None),
+            Some("changed"),
+            "a file that cannot be read is not the approved one"
+        );
+        // A grant without a fingerprint says nothing about the content.
+        assert_eq!(rc_decision(Some("granted"), || Some("aa".into())), None);
+
+        decide(&file, TrustKind::Latexmkrc, "/p", None, || true).unwrap();
+        assert_eq!(now("aa"), Some("denied"));
+    }
+
+    #[test]
     fn revoking_needs_no_dialog() {
         let file = store_file("revoke");
-        decide(&file, TrustKind::ShellEscape, "/p", true, || true).unwrap();
-        let after = decide(&file, TrustKind::ShellEscape, "/p", false, || {
+        decide(&file, TrustKind::ShellEscape, "/p", Some("granted"), || {
+            true
+        })
+        .unwrap();
+        let after = decide(&file, TrustKind::ShellEscape, "/p", None, || {
             panic!("removing authority must not ask")
         })
         .unwrap();
@@ -366,8 +471,8 @@ mod tests {
     fn forgetting_a_project_clears_both_kinds_and_only_that_project() {
         let file = store_file("forget");
         for key in ["/p", "/other"] {
-            decide(&file, TrustKind::ShellEscape, key, true, || true).unwrap();
-            decide(&file, TrustKind::Latexmkrc, key, true, || true).unwrap();
+            decide(&file, TrustKind::ShellEscape, key, Some("granted"), || true).unwrap();
+            decide(&file, TrustKind::Latexmkrc, key, Some("granted"), || true).unwrap();
         }
         forget_key(&file, "/p").unwrap();
         for kind in [TrustKind::ShellEscape, TrustKind::Latexmkrc] {
@@ -387,7 +492,7 @@ mod tests {
                         file,
                         TrustKind::ShellEscape,
                         &format!("/p{i}"),
-                        true,
+                        Some("granted"),
                         || true,
                     )
                     .unwrap();

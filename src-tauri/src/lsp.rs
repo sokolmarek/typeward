@@ -146,13 +146,10 @@ async fn start_lsp_impl(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     crate::detect::prepare_child_async(&mut cmd);
-    if bin == "texlab"
-        && !crate::trust::is_granted(
-            app,
-            std::path::Path::new(&args.project_root),
-            crate::trust::TrustKind::Latexmkrc,
-        )
-    {
+    if bin == "texlab" {
+        // Even for a project whose latexmkrc is approved: the server outlives
+        // the approval and reads the file again after it changes, and it only
+        // wants the output folders, which Typeward sets itself.
         // No guard, no server: completion is not worth running unapproved code.
         let (name, value) = crate::latexmkrc::ignore_rc_files_env(app).map_err(LspError::Io)?;
         cmd.env(name, value);

@@ -40,6 +40,42 @@ pub fn project_rc_files(root: &Path, root_file: &str) -> Vec<String> {
     found
 }
 
+/// Far above any real configuration file.
+const MAX_RC_BYTES: u64 = 1024 * 1024;
+
+/// Identifies the rc files as they are now, so that an approval covers the code
+/// the user could read when giving it and not what a pull or a sync puts there
+/// later. `None` when there is nothing to approve or a file cannot be read.
+pub fn fingerprint(root: &Path, root_file: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    let files = project_rc_files(root, root_file);
+    if files.is_empty() {
+        return None;
+    }
+    let mut all = Sha256::new();
+    for rel in files {
+        let path = root.join(&rel);
+        if !path.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)
+            .ok()?
+            .take(MAX_RC_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_RC_BYTES {
+            return None;
+        }
+        all.update(rel.as_bytes());
+        all.update([0]);
+        all.update(Sha256::digest(&bytes));
+    }
+    Some(crate::history::hex_digest(&all.finalize()))
+}
+
 fn rc_files_in(dir: &Path, prefix: &str) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -300,6 +336,23 @@ mod tests {
             vec!["LatexMkRC", "src/.latexmkrc"]
         );
         assert_eq!(project_rc_files(&root, "main.tex"), vec!["LatexMkRC"]);
+    }
+
+    #[test]
+    fn the_fingerprint_follows_the_content_and_the_set_of_files() {
+        let root = temp_dir("fingerprint");
+        assert_eq!(fingerprint(&root, "src/main.tex"), None);
+        write(&root.join("latexmkrc"));
+        let first = fingerprint(&root, "src/main.tex").unwrap();
+        assert_eq!(fingerprint(&root, "src/main.tex").unwrap(), first);
+
+        std::fs::write(root.join("latexmkrc"), "system('x');\n").unwrap();
+        assert_ne!(fingerprint(&root, "src/main.tex").unwrap(), first);
+
+        write(&root.join("latexmkrc"));
+        write(&root.join("src/.latexmkrc"));
+        assert_ne!(fingerprint(&root, "src/main.tex").unwrap(), first);
+        assert_eq!(fingerprint(&root, "main.tex").unwrap(), first);
     }
 
     #[test]

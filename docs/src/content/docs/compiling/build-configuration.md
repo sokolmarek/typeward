@@ -72,6 +72,8 @@ A `latexmkrc` or `.latexmkrc` file configures `latexmk`, and it is a program: `l
 
 The **Project latexmkrc** toggle appears in the build menu when three things are true: the project carries such a file next to its main file or in the project folder, the recipe is **Latexmk (auto)**, and the engine is one of the **System TeX** engines. Turning it on raises a native confirmation dialog, and the answer covers this project on this machine. It is a separate decision from shell-escape: approving one never approves the other.
 
+The approval covers the file as it was when you gave it. If the file changes later, for example through a pull or a sync, Typeward stops using it until you turn the toggle on again. Read the file before you do: Typeward does not check other files that a `latexmkrc` loads.
+
 While the file is left out, each compile adds a card to the **Info** tab that says so.
 
 :::danger[An approved file runs with your permissions]

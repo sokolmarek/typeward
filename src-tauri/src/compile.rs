@@ -27,7 +27,6 @@ use tokio::sync::watch;
 use crate::commands::checked_project_root_and_file;
 use crate::panic_guard::contain;
 use crate::project::Project;
-use crate::trust::TrustKind;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -569,8 +568,7 @@ async fn compile_latex_inner(
     // it's gated on a per-machine trust grant stored OUTSIDE the project (a
     // cloned project.json can't pre-grant itself). Requested-but-untrusted is a
     // hard error rather than a silent drop.
-    let shell_escape =
-        opts.shell_escape && crate::trust::is_granted(&app, &root, TrustKind::ShellEscape);
+    let shell_escape = opts.shell_escape && crate::trust::shell_escape_granted(&app, &root);
     if opts.shell_escape && !shell_escape {
         return Err("shell-escape requested but this project is not trusted on this machine; approve it in the build menu".into());
     }
@@ -587,7 +585,12 @@ async fn compile_latex_inner(
     if runs_latexmk {
         refuse_planted_tools(&root)?;
     }
-    let rc_granted = runs_latexmk && crate::trust::is_granted(&app, &root, TrustKind::Latexmkrc);
+    let rc_trust = if runs_latexmk {
+        crate::trust::latexmkrc_decision(&app, &root, &root_file)
+    } else {
+        None
+    };
+    let rc_granted = rc_trust == Some("granted");
     let rc_args = if runs_latexmk {
         let shell_guard = crate::latexmkrc::shell_guard(&app)?;
         crate::latexmkrc::rc_args(&root, &root_file, rc_granted, &shell_guard)
@@ -725,7 +728,7 @@ async fn compile_latex_inner(
     let ok = success && pdf_path.exists();
     let mut diagnostics = parse_latex_log(&log, &root_file, Some(&root));
     if let Some(rc) = ignored_rc.first() {
-        diagnostics.insert(0, ignored_rc_diagnostic(rc));
+        diagnostics.insert(0, ignored_rc_diagnostic(rc, rc_trust == Some("changed")));
     }
     // A successful build whose PDF is byte-for-byte the one already on disk
     // (latexmk decided nothing changed) needs no viewer reload — the frontend
@@ -749,13 +752,20 @@ async fn compile_latex_inner(
 
 /// Tells the user why a project that brings its own latexmk settings may build
 /// differently here, and where to change that.
-fn ignored_rc_diagnostic(rc: &str) -> Diagnostic {
+fn ignored_rc_diagnostic(rc: &str, changed: bool) -> Diagnostic {
     Diagnostic {
         severity: "info".into(),
-        message: format!(
-            "{rc} was not used, because the code in it runs on this computer. \
-             If you trust this project, allow Project latexmkrc in the build menu."
-        ),
+        message: if changed {
+            format!(
+                "{rc} was not used, because it changed after you allowed it. \
+                 Read it, then allow Project latexmkrc again in the build menu."
+            )
+        } else {
+            format!(
+                "{rc} was not used, because the code in it runs on this computer. \
+                 If you trust this project, allow Project latexmkrc in the build menu."
+            )
+        },
         file: rc.to_string(),
         line: 1,
         source: "compile".into(),
@@ -778,18 +788,19 @@ const LATEXMK_TOOLS: &[&str] = &[
     "cmd",
 ];
 
-/// The first file in `dir` that would run in place of one of those programs.
+/// The first file in `dir` that would run in place of one of those programs. A
+/// native Perl tries the bare name before it adds an extension, so a program
+/// saved as `pdflatex` counts too. A folder of that name runs nothing.
 #[cfg(windows)]
 fn planted_tool(dir: &Path) -> Option<String> {
     std::fs::read_dir(dir)
         .ok()?
         .flatten()
+        .filter(|e| !e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| e.file_name().into_string().ok())
         .find(|name| {
-            let Some((stem, ext)) = name.rsplit_once('.') else {
-                return false;
-            };
-            ["exe", "com", "bat", "cmd"]
+            let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+            ["", "exe", "com", "bat", "cmd"]
                 .iter()
                 .any(|e| ext.eq_ignore_ascii_case(e))
                 && LATEXMK_TOOLS.iter().any(|t| stem.eq_ignore_ascii_case(t))
@@ -3364,7 +3375,12 @@ Package hyperref Warning: Draft mode on.
 
     #[test]
     fn an_ignored_rc_file_is_reported_with_the_way_to_allow_it() {
-        let d = ignored_rc_diagnostic("latexmkrc");
+        assert!(
+            ignored_rc_diagnostic("latexmkrc", true)
+                .message
+                .contains("changed after you allowed it")
+        );
+        let d = ignored_rc_diagnostic("latexmkrc", false);
         assert_eq!(d.severity, "info");
         assert_eq!(d.file, "latexmkrc");
         assert!(d.message.contains("was not used"));
@@ -3379,10 +3395,14 @@ Package hyperref Warning: Draft mode on.
         // Ordinary project files, including a build script, are fine.
         std::fs::write(root.join("make.bat"), "").unwrap();
         std::fs::write(root.join("pdflatex.tex"), "").unwrap();
+        std::fs::create_dir(root.join("biber")).unwrap();
         assert!(refuse_planted_tools(&root).is_ok());
-        std::fs::write(root.join("PDFLaTeX.exe"), "").unwrap();
-        let message = refuse_planted_tools(&root).unwrap_err();
-        assert!(message.contains("PDFLaTeX.exe"));
+        for planted in ["PDFLaTeX.exe", "pdflatex"] {
+            std::fs::write(root.join(planted), "").unwrap();
+            let message = refuse_planted_tools(&root).unwrap_err();
+            assert!(message.contains(planted), "{message}");
+            std::fs::remove_file(root.join(planted)).unwrap();
+        }
     }
 
     #[cfg(windows)]

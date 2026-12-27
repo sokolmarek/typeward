@@ -420,11 +420,15 @@ export const setProjectBuild = (
 export type TrustKind = "shell-escape" | "latexmkrc";
 export type TrustDecision = "granted" | "denied";
 
-/** Read a per-machine approval for a project (`null` = never decided). */
+/**
+ * Read a per-machine approval for a project (`null` = never decided).
+ * `"changed"` is an approval of a `latexmkrc` that has other content now; it
+ * allows nothing.
+ */
 export const trustGet = (
   projectRoot: string,
   kind: TrustKind,
-): Promise<TrustDecision | null> => invoke("trust_get", { projectRoot, kind });
+): Promise<TrustDecision | "changed" | null> => invoke("trust_get", { projectRoot, kind });
 
 /**
  * Record an approval. Denials/revocations apply as asked; a `"granted"` request

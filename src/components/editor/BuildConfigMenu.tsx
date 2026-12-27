@@ -171,7 +171,9 @@ export const latexmkrcHint = (trust: string): string =>
     ? "latexmk runs the code in this project's latexmkrc"
     : trust === "denied"
       ? "Blocked on this machine. Turn on to be asked again"
-      : "Not used, because it can run programs (needs approval)";
+      : trust === "changed"
+        ? "Changed since you allowed it. Read it, then turn on again"
+        : "Not used, because it can run programs (needs approval)";
 
 interface BuildConfigMenuProps {
   /** Which way the popover expands from its trigger. */
