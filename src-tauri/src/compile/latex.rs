@@ -1,0 +1,926 @@
+//! The LaTeX engine runners and their fallbacks:
+//! - `system-tex`: the user's `latexmk` (preferred), then the engine from PATH.
+//! - `tectonic`: the bundled sidecar (`binaries/tectonic-<triple>`,
+//!   tauri.conf.json externalBin), then `tectonic` from PATH.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use tauri_plugin_shell::ShellExt;
+use tauri_plugin_shell::process::CommandEvent;
+use tokio::sync::watch;
+
+use super::cancel::{COMPILE_CANCELLED, wait_cancelled};
+use super::options::{
+    BibTool, BuildRecipe, LatexEngine, engine_binary, engine_input_args, engine_latexmk_flag,
+    system_tex_flags,
+};
+#[cfg(windows)]
+use super::process::kill_tree_windows;
+use super::process::{COMPILE_TAIL_CAP, CappedBuffer, LogSink, merge_io, run_bounded};
+use super::{COMPILE_OUTPUT_CAP, COMPILE_TIMEOUT, Diagnostic};
+
+/// Tells the user why a project that brings its own latexmk settings may build
+/// differently here, and where to change that.
+pub(super) fn ignored_rc_diagnostic(rc: &str, changed: bool) -> Diagnostic {
+    Diagnostic {
+        severity: "info".into(),
+        message: if changed {
+            format!(
+                "{rc} was not used, because it changed after you allowed it. \
+                 Read it, then allow Project latexmkrc again in the build menu."
+            )
+        } else {
+            format!(
+                "{rc} was not used, because the code in it runs on this computer. \
+                 If you trust this project, allow Project latexmkrc in the build menu."
+            )
+        },
+        file: rc.to_string(),
+        line: 1,
+        source: "compile".into(),
+        scope: "project".into(),
+    }
+}
+
+/// Programs latexmk starts by bare name for the three engines Typeward selects.
+#[cfg(windows)]
+const LATEXMK_TOOLS: &[&str] = &[
+    "pdflatex",
+    "xelatex",
+    "lualatex",
+    "bibtex",
+    "biber",
+    "makeindex",
+    "kpsewhich",
+    "xdvipdfmx",
+    "perl",
+    "cmd",
+];
+
+/// The first file in `dir` that would run in place of one of those programs. A
+/// native Perl tries the bare name before it adds an extension, so a program
+/// saved as `pdflatex` counts too. A folder of that name runs nothing.
+#[cfg(windows)]
+fn planted_tool(dir: &Path) -> Option<String> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| !e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .find(|name| {
+            let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+            ["", "exe", "com", "bat", "cmd"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+                && LATEXMK_TOOLS.iter().any(|t| stem.eq_ignore_ascii_case(t))
+        })
+}
+
+/// Windows looks for a program in the working directory before PATH. Typeward
+/// spawns absolute paths and tells its children not to look there
+/// (`detect::prepare_child`), but latexmk on a native Perl ignores that and
+/// runs a `pdflatex.exe` left in the folder it compiles in. No honest project
+/// ships one, so the build stops and says why.
+#[cfg(windows)]
+pub(super) fn refuse_planted_tools(root: &Path) -> Result<(), String> {
+    match planted_tool(root) {
+        Some(name) => Err(format!(
+            "This project's folder contains {name}, which Windows would run instead of your \
+             TeX installation. If you did not put it there, do not open it. Move it out of the \
+             folder, then compile again."
+        )),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+pub(super) fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// `! `-prefixed so `parse_latex_log` lifts the timeout into an error
+/// diagnostic in the Issues tab.
+fn latex_timeout_line(tool: &str) -> String {
+    format!(
+        "\n! {tool} timed out after {} minutes; build aborted.\n",
+        COMPILE_TIMEOUT.as_secs() / 60
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_system_tex(
+    root_file: &str,
+    root: &Path,
+    engine: LatexEngine,
+    halt_on_error: bool,
+    synctex: bool,
+    shell_escape: bool,
+    rc_args: Vec<String>,
+    cancel: &Option<watch::Receiver<bool>>,
+    sink: Option<Arc<LogSink>>,
+) -> Result<(String, bool), String> {
+    let mut accumulated_log = String::new();
+
+    // Prefer latexmk (handles multiple passes, bibliography). If it isn't on
+    // PATH, or it spawns but exits non-zero, fall back to the engine's direct
+    // binary. MiKTeX on Windows sometimes ships latexmk without a usable Perl.
+    // Spawn the absolute path resolved against PATH, never the bare name:
+    // `current_dir(root)` would otherwise let Windows' CreateProcess execute a
+    // planted `latexmk`/engine binary in a malicious project directory.
+    if let Ok(latexmk) = crate::detect::resolve_program("latexmk") {
+        let mut latexmk_args = rc_args;
+        latexmk_args.extend(
+            system_tex_flags(
+                Some(engine_latexmk_flag(engine)),
+                synctex,
+                halt_on_error,
+                shell_escape,
+            )
+            .into_iter()
+            .map(String::from),
+        );
+        latexmk_args.push(root_file.to_string());
+        accumulated_log.push_str(&format!("$ latexmk {}\n", latexmk_args.join(" ")));
+        match run_bounded(
+            &latexmk,
+            &latexmk_args,
+            root,
+            COMPILE_TIMEOUT,
+            COMPILE_OUTPUT_CAP,
+            cancel.clone(),
+            sink.clone(),
+        )
+        .await
+        {
+            Ok(out) => {
+                accumulated_log.push_str(&merge_io(&out.stdout, &out.stderr));
+                // The user asked for the whole build to stop — never fall back.
+                if out.cancelled {
+                    return Err(COMPILE_CANCELLED.into());
+                }
+                // A timeout must NOT fall back to the direct engine — that
+                // would double the worst-case wait for the same document.
+                if out.timed_out {
+                    accumulated_log.push_str(&latex_timeout_line("latexmk"));
+                    return Ok((accumulated_log, false));
+                }
+                if out.success() {
+                    return Ok((accumulated_log, true));
+                }
+                accumulated_log.push_str(&format!(
+                    "\n[latexmk exit: {}]\n\n--- falling back to {} ---\n",
+                    out.exit_display(),
+                    engine_binary(engine),
+                ));
+            }
+            Err(e) => {
+                accumulated_log.push_str(&format!(
+                    "[latexmk spawn failed: {}]\n\n--- falling back to {} ---\n",
+                    e,
+                    engine_binary(engine),
+                ));
+            }
+        }
+    }
+
+    let bin_name = engine_binary(engine);
+    let bin = match crate::detect::resolve_program(bin_name) {
+        Ok(path) => path,
+        Err(_) => {
+            accumulated_log.push_str(&format!(
+                "\nNo LaTeX engine on PATH ({bin_name} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu."
+            ));
+            return Ok((accumulated_log, false));
+        }
+    };
+
+    // Direct binary: same flags minus latexmk's engine selector.
+    let mut bin_args: Vec<String> = system_tex_flags(None, synctex, halt_on_error, shell_escape)
+        .into_iter()
+        .map(String::from)
+        .collect();
+    bin_args.push(root_file.to_string());
+    accumulated_log.push_str(&format!("\n$ {bin_name} {}\n", bin_args.join(" ")));
+    let output = match run_bounded(
+        &bin,
+        &bin_args,
+        root,
+        COMPILE_TIMEOUT,
+        COMPILE_OUTPUT_CAP,
+        cancel.clone(),
+        sink.clone(),
+    )
+    .await
+    {
+        Ok(out) => out,
+        Err(e) => {
+            accumulated_log.push_str(&format!("[{bin_name} spawn failed: {}]\n", e));
+            return Err(format!("compile failed:\n{}", accumulated_log));
+        }
+    };
+    accumulated_log.push_str(&merge_io(&output.stdout, &output.stderr));
+    if output.cancelled {
+        return Err(COMPILE_CANCELLED.into());
+    }
+    if output.timed_out {
+        accumulated_log.push_str(&latex_timeout_line(bin_name));
+        return Ok((accumulated_log, false));
+    }
+    Ok((accumulated_log, output.success()))
+}
+
+/// One subprocess pass in a recipe. `program` is the logical tool name (engine
+/// binary or `bibtex`/`biber`); the spawn resolves it to an absolute path via
+/// `which` and runs THAT with `current_dir(root)` — never the bare name — so a
+/// planted binary in a malicious project can't be reached (binary-planting RCE).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CompilePass {
+    program: String,
+    args: Vec<String>,
+    /// Engine passes gate `ok` and hard-fail on a missing binary; bib passes are
+    /// best-effort (a missing bibtex/biber logs and continues).
+    is_engine: bool,
+}
+
+/// The ordered pass list a recipe runs, as a pure function so the exact argument
+/// vectors are unit-testable without spawning. Every arg is a compile-time
+/// constant selected by a fixed match plus the validated positional file/stem —
+/// the argument-injection invariant. `<base>` is the entry file stem (its last
+/// component is already leading-dash-guarded by `validate_project_relative_path`).
+#[allow(clippy::too_many_arguments)]
+fn recipe_passes(
+    recipe: BuildRecipe,
+    root_file: &str,
+    engine: LatexEngine,
+    halt_on_error: bool,
+    synctex: bool,
+    shell_escape: bool,
+    include_only: &Option<Vec<String>>,
+) -> Vec<CompilePass> {
+    let base = Path::new(root_file)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root_file.to_string());
+    let engine_pass = || {
+        let mut args: Vec<String> = system_tex_flags(None, synctex, halt_on_error, shell_escape)
+            .into_iter()
+            .map(String::from)
+            .collect();
+        // The positional file, or a chapter-draft `-jobname=<stem>` +
+        // `\includeonly{...}\input{stem}` code argument (fixed shape;
+        // names pre-validated in `validated_include_only`).
+        args.extend(engine_input_args(root_file, include_only));
+        CompilePass {
+            program: engine_binary(engine).to_string(),
+            args,
+            is_engine: true,
+        }
+    };
+    let bib_pass = |tool: BibTool| CompilePass {
+        program: tool.binary().to_string(),
+        args: vec![base.clone()],
+        is_engine: false,
+    };
+    match recipe {
+        // latexmk is handled by run_system_tex, never this path.
+        BuildRecipe::LatexmkAuto => vec![],
+        BuildRecipe::EngineOnly => vec![engine_pass(), engine_pass()],
+        BuildRecipe::EngineBibtex => vec![
+            engine_pass(),
+            bib_pass(BibTool::Bibtex),
+            engine_pass(),
+            engine_pass(),
+        ],
+        BuildRecipe::EngineBiber => vec![
+            engine_pass(),
+            bib_pass(BibTool::Biber),
+            engine_pass(),
+            engine_pass(),
+        ],
+    }
+}
+
+/// Run a curated recipe's fixed pass sequence directly against the raw engine
+/// (no latexmk). Engine passes hard-fail on a missing engine; the bib pass is
+/// best-effort — a missing/failing `bibtex`/`biber` logs a `[<tool> exit: …]`
+/// line and continues (citations unresolved but the PDF still builds). `ok`
+/// tracks the last engine pass's success (paired with the pdf-exists check in
+/// `compile_latex`). Resolves each program to its absolute path via `which`,
+/// mirroring `run_system_tex`, and spawns that with `current_dir(root)`.
+// Recipe assembly threads the build knobs positionally; a params struct here
+// would just relocate the same fields without improving the call site.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_engine_recipe(
+    root_file: &str,
+    root: &Path,
+    engine: LatexEngine,
+    halt_on_error: bool,
+    synctex: bool,
+    shell_escape: bool,
+    bib: Option<BibTool>,
+    cancel: &Option<watch::Receiver<bool>>,
+    sink: Option<Arc<LogSink>>,
+    include_only: &Option<Vec<String>>,
+) -> Result<(String, bool), String> {
+    let recipe = match bib {
+        None => BuildRecipe::EngineOnly,
+        Some(BibTool::Bibtex) => BuildRecipe::EngineBibtex,
+        Some(BibTool::Biber) => BuildRecipe::EngineBiber,
+    };
+    let passes = recipe_passes(
+        recipe,
+        root_file,
+        engine,
+        halt_on_error,
+        synctex,
+        shell_escape,
+        include_only,
+    );
+
+    let mut log = String::new();
+    let mut last_engine_ok = false;
+    for pass in passes {
+        let resolved = match crate::detect::resolve_program(&pass.program) {
+            Ok(path) => path,
+            Err(_) => {
+                if pass.is_engine {
+                    log.push_str(&format!(
+                        "\nNo LaTeX engine on PATH ({} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n",
+                        pass.program
+                    ));
+                    return Ok((log, false));
+                }
+                // Missing bib tool: unresolved citations, but keep building.
+                log.push_str(&format!(
+                    "\n[{} exit: not found on PATH; citations left unresolved]\n",
+                    pass.program
+                ));
+                continue;
+            }
+        };
+        log.push_str(&format!("\n$ {} {}\n", pass.program, pass.args.join(" ")));
+        match run_bounded(
+            &resolved,
+            &pass.args,
+            root,
+            COMPILE_TIMEOUT,
+            COMPILE_OUTPUT_CAP,
+            cancel.clone(),
+            sink.clone(),
+        )
+        .await
+        {
+            Ok(output) => {
+                let merged = merge_io(&output.stdout, &output.stderr);
+                log.push_str(&merged);
+                // A cancel aborts the whole recipe, not just the current pass.
+                if output.cancelled {
+                    return Err(COMPILE_CANCELLED.into());
+                }
+                // A timed-out pass aborts the whole recipe — the best-effort
+                // continue is for missing/failed bib tools, not runaway ones.
+                if output.timed_out {
+                    log.push_str(&latex_timeout_line(&pass.program));
+                    return Ok((log, false));
+                }
+                if pass.is_engine {
+                    last_engine_ok = output.success();
+                    // An engine pass that aborted WITHOUT producing a PDF
+                    // poisons everything after it: bibtex reads a truncated
+                    // .aux, and each rerun re-reports the same errors into the
+                    // concatenated log (duplicate cards, broken line
+                    // attribution). Later passes exist only to settle
+                    // references — there is nothing to settle without a
+                    // document. Recoverable nonstopmode errors still emit a
+                    // PDF and keep the full sequence, so compile-with-errors
+                    // workflows are unaffected.
+                    if !last_engine_ok && merged.contains("no output PDF file produced") {
+                        return Ok((log, false));
+                    }
+                } else if !output.success() {
+                    log.push_str(&format!(
+                        "\n[{} exit: {}]\n",
+                        pass.program,
+                        output.exit_display()
+                    ));
+                }
+            }
+            Err(e) => {
+                if pass.is_engine {
+                    log.push_str(&format!("[{} spawn failed: {}]\n", pass.program, e));
+                    return Err(format!("compile failed:\n{}", log));
+                }
+                log.push_str(&format!("\n[{} exit: spawn failed: {}]\n", pass.program, e));
+            }
+        }
+    }
+    Ok((log, last_engine_ok))
+}
+
+/// Tectonic's argv for one compile. Pure so both spawn paths (bundled sidecar,
+/// PATH fallback) and the tests share one construction.
+///
+/// `--untrusted` puts Tectonic in its hardened mode: the document loses the
+/// capabilities that reach the machine (shell-escape, writing outside the
+/// output dir). It is applied by default — a `.tex` file is attacker-supplied
+/// content — but NOT when the user has granted shell-escape for this project
+/// (`trust.rs`), because untrusted mode refuses `-Z shell-escape` outright and
+/// the two together would silently break a trusted build. Trust is the explicit,
+/// per-machine opt-out; everything else compiles untrusted.
+///
+/// `--only-cached` makes the run strictly offline (no bundle fetches).
+fn tectonic_args(
+    root_file: &str,
+    synctex: bool,
+    shell_escape: bool,
+    strict_offline: bool,
+) -> Vec<&str> {
+    let mut args: Vec<&str> = vec!["-X", "compile", root_file, "--keep-logs"];
+    // --synctex emits the .synctex.gz alongside the PDF; harmless when the
+    // user doesn't have the synctex CLI installed (forward/inverse return None).
+    if synctex {
+        args.push("--synctex");
+    }
+    if shell_escape {
+        // Tectonic's unstable opt-in; only reachable through a trust grant.
+        args.push("-Z");
+        args.push("shell-escape");
+    } else {
+        args.push("--untrusted");
+    }
+    if strict_offline {
+        args.push("--only-cached");
+    }
+    args
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_tectonic(
+    app: &tauri::AppHandle,
+    root_file: &str,
+    root: &Path,
+    synctex: bool,
+    shell_escape: bool,
+    strict_offline: bool,
+    cancel: &Option<watch::Receiver<bool>>,
+    sink: Option<Arc<LogSink>>,
+) -> Result<(String, bool), String> {
+    let tectonic_args = tectonic_args(root_file, synctex, shell_escape, strict_offline);
+    // Try the bundled sidecar first. The name must be the bare runtime name,
+    // NOT the externalBin-configured "binaries/tectonic": the Rust-side
+    // `Shell::sidecar()` joins its argument onto the exe directory verbatim
+    // (`relative_command_path`), while the build installs the sidecar flat next
+    // to the exe with the triple stripped (`<exe_dir>/tectonic`) — so the
+    // configured path resolves to a `binaries/` subdir that never exists and
+    // silently fell through to PATH. (Only the plugin's JS-API handler strips
+    // the basename.)
+    let sidecar_result = app.shell().sidecar("tectonic");
+    if let Ok(cmd) = sidecar_result {
+        // `sidecar()` builds the Command without stat-ing the file, so a declared-
+        // but-missing externalBin only fails at spawn time (e.g. dev before
+        // `npm run fetch:tectonic`). Fall THROUGH to the PATH fallback on a spawn
+        // error rather than hard-erroring — a `?` here would kill the fallback.
+        // (A TIMEOUT does not fall through — rerunning the same document from
+        // PATH would just double the wait.)
+        let (no_cwd, on) = crate::detect::NO_CWD_LOOKUP;
+        match cmd
+            .args(tectonic_args.clone())
+            .current_dir(root)
+            .env(no_cwd, on)
+            .set_process_group(crate::child_guard::OWN_GROUP)
+            .spawn()
+        {
+            Ok((mut rx, child)) => {
+                let _ends_with_app = crate::child_guard::adopt(child.pid());
+                let deadline = tokio::time::Instant::now() + COMPILE_TIMEOUT;
+                let mut stdout = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
+                let mut stderr = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
+                let mut code = None;
+                let mut timed_out = false;
+                let mut cancel_rx = cancel.clone();
+                loop {
+                    // Cancellation mirrors the timeout arm's kill exactly, but
+                    // rejects with the stable marker instead of logging.
+                    let event = tokio::select! {
+                        ev = tokio::time::timeout_at(deadline, rx.recv()) => ev,
+                        _ = wait_cancelled(&mut cancel_rx) => {
+                            #[cfg(windows)]
+                            kill_tree_windows(child.pid()).await;
+                            let _ = child.kill();
+                            return Err(COMPILE_CANCELLED.into());
+                        }
+                    };
+                    match event {
+                        // The plugin emits line-chunked events with the
+                        // newline stripped; re-add it so the merged log keeps
+                        // its line structure for the parser.
+                        Ok(Some(CommandEvent::Stdout(line))) => {
+                            stdout.append(&line);
+                            stdout.append(b"\n");
+                            if let Some(s) = &sink {
+                                s.push(&line);
+                                s.push(b"\n");
+                            }
+                        }
+                        Ok(Some(CommandEvent::Stderr(line))) => {
+                            stderr.append(&line);
+                            stderr.append(b"\n");
+                            if let Some(s) = &sink {
+                                s.push(&line);
+                                s.push(b"\n");
+                            }
+                        }
+                        Ok(Some(CommandEvent::Error(e))) => {
+                            stderr.append(e.as_bytes());
+                            stderr.append(b"\n");
+                        }
+                        Ok(Some(CommandEvent::Terminated(payload))) => {
+                            code = payload.code;
+                            break;
+                        }
+                        Ok(Some(_)) => {}
+                        Ok(None) => break,
+                        Err(_) => {
+                            timed_out = true;
+                            #[cfg(windows)]
+                            kill_tree_windows(child.pid()).await;
+                            let _ = child.kill();
+                            break;
+                        }
+                    }
+                }
+                if let Some(s) = &sink {
+                    s.flush();
+                }
+                let mut log = merge_io(&stdout.finalize(), &stderr.finalize());
+                if timed_out {
+                    log.push_str(&latex_timeout_line("tectonic"));
+                    return Ok((log, false));
+                }
+                return Ok((log, code == Some(0)));
+            }
+            Err(e) => {
+                // Not fatal (PATH fallback below), but never silent: a wrong
+                // sidecar path looks identical to "not fetched yet" otherwise.
+                eprintln!("[typeward] tectonic sidecar spawn failed, trying PATH: {e}");
+            }
+        }
+    }
+    // Fall back to PATH — resolve the absolute path and spawn that, not the
+    // bare name, so `current_dir(root)` can't redirect to a planted binary.
+    let tectonic = match crate::detect::resolve_program("tectonic") {
+        Ok(path) => path,
+        Err(_) => {
+            // Windows/Linux ARM64 builds ship without the sidecar on purpose,
+            // so this is a normal end-user path there, not only a dev tree
+            // before `npm run fetch:tectonic`. Say what to do, not what CI
+            // didn't run.
+            return Err(
+                "Tectonic is not included in this build and was not found on PATH. \
+                 Install tectonic, or pick a different engine in Settings. \
+                 (Developers: run `npm run fetch:tectonic`.)"
+                    .into(),
+            );
+        }
+    };
+    let owned_args: Vec<String> = tectonic_args.iter().map(|s| s.to_string()).collect();
+    let output = run_bounded(
+        &tectonic,
+        &owned_args,
+        root,
+        COMPILE_TIMEOUT,
+        COMPILE_OUTPUT_CAP,
+        cancel.clone(),
+        sink.clone(),
+    )
+    .await
+    .map_err(|e| format!("failed to spawn tectonic: {}", e))?;
+    let mut log = merge_io(&output.stdout, &output.stderr);
+    if output.cancelled {
+        return Err(COMPILE_CANCELLED.into());
+    }
+    if output.timed_out {
+        log.push_str(&latex_timeout_line("tectonic"));
+        return Ok((log, false));
+    }
+    Ok((log, output.success()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compile::latex_log::parse_latex_log;
+    use crate::compile::test_dir;
+
+    #[test]
+    fn tectonic_compiles_untrusted_by_default() {
+        let args = tectonic_args("main.tex", true, false, false);
+        assert_eq!(
+            args,
+            [
+                "-X",
+                "compile",
+                "main.tex",
+                "--keep-logs",
+                "--synctex",
+                "--untrusted"
+            ]
+        );
+    }
+
+    #[test]
+    fn tectonic_drops_untrusted_only_for_a_trusted_shell_escape_build() {
+        let args = tectonic_args("main.tex", false, true, false);
+        assert_eq!(
+            args,
+            [
+                "-X",
+                "compile",
+                "main.tex",
+                "--keep-logs",
+                "-Z",
+                "shell-escape"
+            ]
+        );
+        // Untrusted mode refuses -Z shell-escape, so the two must never coexist.
+        assert!(!args.contains(&"--untrusted"));
+    }
+
+    #[test]
+    fn tectonic_strict_offline_adds_only_cached() {
+        let args = tectonic_args("main.tex", false, false, true);
+        assert_eq!(
+            args,
+            [
+                "-X",
+                "compile",
+                "main.tex",
+                "--keep-logs",
+                "--untrusted",
+                "--only-cached"
+            ]
+        );
+        let networked = tectonic_args("main.tex", false, false, false);
+        assert!(!networked.contains(&"--only-cached"));
+    }
+
+    #[test]
+    fn recipe_passes_engine_only_runs_two_engine_passes() {
+        let passes = recipe_passes(
+            BuildRecipe::EngineOnly,
+            "main.tex",
+            LatexEngine::Pdflatex,
+            true,
+            true,
+            false,
+            &None,
+        );
+        assert_eq!(passes.len(), 2);
+        assert!(
+            passes
+                .iter()
+                .all(|p| p.is_engine && p.program == "pdflatex")
+        );
+        for p in &passes {
+            assert_eq!(p.args.last().unwrap(), "main.tex");
+            assert!(p.args.contains(&"-synctex=1".to_string()));
+            assert!(p.args.contains(&"-halt-on-error".to_string()));
+            assert!(!p.args.iter().any(|a| a == "-shell-escape"));
+        }
+    }
+
+    #[test]
+    fn recipe_passes_bibtex_sequence_is_engine_bib_engine_engine() {
+        let passes = recipe_passes(
+            BuildRecipe::EngineBibtex,
+            "main.tex",
+            LatexEngine::Lualatex,
+            true,
+            true,
+            false,
+            &None,
+        );
+        assert_eq!(passes.len(), 4);
+        assert_eq!(passes.iter().filter(|p| p.is_engine).count(), 3);
+        assert!(
+            passes
+                .iter()
+                .filter(|p| p.is_engine)
+                .all(|p| p.program == "lualatex")
+        );
+        // The single bib pass runs `bibtex <stem>` with no other args.
+        assert_eq!(passes[1].program, "bibtex");
+        assert!(!passes[1].is_engine);
+        assert_eq!(passes[1].args, vec!["main".to_string()]);
+    }
+
+    #[test]
+    fn recipe_passes_biber_uses_biber_and_file_stem_base() {
+        let passes = recipe_passes(
+            BuildRecipe::EngineBiber,
+            "sections/main.tex",
+            LatexEngine::Xelatex,
+            false,
+            false,
+            true,
+            &None,
+        );
+        assert_eq!(passes.len(), 4);
+        assert_eq!(passes[1].program, "biber");
+        // <base> is the entry's file stem (jobname), not the full subdir path.
+        assert_eq!(passes[1].args, vec!["main".to_string()]);
+        // Engine passes carry the full relative entry as the positional arg, and
+        // shell-escape flows through from the (already trust-gated) bool.
+        assert_eq!(passes[0].args.last().unwrap(), "sections/main.tex");
+        assert!(passes[0].args.iter().any(|a| a == "-shell-escape"));
+        // synctex=false / halt=false omit their flags.
+        assert!(!passes[0].args.iter().any(|a| a == "-synctex=1"));
+        assert!(!passes[0].args.iter().any(|a| a == "-halt-on-error"));
+    }
+
+    #[test]
+    fn recipe_passes_latexmk_auto_has_no_direct_passes() {
+        // latexmk defers to run_system_tex; this path must not synthesize passes.
+        let passes = recipe_passes(
+            BuildRecipe::LatexmkAuto,
+            "main.tex",
+            LatexEngine::Pdflatex,
+            true,
+            true,
+            false,
+            &None,
+        );
+        assert!(passes.is_empty());
+    }
+
+    #[test]
+    fn latex_timeout_line_parses_as_an_error_diagnostic() {
+        let diags = parse_latex_log(&latex_timeout_line("latexmk"), "main.tex", None);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].severity, "error");
+        assert!(diags[0].message.contains("timed out"));
+    }
+
+    const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";
+
+    fn rc_args(root: &Path, root_file: &str, rc_granted: bool) -> Vec<String> {
+        let shell_guard = crate::latexmkrc::write_shell_guard(&test_dir("guard")).unwrap();
+        crate::latexmkrc::rc_args(root, root_file, rc_granted, &shell_guard)
+    }
+
+    /// Runs the real latexmk path on `root`; `None` when TeX is not installed.
+    async fn latexmk_build(root: &Path, rc_granted: bool) -> Option<(String, bool)> {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return None;
+        }
+        latexmk_build_with(root, "main.tex", rc_args(root, "main.tex", rc_granted)).await
+    }
+
+    async fn latexmk_build_with(
+        root: &Path,
+        root_file: &str,
+        rc_args: Vec<String>,
+    ) -> Option<(String, bool)> {
+        Some(
+            run_system_tex(
+                root_file,
+                root,
+                LatexEngine::Pdflatex,
+                true,
+                false,
+                false,
+                rc_args,
+                &None,
+                None,
+            )
+            .await
+            .expect("the build should run"),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_project_rc_file_runs_only_with_a_grant() {
+        // An accent in the path, as in many home folders.
+        let root = test_dir("rc-\u{e9}");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        let proof = "open(my $f, '>', 'RC_RAN.txt'); print $f 'x'; close $f; 1;\n";
+        std::fs::write(root.join(".latexmkrc"), proof).unwrap();
+
+        let Some((log, ok)) = latexmk_build(&root, false).await else {
+            return;
+        };
+        assert!(ok, "the build itself must still work: {log}");
+        assert!(root.join("main.pdf").exists());
+        assert!(
+            !root.join("RC_RAN.txt").exists(),
+            "the project's rc file ran without a grant"
+        );
+
+        // The other name latexmk accepts.
+        std::fs::rename(root.join(".latexmkrc"), root.join("latexmkrc")).unwrap();
+        latexmk_build(&root, false).await;
+        assert!(!root.join("RC_RAN.txt").exists());
+
+        // The control: the same file does run once the user allows it.
+        latexmk_build(&root, true).await;
+        assert!(root.join("RC_RAN.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn the_users_own_rc_file_still_loads_beside_an_ignored_project_one() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = test_dir("own-rc");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        std::fs::write(
+            root.join(".latexmkrc"),
+            "open(my $f, '>', 'PROJECT_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        // It asks for another engine too: the one chosen in Typeward wins.
+        // The folder name has letters outside every single Windows code page.
+        let own = test_dir("home-\u{159}\u{436}\u{4e2d}").join(".latexmkrc");
+        std::fs::write(
+            &own,
+            "$pdf_mode = 4; open(my $f, '>', 'OWN_RAN.txt'); close $f; 1;\n",
+        )
+        .unwrap();
+        let args = crate::latexmkrc::load_args(&[own]);
+        let (log, ok) = latexmk_build_with(&root, "main.tex", args).await.unwrap();
+        assert!(ok, "{log}");
+        assert!(root.join("OWN_RAN.txt").exists(), "{log}");
+        assert!(!root.join("PROJECT_RAN.txt").exists());
+        assert!(!log.contains("LuaHBTeX"), "{log}");
+        assert!(!log.contains("falling back"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn names_a_document_chooses_never_reach_a_shell_as_code() {
+        if crate::detect::resolve_program("latexmk").is_err() {
+            eprintln!("latexmk is not installed; skipping");
+            return;
+        }
+        let root = test_dir("names");
+        let build = async |file: &str, content: &str| {
+            std::fs::write(root.join(file), content).unwrap();
+            let rc_args = rc_args(&root, file, false);
+            let (log, ok) = latexmk_build_with(&root, file, rc_args).await.unwrap();
+            assert!(!root.join("RAN").exists(), "{file}: {log}");
+            assert!(ok, "{file}: {log}");
+        };
+        // latexmk looks a bibliography up with a command line that holds the
+        // name the document gives it.
+        for (file, name) in [
+            ("dollar.tex", "$(echo>RAN)"),
+            ("backtick.tex", "`echo>RAN`"),
+            ("quote.tex", "x\"&echo>RAN&\"x"),
+            ("dash.tex", "-x&echo>RAN&x"),
+        ] {
+            let tex = format!(
+                r"\documentclass{{article}}\begin{{document}}\cite{{k}}\makeatletter
+                \immediate\write\@auxout{{\string\bibstyle{{plain}}}}
+                \immediate\write\@auxout{{\string\bibdata{{\detokenize{{{name}}}}}}}
+                \@input@{{\jobname.bbl}}\end{{document}}"
+            );
+            build(file, &tex).await;
+        }
+        // The name of the main file is on the command line of every tool.
+        build("`mkdir RAN`.tex", HELLO).await;
+    }
+
+    #[test]
+    fn an_ignored_rc_file_is_reported_with_the_way_to_allow_it() {
+        assert!(
+            ignored_rc_diagnostic("latexmkrc", true)
+                .message
+                .contains("changed after you allowed it")
+        );
+        let d = ignored_rc_diagnostic("latexmkrc", false);
+        assert_eq!(d.severity, "info");
+        assert_eq!(d.file, "latexmkrc");
+        assert!(d.message.contains("was not used"));
+        assert!(d.message.contains("build menu"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_named_like_a_tex_tool_stops_the_build() {
+        let root = test_dir("planted");
+        std::fs::write(root.join("main.tex"), HELLO).unwrap();
+        // Ordinary project files, including a build script, are fine.
+        std::fs::write(root.join("make.bat"), "").unwrap();
+        std::fs::write(root.join("pdflatex.tex"), "").unwrap();
+        std::fs::create_dir(root.join("biber")).unwrap();
+        assert!(refuse_planted_tools(&root).is_ok());
+        for planted in ["PDFLaTeX.exe", "pdflatex"] {
+            std::fs::write(root.join(planted), "").unwrap();
+            let message = refuse_planted_tools(&root).unwrap_err();
+            assert!(message.contains(planted), "{message}");
+            std::fs::remove_file(root.join(planted)).unwrap();
+        }
+    }
+}

@@ -572,7 +572,7 @@ pub fn touch_opened(root: &Path, at_ms: i64) -> Result<(), ProjectError> {
 const VALID_BUILD_ENGINES: &[&str] = &["pdflatex", "xelatex", "lualatex", "tectonic"];
 
 /// The curated recipe values, mirroring the strict `BuildRecipe` enum in
-/// `compile.rs`. Kept in sync by a two-sided drift test there, exactly like
+/// `compile/options.rs`. Kept in sync by a two-sided drift test there, exactly like
 /// `VALID_BUILD_ENGINES` mirrors `LatexEngine`.
 pub const VALID_BUILD_RECIPES: &[&str] =
     &["latexmk", "engine-only", "engine-bibtex", "engine-biber"];

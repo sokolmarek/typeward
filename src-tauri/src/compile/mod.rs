@@ -1,0 +1,80 @@
+//! LaTeX and Typst compile pipeline.
+//!
+//! `commands` holds the handlers the webview calls, `latex` the engine runners
+//! with their fallbacks, `latex_log` and `typst_log` the parsers that turn
+//! output into [`Diagnostic`]s, `options` what a build was asked to do,
+//! `artifacts` the files it leaves behind, `cancel` the Stop button, and
+//! `process` the bounded runner every external tool goes through.
+
+use std::time::Duration;
+
+use serde::Serialize;
+
+mod artifacts;
+mod cancel;
+pub mod commands;
+mod latex;
+mod latex_log;
+mod options;
+mod process;
+mod typst_log;
+
+pub use cancel::COMPILE_CANCELLED;
+pub(crate) use cancel::wait_cancelled;
+pub(crate) use process::{LogSink, run_bounded};
+
+/// Hard ceiling per compiler subprocess. Generous — real multi-pass LaTeX
+/// builds run minutes — but finite, so a malicious project (e.g. an infinite
+/// `\loop` that `-halt-on-error` never trips) can't wedge the compile IPC.
+const COMPILE_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Per-stream cap on the leading capture. The merged log crosses the IPC
+/// bridge as one string; unbounded capture is an OOM primitive for a
+/// `\typeout` flood.
+const COMPILE_OUTPUT_CAP: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompileResult {
+    pub ok: bool,
+    #[serde(rename = "outputPath")]
+    pub output_path: Option<String>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub log: String,
+    #[serde(rename = "durationMs")]
+    pub duration_ms: u64,
+    /// True when the build succeeded but left the output PDF byte-identical
+    /// (a no-op recompile). The frontend then skips the viewer reload.
+    #[serde(rename = "pdfUnchanged", default)]
+    pub pdf_unchanged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Diagnostic {
+    pub severity: String,
+    pub message: String,
+    pub file: String,
+    pub line: u32,
+    pub source: String,
+    /// How `file` was attributed, which decides whether it is a jump target:
+    /// - "project": validated project-relative path — jumpable.
+    /// - "root-fallback": attribution unknown, `file` is the entry file.
+    /// - "external": a distro/package file outside the project (`file` is its
+    ///   basename); no jump target, collapsed by default in the UI.
+    pub scope: String,
+}
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+#[cfg(test)]
+fn test_dir(tag: &str) -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "typeward-compile-{tag}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}

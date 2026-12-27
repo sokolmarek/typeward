@@ -55,7 +55,7 @@ export interface ProjectBuild {
   engine?: "pdflatex" | "xelatex" | "lualatex" | "tectonic";
   /**
    * Curated multi-pass build recipe. Unset defers to `latexmk`. Mirrors the
-   * strict `BuildRecipe` enum in `compile.rs`; never a free-form command.
+   * strict `BuildRecipe` enum in `compile/options.rs`; never a free-form command.
    */
   recipe?: "latexmk" | "engine-only" | "engine-bibtex" | "engine-biber";
   shellEscape?: boolean;
