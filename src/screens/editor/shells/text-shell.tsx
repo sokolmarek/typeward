@@ -76,6 +76,7 @@ import {
   setActiveIndex,
   setPdfViewportTop,
   updateActiveFile,
+  type OpenFile,
 } from "~/stores/editor-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import {
@@ -1037,7 +1038,7 @@ const CenterPane: Component<{
     setPool((prev) =>
       withActiveEntry(
         prev,
-        { key, path: f.path, relPath: f.relPath },
+        { key, path: f.path, relPath: f.relPath, tabId: f.tabId },
         POOL_LIMIT,
       ),
     );
@@ -1330,13 +1331,16 @@ const CenterPane: Component<{
                     requestThreadPanel(threadId),
                 });
                 const isActive = () => entry.key === editorKey();
-                // This entry's OWN live content (a memo, so a keystroke in the
-                // active file doesn't re-run every pooled view's review effect).
-                const fileContent = createMemo(
-                  () =>
-                    openFiles().find((of) => of.path === entry.path)?.content ??
-                    "",
+                // This entry's OWN tab (a memo, so a keystroke in the active
+                // file doesn't re-run every pooled view's review effect). It
+                // keeps the last state of a tab that has closed: the view
+                // outlives its tab for a moment, and an empty text then would
+                // take the undo history and unsaved comment positions with it.
+                const tab = createMemo<OpenFile | undefined>(
+                  (last) =>
+                    openFiles().find((of) => of.tabId === entry.tabId) ?? last,
                 );
+                const fileContent = createMemo(() => tab()?.content ?? "");
                 const [reviewView, setReviewView] =
                   createSignal<EditorView | null>(null);
                 // The review store is the single source of truth for anchors;
@@ -1407,7 +1411,9 @@ const CenterPane: Component<{
                         return resolveProjectAsset(root, rel);
                       }}
                       lspActive={!!lspSession}
-                      stashKey={entry.path}
+                      // A renamed file finds its undo history under the new
+                      // path, which is where the closing view puts it.
+                      stashKey={tab()?.path ?? entry.path}
                       onReady={(v) => {
                         setReviewView(v);
                         perfMeasure(
