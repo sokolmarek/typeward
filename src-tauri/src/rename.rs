@@ -122,6 +122,8 @@ pub struct Reference {
     pub context: String,
 }
 
+/// In characters, never bytes: cutting a string inside a character panics.
+/// In characters, never bytes: cutting a string inside a character panics.
 const MAX_CONTEXT: usize = 160;
 
 fn line_and_context(content: &str, byte_offset: usize) -> (u32, String) {
@@ -138,14 +140,11 @@ fn line_and_context(content: &str, byte_offset: usize) -> (u32, String) {
         .filter(|&b| b == b'\n')
         .count() as u32
         + 1;
-    let mut ctx: String = content[start..end]
+    let ctx: String = content[start..end]
         .trim()
         .chars()
         .take(MAX_CONTEXT)
         .collect();
-    if ctx.len() > MAX_CONTEXT {
-        ctx.truncate(MAX_CONTEXT);
-    }
     (line, ctx)
 }
 
@@ -397,5 +396,17 @@ mod tests {
         assert!(!valid_key("a}b"));
         assert!(!valid_key("a\\b"));
         assert!(valid_key("fig:sub-1_a.2"));
+    }
+
+    #[test]
+    fn a_long_non_ascii_line_is_capped_by_characters_not_bytes() {
+        // One ASCII byte in front puts every two-byte character on an odd
+        // boundary, so a byte cap at an even offset lands inside one of them.
+        let line = format!("x{} \\ref{{sec:a}}", "\u{e9}".repeat(200));
+        let mut out = Vec::new();
+        find_uses_in_content(&line, "sec:a", "a.tex", &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].context.chars().count(), MAX_CONTEXT);
+        assert!(out[0].context.ends_with('\u{e9}'));
     }
 }
