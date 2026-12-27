@@ -1,4 +1,4 @@
-import { createEffect, createRoot, createSignal } from "solid-js";
+import { batch, createEffect, createRoot, createSignal } from "solid-js";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { isTauriMobile } from "~/lib/platform";
@@ -86,17 +86,19 @@ export function validEnum<T extends string>(
   return (allowed as readonly string[]).includes(raw) ? (raw as T) : fallback;
 }
 
-function migrateCompileEngine(raw: string): CompileEngine {
-  if (raw === "busytex") {
-    return isTauriMobile() ? "texlive-wasm" : "system-tex";
-  }
-  if (raw === "texlive-wasm" && !isTauriMobile()) {
-    return "system-tex";
-  }
-  if (raw === "system-tex" || raw === "tectonic" || raw === "texlive-wasm") {
-    return raw;
-  }
+/** The engine a platform starts on. Tablets have no system TeX to fall back to. */
+function defaultCompileEngine(): CompileEngine {
   return isTauriMobile() ? "texlive-wasm" : "system-tex";
+}
+
+/**
+ * The WASM engine is the only one a tablet can run and the only one a desktop
+ * cannot, so the platform decides first. Rust answers a missing settings.json
+ * with the desktop defaults, which makes this the first-boot path on mobile too.
+ */
+function migrateCompileEngine(raw: string): CompileEngine {
+  if (isTauriMobile()) return "texlive-wasm";
+  return raw === "system-tex" || raw === "tectonic" ? raw : defaultCompileEngine();
 }
 
 export type LineHeightMode = "compact" | "normal" | "relaxed";
@@ -201,7 +203,9 @@ const [editorSettings, setEditorSettings] = createSignal<EditorSettings>({
   ...DEFAULT_EDITOR,
 });
 const [projectsRoot, setProjectsRoot] = createSignal<string>("");
-const [compileEngine, setCompileEngine] = createSignal<CompileEngine>("system-tex");
+const [compileEngine, setCompileEngine] = createSignal<CompileEngine>(
+  defaultCompileEngine(),
+);
 const [typstEngine, setTypstEngine] = createSignal<ipc.TypstEngine>("auto");
 /** Compiles never download packages. Off by default: a first compile needs them. */
 const [compileOffline, setCompileOffline] = createSignal(false);
@@ -238,6 +242,12 @@ const [historyMaxVersions, setHistoryMaxVersions] = createSignal<number>(50);
 // <html> (see the effect below the FIELDS list).
 const [uiScale, setUiScale] = createSignal<number>(100);
 const [settingsLoaded, setSettingsLoaded] = createSignal<boolean>(false);
+/**
+ * settings.json exists but could not be read, so the app is running on in-memory
+ * defaults. Distinct from `!onboarded()`, which these defaults also satisfy: an
+ * existing user must not be sent through onboarding because a file was locked.
+ */
+const [settingsLoadFailed, setSettingsLoadFailed] = createSignal<boolean>(false);
 
 /**
  * One descriptor per persisted field. Each entry owns BOTH sides of the
@@ -793,6 +803,24 @@ export function hydrateSettings(s: ipc.AppSettings): void {
   for (const f of FIELDS) f.hydrate(s);
 }
 
+/**
+ * Move the projects folder. Goes to disk right away instead of through the
+ * debounced save: Rust checks the path and may refuse it, and a refused value in
+ * the signal would keep the save retrying forever.
+ *
+ * The write carries every other setting along, so it has to obey the same rule
+ * as the debounced one: nothing is written until the saved settings are known.
+ */
+export async function saveProjectsRoot(path: string): Promise<void> {
+  if (!settingsLoaded() || settingsLoadFailed()) {
+    throw new Error(
+      "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.",
+    );
+  }
+  await ipc.saveSettings({ ...buildSettings(), projectsRoot: path });
+  setProjectsRoot(path);
+}
+
 function hasTauriIpc(): boolean {
   if (typeof window === "undefined") return false;
   return (
@@ -803,28 +831,67 @@ function hasTauriIpc(): boolean {
 
 createRoot(() => {
   // Seeded from the just-loaded state so the persistence effect's first run
-  // (triggered when `settingsLoaded` flips) is a no-op instead of echoing an
+  // (triggered when `persistArmed` flips) is a no-op instead of echoing an
   // identical settings.json back to disk on every launch. Advanced only after
   // a write actually lands — advancing it eagerly made a failed write look
   // persisted, so nothing ever retried and the change was lost on quit.
   let lastSavedJson: string | null = null;
+  // The app renders nothing until the first load settles, so the whole backoff
+  // has to stay short enough to pass for a slow start.
+  const LOAD_RETRY_DELAYS_MS = [150, 400, 1_000];
 
-  void (async () => {
-    try {
-      const s = await ipc.loadSettings();
-      hydrateSettings(s);
-      lastSavedJson = JSON.stringify(buildSettings());
-    } catch {
-      // First boot or non-Tauri context (Vitest).
-      // On mobile first-boot, force the WASM engine since there's no system TeX.
-      if (isTauriMobile()) setCompileEngine("texlive-wasm");
-    } finally {
-      // After hydrate but before the persistence effect arms, so an applied
-      // Comfortable lands in settings.json like any other change.
-      maybeAutoDefaultDensity();
+  // Nothing is written until a load has established what is on disk. Rust
+  // answers a missing file with defaults, so under Tauri a rejected load means
+  // the user's file is there and unreadable (locked by antivirus or a backup
+  // tool), and saving would replace it with defaults.
+  const [persistArmed, setPersistArmed] = createSignal(false);
+
+  function finishLoading(): void {
+    // After hydrate but before the persistence effect arms, so an applied
+    // Comfortable lands in settings.json like any other change.
+    maybeAutoDefaultDensity();
+    batch(() => {
+      setSettingsLoadFailed(false);
+      setPersistArmed(true);
       setSettingsLoaded(true);
+    });
+  }
+
+  async function loadPersisted(): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const s = await ipc.loadSettings();
+        hydrateSettings(s);
+        lastSavedJson = JSON.stringify(buildSettings());
+        finishLoading();
+        return;
+      } catch (e) {
+        // Vitest and plain-browser dev have no settings.json to protect.
+        if (!hasTauriIpc()) {
+          finishLoading();
+          return;
+        }
+        if (attempt < LOAD_RETRY_DELAYS_MS.length) {
+          await new Promise((r) => setTimeout(r, LOAD_RETRY_DELAYS_MS[attempt]));
+          continue;
+        }
+        recordError("settings-load", "reading settings.json failed", e);
+        batch(() => {
+          setSettingsLoadFailed(true);
+          setSettingsLoaded(true);
+        });
+        // The preview window has no toast surface and never saves anyway.
+        if (isPreviewWindow) return;
+        notifyError(
+          "Couldn't load your settings",
+          `Typeward is using default settings for now. Your saved settings are untouched. Changes you make before they load are not saved. Reason: ${describeIpcError(e)}`,
+          { label: "Retry", run: () => void loadPersisted() },
+        );
+        return;
+      }
     }
-  })();
+  }
+  void loadPersisted();
 
   const SAVE_DEBOUNCE_MS = 250;
   // Slower than the debounce so a persistently failing write (disk full,
@@ -927,7 +994,7 @@ createRoot(() => {
 
   createEffect(() => {
     const next = buildSettings();
-    if (!settingsLoaded()) return;
+    if (!persistArmed()) return;
     // The detached preview window (E11) shares this bundle but holds a read-only
     // snapshot; letting it persist would clobber the main window's newer fields
     // (it only receives theme/accent over the bridge). Main window is the single
@@ -954,6 +1021,7 @@ export {
   profileAvatarPath,
   profileLocalId,
   projectsRoot,
+  settingsLoadFailed,
   settingsLoaded,
   uiScale,
   updatesCheckAutomatically,

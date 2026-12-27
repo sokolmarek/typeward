@@ -15,54 +15,44 @@ import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import { ProjectSwitcherMenu } from "~/components/editor/ProjectSwitcherMenu";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import type { Component } from "solid-js";
-import { Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import {
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  untrack,
+} from "solid-js";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { Glass } from "~/components/glass/Glass";
 import { Button } from "~/components/primitives/Button";
 import { RecoveryDialog } from "~/components/editor/RecoveryDialog";
+import { errorText, notifyError } from "~/components/feedback/Toaster";
 import {
-  errorText,
-  notifyError,
-  notifyInfo,
-} from "~/components/feedback/Toaster";
-import * as ipc from "~/ipc";
+  dismissOrphanSnapshots,
+  openProject,
+  openProjectFile,
+  orphanSnapshots,
+  restoreSnapshots,
+  tabsReady,
+} from "~/lib/open-project";
 import {
-  activateFileIfOpen,
   activeFile,
+  clearGotoSource,
   compileState,
   gotoSourceIntent,
   lastResult,
-  openFile as openFileInStore,
   openFiles,
   project,
-  resetCompileState,
-  resetTabs,
-  restoreFileContent,
-  setLastResult,
-  setProject,
 } from "~/stores/editor-store";
-import { sha256Hex } from "~/lib/hash";
 import { setCursorLine, setSelectionRange } from "~/stores/editor-view-store";
-import { setPreviousRoute } from "~/stores/nav-store";
 import { isTabletViewport, logsSheetOpen } from "~/stores/viewport-store";
-import {
-  abortActiveAiStream,
-  flushPendingAiChatSaves,
-} from "~/stores/ai-chat-store";
-import {
-  flushAndResetThreads,
-  flushPendingReviewSave,
-  loadThreads,
-  resetThreads,
-} from "~/stores/review-store";
-import { startSession, stopAllSessions } from "~/stores/lsp-store";
-import { startWatching, stopWatching } from "~/stores/watcher-store";
-import { clearProjectIndex, loadProjectIndex } from "~/stores/index-store";
 import { TextShell } from "./shells/text-shell";
 import { DropImport } from "~/components/editor/DropImport";
-import { createAsyncGenerationGuard } from "~/lib/async-generation";
-import { adapterFor, compileActiveProject } from "~/commands/actions";
-import { asLspLanguage } from "~/adapters/languages";
+import { adapterFor, compileActiveProject, openSettings } from "~/commands/actions";
 import {
   registerAdapterCommands,
   unregisterAdapterCommands,
@@ -73,12 +63,10 @@ import {
   requestTabAction,
   revealCompileErrors,
 } from "~/stores/ui-store";
-import type { EditorAdapter, EditorCommand } from "~/adapters/types";
+import type { EditorCommand } from "~/adapters/types";
 
-const BINARY_EXT = /\.(png|jpe?g|gif|pdf|eps|webp|bmp|ico|woff2?|ttf|otf|zip)$/i;
-
-// Tab management rides the adapter-command lifecycle: registered on project
-// load, unregistered on teardown, so Mod+W can't fire on the Projects or
+// Tab management rides the adapter-command lifecycle: registered while this
+// screen shows a project, so Mod+W can't fire on the Projects or
 // Settings screens. The runs raise one-shot intents consumed by the shell's
 // CenterPane, which owns the dirty-close confirm and the tab order. Ctrl is
 // literal on purpose (tab cycling is Ctrl+Tab on macOS too, never ⌘Tab —
@@ -113,244 +101,89 @@ const TAB_COMMANDS: EditorCommand[] = [
   },
 ];
 
+/** The project in a `/editor?path=` route. */
+const routePath = (path: unknown): string | null =>
+  typeof path === "string" && path !== "" ? path : null;
+
 const EditorScreen: Component = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [orphans, setOrphans] = createSignal<ipc.Snapshot[]>([]);
-  const [recoveryOpen, setRecoveryOpen] = createSignal(false);
-  // True while the open chain for ?path is in flight and no project is
-  // mounted yet — drives the "Opening…" state instead of a misleading
-  // "No project open" flash on every cold open.
-  const [opening, setOpening] = createSignal(false);
-  const loadGuard = createAsyncGenerationGuard();
+  // Whether this visit may show the open project. It outlives the screen, so on
+  // the way from the library to another project it is still the previous one,
+  // which must not flash up while the requested one opens.
+  const [attached, setAttached] = createSignal(false);
+  let left = false;
+  onCleanup(() => {
+    left = true;
+  });
 
-  let registeredAdapter: EditorAdapter | null = null;
+  /** Undo a navigation that led nowhere: back to the project, or the library. */
+  const turnBack = () => {
+    const open = project();
+    navigate(
+      attached() && open
+        ? `/editor?path=${encodeURIComponent(open.rootPath)}`
+        : "/projects",
+      { replace: true },
+    );
+  };
 
-  const teardownAdapter = () => {
-    if (registeredAdapter) {
-      unregisterAdapterCommands(registeredAdapter);
-      for (const cmd of TAB_COMMANDS) unregisterCommand(cmd.id);
-      registeredAdapter = null;
+  const show = async (path: string | null) => {
+    const open = project();
+    // A bare /editor means whatever is open.
+    if (open && (path === null || path === open.rootPath)) setAttached(true);
+    if (path === null) return;
+    if (!attached() || path !== open?.rootPath) perfMark("project-open");
+    const outcome = await openProject(path).catch((error: unknown) => ({
+      status: "failed" as const,
+      error,
+    }));
+    if (left || outcome.status === "superseded") return;
+    if (outcome.status === "open") {
+      setAttached(true);
+      return;
     }
+    perfDiscard("project-open");
+    if (outcome.status === "failed") {
+      console.error("Failed to open project", outcome.error);
+      notifyError("Couldn't open project", errorText(outcome.error));
+    } else if (outcome.status === "trashed") {
+      notifyError(
+        "Project is in the trash",
+        "Restore it from the library to open it.",
+      );
+    }
+    turnBack();
   };
 
   createEffect(() => {
-    const token = loadGuard.next();
-    const path = typeof params.path === "string" ? params.path : null;
-    if (!path) {
-      perfDiscard("project-open");
-      setOpening(false);
-      void stopAllSessions();
-      void stopWatching();
-      teardownAdapter();
-      void flushAndResetThreads();
-      setProject(null);
-      resetTabs();
-      resetCompileState();
-      clearProjectIndex();
-      return;
-    }
-    setOpening(true);
-    perfMark("project-open");
-    void (async () => {
-      try {
-        const p = await ipc.openProject(path);
-        if (!token.isCurrent()) return;
-        // A trashed project must not open (covers palette / switcher / deep
-        // links). Bounce back to the library without stamping last-opened.
-        if (p.trashedAt != null) {
-          notifyError(
-            "Project is in the trash",
-            "Restore it from the library to open it.",
-          );
-          perfDiscard("project-open");
-          setOpening(false);
-          void stopAllSessions();
-          void stopWatching();
-          teardownAdapter();
-          void flushAndResetThreads();
-          setProject(null);
-          resetTabs();
-          resetCompileState();
-          navigate("/projects");
-          return;
-        }
-        // Tear down the previous project's LSP sessions fire-and-forget: the
-        // session registry empties synchronously, per-start server ids can't
-        // collide, and awaiting the shutdown handshake would let a wedged
-        // language server stall the new project's first paint for up to 2s.
-        void stopAllSessions();
-        await stopWatching();
-        // Persist any pending review-comment save to the *previous* project
-        // before its threads are cleared.
-        await flushPendingReviewSave();
-        if (!token.isCurrent()) return;
-        teardownAdapter();
-        setProject(p);
-        // Stamp last-opened for the library's "Last opened" sort. Single
-        // chokepoint — every open routes through here. Fire-and-forget.
-        void ipc.touchProjectOpened(p.rootPath).catch(() => {});
-        setOpening(false);
-        resetTabs();
-        resetCompileState();
-        resetThreads();
-        void loadThreads(token.isCurrent);
-        // Bind the matching adapter's commands into the registry so the
-        // palette and Mod+Enter work format-specifically.
+    const path = routePath(params.path);
+    untrack(() => void show(path));
+  });
+
+  // The adapter's commands serve the palette and Mod+Enter, so they exist only
+  // while the editor is on screen.
+  createEffect(
+    on(
+      createMemo(() => (attached() ? (project()?.format ?? null) : null)),
+      () => {
+        const p = project();
+        if (!attached() || !p) return;
         const adapter = adapterFor(p);
         registerAdapterCommands(adapter);
         for (const cmd of TAB_COMMANDS) registerCommand(cmd);
-        registeredAdapter = adapter;
-        // Start the file watcher so external edits / new files / deletions
-        // refresh the FileTree (it reads `fsVersion` as a resource source).
-        void startWatching(p.rootPath, token.isCurrent);
-        // Load the project label/citation index for local \ref/\cite
-        // completion (LaTeX). Cheap and cached in Rust; refreshed on watcher
-        // events by the FileTree/index effect.
-        if (p.format === "latex") loadProjectIndex(p.rootPath);
-        else clearProjectIndex();
-        // Start the LSP for the adapter's primary language. Silently no-ops if
-        // the binary isn't installed or the format ships no language server.
-        const lspLang = asLspLanguage(adapter.languageId);
-        if (lspLang) void startSession(lspLang, p, token.isCurrent);
-        // Seed the preview from a previous build's PDF still on disk, so the
-        // first thirty seconds show the document instead of an empty pane.
-        // Fire-and-forget; loses the race to a real compile on purpose — a
-        // non-null lastResult means one already finished and must not be
-        // clobbered with a stale disk probe.
-        void (async () => {
-          try {
-            const found = await ipc.probeLastBuildOutput(p);
-            if (!token.isCurrent() || !found || lastResult() !== null) return;
-            setLastResult({
-              ok: true,
-              outputPath: found,
-              diagnostics: [],
-              log: "",
-              durationMs: 0,
-              seeded: true,
-            });
-          } catch {
-            /* probe best-effort */
-          }
-        })();
-        // Recovery is fire-and-forget so the snapshot-dir walk never gates
-        // the root file's first paint; the dialog opening a beat later is
-        // fine (handleRestore replaces content in already-open tabs).
-        void (async () => {
-          try {
-            const found = await ipc.listOrphanSnapshots(p.rootPath);
-            if (!token.isCurrent()) return;
-            if (found.length > 0) {
-              setOrphans(found);
-              setRecoveryOpen(true);
-            }
-          } catch {
-            /* recovery best-effort */
-          }
-        })();
-        await openFile(p.rootFile, p, token.isCurrent);
-      } catch (e) {
-        if (!token.isCurrent()) return;
-        console.error("Failed to open project", e);
-        notifyError("Couldn't open project", errorText(e));
-        // The previous project's runtime must not outlive its blanked UI.
-        setOpening(false);
-        void stopAllSessions();
-        void stopWatching();
-        teardownAdapter();
-        void flushAndResetThreads();
-        setProject(null);
-        resetTabs();
-        resetCompileState();
-      }
-    })();
-  });
-
-  onCleanup(() => {
-    loadGuard.invalidate();
-    void stopAllSessions();
-    void stopWatching();
-    teardownAdapter();
-    void flushAndResetThreads();
-  });
-
-  // Closing a tab confirms discarding a dirty buffer; closing the window has
-  // to as well, or the same edits vanish without a prompt.
-  let unlistenClose: (() => void) | undefined;
-  let closeGuardDisposed = false;
-  void (async () => {
-    try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      unlistenClose = await win.onCloseRequested(async (event) => {
-        const dirty = openFiles().filter((f) => f.dirty).length;
-        if (dirty === 0) {
-          // No dirty files, but a review-comment save may still be pending on
-          // the debounce — flush it before the window goes away, or the last
-          // comment edits are lost (they don't mark any file dirty). Same for
-          // a debounced AI-conversation save; an in-flight AI stream is
-          // aborted so the Rust task doesn't outlive the window.
-          event.preventDefault();
-          abortActiveAiStream();
-          try {
-            await flushPendingReviewSave();
-            await flushPendingAiChatSaves();
-          } catch {
-            /* never block window close on a review-save failure */
-          }
-          void win.destroy();
-          return;
-        }
-        event.preventDefault();
-        let discard = false;
-        try {
-          const { ask } = await import("@tauri-apps/plugin-dialog");
-          discard = await ask(
-            `Close without saving? ${dirty} ${dirty === 1 ? "file has" : "files have"} unsaved changes.`,
-            {
-              title: "Unsaved changes",
-              kind: "warning",
-              okLabel: "Close anyway",
-              cancelLabel: "Keep editing",
-            },
-          );
-        } catch {
-          discard = window.confirm(
-            `Close without saving? ${dirty} file(s) have unsaved changes.`,
-          );
-        }
-        // destroy(), not close() — close() would re-fire this handler.
-        if (discard) {
-          abortActiveAiStream();
-          try {
-            await flushPendingReviewSave();
-            await flushPendingAiChatSaves();
-          } catch {
-            /* never block window close on a review-save failure */
-          }
-          void win.destroy();
-        }
-      });
-      // Unmount can win the race against the listen() roundtrip — drop the
-      // registration immediately or it leaks for the session.
-      if (closeGuardDisposed) {
-        unlistenClose();
-        unlistenClose = undefined;
-      }
-    } catch {
-      /* non-Tauri context — no window close to guard */
-    }
-  })();
-  onCleanup(() => {
-    closeGuardDisposed = true;
-    unlistenClose?.();
-  });
+        onCleanup(() => {
+          unregisterAdapterCommands(adapter);
+          for (const cmd of TAB_COMMANDS) unregisterCommand(cmd.id);
+        });
+      },
+    ),
+  );
 
   // macOS File > Close Tab (Cmd+W): the NSMenu accelerator swallows the
   // keystroke before the webview ever sees it, so lib.rs emits an event
   // instead. Route it like the Mod+W command — close the active tab when one
-  // exists, otherwise fall through to the window-close guard above.
+  // exists, otherwise fall through to the window-close guard.
   let unlistenCloseTab: (() => void) | undefined;
   let closeTabDisposed = false;
   void (async () => {
@@ -410,104 +243,24 @@ const EditorScreen: Component = () => {
   createEffect(() => setWindowTitle(windowTitle()));
   onCleanup(() => setWindowTitle("Typeward"));
 
-  const openFile = async (
-    relPath: string,
-    ownerProject: NonNullable<ReturnType<typeof project>> | null = project(),
-    isCurrent: () => boolean = () => true,
-  ) => {
-    const p = ownerProject;
-    if (!p) return;
-    // The FileTree lists figures and other binaries; the text-read IPC would
-    // reject them with a raw UTF-8 error, so answer the click up front.
-    if (BINARY_EXT.test(relPath)) {
-      notifyInfo("Binary file", "This file can't be opened in the text editor.");
-      return;
-    }
-    const abs = joinPath(p.rootPath, relPath);
-    // Already open: activate the tab directly — the store's dedupe branch
-    // would discard a fresh disk read anyway, so skip the IPC round-trip.
-    if (activateFileIfOpen(abs)) return;
-    try {
-      const content = await ipc.readProjectTextFile(p.rootPath, relPath);
-      if (!isCurrent()) return;
-      // Record the hash of the content we loaded from disk so the save path can
-      // later tell whether the file changed underneath the buffer.
-      const baseHash = await sha256Hex(content);
-      if (!isCurrent()) return;
-      openFileInStore({ path: abs, relPath, content, dirty: false, baseHash });
-    } catch (e) {
-      console.error("Failed to read file", abs, e);
-      notifyError("Couldn't open file", errorText(e));
-    }
-  };
-
-  // Inverse-search intent: open the requested file (if needed) and move
-  // the cursor to the target line. We watch BOTH the intent and the
-  // active file — when the active file finally matches the intent's
-  // relPath, the cursor gets dispatched. The generation field prevents
-  // re-firing after we've handled an intent.
-  let lastHandledGeneration = 0;
-  let pendingIntentRelPath: string | null = null;
-  let pendingIntentLine = 0;
-  let pendingIntentRange: { from: number; to: number } | undefined;
-
+  // Jump requests (inverse search, references, "Open with Typeward"). They wait
+  // for the tabs, or a restored tab would open over the requested file.
   createEffect(() => {
     const intent = gotoSourceIntent();
-    if (!intent) return;
-    if (intent.generation <= lastHandledGeneration) return;
-    // Capture intent details for the follow-up active-file effect.
-    pendingIntentRelPath = intent.relPath;
-    pendingIntentLine = intent.line;
-    pendingIntentRange = intent.range;
-    lastHandledGeneration = intent.generation;
-
-    const f = activeFile();
-    if (f && f.relPath === intent.relPath) {
-      // Already open and active — move the cursor on the next microtask
-      // so any pending edits settle first.
-      const range = intent.range;
-      queueMicrotask(() => {
-        if (range) setSelectionRange(range.from, range.to);
-        else setCursorLine(intent.line);
-        pendingIntentRelPath = null;
-      });
-    } else {
-      void openFile(intent.relPath);
-    }
-  });
-
-  // When the active file changes, if it matches a pending intent, place
-  // the cursor. CodeMirror remounts on file switch, so we wait one
-  // microtask to let the new EditorView register itself.
-  createEffect(() => {
-    const f = activeFile();
-    if (!f || !pendingIntentRelPath) return;
-    if (f.relPath !== pendingIntentRelPath) return;
-    const line = pendingIntentLine;
-    const range = pendingIntentRange;
-    queueMicrotask(() => {
-      if (range) setSelectionRange(range.from, range.to);
-      else setCursorLine(line);
+    if (!intent || !attached() || !tabsReady()) return;
+    if (intent.rootPath !== project()?.rootPath) return;
+    clearGotoSource();
+    untrack(() => {
+      void (async () => {
+        if (!(await openProjectFile(intent.relPath))) return;
+        // By now the editor of the file is mounted and registered as active,
+        // unless the user has already moved to another tab.
+        if (activeFile()?.relPath !== intent.relPath) return;
+        if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
+        else if (intent.line !== null) setCursorLine(intent.line);
+      })();
     });
-    pendingIntentRelPath = null;
   });
-
-  const handleRestore = async (snapshots: ipc.Snapshot[]) => {
-    const p = project();
-    if (!p) return;
-    // Restore every orphaned snapshot. The most common orphan is the root
-    // file, which project load already opened as a clean tab — restoring into
-    // an existing tab must replace its content (and mark it dirty), not be
-    // discarded because the path is already open.
-    for (const snap of snapshots) {
-      restoreFileContent({
-        path: joinPath(p.rootPath, snap.relPath),
-        relPath: snap.relPath,
-        content: snap.content,
-        dirty: true,
-      });
-    }
-  };
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
@@ -525,14 +278,12 @@ const EditorScreen: Component = () => {
       </div>
       <AmbientBackdrop />
       <Switch>
-        <Match when={!project() && opening()}>
-          <OpeningProject
-            name={
-              typeof params.path === "string"
-                ? params.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? ""
-                : ""
-            }
-          />
+        <Match when={!(attached() && project()) && routePath(params.path)}>
+          {(path) => (
+            <OpeningProject
+              name={path().replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? ""}
+            />
+          )}
         </Match>
         <Match when={!project()}>
           <NoProject onBack={() => navigate("/projects")} />
@@ -549,31 +300,20 @@ const EditorScreen: Component = () => {
               <div inert={isTabletViewport() && logsSheetOpen()} aria-hidden={isTabletViewport() && logsSheetOpen()}>
               <EditorTopBar
                 onBack={() => navigate("/projects")}
-                onSettings={() => {
-                  // Keep the ?path= query — a bare "/editor" return route
-                  // makes EditorScreen tear the project down and strand the
-                  // user on "No project open".
-                  const p = project();
-                  setPreviousRoute(
-                    p
-                      ? `/editor?path=${encodeURIComponent(p.rootPath)}`
-                      : "/projects",
-                  );
-                  navigate("/settings");
-                }}
+                onSettings={() => openSettings()}
               />
               </div>
             </Show>
             <div class="flex min-h-0 flex-1 gap-2 p-2">
-              <TextShell onSelectFile={(rel) => void openFile(rel)} />
+              <TextShell onSelectFile={(rel) => void openProjectFile(rel)} />
             </div>
           </div>
           <RecoveryDialog
             projectRoot={project()!.rootPath}
-            open={recoveryOpen()}
-            orphans={orphans()}
-            onClose={() => setRecoveryOpen(false)}
-            onRestore={handleRestore}
+            open={orphanSnapshots().length > 0}
+            orphans={orphanSnapshots()}
+            onClose={dismissOrphanSnapshots}
+            onRestore={restoreSnapshots}
           />
         </Match>
       </Switch>
@@ -761,12 +501,5 @@ const NoProject: Component<{ onBack: () => void }> = (props) => (
     </Glass>
   </div>
 );
-
-function joinPath(parent: string, rel: string): string {
-  const useBackslash = parent.includes("\\");
-  const sep = useBackslash ? "\\" : "/";
-  if (parent.endsWith(sep)) return parent + rel;
-  return parent + sep + rel;
-}
 
 export default EditorScreen;

@@ -134,6 +134,18 @@ const requestTabAction = (action: TabActionIntent["action"]): void => {
   setTabActionIntent({ action, generation: _tabActionGen });
 };
 
+/**
+ * Forget what the panes were showing of the project being left. Without this a
+ * project opened after a failed build elsewhere starts on an empty console.
+ * Layout choices stay: they belong to the user, not to a project.
+ */
+const resetProjectUi = (): void => {
+  setPreviewMode("pdf");
+  setLogsTabIntentInternal(null);
+  setTabActionIntent(null);
+  setLogsSheetOpen(false);
+};
+
 if (typeof document !== "undefined") {
   createRoot(() => {
     createEffect(() => {
@@ -177,6 +189,7 @@ export {
   previewMode,
   requestLogsTab,
   requestTabAction,
+  resetProjectUi,
   revealCompileErrors,
   setAccentGradient,
   setActiveCustomTheme,

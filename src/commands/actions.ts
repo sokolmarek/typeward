@@ -45,6 +45,7 @@ import {
   type OpenFile,
 } from "~/stores/editor-store";
 import { currentCursorLine } from "~/stores/editor-view-store";
+import { setPreviousRoute, setSettingsSectionIntent } from "~/stores/nav-store";
 import { editorSettings } from "~/stores/settings-store";
 import {
   consolePosition,
@@ -72,6 +73,7 @@ import {
   COMPILE_CANCELLED,
   beginCompileAttempt,
   cancelCompile,
+  currentCompileId,
   endCompileAttempt,
   setCompileRunners,
   wasCancelledEarly,
@@ -372,14 +374,16 @@ export async function compileActiveProject(opts?: {
   // adapter.compile is a long IPC await; the user can switch projects before
   // it resolves. Stamp the request with the active project's root and drop
   // the result if the project changed underneath us, so a stale compile can't
-  // paint project A's PDF/status/diagnostics into project B.
+  // paint project A's PDF/status/diagnostics into project B. The id covers the
+  // way back to A, where the root matches but a newer attempt may be running.
   const compileRoot = p.rootPath;
-  const isCurrent = () => project()?.rootPath === compileRoot;
+  const compileId = beginCompileAttempt();
+  const isCurrent = () =>
+    project()?.rootPath === compileRoot && currentCompileId() === compileId;
 
   setCompileState("compiling");
   setCompileStartedAtInternal(Date.now());
   perfMark("compile");
-  const compileId = beginCompileAttempt();
   // Live log: Rust's LogSink streams compiler output over compile:log while
   // the build runs. Subscribe in parallel (not awaited before the compile, so
   // the compile isn't gated on the listener attaching) and always unlisten in
@@ -459,8 +463,8 @@ export async function compileActiveProject(opts?: {
     // Settle bookkeeping runs on every path — including the stale-project
     // early returns — so the elapsed pill and cancel handle can't leak.
     void logListener.then((un) => un()).catch(() => {});
+    if (currentCompileId() === compileId) setCompileStartedAtInternal(null);
     endCompileAttempt(compileId);
-    setCompileStartedAtInternal(null);
   }
 }
 
@@ -500,7 +504,19 @@ export const openNewProjectDialog = (): void => {
   navigateTo("/projects");
 };
 
-export const openSettings = (): void => navigateTo("/settings");
+/**
+ * Open Settings, optionally on one section, and remember the way back. The
+ * route is read from the location, not from project(): that one stays set after
+ * leaving the editor for the library. The query names the project, so it is
+ * part of the route.
+ */
+export const openSettings = (section?: string): void => {
+  if (section) setSettingsSectionIntent(section);
+  const { pathname, search } = window.location;
+  if (pathname === "/settings") return;
+  setPreviousRoute(pathname + search);
+  navigateTo("/settings");
+};
 export const openProjects = (): void => navigateTo("/projects");
 
 // ----- SyncTeX actions -----------------------------------------------------

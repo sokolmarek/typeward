@@ -1,8 +1,9 @@
 import type { Component } from "solid-js";
-import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Router, Route, useNavigate } from "@solidjs/router";
 import {
   onboarded,
+  settingsLoadFailed,
   settingsLoaded,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
@@ -33,8 +34,10 @@ import {
 } from "~/commands/palette-store";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
 import { installMenuBridge } from "~/lib/menu-bridge";
+import { unsavedPrompt } from "~/lib/open-project";
 import { installOpenWith } from "~/lib/open-with";
 import { scheduleBootUpdateCheck } from "~/lib/updater";
+import { installWindowCloseGuard } from "~/lib/window-close-guard";
 import { CommandPalette } from "~/components/CommandPalette";
 import { NotificationsPanel } from "~/components/projects/NotificationsPanel";
 import { Toaster } from "~/components/feedback/Toaster";
@@ -62,6 +65,11 @@ const RenameLabelDialog = lazy(() =>
 const FindReferencesDialog = lazy(() =>
   import("~/components/editor/FindReferencesDialog").then((m) => ({
     default: m.FindReferencesDialog,
+  })),
+);
+const UnsavedChangesDialog = lazy(() =>
+  import("~/components/editor/UnsavedChangesDialog").then((m) => ({
+    default: m.UnsavedChangesDialog,
   })),
 );
 // Lazy like the others — the updater plugin JS and this dialog's chunk stay
@@ -145,12 +153,14 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
  * onboarding yet, redirect them. Otherwise render Projects.
  *
  * We wait for `settingsLoaded()` before rendering Projects — otherwise a
- * fresh install briefly flashes Projects then jumps to Onboarding.
+ * fresh install briefly flashes Projects then jumps to Onboarding. When the
+ * settings could not be read, `onboarded()` is only a default and says nothing
+ * about this user, so they get the library and the Retry notification.
  */
 const RootRoute: Component = () => {
   const navigate = useNavigate();
   createEffect(() => {
-    if (settingsLoaded() && !onboarded()) {
+    if (settingsLoaded() && !settingsLoadFailed() && !onboarded()) {
       navigate("/onboarding", { replace: true });
     }
   });
@@ -212,9 +222,11 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // the single-instance callback and the deferred first-launch emit.
   const uninstallMenuBridge = installMenuBridge();
   const uninstallOpenWith = installOpenWith();
+  const uninstallCloseGuard = installWindowCloseGuard();
   onCleanup(() => {
     uninstallMenuBridge();
     uninstallOpenWith();
+    uninstallCloseGuard();
   });
 
   // Deadline reminders. Lives here rather than on the Projects screen so a
@@ -243,12 +255,12 @@ const AppShell: Component<{ children?: any }> = (props) => {
 
   // Kick the list_projects IPC the moment settings resolve so it overlaps
   // the ProjectsScreen chunk fetch/parse instead of waiting for the screen's
-  // onMount (whose refresh() stays as an idempotent re-sync).
-  let libraryPrefetched = false;
+  // onMount (whose refresh() stays as an idempotent re-sync). Settings that
+  // only loaded on Retry bring the real projects folder with them, so the
+  // library is read then instead.
   createEffect(() => {
-    if (settingsLoaded() && !libraryPrefetched) {
-      libraryPrefetched = true;
-      void refreshProjects();
+    if (settingsLoaded() && !settingsLoadFailed()) {
+      untrack(() => void refreshProjects());
     }
   });
 
@@ -258,6 +270,10 @@ const AppShell: Component<{ children?: any }> = (props) => {
   const [saveTemplateTouched, setSaveTemplateTouched] = createSignal(false);
   createEffect(() => {
     if (requestSaveTemplate_()) setSaveTemplateTouched(true);
+  });
+  const [unsavedPromptTouched, setUnsavedPromptTouched] = createSignal(false);
+  createEffect(() => {
+    if (unsavedPrompt()) setUnsavedPromptTouched(true);
   });
   const [updateDialogTouched, setUpdateDialogTouched] = createSignal(false);
   createEffect(() => {
@@ -311,6 +327,11 @@ const AppShell: Component<{ children?: any }> = (props) => {
       <Show when={findReferencesTouched()}>
         <Suspense>
           <FindReferencesDialog />
+        </Suspense>
+      </Show>
+      <Show when={unsavedPromptTouched()}>
+        <Suspense>
+          <UnsavedChangesDialog />
         </Suspense>
       </Show>
       <Show when={updateDialogTouched()}>

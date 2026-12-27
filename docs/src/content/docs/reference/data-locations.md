@@ -96,7 +96,7 @@ On Windows and macOS that is the same folder as the app data. On Linux the two d
 
 ## Webview storage
 
-The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open.
+The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open, and which of its files were open in tabs.
 
 That storage lives in the platform webview's own profile, which Typeward does not configure and which differs by operating system. **Reset local app data** clears it, along with resetting settings.
 
@@ -148,7 +148,7 @@ To confirm nothing is left, search for `typeward` in the credential store for yo
 
 ## Reset local app data
 
-In **Settings → Security → Danger zone**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. The app reloads afterwards.
+In **Settings → Security → Danger zone**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. An open project is closed first, so Typeward asks about unsaved edits when **Autosave** is off. The app reloads afterwards.
 
 A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage. It never touches your project files, your version history, your custom themes, your saved templates, your grammar dictionary, your shell-escape approvals, or your keyring entries. To clear anything in that list, remove it by hand.
 

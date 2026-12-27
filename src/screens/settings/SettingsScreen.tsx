@@ -21,7 +21,7 @@ import {
 } from "lucide-solid";
 import { Switch as KSwitch } from "@kobalte/core/switch";
 import type { Component, JSX } from "solid-js";
-import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Show, createComputed, createResource, createSignal, onCleanup } from "solid-js";
 import { notifyError } from "~/components/feedback/Toaster";
 import {
   toggleNotifications,
@@ -46,7 +46,6 @@ import {
   type EditorKeybindings,
   type EditorSettings,
   type LineHeightMode,
-  buildSettings,
   compileEngine,
   typstEngine,
   compileOffline,
@@ -55,18 +54,19 @@ import {
   integrationsSettings,
   projectsRoot,
   latchDensityChoice,
+  saveProjectsRoot,
   setCompileEngine,
   setTypstEngine,
   setCompileOffline,
   setEditorSettings,
   setHistoryMaxVersions,
   setIntegrationsSettings,
-  setProjectsRoot,
   setUiScale,
   setUpdatesCheckAutomatically,
   uiScale,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
+import { closeProject } from "~/lib/open-project";
 import { checkForUpdates } from "~/lib/updater";
 import {
   previousRoute,
@@ -320,16 +320,18 @@ const SettingsScreen: Component = () => {
   window.addEventListener("keydown", onEscapeKeydown);
   onCleanup(() => window.removeEventListener("keydown", onEscapeKeydown));
 
-  // One-shot deep link into a named section. On tablet it lands directly on
-  // the section (level 2), not on the nav list.
-  const intent = settingsSectionIntent();
-  if (intent) {
+  // One-shot deep link into a named section, also while this screen is already
+  // open (the sync badge sits in the top bar here too). On tablet it lands
+  // directly on the section (level 2), not on the nav list.
+  createComputed(() => {
+    const intent = settingsSectionIntent();
+    if (!intent) return;
     setSettingsSectionIntent(null);
     if (SECTION_IDS.has(intent)) {
       setActive(intent as SectionId);
       setDrilled(true);
     }
-  }
+  });
 
   // The sidebar filter narrows each group's rows; a group with no matches
   // hides through the same length gate.
@@ -341,6 +343,7 @@ const SettingsScreen: Component = () => {
   const backLabel = () => {
     const prev = previousRoute();
     if (prev?.startsWith("/editor")) return "Editor";
+    if (prev === "/onboarding") return "Setup";
     return "Projects";
   };
   const goBack = () => {
@@ -1014,12 +1017,7 @@ const ProjectsFilesPanel: Component = () => {
       return;
     }
     try {
-      // Pre-flight through save_settings: the Rust boundary validates the new
-      // root (absolute path under Documents) and widens the fs runtime scope.
-      // Committing the signal first would leave the store's reactive save
-      // retry-looping on a rejected path, so the signal only moves on success.
-      await ipc.saveSettings({ ...buildSettings(), projectsRoot: picked });
-      setProjectsRoot(picked);
+      await saveProjectsRoot(picked);
     } catch (e) {
       notifyError("Couldn't change the projects folder", describeIpcError(e));
     }
@@ -1962,6 +1960,10 @@ const resetAppData = async (): Promise<void> => {
     proceed = window.confirm("Reset Typeward to its defaults and reload?");
   }
   if (!proceed) return;
+  // The open project stays loaded behind this screen. The reload would drop its
+  // unsaved text without a word, and leave its language server and watcher
+  // running in Rust with nobody to stop them.
+  if (!(await closeProject())) return;
   try {
     await ipc.resetSettings();
   } catch {

@@ -132,3 +132,38 @@ describe("captured state is revalidated before it is written", () => {
     expect(written).toContain("first.tex");
   });
 });
+
+describe("autosave while the project changes", () => {
+  const projectB: Project = { ...projectA, rootPath: "/B", name: "B" };
+
+  // The recovery dialog of B would otherwise offer A's text as B's main.tex.
+  it("never files one project's text under another project", async () => {
+    h.enabled = false;
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "text of A", dirty: true });
+    await flush();
+    h.writeSnapshot.mockClear();
+
+    setProject(projectB);
+    resetTabs();
+    await flush();
+
+    expect(h.writeSnapshot.mock.calls.filter(([root]) => root === "/B")).toEqual([]);
+    expect(h.saveOpenFile).not.toHaveBeenCalled();
+  });
+
+  it("does not confuse a folder with a sibling that starts with the same name", async () => {
+    h.enabled = false;
+    setProject({ ...projectA, rootPath: "/Thesis" });
+    openFile({ path: "/Thesis 2/main.tex", relPath: "main.tex", content: "text", dirty: true });
+    await flush();
+    expect(h.writeSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("still saves a tab whose path uses the other kind of slash or letter case", async () => {
+    h.enabled = true;
+    setProject({ ...projectA, rootPath: "C:\\Work\\Thesis" });
+    openFile({ path: "c:/work/thesis/ch/one.tex", relPath: "ch/one.tex", content: "text", dirty: true });
+    await flush();
+    expect(h.saveOpenFile).toHaveBeenCalledTimes(1);
+  });
+});

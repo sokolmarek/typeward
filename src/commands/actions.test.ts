@@ -52,8 +52,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
+import { previousRoute, setPreviousRoute, settingsSectionIntent } from "~/stores/nav-store";
+import { setNavigator } from "./palette-store";
 import {
   compileActiveProject,
+  compileStartedAt,
+  openSettings,
   pathRelativeToProjectRoot,
   saveActiveFile,
 } from "./actions";
@@ -254,6 +258,37 @@ describe("save-after-pull conflict guard", () => {
   });
 });
 
+describe("openSettings", () => {
+  const at = (route: string) => window.history.replaceState(null, "", route);
+
+  beforeEach(() => {
+    setPreviousRoute(null);
+    setNavigator(at);
+  });
+
+  it("remembers the editor together with its project", () => {
+    at("/editor?path=%2FA%20b");
+    openSettings();
+    expect(window.location.pathname).toBe("/settings");
+    expect(previousRoute()).toBe("/editor?path=%2FA%20b");
+  });
+
+  it("remembers the library even while a project is still loaded", () => {
+    setProject(projectA);
+    at("/projects");
+    openSettings();
+    expect(previousRoute()).toBe("/projects");
+  });
+
+  it("keeps the way back when it is used again inside Settings", () => {
+    at("/editor?path=%2FA");
+    openSettings();
+    openSettings("int-cloud");
+    expect(previousRoute()).toBe("/editor?path=%2FA");
+    expect(settingsSectionIntent()).toBe("int-cloud");
+  });
+});
+
 describe("compileActiveProject", () => {
   it("drops a stale result when the active project changed mid-compile", async () => {
     setProject(projectA);
@@ -296,6 +331,31 @@ describe("compileActiveProject", () => {
     resolveFirst(okResult("/A/out.pdf"));
     await first;
     expect(compileState()).toBe("ok");
+  });
+
+  // A to B to A: the first build can still be shutting down when A is back.
+  it("ignores a build that was started before the project was left and reopened", async () => {
+    setProject(projectA);
+    const finish: ((r: CompileResult) => void)[] = [];
+    h.latexCompile.mockImplementation(
+      () => new Promise<CompileResult>((r) => finish.push(r)),
+    );
+    const old = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    resetCompileState();
+
+    const fresh = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[0](okResult("/A/old.pdf"));
+    await old;
+    expect(compileState()).toBe("compiling");
+    expect(lastResult()).toBeNull();
+    expect(compileStartedAt()).not.toBeNull();
+
+    finish[1](okResult("/A/new.pdf"));
+    await fresh;
+    expect(lastResult()?.outputPath).toBe("/A/new.pdf");
+    expect(compileStartedAt()).toBeNull();
   });
 
   it("routes a save failure into the Issues tab instead of throwing", async () => {

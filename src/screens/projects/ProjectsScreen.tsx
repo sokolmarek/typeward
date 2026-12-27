@@ -93,7 +93,8 @@ import {
   DEADLINE_TONE_COLOR,
   deadlineStatus,
 } from "~/lib/deadlines";
-import { project as editorProject, setProject } from "~/stores/editor-store";
+import { closeProject } from "~/lib/open-project";
+import { project as editorProject } from "~/stores/editor-store";
 import { setPreviousRoute } from "~/stores/nav-store";
 import { isTabletViewport, touchAffordances } from "~/stores/viewport-store";
 import {
@@ -257,8 +258,9 @@ const ProjectsScreen: Component = () => {
     else openProject(project);
   };
 
-  // Soft-trash / restore route through the store; when the trashed project is
-  // the one currently open, tear the editor runtime (and its cloud engine) down.
+  // Soft-trash / restore route through the store. The open project is closed
+  // first, which saves its unsaved text and stops its watcher, language server
+  // and cloud engine.
   const restoreProject = async (p: Project) => {
     try {
       await setTrashed(p.rootPath, false);
@@ -268,8 +270,8 @@ const ProjectsScreen: Component = () => {
   };
   const trashProject = async (p: Project) => {
     try {
+      if (editorProject()?.rootPath === p.rootPath && !(await closeProject())) return;
       await setTrashed(p.rootPath, true);
-      if (editorProject()?.rootPath === p.rootPath) setProject(null);
       notifySuccess("Moved to trash", p.name, {
         label: "Undo",
         run: () => void restoreProject(p),
@@ -669,8 +671,10 @@ const ProjectsScreen: Component = () => {
         project={deleteTarget()}
         onClose={() => setDeleteTarget(null)}
         onConfirm={async (p) => {
+          // Before the folder goes: Windows refuses to move one that a watcher
+          // or a language server still has open.
+          if (editorProject()?.rootPath === p.rootPath) await closeProject({ ask: false });
           await remove(p.rootPath);
-          if (editorProject()?.rootPath === p.rootPath) setProject(null);
         }}
       />
 

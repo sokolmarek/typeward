@@ -213,7 +213,7 @@ async function runCheck(silent: boolean): Promise<void> {
 /**
  * Persist everything the running app is holding that a restart would drop.
  *
- * Mirrors the window-close guard in `EditorScreen`, minus its discard prompt:
+ * Mirrors the guard in `window-close-guard.ts`, minus its discard prompt:
  * the user already chose to install, so dirty buffers are saved rather than
  * queried. Autosave snapshots are deliberately not forced - they exist for
  * crash recovery, and a real save of the same buffer supersedes them.

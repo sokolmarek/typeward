@@ -2,6 +2,7 @@ import { createEffect, createRoot, on } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { saveOpenFile } from "~/commands/actions";
 import * as ipc from "~/ipc";
+import { relPathWithin } from "~/lib/project-paths";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { notifyError } from "~/lib/toast";
 import { recordError } from "~/lib/telemetry";
@@ -124,7 +125,11 @@ export function setupAutosave(): void {
         (): AutosaveState | null => {
           const f = activeFile();
           const p = project();
-          return f && p ? { project: p, file: f } : null;
+          // A tab of another project is never this project's to write: its
+          // text would land in the wrong folder under the same file name.
+          return f && p && relPathWithin(p.rootPath, f.path) !== null
+            ? { project: p, file: f }
+            : null;
         },
         async (state) => {
           // The effect body is async and Solid does not await one run before

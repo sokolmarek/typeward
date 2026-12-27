@@ -91,12 +91,13 @@ async function stopWatching(): Promise<void> {
     currentUnsubscribe();
     currentUnsubscribe = null;
   }
-  if (currentHandle) {
-    await currentHandle.stop().catch(() => {
-      /* already torn down */
-    });
-    currentHandle = null;
-  }
+  // Let go of the handle before waiting: the next project's watcher may start
+  // meanwhile, and clearing the variable afterwards would orphan that one.
+  const handle = currentHandle;
+  currentHandle = null;
+  await handle?.stop().catch(() => {
+    /* already torn down */
+  });
 }
 
 export { fsVersion, startWatching, stopWatching };

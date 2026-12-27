@@ -48,6 +48,23 @@ export const pushCursor = (line: number, col: number): void => {
   setCursorColSignal(col);
 };
 
+/**
+ * Last cursor position per file (absolute path) of the open project. A new
+ * editor for the file starts there when CodeMirror's own stash has nothing for
+ * it, which is the case for the tabs of the previous session.
+ */
+const cursors = new Map<string, { line: number; col: number }>();
+
+export const rememberCursor = (path: string, line: number, col: number): void => {
+  cursors.set(path, { line, col });
+};
+
+export const rememberedCursor = (
+  path: string,
+): { line: number; col: number } | undefined => cursors.get(path);
+
+export const forgetCursors = (): void => cursors.clear();
+
 export { cursorCol, cursorLine };
 
 /** Returns the 1-based line of the primary cursor, or null if no view. */

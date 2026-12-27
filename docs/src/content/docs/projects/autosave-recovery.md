@@ -30,6 +30,18 @@ An autosave is a real save, taking the same conflict-guarded write path as `Ctrl
 
 Autosave follows the file you are editing. If you switch tabs while an edit is still inside the idle pause, Typeward flushes that edit on the way out. A fast tab switch keeps the last few hundred milliseconds of typing.
 
+## Unsaved edits when you leave a project
+
+Opening **Settings** or the projects library keeps the project loaded. Its tabs, unsaved edits, and compile result are still there when you come back.
+
+Opening another project saves every edited file first, as long as **Autosave** is on. When it is off, or when a file cannot be saved, Typeward asks what to do:
+
+- **Save** writes the files and then opens the other project.
+- **Don't save** drops the edits and their snapshots for good.
+- **Cancel** stays in the project you have open.
+
+Closing the window asks for confirmation while files are unsaved, whichever screen you are on.
+
 ## Crash recovery snapshots
 
 A snapshot is the raw text of a buffer whose edits are not on disk. With **Autosave** off, the same idle pause writes one here instead of saving:

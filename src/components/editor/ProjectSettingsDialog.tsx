@@ -14,7 +14,7 @@ import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
 import { recordError } from "~/lib/telemetry";
-import { project, setProject } from "~/stores/editor-store";
+import { project, updateProject } from "~/stores/editor-store";
 import { fsVersion } from "~/stores/watcher-store";
 
 // Module-scope open signal so the sidebar gear, the pill's BuildConfigMenu
@@ -110,7 +110,7 @@ export const ProjectSettingsDialog: Component = () => {
     if (!p || p.rootFile === rel) return;
     try {
       const updated = await ipc.setProjectRootFile(p.rootPath, rel);
-      setProject(updated);
+      updateProject(updated);
     } catch (e) {
       notifyError("Couldn't set main file", describeIpcError(e));
       recordError("project-settings", `setting main file ${rel} failed`, e);

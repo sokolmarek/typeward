@@ -237,3 +237,22 @@ describe("settings-store hydrateSettings", () => {
     ).toBeUndefined();
   });
 });
+
+describe("settings-store Typst compiler", () => {
+  it("keeps a valid choice, and falls back for a missing or unknown one", () => {
+    hydrateSettings(loadedWith("typstEngine", "builtin"));
+    expect(buildSettings().typstEngine).toBe("builtin");
+    hydrateSettings(loadedWith("typstEngine", "tinymist"));
+    expect(buildSettings().typstEngine).toBe("auto");
+    hydrateSettings(loadedWith("typstEngine", undefined));
+    expect(buildSettings().typstEngine).toBe("auto");
+  });
+
+  it("downloads packages unless offline compiling was switched on", () => {
+    hydrateSettings(loadedWith("compile", undefined));
+    expect(buildSettings().compile?.strictOffline).toBe(false);
+    hydrateSettings(loadedWith("compile", { strictOffline: true }));
+    expect(buildSettings().compile?.strictOffline).toBe(true);
+    hydrateSettings(loadedWith("compile", undefined));
+  });
+});

@@ -24,3 +24,14 @@ export function describeIpcError(e: unknown): string {
   }
   return String(e);
 }
+
+/**
+ * Whether a failed read means the file is not there, as opposed to being locked
+ * or forbidden. Rust rejects with the OS message, which is translated on a
+ * non-English system, so the codes decide: 2 is a missing file everywhere and 3
+ * is a missing folder on Windows (file reads never produce 3 elsewhere).
+ */
+export function isNotFoundError(e: unknown): boolean {
+  const msg = describeIpcError(e);
+  return /\bos error [23]\b/i.test(msg) || /no such file/i.test(msg);
+}

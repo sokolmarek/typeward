@@ -50,7 +50,10 @@ async function runRefresh(root: string, refresh: boolean): Promise<void> {
     inFlight = false;
     if (queued) {
       queued = false;
-      void runRefresh(root, true);
+      // The request that queued may have come from a project switch, so scan
+      // whatever is open now rather than the root this run started with.
+      const next = indexRoot();
+      if (next) void runRefresh(next, true);
     }
   }
 }

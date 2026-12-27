@@ -1,4 +1,4 @@
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { createSignal } from "solid-js";
 import type { Comment, CommentAuthor, CommentThread } from "~/lib/reviews/types";
@@ -128,8 +128,8 @@ let _reloadTimer: ReturnType<typeof setTimeout> | null = null;
 // spam the user, but the failure must not be silent either.
 let _writeErrorToastedRoot: string | null = null;
 // Bumped whenever the store starts a new lifecycle (reset, or a load that
-// established a project's threads) — lets a slow flush from a closed editor
-// detect that its trailing reset has gone stale.
+// established a project's threads), which lets a re-merge that is still reading
+// detect that it has gone stale.
 let _lifecycleGen = 0;
 
 function threadsForFile(relPath: string): CommentThread[] {
@@ -314,30 +314,6 @@ function updateThreadOffsets(
   );
   for (const thread of touched) notePatch(thread);
   scheduleSave();
-}
-
-/**
- * A missing sidecar (fresh project, no reviews yet) is normal and writable; a
- * genuine read failure (permission, lock) must NOT be — hence the distinction.
- * We can't call the fs plugin here (its scope is Documents-only, but project
- * reads go through a custom root-registered IPC that also serves out-of-scope
- * roots), so we classify by the io error the Rust read surfaces. NotFound is
- * "os error 2" on every platform; anything else is treated as a real failure.
- */
-function isNotFoundError(e: unknown): boolean {
-  const msg = (
-    typeof e === "string"
-      ? e
-      : e instanceof Error
-        ? e.message
-        : describeIpcError(e)
-  ).toLowerCase();
-  return (
-    msg.includes("os error 2") ||
-    msg.includes("no such file") ||
-    msg.includes("cannot find the file") ||
-    msg.includes("cannot find the path")
-  );
 }
 
 interface ReadShards {
@@ -529,7 +505,9 @@ function scheduleSave(): void {
 
 /**
  * Write any pending debounced save immediately, to the project that was
- * active when it was scheduled. Call before resetting on a project switch.
+ * active when it was scheduled. Call before resetting on a project switch; the
+ * reset does not have to wait for it, because the payload and the target are
+ * taken before the first await.
  */
 async function flushPendingReviewSave(): Promise<void> {
   if (!_saveTimer) return;
@@ -538,19 +516,6 @@ async function flushPendingReviewSave(): Promise<void> {
   const root = _pendingRoot;
   _pendingRoot = null;
   if (root) await writeThreads(root);
-}
-
-/**
- * Flush any pending save, then clear the store — unless another project's
- * threads loaded meanwhile. A slow flush from a closed editor must not wipe
- * (and read-only-lock) the reopened project's freshly loaded threads; the
- * write itself is safe to keep because the flush snapshots its payload and
- * target root synchronously, before the first await.
- */
-async function flushAndResetThreads(): Promise<void> {
-  const gen = _lifecycleGen;
-  await flushPendingReviewSave();
-  if (gen === _lifecycleGen) resetThreads();
 }
 
 /** Clear in-memory threads on project switch/close (cancels pending saves). */
@@ -573,6 +538,10 @@ function resetThreads(): void {
   _myPatches = {};
   _myShardAtLoad = null;
   setAllThreads([]);
+  // Requests about a thread or a text range of the project being left.
+  setReviewPanelIntent(null);
+  clearReviewCompose();
+  clearFocusedThread();
 }
 
 async function writeThreads(rootPath: string): Promise<void> {
@@ -627,7 +596,6 @@ export {
   noteReviewShardsChanged,
   reloadThreadsFromDisk,
   flushPendingReviewSave,
-  flushAndResetThreads,
   resetThreads,
   _resetForTests,
 };

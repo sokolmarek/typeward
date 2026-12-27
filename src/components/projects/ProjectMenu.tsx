@@ -41,8 +41,8 @@ interface ProjectMenuProps {
    *  from the trashed variant). */
   onDelete: () => void;
   onEditTags: () => void;
-  /** Soft-trash the project (normal variant). Owner runs the setProject(null)
-   *  engine-teardown guard when the trashed project is the one open. */
+  /** Soft-trash the project (normal variant). The owner closes it first when it
+   *  is the open one. */
   onTrash: () => void;
   /** Restore from trash (trashed variant). */
   onRestore: () => void;
