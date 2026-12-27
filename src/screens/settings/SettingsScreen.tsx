@@ -1531,13 +1531,20 @@ const TabletLatexRows: Component = () => {
           <Show
             when={packagesStatus()?.installed}
             fallback={
-              <Button
-                class="h-11"
-                disabled={!packagesStatus()}
-                onClick={() => void installPackages()}
-              >
-                {packagesStatus()?.downloaded ? "Continue" : "Download"}
-              </Button>
+              <div class="flex gap-2">
+                <Show when={packagesStatus()?.downloaded}>
+                  <Button variant="ghost" class="h-11" onClick={() => void deletePackages()}>
+                    Discard
+                  </Button>
+                </Show>
+                <Button
+                  class="h-11"
+                  disabled={!packagesStatus()}
+                  onClick={() => void installPackages()}
+                >
+                  {packagesStatus()?.downloaded ? "Continue" : "Download"}
+                </Button>
+              </div>
             }
           >
             <Button variant="ghost" class="h-11" onClick={() => setConfirming(true)}>

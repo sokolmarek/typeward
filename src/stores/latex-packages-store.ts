@@ -14,14 +14,23 @@ export const inMegabytes = (bytes: number): string => `${Math.round(bytes / 1e6)
 
 export async function refreshPackagesStatus(): Promise<ipc.LatexPackagesStatus | null> {
   try {
-    setPackagesStatus(await ipc.latexPackagesStatus());
+    const status = await ipc.latexPackagesStatus();
+    setPackagesStatus(status);
+    // The download runs in Rust and outlives a page that is loaded again.
+    if (status.installing && !packagesProgress()) void showProgress(untilInstalled);
   } catch (e) {
     notifyError("Couldn't check the LaTeX packages", describeIpcError(e));
   }
   return packagesStatus();
 }
 
-export async function installPackages(): Promise<void> {
+async function untilInstalled(): Promise<void> {
+  while ((await ipc.latexPackagesStatus()).installing) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+async function showProgress(work: () => Promise<void>): Promise<void> {
   const before = packagesStatus();
   setPackagesProgress({
     step: "download",
@@ -32,9 +41,7 @@ export async function installPackages(): Promise<void> {
     setPackagesProgress(e.payload),
   );
   try {
-    if (await ipc.latexPackagesInstall()) {
-      notifySuccess("LaTeX packages installed", "Compile the document again to use them.");
-    }
+    await work();
   } catch (e) {
     notifyError("Couldn't install the LaTeX packages", describeIpcError(e));
   } finally {
@@ -43,6 +50,13 @@ export async function installPackages(): Promise<void> {
     await refreshPackagesStatus();
   }
 }
+
+export const installPackages = (): Promise<void> =>
+  showProgress(async () => {
+    if (await ipc.latexPackagesInstall()) {
+      notifySuccess("LaTeX packages installed", "Compile the document again to use them.");
+    }
+  });
 
 export const cancelPackages = (): Promise<void> => ipc.latexPackagesCancel();
 
