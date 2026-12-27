@@ -28,11 +28,14 @@ export const CommitHistory: Component<{
   const [error, setError] = createSignal<string | null>(null);
   const [expanded, setExpanded] = createSignal<string | null>(null);
   let generation = 0;
+  /** What the last page was added to, so that a failed one is asked for again. */
+  let base: ipc.GitCommit[] = [];
 
   const load = async (from: ipc.GitCommit[]) => {
     const { root, head } = props;
     if (!head) return;
     const current = ++generation;
+    base = from;
     setLoading(true);
     setError(null);
     try {
@@ -83,7 +86,11 @@ export const CommitHistory: Component<{
       </Show>
       <Show when={hasMore() || error()}>
         <div class="px-3 py-2 text-center">
-          <Button size="sm" loading={loading()} onClick={() => void load(commits())}>
+          <Button
+            size="sm"
+            loading={loading()}
+            onClick={() => void load(error() ? base : commits())}
+          >
             {error() ? "Try again" : "Show older commits"}
           </Button>
         </div>

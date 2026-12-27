@@ -14,6 +14,7 @@ const git = vi.hoisted(() => ({
   kept: [] as [string, string | undefined][],
   cannotKeep: false,
   logs: [] as { start?: string; skip?: number }[],
+  logFails: false,
 }));
 
 vi.mock("~/ipc", async () => {
@@ -51,6 +52,7 @@ vi.mock("~/ipc", async () => {
         })),
     }),
     gitLog: async (_root, page) => {
+      if (git.logFails) throw "io error: the object database is busy";
       git.logs.push(page);
       const from = at(page.start!) + (page.skip ?? 0);
       return git.commits.slice(from, from + page.limit!).map(
@@ -200,6 +202,7 @@ beforeEach(async () => {
   git.kept = [];
   git.cannotKeep = false;
   git.logs = [];
+  git.logFails = false;
   fakeDisk.reset({ "main.tex": "third" });
   resetTabs();
   setProject(projectA);
@@ -378,6 +381,25 @@ describe("the history of the branch", () => {
     expect(git.logs).toEqual([
       { start, skip: 0, limit: 50 },
       { start, skip: 50, limit: 50 },
+    ]);
+  });
+
+  it("starts over when the list of a new commit could not be read", async () => {
+    await inHistory();
+    await screen.findByText("Begin");
+    git.logFails = true;
+    git.commits.unshift({ oid: "d".repeat(40), message: "After lunch", files: { "main.tex": "third" } });
+    // The panel looks at the repository every two seconds.
+    await screen.findByText(/database is busy/, undefined, { timeout: 4000 });
+    git.logFails = false;
+    await click("Try again");
+    await screen.findByText("After lunch");
+    const rows = within(screen.getByRole("list", { name: "Commits" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("button span span")!.textContent)).toEqual([
+      "After lunch",
+      "Drop the notes",
+      "Rework the start",
+      "Begin",
     ]);
   });
 });
