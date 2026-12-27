@@ -579,9 +579,18 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         },
       });
     }
+    // The view of a background tab is not displayed and reports 0.
+    let lastTop = restoring && stashed ? stashed.scrollTop : 0;
+    const { scrollDOM } = view;
+    const noteScroll = () => {
+      if (scrollDOM.clientHeight > 0) lastTop = scrollDOM.scrollTop;
+    };
+    scrollDOM.addEventListener("scroll", noteScroll, { passive: true });
     props.onReady?.(view);
 
     onCleanup(() => {
+      noteScroll();
+      scrollDOM.removeEventListener("scroll", noteScroll);
       // Only clear the global handle if it still points at this instance —
       // guards against unmount-after-remount sequences where a newer
       // instance has already taken over before this cleanup runs.
@@ -594,7 +603,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
           stashPut(props.stashKey, {
             json: mine.state.toJSON(STASHED_FIELDS),
             doc: mine.state.doc.toString(),
-            scrollTop: mine.scrollDOM.scrollTop,
+            scrollTop: lastTop,
           });
         }
         if (getActiveEditorView() === mine) {

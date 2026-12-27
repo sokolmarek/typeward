@@ -128,6 +128,16 @@ export interface PdfViewerProps {
   embedded?: boolean;
 }
 
+/** Where each PDF was left, so that Settings, the library or another project in
+ *  between do not lose the reader's place. */
+const places = new Map<string, PagePlace>();
+
+/** A page and PDF points below its top. */
+interface PagePlace {
+  page: number;
+  y: number;
+}
+
 /** Ctrl/Cmd+wheel zoom bounds — matches the Settings default-zoom range. */
 const WHEEL_ZOOM_MIN = 0.25;
 const WHEEL_ZOOM_MAX = 4;
@@ -224,7 +234,41 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const [highlight, setHighlight] = createSignal<
     { page: number; yCss: number } | null
   >(null);
-  let savedScrollTop = 0;
+  /** Where to be after the reload that is under way. */
+  let saved: number | PagePlace = 0;
+  /** The PDF whose pages are laid out, which `props.path` runs ahead of. */
+  let laidOut: string | null = null;
+  // Behind the logs or the chat the pages are not displayed. An element in that
+  // state has no size, reports 0 and ignores a new position.
+  let lastTop = 0;
+  let whenShown: number | PagePlace | null = null;
+  const isShown = () => (scrollEl?.clientHeight ?? 0) > 0;
+  const position = () => whenShown ?? (scrollEl && isShown() ? scrollEl.scrollTop : lastTop);
+  const moveTo = (to: number | PagePlace) => {
+    if (!scrollEl || !isShown()) {
+      whenShown = to;
+      return;
+    }
+    whenShown = null;
+    const top =
+      typeof to === "number"
+        ? to
+        : (getRowLayout()?.tops[to.page - 1] ?? 0) + to.y * scale();
+    scrollEl.scrollTop = Math.max(0, top);
+  };
+  createEffect(
+    on(
+      () => previewMode() === "pdf",
+      (shown) => {
+        if (!shown) return;
+        requestAnimationFrame(() => {
+          if (whenShown !== null) moveTo(whenShown);
+          trackScrollPage();
+        });
+      },
+      { defer: true },
+    ),
+  );
   // Captured at the moment a zoom starts so the content under the viewport top
   // stays put across the reflow (scrollTop is in CSS px, which the zoom scales).
   let zoomAnchorTop = 0;
@@ -258,9 +302,13 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     scale,
     dpr: clampedDpr,
     onPages: (sizes, change) => {
-      const before = topmostPageAt(savedScrollTop);
-      if (change === "replaced") setBackStack([]);
+      const before = typeof saved === "number" ? topmostPageAt(saved) : null;
       setPageSizes(sizes);
+      if (change === "replaced") {
+        setBackStack([]);
+        laidOut = sizes.length > 0 ? untrack(() => props.path) : null;
+        saved = (laidOut && places.get(laidOut)) || 0;
+      }
       if (sizes.length > 0) restoreScrollAfterReload(before, engine.generation());
     },
     onDocument: () => {
@@ -311,7 +359,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   let rowLayout: { tops: number[]; heights: number[] } | null = null;
   const getRowLayout = (): { tops: number[]; heights: number[] } | null => {
     if (rowLayout) return rowLayout;
-    if (!scrollEl) return null;
+    if (!scrollEl || !isShown()) return null;
     const boxes = scrollEl.querySelectorAll<HTMLElement>("[data-page]");
     if (boxes.length === 0) return null;
     const tops = new Array<number>(boxes.length);
@@ -353,9 +401,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
-      if (!scrollEl) return;
+      if (!scrollEl || !isShown()) return;
       const layout = getRowLayout();
       if (!layout) return;
+      lastTop = scrollEl.scrollTop;
       // The page ~35% down the viewport reads as "the page you're on" — the
       // top edge flips too early, the midpoint too late on short viewports.
       // A probe inside a gap resolves to the page above (binary search takes
@@ -386,8 +435,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       // content anchor. The TOP edge, not the 35% probe, is what the reader is
       // looking at; convert the px offset into that page to PDF points.
       const topPage = pageIndexAt(layout.tops, scrollEl.scrollTop);
-      const yPts = (scrollEl.scrollTop - layout.tops[topPage - 1]) / scale();
-      props.onViewportTop?.(topPage, Math.max(0, yPts));
+      const yPts = Math.max(0, (scrollEl.scrollTop - layout.tops[topPage - 1]) / scale());
+      props.onViewportTop?.(topPage, yPts);
+      if (laidOut) places.set(laidOut, { page: topPage, y: yPts });
     });
   };
 
@@ -516,7 +566,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   ) => {
     requestAnimationFrame(() => {
       if (!scrollEl || gen !== engine.generation()) return;
-      scrollEl.scrollTop = savedScrollTop;
+      moveTo(saved);
+      // The position may be the same number on another page, without an event.
+      trackScrollPage();
       const after = topmostPageAt(scrollEl.scrollTop);
       if (before && after) {
         perfRecord(
@@ -530,12 +582,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       if (!anchor || !resolve) return;
       void resolve(anchor.relPath, anchor.line).then((loc) => {
         if (!loc || !scrollEl || gen !== engine.generation()) return;
-        const layout = getRowLayout();
-        if (!layout || loc.page < 1 || loc.page > layout.tops.length) return;
+        if (loc.page < 1 || loc.page > pageSizes().length) return;
         // Put the anchored source line ~60px below the viewport top, matching
         // the forward-search scroll target's framing.
-        const target = layout.tops[loc.page - 1] + loc.y * scale() - 60;
-        scrollEl.scrollTop = Math.max(0, target);
+        moveTo({ page: loc.page, y: loc.y - 60 / scale() });
         const settled = topmostPageAt(scrollEl.scrollTop);
         if (before && settled) {
           // `ms` = pages the anchor moved to keep the reader's source line in
@@ -557,7 +607,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     on(
       () => [props.path, props.version ?? 0] as const,
       ([path]) => {
-        savedScrollTop = scrollEl?.scrollTop ?? 0;
+        saved = position();
         if (!path) {
           engine.clear();
           return;
@@ -664,6 +714,13 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           `[data-page="${t.page}"]`,
         );
         if (!pageEl) return;
+        if (!isShown()) {
+          // Asked for from the editor while the logs or the chat are here.
+          moveTo({ page: t.page, y: t.y - JUMP_MARGIN_PX / scale() });
+          setPreviewMode("pdf");
+          pulse(t.page, t.y);
+          return;
+        }
         // The margin keeps the target off the top edge of the viewport.
         scrollEl.scrollTo({
           top: Math.max(0, pageEl.offsetTop + t.y * scale() - JUMP_MARGIN_PX),

@@ -186,3 +186,24 @@ describe("folding", () => {
     expect(folds(second.view)).toBe(1);
   });
 });
+
+it("remembers where a tab in the background was scrolled to", async () => {
+  const doc = "line\n".repeat(200);
+  const first = mount(doc, "/p/scrolled.tex");
+  const { scrollDOM } = first.view;
+  let displayed = true;
+  Object.defineProperty(scrollDOM, "clientHeight", { get: () => (displayed ? 300 : 0) });
+  let top = 0;
+  Object.defineProperty(scrollDOM, "scrollTop", {
+    get: () => (displayed ? top : 0),
+    set: (value: number) => (top = value),
+  });
+  scrollDOM.scrollTop = 420;
+  scrollDOM.dispatchEvent(new Event("scroll"));
+  // Another tab comes to the front, and then the whole screen goes away.
+  displayed = false;
+  cleanup();
+
+  const second = mount(doc, "/p/scrolled.tex");
+  await vi.waitFor(() => expect(second.view.scrollDOM.scrollTop).toBe(420));
+});

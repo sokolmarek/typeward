@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageLink } from "./page-links";
 import { PdfViewer, type PdfViewerProps } from "./PdfViewer";
 import type { RenderEngineOptions } from "./render-engine";
 import { readSavedZoom } from "./saved-zoom";
-import { setPreviewMode } from "~/stores/ui-store";
+import { previewMode, setPreviewMode } from "~/stores/ui-store";
 
 vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({ saveSettings: async () => {} }));
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({ GlobalWorkerOptions: {} }));
@@ -43,6 +43,9 @@ const PDF = "/work/thesis/.typeward/build/main.pdf";
 
 describe("PDF viewer", () => {
   let show: IntersectionObserverCallback;
+  // The others live on Element, so removing ours brings them back.
+  const offsetTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop")!;
+  const measured: string[] = [];
 
   beforeEach(() => {
     localStorage.clear();
@@ -66,8 +69,36 @@ describe("PDF viewer", () => {
       },
     );
     Element.prototype.scrollTo = vi.fn();
+    // A viewport of 600, and pages of 880 one below the other. Both are 0 in an
+    // element that is not displayed, and so is the scroll position.
+    const measure = (
+      name: string,
+      of: (el: HTMLElement) => number,
+      set?: (el: HTMLElement, value: number) => void,
+    ) => {
+      const shown = (el: HTMLElement) => !el.closest("[style*='display: none']");
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return shown(this) ? of(this) : 0;
+        },
+        set(this: HTMLElement, value: number) {
+          if (shown(this)) set?.(this, value);
+        },
+      });
+      measured.push(name);
+    };
+    const tops = new WeakMap<Element, number>();
+    measure("clientHeight", () => 600);
+    measure("scrollHeight", () => 3 * 880);
+    measure("offsetTop", (el) => (Number(el.dataset.page ?? 1) - 1) * 880);
+    measure("scrollTop", (el) => tops.get(el) ?? 0, (el, top) => tops.set(el, top));
   });
   afterEach(() => {
+    for (const name of measured.splice(0)) {
+      if (name === "offsetTop") Object.defineProperty(HTMLElement.prototype, name, offsetTop);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+    }
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -90,6 +121,62 @@ describe("PDF viewer", () => {
     expect(zoom().getAttribute("aria-label")).toBe("Zoom, 150%");
     await new Promise((r) => setTimeout(r, 350));
     expect(readSavedZoom(PDF)).toBe(150);
+  });
+
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+  const pages = () => screen.getByLabelText("PDF pages");
+  const scrollPagesTo = async (top: number) => {
+    pages().scrollTop = top;
+    fireEvent.scroll(pages());
+    await frame();
+  };
+  const pageBox = () => screen.getByRole<HTMLInputElement>("textbox", { name: /page/i }).value;
+
+  it("returns to where each document was left", async () => {
+    const other = "/work/other/.typeward/build/main.pdf";
+    let setPath = setup();
+    setPath(PDF);
+    await frame();
+    await scrollPagesTo(900);
+    expect(pageBox()).toBe("2");
+
+    // Another project, which starts at its first page.
+    setPath(null);
+    setPath(other);
+    await frame();
+    await frame();
+    expect([pages().scrollTop, pageBox()]).toEqual([0, "1"]);
+    // And back, by way of a screen without the viewer.
+    cleanup();
+    setPath = setup();
+    setPath(PDF);
+    await frame();
+    await frame();
+    expect([pages().scrollTop, pageBox()]).toEqual([900, "2"]);
+  });
+
+  it("keeps the place when a build ends behind the logs", async () => {
+    const [version, setVersion] = createSignal(0);
+    render(() => <PdfViewer path={PDF} version={version()} />);
+    await frame();
+    await scrollPagesTo(1000);
+    setPreviewMode("console");
+    setVersion(1);
+    await frame();
+    setPreviewMode("pdf");
+    await frame();
+    expect(pages().scrollTop).toBe(1000);
+  });
+
+  it("shows the pages for a jump from the editor", async () => {
+    const [target, setTarget] = createSignal<PdfViewerProps["scrollTarget"]>(null);
+    render(() => <PdfViewer path={PDF} scrollTarget={target()} />);
+    await frame();
+    setPreviewMode("console");
+    setTarget({ page: 3, y: 100, generation: 1 });
+    expect(previewMode()).toBe("pdf");
+    await frame();
+    expect(pages().scrollTop).toBeGreaterThan(1760);
   });
 
   it("does not take the focus out of the editor when the pages come back", async () => {
