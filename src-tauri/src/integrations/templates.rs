@@ -424,7 +424,12 @@ fn walk(
                 continue;
             }
             walk(&entry.path(), keep, out, depth + 1)?;
-        } else if file_type.is_file() && keep(&name.to_string_lossy()) {
+        } else if file_type.is_file()
+            // In a worktree or a submodule `.git` is a file that names another
+            // folder as the repository.
+            && !project::is_protected_name(&name.to_string_lossy())
+            && keep(&name.to_string_lossy())
+        {
             out.push(entry.path());
         }
     }
@@ -760,6 +765,23 @@ mod tests {
         ] {
             assert!(!is_build_artifact(keep), "{keep} should be kept");
         }
+    }
+
+    #[test]
+    fn a_git_file_does_not_travel_with_the_project() {
+        let dir = std::env::temp_dir().join(format!("typeward-walk-git-{}", std::process::id()));
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        for name in ["main.tex", ".git", "sub/.GIT", "sub/part.tex"] {
+            fs::write(dir.join(name), "gitdir: assets/g").unwrap();
+        }
+        let mut found = Vec::new();
+        walk(&dir, &|_| true, &mut found, 0).unwrap();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![dir.join("main.tex"), dir.join("sub").join("part.tex")]
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

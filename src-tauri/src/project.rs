@@ -746,13 +746,15 @@ fn copy_project_tree(src: &Path, dest: &Path) -> Result<(), ProjectError> {
                 continue;
             }
             copy_dir_recursive(&src_path, &dest_path)?;
-        } else if file_type.is_file() {
+        } else if file_type.is_file() && !is_protected_name(&name_str) {
             fs::copy(&src_path, &dest_path)?;
         }
     }
     Ok(())
 }
 
+/// Leaves out a `.git` *file*: in a worktree or a submodule it names the
+/// original's repository, and commits made in the copy would land there.
 fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), ProjectError> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(src)? {
@@ -765,7 +767,7 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), ProjectError> {
         let dest_path = dest.join(entry.file_name());
         if file_type.is_dir() {
             copy_dir_recursive(&src_path, &dest_path)?;
-        } else if file_type.is_file() {
+        } else if file_type.is_file() && !is_protected_name(&entry.file_name().to_string_lossy()) {
             fs::copy(&src_path, &dest_path)?;
         }
     }
@@ -1410,8 +1412,17 @@ mod tests {
         let snap_dir = sidecar_dir(root).join("snapshots");
         fs::create_dir_all(&snap_dir).unwrap();
         fs::write(snap_dir.join("x.snap"), "junk").unwrap();
+        // How a worktree and a submodule name their repository.
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("sub/part.tex"), "").unwrap();
+        for git in [".git", "sub/.git"] {
+            fs::write(root.join(git), "gitdir: /elsewhere").unwrap();
+        }
 
         let (dest, copy) = duplicate_project(root, None).unwrap();
+        assert!(!dest.join(".git").exists());
+        assert!(!dest.join("sub/.git").exists());
+        assert!(dest.join("sub/part.tex").exists());
         assert_eq!(copy.name, "Source copy");
         assert_eq!(copy.tags, vec!["keep".to_string()]);
         assert!(copy.trashed_at.is_none()); // reset
