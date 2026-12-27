@@ -9,11 +9,11 @@ import {
   syntaxHighlighting,
   HighlightStyle,
   bracketMatching,
+  foldState,
   indentUnit,
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
-import { diff } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
 import {
   Compartment,
@@ -35,6 +35,19 @@ import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
 import type { EditorLanguage } from "~/adapters/languages";
+import {
+  fileText,
+  lineEndingsOf,
+  readLineEndings,
+  setLineEndings,
+} from "~/lib/editing/line-endings";
+import { definitionOnClick } from "~/lib/editing/definition";
+import { environments } from "~/lib/editing/environments";
+import { folding, unfoldAll } from "~/lib/editing/folding";
+import { mathPreview } from "~/lib/editing/math-preview";
+import { richPaste } from "~/lib/editing/paste";
+import { changesBetween } from "~/lib/editing/replace-text";
+import { severalCursors } from "~/lib/editing/several-cursors";
 import { toLF } from "~/lib/reviews/lines";
 import {
   getActiveEditorView,
@@ -61,6 +74,8 @@ interface CodeMirrorProps {
   /** Base (non-LSP) autocompletion. Suppressed when `lspActive`. */
   autocomplete?: boolean;
   bracketMatching?: boolean;
+  /** Show the formula at the cursor or the pointer as it will be typeset. */
+  mathPreview?: boolean;
   autoCloseBrackets?: boolean;
   /** Indent width in spaces (also the Tab display width). */
   tabSize?: number;
@@ -134,6 +149,18 @@ interface StashEntry {
   doc: string;
   scrollTop: number;
 }
+/** Keys of the CodeMirror keymaps that belong to the command registry. */
+const ROUTED_KEYS = new Set([
+  "Mod-Enter",
+  "Mod-i",
+  "Mod-u",
+  "Mod-d",
+  "Mod-Shift-l",
+  "Mod-Alt-ArrowUp",
+  "Mod-Alt-ArrowDown",
+]);
+
+const STASHED_FIELDS = { history: historyField, folds: foldState };
 const STASH_LIMIT = 12;
 const stateStash = new Map<string, StashEntry>();
 function stashPut(key: string, entry: StashEntry): void {
@@ -145,6 +172,13 @@ function stashPut(key: string, entry: StashEntry): void {
     stateStash.delete(oldest);
   }
 }
+
+/** Unlike `view.hasFocus`, also true while the window is in the background. */
+const isActiveElement = (view: EditorView): boolean =>
+  view.contentDOM.ownerDocument.activeElement === view.contentDOM;
+
+/** An editor that had the keyboard is gone, and the next one is on its way. */
+let focusLeftBehind = false;
 
 /**
  * Theme tokens are pulled from CSS custom properties so every CodeMirror
@@ -162,12 +196,12 @@ const baseTheme = EditorView.theme({
     fontFamily: "var(--font-mono)",
     padding: "12px 0",
     caretColor: "var(--color-accent-1)",
-    lineHeight: "1.65",
   },
   ".cm-gutters": {
     background: "transparent",
     border: "none",
     color: "var(--color-fg-4)",
+    fontFamily: "var(--font-mono)",
   },
   ".cm-activeLine": { background: "var(--color-control-fill)" },
   ".cm-activeLineGutter": { background: "transparent", color: "var(--color-fg-2)" },
@@ -191,6 +225,12 @@ const baseTheme = EditorView.theme({
     minWidth: "32px",
     // em, not px — tracks the user-configured editor font size.
     fontSize: "0.85em",
+  },
+  // Smaller text in a line of the same height sits higher. An empty character
+  // at the full size puts the numbers on the baseline of the text beside them.
+  ".cm-lineNumbers .cm-gutterElement::before": {
+    content: "'\\200b'",
+    fontSize: "calc(1em / 0.85)",
   },
   // The library's `&light` base theme paints tooltips/panels stock
   // white-on-light regardless of the app theme; token-driven rules here win
@@ -274,10 +314,15 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   const claimActiveView = () => {
     if (!view) return;
     selfActive = true;
+    // Switching tabs or replacing an editor must not take the keyboard away
+    // from someone who is typing.
+    const previous = getActiveEditorView();
+    if (focusLeftBehind || (previous && previous !== view && isActiveElement(previous))) {
+      view.focus();
+    }
+    focusLeftBehind = false;
     setActiveEditorView(view);
-    const head = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(head);
-    pushCursor(line.number, head - line.from + 1);
+    pushCursor(view.state);
   };
 
   const langCompartment = new Compartment();
@@ -291,6 +336,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   const bracketMatchCompartment = new Compartment();
   const closeBracketsCompartment = new Compartment();
   const indentCompartment = new Compartment();
+  const sourceCompartment = new Compartment();
 
   // The binding engines are dynamically imported so they stay out of the
   // editor's critical chunk for the default ("none") config; each loads only
@@ -365,7 +411,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   const metricsExtension = (size: number, lineHeight: string): Extension =>
     EditorView.theme({
       "&": { fontSize: `${size}px` },
-      ".cm-content": { lineHeight },
+      ".cm-content, .cm-gutters": { lineHeight },
     });
 
   // Base completion is suppressed when an LSP session supplies its own override.
@@ -377,6 +423,26 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     indentUnit.of(" ".repeat(size)),
   ];
 
+  // What only makes sense on the source: visual editing draws environments and
+  // headings itself, and its edit guards follow one cursor. In front of the
+  // bracket closing, which would take the brace that ends a \begin.
+  const sourceExtension = (visual: boolean): Extension =>
+    visual
+      ? []
+      : [
+          folding(props.language ?? "latex"),
+          severalCursors(),
+          (props.language ?? "latex") === "latex"
+            ? environments({
+                close: props.autoCloseBrackets ?? true,
+                highlight: props.bracketMatching ?? true,
+              })
+            : [],
+          (props.language ?? "latex") === "latex" && (props.mathPreview ?? true)
+            ? mathPreview()
+            : [],
+        ];
+
   const toggle = (on: boolean, ext: () => Extension): Extension =>
     on ? ext() : [];
 
@@ -386,6 +452,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // Loaded on demand once an engine is selected.
         keybindingsCompartment.of([]),
         lineNumbersCompartment.of(toggle(props.lineNumbers ?? true, lineNumbers)),
+        sourceCompartment.of(sourceExtension(props.visualMode ?? false)),
         history(),
         drawSelection(),
         // The preview next to the editor would cover what hangs over the edge.
@@ -420,15 +487,13 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // (selectParentSyntax) doubles format.italic and historyKeymap's
         // Mod-u (undoSelection) doubles format.underline, so both are
         // filtered too (Mod-b is unbound in CM6, nothing to drop there).
-        // Any new keymap source must not reintroduce Mod-Enter, Mod-i,
-        // or Mod-u bindings.
-        keymap.of([
-          ...defaultKeymap.filter(
-            (b) => b.key !== "Mod-Enter" && b.key !== "Mod-i",
+        // The commands in src/commands/editor-commands.ts own the rest of
+        // the list. A new keymap source must not bring any of these back.
+        keymap.of(
+          [...defaultKeymap, ...historyKeymap, ...searchKeymap].filter(
+            (b) => !b.key || !ROUTED_KEYS.has(b.key),
           ),
-          ...historyKeymap.filter((b) => b.key !== "Mod-u"),
-          ...searchKeymap,
-        ]),
+        ),
         baseTheme,
         syntaxHighlighting(latexHighlight),
         langCompartment.of(langExtension(props.language ?? "latex")),
@@ -439,7 +504,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         ),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !applyingExternal) {
-            const text = update.state.doc.toString();
+            const text = fileText(update.state);
             lastEmitted = text;
             props.onChange(text);
           }
@@ -451,13 +516,20 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             selfActive &&
             !applyingExternal
           ) {
-            const pos = update.state.selection.main.head;
-            const lineInfo = update.state.doc.lineAt(pos);
-            pushCursor(lineInfo.number, pos - lineInfo.from + 1);
-            if (props.stashKey) {
-              rememberCursor(props.stashKey, lineInfo.number, pos - lineInfo.from + 1);
-            }
+            const { line, col } = pushCursor(update.state);
+            if (props.stashKey) rememberCursor(props.stashKey, line, col);
           }
+        }),
+        lineEndingsOf(() => props.value),
+        definitionOnClick,
+        richPaste(),
+        // The panes beside the editor are drawn over it, and over a card that
+        // reaches into them.
+        tooltips({
+          tooltipSpace: (view) => {
+            const { left, right } = view.dom.getBoundingClientRect();
+            return { left, right, top: 0, bottom: window.innerHeight };
+          },
         }),
         ...(props.extraExtensions ?? []),
     ];
@@ -466,11 +538,15 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     // only when the buffer hasn't diverged since (an out-of-editor content
     // replace or a stale stash falls through to a fresh state on `value`).
     const stashed = props.stashKey ? stateStash.get(props.stashKey) : undefined;
-    const restoring = !!stashed && stashed.doc === props.value;
+    const restoring = !!stashed && stashed.doc === toLF(props.value);
     let state: EditorState;
     let start = 0;
     if (restoring) {
-      state = EditorState.fromJSON(stashed.json, { extensions }, { history: historyField });
+      state = EditorState.fromJSON(
+        stashed.json,
+        { extensions },
+        props.visualMode ? { history: historyField } : STASHED_FIELDS,
+      );
     } else {
       // Without a usable stash, start where the cursor was last seen here.
       const doc = Text.of(props.value.split(/\r\n?|\n/));
@@ -514,12 +590,18 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // view and its scroll DOM are still live.
         if (props.stashKey) {
           stashPut(props.stashKey, {
-            json: mine.state.toJSON({ history: historyField }),
+            json: mine.state.toJSON(STASHED_FIELDS),
             doc: mine.state.doc.toString(),
             scrollTop: mine.scrollDOM.scrollTop,
           });
         }
-        if (getActiveEditorView() === mine) setActiveEditorView(null);
+        if (getActiveEditorView() === mine) {
+          if (isActiveElement(mine)) {
+            focusLeftBehind = true;
+            queueMicrotask(() => (focusLeftBehind = false));
+          }
+          setActiveEditorView(null);
+        }
         mine.destroy();
       }
     });
@@ -538,24 +620,15 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         const current = view.state.doc.toString();
         // CodeMirror's document is LF whatever the file uses.
         const target = toLF(next);
-        if (current === target) return;
-        // Replace only the parts that differ, so the cursor, the scroll
-        // position and the review anchors outside them stay where they are.
-        // The limits make a rewritten file fall back to coarser parts.
-        const changes = diff(current, target, { scanLimit: 500, timeout: 100 }).map(
-          (c) => ({
-            from: c.fromA,
-            to: c.toA,
-            insert: target.slice(c.fromB, c.toB),
-          }),
-        );
+        if (current === target && fileText(view.state) === next) return;
         // Store-driven content replace, not a user edit: flag it so the update
         // listener doesn't echo it back as a dirty-marking change, and keep it
         // out of the undo history.
         applyingExternal = true;
         try {
           view.dispatch({
-            changes,
+            changes: changesBetween(current, target),
+            effects: setLineEndings.of(readLineEndings(next)),
             annotations: Transaction.addToHistory.of(false),
           });
         } finally {
@@ -604,6 +677,18 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   createEffect(() => {
     void applyVisual(props.visualMode ?? false);
   });
+
+  createEffect(
+    on(
+      () => sourceExtension(props.visualMode ?? false),
+      (extension) => {
+        if (!view) return;
+        if (props.visualMode) unfoldAll(view);
+        view.dispatch({ effects: sourceCompartment.reconfigure(extension) });
+      },
+      { defer: true },
+    ),
+  );
 
   createEffect(() => {
     if (!view) return;

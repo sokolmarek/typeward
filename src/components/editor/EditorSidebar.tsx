@@ -38,6 +38,7 @@ import { Dynamic } from "solid-js/web";
 import { FileTree, type FileNode } from "~/components/editor/FileTree";
 import { OutlinePanel } from "~/components/editor/OutlinePanel";
 import { ReferencesPanel } from "~/components/references/ReferencesPanel";
+import { WordCounts } from "~/components/editor/WordCounts";
 import { TodoPanel } from "~/components/editor/TodoPanel";
 import { CommitPanel } from "~/components/vcs/CommitPanel";
 import { ReviewPanel } from "~/components/reviews/ReviewPanel";
@@ -509,41 +510,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     onCleanup(() => ro.disconnect());
   });
 
-  // Reading activeFile().content straight from the footer would recount
-  // words/lines in the same flush as every keystroke (updateActiveFile
-  // replaces the file object per edit). Snapshot the content on a trailing
-  // debounce instead; a file-identity change bypasses the debounce so
-  // counts don't lag on tab switch.
-  const [statsContent, setStatsContent] = createSignal<string | null>(
-    activeFile()?.content ?? null,
-  );
-  let statsTimer: ReturnType<typeof setTimeout> | undefined;
-  let statsPath: string | undefined;
-  createEffect(() => {
-    const f = activeFile();
-    const content = f?.content ?? null;
-    if (statsTimer !== undefined) {
-      clearTimeout(statsTimer);
-      statsTimer = undefined;
-    }
-    if (f?.path !== statsPath) {
-      statsPath = f?.path;
-      setStatsContent(content);
-      return;
-    }
-    statsTimer = setTimeout(() => {
-      statsTimer = undefined;
-      setStatsContent(content);
-    }, 300);
-  });
-  onCleanup(() => {
-    if (statsTimer !== undefined) clearTimeout(statsTimer);
-  });
-  const stats = createMemo(() => {
-    const s = statsContent();
-    return s == null ? null : countStats(s);
-  });
-
   return (
     <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
       {/* Tab row — Files / Review / TODO. SCM shows only inside git repos and
@@ -737,10 +703,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             <Settings2 class="ui-icon-menu" style={{ opacity: 0.8 }} />
           </button>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <Stat label="Words" value={stats()?.words ?? "–"} />
-          <Stat label="Lines" value={stats()?.lines ?? "–"} />
-        </div>
+        <WordCounts />
         <Show when={project()?.format === "latex"}>
           <EnginePill />
         </Show>
@@ -1075,47 +1038,3 @@ const EnginePill: Component = () => {
     </div>
   );
 };
-
-const Stat: Component<{ label: string; value: string }> = (props) => (
-  <div class="glass-soft rounded-lg px-2 py-1.5">
-    <div class="label-xs text-fg-3">{props.label}</div>
-    <div class="mono mt-0.5 text-base font-semibold text-fg-1">
-      {props.value}
-    </div>
-  </div>
-);
-
-// Mirrors the JS regex \s set so word boundaries match the old
-// replace(/\s+/)-and-split implementation exactly.
-const isWhitespaceCode = (c: number): boolean =>
-  c === 0x20 ||
-  (c >= 0x09 && c <= 0x0d) ||
-  c === 0xa0 ||
-  c === 0x1680 ||
-  (c >= 0x2000 && c <= 0x200a) ||
-  c === 0x2028 ||
-  c === 0x2029 ||
-  c === 0x202f ||
-  c === 0x205f ||
-  c === 0x3000 ||
-  c === 0xfeff;
-
-// Single allocation-free pass — the previous regex/split pipeline made
-// three O(n) passes and allocated a whole-document word array each time.
-const countStats = (s: string): { words: string; lines: string } => {
-  let words = 0;
-  let lines = 1;
-  let inWord = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c === 0x0a) lines++;
-    if (isWhitespaceCode(c)) {
-      inWord = false;
-    } else if (!inWord) {
-      inWord = true;
-      words++;
-    }
-  }
-  return { words: words.toLocaleString(), lines: lines.toLocaleString() };
-};
-

@@ -1,5 +1,7 @@
 import { linter, type Diagnostic } from "@codemirror/lint";
-import type { Extension } from "@codemirror/state";
+import { StateEffect, type Extension } from "@codemirror/state";
+import { ViewPlugin } from "@codemirror/view";
+import { createEffect, createRoot, on } from "solid-js";
 import { indexLabels, indexLoaded } from "~/stores/index-store";
 import type { IndexEntry } from "~/ipc";
 
@@ -83,7 +85,8 @@ export function findDanglingRefs(doc: string, labels: Set<string>): DanglingRef[
     const inner = m[1];
     const innerStart = m.index + m[0].indexOf("{") + 1;
     for (const { key, offset } of keysWithOffsets(inner)) {
-      if (labels.has(key)) continue;
+      // `#1` or `\thechapter` stands for a key that only TeX can work out.
+      if (labels.has(key) || /[#\\]/.test(key)) continue;
       const from = innerStart + offset;
       out.push({ from, to: from + key.length, key });
     }
@@ -132,6 +135,23 @@ export function findDuplicateLabels(
   );
 }
 
+const indexChanged = StateEffect.define<null>();
+
+/** Lint again when the project index changes: a label added in another file
+ *  settles a warning here without an edit here. */
+const followIndex = ViewPlugin.define((view) => ({
+  destroy: createRoot((dispose) => {
+    createEffect(
+      on(
+        [indexLabels, indexLoaded],
+        () => view.dispatch({ effects: indexChanged.of(null) }),
+        { defer: true },
+      ),
+    );
+    return dispose;
+  }),
+}));
+
 /**
  * CM6 linter emitting an undefined-reference warning per dangling `\ref` key
  * and a duplicate-label warning per `\label` defined more than once in the
@@ -139,7 +159,7 @@ export function findDuplicateLabels(
  * why this is references-only and no-LSP-only.
  */
 export function refDiagnosticsExtension(activeRelPath: string): Extension {
-  return linter(
+  const check = linter(
     (view): readonly Diagnostic[] => {
       // Can't validate against an index that hasn't finished its first scan —
       // every cross-file label would look undefined / non-duplicate.
@@ -175,6 +195,11 @@ export function refDiagnosticsExtension(activeRelPath: string): Extension {
       }
       return out;
     },
-    { delay: 500 },
+    {
+      delay: 500,
+      needsRefresh: (update) =>
+        update.transactions.some((tr) => tr.effects.some((e) => e.is(indexChanged))),
+    },
   );
+  return [check, followIndex];
 }

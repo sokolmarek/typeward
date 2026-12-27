@@ -19,7 +19,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Harper**: the open-source library behind the English half of the spelling and grammar check. It runs on your machine inside the app itself. Spelling in other languages uses Hunspell dictionaries. See [Spelling and grammar](/editor/grammar-checking/).
 
-**Language server**: a background program Typeward runs to supply completion, diagnostics, and document symbols as you type. texlab serves LaTeX and tinymist serves Typst. Both run entirely on your machine, and both are optional, because compiling, preview, and LaTeX reference navigation work without one. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
+**Language server**: a background program Typeward runs to supply completion, diagnostics, document symbols, hover documentation, and formatting. texlab serves LaTeX and tinymist serves Typst. Both run entirely on your machine, and both are optional, because compiling, preview, and LaTeX reference navigation work without one. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
 **`library.bib`**: the single bibliography Typeward assembles at `.typeward/citations/library.bib` from every reference source you connect. Entries from all sources merge into it, and a repeated citation key is kept once. Typeward rewrites the file on every refresh, so change your reference manager rather than the file. See [How references work](/references/how-references-work/).
 
@@ -47,7 +47,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **TeX distribution**: a full install of the TeX toolchain, meaning the engines, the packages, and tools such as `latexmk` and `synctex`. TeX Live, MacTeX, and MiKTeX are the common ones. The **System TeX** engine uses whichever distribution is installed. See [Choosing a compile engine](/getting-started/compile-engines/).
 
-**texlab**: the language server for LaTeX files, picked up automatically from your `PATH` when installed. It adds command and environment completion, its own diagnostics, and the symbols that fill **Outline**. Label and citation navigation come from Typeward's own project index and do not need it. See [Troubleshooting](/troubleshooting/troubleshooting/).
+**texlab**: the language server for LaTeX files, picked up automatically from your `PATH` when installed. It adds command and environment completion, its own diagnostics, documentation on hover, go to definition, formatting, and the symbols that fill **Outline**. Label and citation navigation come from Typeward's own project index and do not need it. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
 **tinymist**: the language server for Typst files, picked up from your `PATH` the same way texlab is. It is the only source of as-you-type completion and diagnostics for `.typ` files, which the project index does not cover. See [Typst projects](/getting-started/typst/).
 

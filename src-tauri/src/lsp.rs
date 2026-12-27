@@ -7,10 +7,11 @@
 //!   send_lsp_message { server_id, message }                   (invoke)
 //!   stop_lsp { server_id }                                    (invoke)
 //!   `lsp:<server_id>:message` events                          (emit -> frontend listen)
+//!   `lsp:<server_id>:closed` event, when the server exits     (emit -> frontend listen)
 //!
-//! Phase 1 v0 delivers the framing + lifecycle. The codemirror-languageserver
-//! adapter that consumes this is wired in a follow-up; the channel works end-
-//! to-end today.
+//! Only framing and the life of the process are handled here. The protocol
+//! itself, and starting a server again after a crash, are in `src/lib/lsp/`
+//! and `src/stores/lsp-store.ts`.
 
 use std::collections::HashMap;
 use std::process::Stdio;

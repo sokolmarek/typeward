@@ -1,3 +1,4 @@
+import { EditorSelection } from "@codemirror/state";
 import { activeFile, project } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 
@@ -219,6 +220,23 @@ export function applyFormat(kind: FormatKind): void {
   const marker = raw.indexOf("$|");
   const prefix = marker >= 0 ? raw.slice(0, marker) : raw;
   const suffix = marker >= 0 ? raw.slice(marker + 2) : "";
+
+  // Several cursors: a style goes to every one of them, like typed text.
+  const { state } = view;
+  if (state.selection.ranges.length > 1 && marker >= 0 && WRAP_KINDS.has(kind)) {
+    view.dispatch(
+      state.changeByRange((range) => ({
+        changes: [
+          { from: range.from, insert: prefix },
+          { from: range.to, insert: suffix },
+        ],
+        range: EditorSelection.range(range.anchor + prefix.length, range.head + prefix.length),
+      })),
+      { scrollIntoView: true },
+    );
+    view.focus();
+    return;
+  }
 
   // Selection wrap: the selected text becomes the content and stays selected
   // so repeated formatting (bold, then italic) keeps compounding.

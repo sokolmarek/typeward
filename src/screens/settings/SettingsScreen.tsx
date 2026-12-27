@@ -1070,7 +1070,7 @@ const ProjectsFilesPanel: Component = () => {
         />
         <ToggleRow
           label="Word count on project cards"
-          hint="Show an approximate word count on each card. Reads each project's root file when the library loads."
+          hint="Show how many words each project has. Reads the files of every project when the library loads."
           checked={projectCardWords()}
           onChange={setProjectCardWords}
         />
@@ -1699,15 +1699,21 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Bracket matching"
-          hint="Highlight the matching bracket at the cursor."
+          hint="Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX."
           checked={editorSettings().bracketMatching}
           onChange={(v) => update("bracketMatching", v)}
         />
         <ToggleRow
           label="Auto-close brackets"
-          hint="Insert the closing bracket/quote automatically."
+          hint="Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other."
           checked={editorSettings().autoCloseBrackets}
           onChange={(v) => update("autoCloseBrackets", v)}
+        />
+        <ToggleRow
+          label="Math preview"
+          hint="Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only."
+          checked={editorSettings().mathPreview}
+          onChange={(v) => update("mathPreview", v)}
         />
         <Row
           label="Keybindings"
@@ -1929,6 +1935,24 @@ const ShortcutsPanel: Component = () => {
           </Row>
         )}
       </For>
+      <Row
+        label="Add a cursor"
+        hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
+      >
+        <KbdHint shortcut="Alt" size="md" />
+      </Row>
+      <Row
+        label="Select a column"
+        hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
+      >
+        <KbdHint shortcut="Shift+Alt" size="md" />
+      </Row>
+      <Row
+        label="Follow a definition"
+        hint="Click a label, a citation, or another name in the source while you hold the key."
+      >
+        <KbdHint shortcut="Mod" size="md" />
+      </Row>
       <Row
         label="Jump to source"
         hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."

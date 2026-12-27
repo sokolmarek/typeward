@@ -168,21 +168,18 @@ export const AiActionDialog: Component = () => {
   const applyReplace = () => {
     const req = request();
     if (!req || !selectionValid() || !result()) return;
-    replaceRange(req.snapshot.from, req.snapshot.to, result());
-    close();
+    if (replaceRange(req.snapshot.from, req.snapshot.to, result())) close();
   };
 
   const applyInsert = () => {
     const req = request();
     if (!req || !result()) return;
-    if (req.kind === "transform") {
-      const view = getActiveEditorView();
-      const at = Math.min(req.snapshot.to, view?.state.doc.length ?? req.snapshot.to);
-      replaceRange(at, at, `\n${result()}`);
-    } else {
-      insertAtCursor(result());
-    }
-    close();
+    const { to } = req.snapshot;
+    const inserted =
+      req.kind === "transform"
+        ? replaceRange(to, to, `\n${result()}`)
+        : insertAtCursor(result());
+    if (inserted) close();
   };
 
   const copyResult = async () => {

@@ -140,6 +140,11 @@ const revealLogs = (tab: string): void => {
 };
 
 const revealCompileErrors = (): void => revealLogs("errors");
+/** Bring the source editor on screen in a layout that shows something else. */
+const revealEditor = (): void => {
+  if (paneTier() === "one") setActivePane("editor");
+  else if (editorLayout() === "preview") setEditorLayout("split");
+};
 
 /**
  * One-shot intent from the tab-management commands (editor.closeTab /
@@ -219,6 +224,7 @@ export {
   resetProjectUi,
   revealCompileErrors,
   revealLogs,
+  revealEditor,
   setAccentGradient,
   setActiveCustomTheme,
   setAmbientLights,

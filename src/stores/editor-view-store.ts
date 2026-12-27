@@ -1,5 +1,10 @@
+import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
+import { toLF } from "~/lib/reviews/lines";
+import { notifyInfo } from "~/lib/toast";
+import { activeFile } from "~/stores/editor-store";
+import { revealEditor } from "~/stores/ui-store";
 
 /**
  * Imperative handle for the currently-mounted CodeMirror EditorView.
@@ -18,12 +23,19 @@ import { createSignal } from "solid-js";
  */
 let _view: EditorView | null = null;
 
+/** An edit asked for while no editor was on screen, and the file it is for. */
+let _waiting: { path: string; run: (view: EditorView) => void } | null = null;
+
 /**
  * Reactive cursor position signals. CodeMirror pushes updates into these
  * via `pushCursor` from its updateListener; status bars + other surfaces
  * subscribe through Solid. 1-based for both line and column to match the
  * editor's own display + SyncTeX conventions.
  */
+interface TextRange {
+  from: number;
+  to: number;
+}
 const [cursorLine, setCursorLineSignal] = createSignal<number | null>(null);
 const [cursorCol, setCursorColSignal] = createSignal<number | null>(null);
 
@@ -37,15 +49,36 @@ export const setActiveEditorView = (v: EditorView | null): void => {
   if (!v) {
     setCursorLineSignal(null);
     setCursorColSignal(null);
+    setSelectedRanges([]);
+    return;
+  }
+  const waiting = _waiting;
+  _waiting = null;
+  if (waiting && waiting.path === activeFile()?.path) {
+    // After the mount that registers the view, which restores the cursor.
+    queueMicrotask(() => {
+      if (_view === v) waiting.run(v);
+    });
   }
 };
 
 export const getActiveEditorView = (): EditorView | null => _view;
 
-/** Called from the CodeMirror updateListener. */
-export const pushCursor = (line: number, col: number): void => {
-  setCursorLineSignal(line);
-  setCursorColSignal(col);
+/** What is selected, as document ranges. Empty when nothing is. */
+const [selectedRanges, setSelectedRanges] = createSignal<readonly TextRange[]>([], {
+  equals: (a, b) => a === b || (a.length === 0 && b.length === 0),
+});
+export { selectedRanges };
+
+/** Called when the cursor of the active editor moves. Returns where it is. */
+export const pushCursor = (state: EditorState): { line: number; col: number } => {
+  const { main, ranges } = state.selection;
+  const line = state.doc.lineAt(main.head);
+  const at = { line: line.number, col: main.head - line.from + 1 };
+  setCursorLineSignal(at.line);
+  setCursorColSignal(at.col);
+  setSelectedRanges(ranges.filter((r) => !r.empty).map(({ from, to }) => ({ from, to })));
+  return at;
 };
 
 /**
@@ -66,6 +99,26 @@ export const rememberedCursor = (
 export const forgetCursors = (): void => cursors.clear();
 
 export { cursorCol, cursorLine };
+
+/**
+ * Run an edit in the open file. The PDF-only layout and the single-pane tablet
+ * layout have no editor on screen, so there it comes back first and the edit
+ * follows. False when no file is open, which the user is told.
+ */
+const editOpenFile = (run: (view: EditorView) => void): boolean => {
+  if (_view) {
+    run(_view);
+    return true;
+  }
+  const path = activeFile()?.path;
+  if (path === undefined) {
+    notifyInfo("Open a file first");
+    return false;
+  }
+  _waiting = { path, run };
+  revealEditor();
+  return true;
+};
 
 /** Returns the 1-based line of the primary cursor, or null if no view. */
 export const currentCursorLine = (): number | null => {
@@ -112,34 +165,34 @@ export const setSelectionRange = (from: number, to: number): void => {
  * Replace the document range `[from, to)` with `text`, select the inserted
  * text's end, and scroll it into view. Offsets are clamped to the document.
  * The AI action dialog's Replace goes through here after its stale-selection
- * guard verified the range still holds the snapshotted text.
+ * guard verified the range still holds the snapshotted text. False when there
+ * is no file to change.
  */
-export const replaceRange = (from: number, to: number, text: string): void => {
-  if (!_view) return;
-  const len = _view.state.doc.length;
-  const a = Math.max(0, Math.min(len, from));
-  const b = Math.max(a, Math.min(len, to));
-  _view.focus();
-  _view.dispatch({
-    changes: { from: a, to: b, insert: text },
-    selection: { anchor: a + text.length },
-    scrollIntoView: true,
+export const replaceRange = (from: number, to: number, text: string): boolean =>
+  editOpenFile((view) => {
+    const len = view.state.doc.length;
+    const a = Math.max(0, Math.min(len, from));
+    const b = Math.max(a, Math.min(len, to));
+    replaceAndFocus(view, a, b, text);
   });
-};
 
 /**
  * Insert `text` at the primary cursor, replacing any active selection.
  * Focuses the editor first so the user sees the cursor land on the
- * inserted text. No-op when no view is mounted (e.g. before the editor
- * has opened any file).
+ * inserted text. False when there is no file to insert into.
  */
-export const insertAtCursor = (text: string): void => {
-  if (!_view) return;
-  _view.focus();
-  const range = _view.state.selection.main;
-  _view.dispatch({
-    changes: { from: range.from, to: range.to, insert: text },
-    selection: { anchor: range.from + text.length },
+export const insertAtCursor = (text: string): boolean =>
+  editOpenFile((view) => {
+    const { from, to } = view.state.selection.main;
+    replaceAndFocus(view, from, to, text);
+  });
+
+const replaceAndFocus = (view: EditorView, from: number, to: number, text: string): void => {
+  const insert = toLF(text);
+  view.focus();
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
     scrollIntoView: true,
   });
 };

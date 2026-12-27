@@ -117,6 +117,7 @@ export interface EditorSettings {
   highlightActiveLine: boolean;
   autocomplete: boolean;
   bracketMatching: boolean;
+  mathPreview: boolean;
   autoCloseBrackets: boolean;
   /** Editor indent width in spaces; one of 2/4/8. */
   tabSize: number;
@@ -144,6 +145,7 @@ const DEFAULT_EDITOR: EditorSettings = {
   highlightActiveLine: true,
   autocomplete: true,
   bracketMatching: true,
+  mathPreview: true,
   autoCloseBrackets: true,
   tabSize: 2,
   lineHeight: "normal",

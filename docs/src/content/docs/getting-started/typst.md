@@ -99,6 +99,9 @@ Typeward starts tinymist, the Typst language server, when a Typst project opens 
 - Completion as you type
 - Diagnostics as squiggles in the source pane
 - Document symbols for the **Outline**
+- Documentation of the function under the pointer
+- Go to definition with `F12` or `Ctrl+click` (`Cmd+click` on macOS), across files
+- **Format document** with `Shift+Alt+F`
 
 Completion in a Typst project comes from tinymist or not at all. If the binary is missing, the source pane continues without it. There is no error, no notification, and no setting to switch it on: presence on `PATH` is the only control.
 
@@ -133,7 +136,7 @@ See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/)
 
 ### Comments, references, and grammar
 
-The line comment token is `//`, and block comments use `/* ... */`. **Toggle comment** in the [editor context menu](/editor/context-menu/) writes the line form. The sidebar word count strips `//` comments and `#` command tokens before counting a `.typ` file.
+The line comment token is `//`, and block comments use `/* ... */`. **Toggle comment** in the [editor context menu](/editor/context-menu/) writes the line form. The sidebar word count leaves out comments, code, and definitions, and counts the text inside content blocks.
 
 Citations use Typst's `@key` syntax. Picking an entry in the **Refs** tab writes `@key` at the cursor, and every reference source works the same in a Typst project as in a LaTeX one.
 

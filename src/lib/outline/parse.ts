@@ -35,7 +35,7 @@ function nest(flat: Flat[]): OutlineItem[] {
   return root;
 }
 
-const LATEX_LEVELS: Record<string, number> = {
+export const LATEX_LEVELS: Record<string, number> = {
   part: 1,
   chapter: 2,
   section: 3,

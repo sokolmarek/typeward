@@ -14,6 +14,7 @@ The menu works the same way in LaTeX, Typst, and Markdown projects, and it offer
 | **Cut** | Removes the selection and puts it on the clipboard. | Disabled without a selection |
 | **Copy** | Puts the selection on the clipboard. | Disabled without a selection |
 | **Paste** | Inserts the clipboard text at the cursor, replacing any selection. | Always |
+| **Paste as table** | Inserts cells copied from a spreadsheet as a table. | Hidden in files that take no prose formatting, such as `.bib` and `.txt` |
 | **Select all** | Selects the whole file. | Always |
 | **Toggle comment** | Comments or uncomments the current line or selection, with `%` in LaTeX, `//` in Typst, and an `<!-- -->` HTML comment in Markdown. | Hidden in files that declare no comment marker, such as `.txt` and other plain-text files |
 | **Add comment** | Anchors a [review comment](/editor/review-comments/) to the selection. | Disabled without a selection |

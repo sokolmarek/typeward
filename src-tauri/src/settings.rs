@@ -174,6 +174,8 @@ pub struct EditorSettings {
     pub autocomplete: bool,
     #[serde(rename = "bracketMatching", default = "default_true")]
     pub bracket_matching: bool,
+    #[serde(rename = "mathPreview", default = "default_true")]
+    pub math_preview: bool,
     #[serde(rename = "autoCloseBrackets", default = "default_true")]
     pub auto_close_brackets: bool,
     #[serde(rename = "tabSize", default = "default_tab_size")]
@@ -489,6 +491,7 @@ impl Default for EditorSettings {
             highlight_active_line: true,
             autocomplete: true,
             bracket_matching: true,
+            math_preview: true,
             auto_close_brackets: true,
             tab_size: 2,
             line_height: "normal".into(),

@@ -18,10 +18,16 @@ vi.mock("~/lib/lsp/client", () => ({
 }));
 vi.mock("~/lib/lsp/cm6", () => ({
   initSession: h.initSession,
-  pathToFileUri: (path: string) => path,
 }));
 
-import { findSession, startSession, stopAllSessions } from "./lsp-store";
+import { pendingToasts } from "~/lib/toast";
+import {
+  findSession,
+  restartServer,
+  serverTrouble,
+  startSession,
+  stopAllSessions,
+} from "./lsp-store";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -81,6 +87,7 @@ beforeEach(() => {
   }));
   h.initSession.mockImplementation(
     async (client: unknown, rootUri: string): Promise<LspSession> => ({
+      id: 1,
       client: client as LspSession["client"],
       rootUri,
       serverCapabilities: null,
@@ -117,7 +124,7 @@ describe("startSession", () => {
     expect(sessionA).toBeNull();
     expect(transportA.stop).toHaveBeenCalled();
     expect(sessionB).not.toBeNull();
-    expect(sessionB!.rootUri).toBe("/B");
+    expect(sessionB!.rootUri).toBe("file:///B");
     expect(findSession("latex")).toBe(sessionB);
   });
 
@@ -180,7 +187,7 @@ describe("startSession", () => {
     expect(sessionB).toBeNull();
     expect(transportB.stop).toHaveBeenCalled();
     expect(sessionA2).not.toBeNull();
-    expect(sessionA2!.rootUri).toBe("/A");
+    expect(sessionA2!.rootUri).toBe("file:///A");
     expect(findSession("latex")).toBe(sessionA2);
   });
 
@@ -225,7 +232,99 @@ describe("startSession", () => {
     startLspDeferreds[1]!.resolve(makeTransport("a2"));
     const sessionA2 = await startA2;
     expect(sessionA2).not.toBeNull();
-    expect(sessionA2!.rootUri).toBe("/A");
+    expect(sessionA2!.rootUri).toBe("file:///A");
     expect(findSession("latex")).toBe(sessionA2);
+  });
+});
+
+describe("a language server that stops on its own", () => {
+  /** What the process does once started, in order. The last one repeats. */
+  let onClose: (() => void)[] = [];
+  const crash = () => {
+    for (const handler of onClose.splice(0)) handler();
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    onClose = [];
+    h.startLsp.mockImplementation(async () => ({
+      ...makeTransport("s"),
+      onClose: (handler: () => void) => {
+        onClose.push(handler);
+        return () => {};
+      },
+    }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("comes back by itself, and says so meanwhile", async () => {
+    const first = await startSession("latex", projectA);
+    crash();
+    expect(findSession("latex")).toBeNull();
+    expect(serverTrouble("latex")).toBe("restarting");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(findSession("latex")).not.toBeNull();
+    expect(findSession("latex")).not.toBe(first);
+    expect(serverTrouble("latex")).toBeUndefined();
+  });
+
+  it("is given up after a few crashes in a row, and can be started by hand", async () => {
+    const seen = pendingToasts().length;
+    await startSession("latex", projectA);
+    for (let i = 0; i < 4; i++) {
+      crash();
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(findSession("latex")).toBeNull();
+    expect(serverTrouble("latex")).toBe("stopped");
+    expect(h.startLsp).toHaveBeenCalledTimes(4);
+    const [toast] = pendingToasts().slice(seen);
+    expect(toast!.title).toBe("texlab keeps stopping");
+
+    toast!.actions![0]!.run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(findSession("latex")).not.toBeNull();
+    expect(serverTrouble("latex")).toBeUndefined();
+  });
+
+  it("is also restarted when it stops during its start", async () => {
+    h.initSession.mockRejectedValueOnce(new Error("LSP server exited"));
+    expect(await startSession("latex", projectA)).toBeNull();
+    expect(serverTrouble("latex")).toBe("restarting");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(findSession("latex")).not.toBeNull();
+  });
+
+  it("stays away when the project is closed", async () => {
+    await startSession("latex", projectA);
+    crash();
+    await stopAllSessions();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.startLsp).toHaveBeenCalledTimes(1);
+    expect(serverTrouble("latex")).toBeUndefined();
+  });
+
+  it("is not missed where it is not installed", async () => {
+    h.startLsp.mockRejectedValue(new Error("language server binary not on PATH: texlab"));
+    const seen = pendingToasts().length;
+    expect(await startSession("latex", projectA)).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.startLsp).toHaveBeenCalledTimes(1);
+    expect(serverTrouble("latex")).toBeUndefined();
+    expect(pendingToasts().length).toBe(seen);
+
+    await restartServer("latex");
+    expect(pendingToasts().slice(seen).map((t) => t.title)).toEqual(["texlab did not start"]);
+  });
+
+  it("can be restarted while it runs", async () => {
+    const first = await startSession("latex", projectA);
+    await restartServer("latex");
+    expect(first!.stop).toHaveBeenCalled();
+    expect(findSession("latex")).not.toBe(first);
+    expect(findSession("latex")).not.toBeNull();
   });
 });

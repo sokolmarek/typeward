@@ -93,8 +93,9 @@ The card subtitle reads "Behaviour of the source pane." The app uses the British
 | **Line numbers** | On | Shows the line-number gutter. |
 | **Highlight active line** | On | Tints the line the cursor is on. |
 | **Autocomplete** | On | "Built-in word/snippet completion. Language-server completion is unaffected." |
-| **Bracket matching** | On | "Highlight the matching bracket at the cursor." |
-| **Auto-close brackets** | On | "Insert the closing bracket/quote automatically." |
+| **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
+| **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
+| **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
 | **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings." |
 | **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
 | **Spelling and grammar** | Off | The same switch as **Check spelling and grammar** under **Spelling and grammar**, where the dictionaries are. |
@@ -191,7 +192,7 @@ Four toggles change what the [projects library](/projects/library/) shows.
 | **Enable Spaces** | On | "Show the Spaces grouping in the projects sidebar." |
 | **Enable Tags** | On | "Show the Tags list in the projects sidebar." |
 | **Notifications panel default** | Off | "Show the right-side notifications drawer on every projects-screen visit." |
-| **Word count on project cards** | Off | "Show an approximate word count on each card. Reads each project's root file when the library loads." |
+| **Word count on project cards** | Off | "Show how many words each project has. Reads the files of every project when the library loads." |
 
 ## Integrations
 

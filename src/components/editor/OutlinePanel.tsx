@@ -10,7 +10,7 @@ import {
   onCleanup,
 } from "solid-js";
 import { languageForFile, lspLanguageForFile } from "~/adapters/languages";
-import { pathToFileUri } from "~/lib/lsp/cm6";
+import { pathToFileUri } from "~/lib/lsp/protocol";
 import { perfMeasure } from "~/lib/perf-marks";
 import { requestDocumentSymbols } from "~/lib/lsp/symbols";
 import {

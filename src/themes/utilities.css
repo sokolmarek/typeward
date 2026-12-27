@@ -917,6 +917,43 @@ body {
   background: var(--color-control-fill-hover);
 }
 
+/* What a language server says about the word under the pointer. */
+.cm-tooltip.cm-math-preview,
+.cm-tooltip.cm-tooltip-hover {
+  border-radius: 8px;
+  box-shadow: var(--shadow-glass-drop);
+  overflow: hidden;
+}
+.cm-tooltip .cm-server-hover {
+  max-width: 460px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.8rem;
+}
+/* Servers write with the headings of a page, which would fill the card. */
+.cm-server-hover :is(h1, h2, h3) {
+  margin: 0.8em 0 0.3em;
+  padding: 0;
+  border: none;
+  font-size: 1em;
+}
+.cm-server-hover hr {
+  margin: 0.7em 0;
+}
+/* The formula at the cursor or the pointer. Nobody clicks it, and it must not
+ * get in the way of a click on the line behind it. */
+.cm-math-preview {
+  max-width: min(640px, 80vw);
+  overflow: hidden;
+  padding: 0.5rem 0.8rem;
+  font-size: 1rem;
+  pointer-events: none;
+}
+.cm-math-preview .katex-display {
+  margin: 0.15rem 0;
+}
+
 /* --- Windows High Contrast (forced-colors) safety net ---
  * WHCM strips backgrounds, so states that read via background wash alone
  * disappear. Give selection/current a non-color cue that survives. This is a

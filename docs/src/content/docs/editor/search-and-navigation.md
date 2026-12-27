@@ -10,7 +10,6 @@ Open a project in the editor before you start. Every route here except the comma
 ## Known limitations
 
 - Search covers the open file only. Typeward has no project-wide text search. To search the compiled document instead, see [Find text in the PDF](/preview/pdf-preview/#find-text-in-the-pdf).
-- Typeward has no multiple cursors. The editor keeps one selection range, so `Ctrl+D` (`Cmd+D` on macOS) steps between occurrences rather than adding a cursor.
 - The find bar in visual editing mode has no replace field and no regexp toggle.
 
 ## Find and replace in the open file
@@ -27,7 +26,7 @@ The search panel opens in the source pane and acts on the file in the active tab
 The panel also carries the **match case**, **regexp**, and **by word** checkboxes, plus the **next**, **previous**, and **all** buttons.
 
 :::tip
-`Ctrl+D` selects the word under the cursor, and each further press moves the selection to the next occurrence of it.
+`Ctrl+D` selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
 :::
 
 ## Find text in visual editing mode
@@ -92,6 +91,23 @@ What counts as a heading depends on the file format.
 When a language server is running for the file, texlab for LaTeX or tinymist for Typst, the **Outline** uses its document symbols instead of the built-in parser. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
 A file with no headings shows **No headings in this file.** File types with no heading structure, such as `.bib`, `.txt`, and `.json`, show **Outline unavailable for this file type.**
+
+## Fold sections and blocks
+
+A section, an environment, or a Typst heading or block that spans several lines can be folded to its first line. Rest the pointer on the line numbers and select the arrow beside the line, or use the keyboard:
+
+- `Ctrl+Shift+[` (`Cmd+Shift+[` on macOS) folds what the cursor is in, and `Ctrl+Shift+]` (`Cmd+Shift+]` on macOS) unfolds it.
+- `Ctrl+Alt+[` and `Ctrl+Alt+]` (`Cmd+Alt+[` and `Cmd+Alt+]` on macOS) fold and unfold the whole file.
+
+Folding changes nothing in the file. A jump to a folded place, from the **Outline**, a search, or an error, opens the fold. Folds stay as they are while you switch tabs. Visual editing mode has no folds.
+
+## Edit in several places at once
+
+- `Ctrl+D` (`Cmd+D` on macOS) selects the word at the cursor, and each further press adds its next occurrence. `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS) selects all of them.
+- `Ctrl+Alt+Up` and `Ctrl+Alt+Down` (`Cmd+Alt+Up` and `Cmd+Alt+Down` on macOS) add a cursor on the line above or below.
+- `Alt+click` adds a cursor, and dragging with `Shift+Alt` held selects a column.
+
+Whatever you type goes to every cursor. `Esc` returns to one. See [Keyboard shortcuts](/reference/keyboard-shortcuts/#several-cursors).
 
 ## Move between tabs
 

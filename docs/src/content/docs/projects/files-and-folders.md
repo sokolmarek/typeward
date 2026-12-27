@@ -16,7 +16,7 @@ The **Files** tab in the sidebar shows the project folder, with directories sort
 
 Two routes copy files into the project, and both leave your originals where they are.
 
-- Drag files from your file manager onto the editor window. A "Drop to add to *project name*" overlay appears while they hover, and the files land in the project root. Drag and drop works in the desktop app only.
+- Drag files from your file manager onto the editor window. A "Drop to add to *project name*" overlay appears while they hover, and the files land in the project root. Pictures dropped on the text of a LaTeX, Typst, or Markdown file go into the folder for pictures instead, and each one gets a figure below the line you dropped it on. Drag and drop works in the desktop app only.
 - Select **Add files…** below the tree, or **Add files here…** on a folder, to open the **Add files to project** picker. Typeward copies the selection into the project root or into that folder.
 
 A name that collides with an existing file is given a numbered suffix rather than overwriting anything, so `figure.png` arriving next to an existing `figure.png` becomes `figure (2).png`. Both routes confirm with a toast, "Added *filename*" for one file or "Added *N* files" for several.

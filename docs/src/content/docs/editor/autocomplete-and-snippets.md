@@ -3,16 +3,16 @@ title: Autocomplete, snippets, and formatting
 description: What Typeward completes on its own, what texlab or tinymist adds, and the insert templates and formatting shortcuts for LaTeX, Typst, and Markdown.
 ---
 
-This page explains what Typeward completes as you type, what an optional language server adds on top, and what the format toolbar inserts. For go to definition, hover previews, **Rename label**, and **Find references**, which are built in and LaTeX only, see [Labels, references, and navigation](/editor/latex-navigation/).
+This page explains what Typeward completes as you type, what an optional language server adds on top, and what the format toolbar inserts. For the built-in jumps and hover previews of LaTeX labels and citations, **Rename label**, and **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
 
 ## The two sources of completion
 
 Completion comes from a built-in project index that ships with the app, and from a language server you install yourself. What you get depends on the project and on whether a server is installed:
 
 - LaTeX project, no server installed: `\ref` and `\cite` keys complete from the built-in index, which also warns about undefined and duplicate labels.
-- LaTeX project with texlab: the same key completion, plus command and environment names, diagnostics, and **Outline** symbols.
+- LaTeX project with texlab: the same key completion, plus command and environment names, diagnostics, documentation on hover, more definitions to jump to, and **Outline** symbols.
 - Typst project, no server installed: no completion, because Typeward clears the index in Typst projects.
-- Typst project with tinymist: Typst syntax completion, diagnostics, and **Outline** symbols.
+- Typst project with tinymist: Typst syntax completion, diagnostics, documentation on hover, go to definition, formatting, and **Outline** symbols.
 - Any Markdown file: no language server attaches, so the insert templates and the formatting shortcuts are what you get.
 
 No language server is required, and Typeward downloads none for you. Compiling, the [PDF preview](/preview/pdf-preview/), [visual editing](/editor/visual-editing/), **Outline**, [references](/references/how-references-work/), and every formatting command on this page work without one. Nothing on this page requires an account.
@@ -59,23 +59,53 @@ A language server is a separate program that supplies completion, diagnostics, a
 
 Typeward resolves the binary against `PATH` only, never the project folder, so a binary planted inside a project can never run. The server runs with the project root as its working directory.
 
-An attached server adds exactly three things:
+An attached server adds these things, as far as it offers them:
 
 - Completion for everything outside the reference and citation contexts: command and environment names in LaTeX, Typst syntax in `.typ` files. Suggestions appear as you type, and `Ctrl+Space` asks for them explicitly, a literal `Ctrl` on every platform. On macOS, ``Alt+` `` and `Alt+I` do the same.
 - Diagnostics as you type, underlined in the source as errors, warnings, or info notes according to the severity the server reports.
 - Document symbols, which feed **Outline** in the sidebar. Without a server, **Outline** falls back to a built-in parser. See [Search, replace, and navigation](/editor/search-and-navigation/).
 
-Typeward never takes hover, go to definition, find references, or rename from the language server. It implements them itself from the project index, for LaTeX, whether or not a server is running.
+- Documentation of the command, function, or package under the pointer.
+- Go to definition, with `F12` or `Ctrl+click` (`Cmd+click` on macOS), across the files of the project. A definition outside the project folder, such as one in a package, is named in a message and not opened.
+- **Format document**, `Shift+Alt+F`, which lays out the source of the active file as one step to undo. For `.tex` files, texlab hands this to `latexindent`, which has to work on your computer as well. In `.bib` files it needs nothing else.
+
+`\ref` and `\cite` keys are the exception. Typeward previews and follows them from its own project index, whether or not a server is running, and **Find references** and **Rename label** never use a server.
 
 There is no settings page for language servers, no enable switch, and no configuration Typeward pushes to them. Presence on `PATH` is the whole switch, and the servers run on their own defaults.
 
-One session runs per language per project. Sessions stop when the project closes, and a server that crashes is replaced the next time you open a matching file. When a session finishes starting after a file is already open, the editor reattaches without losing your undo history, cursor, or scroll position.
+One session runs per language per project. Sessions stop when the project closes. A server that crashes is started again after a moment, and the status bar reads **Restarting texlab** or **Restarting tinymist** until then. After four crashes within five minutes Typeward leaves it stopped, says so, and offers **Restart**. **Restart language server** in the command palette does the same at any time. When a session finishes starting after a file is already open, the editor reattaches without losing your undo history, cursor, or scroll position.
 
-A missing server is never an error, and Typeward continues without it and says nothing. If completion beyond `\ref` and `\cite` never appears, the server is missing from your `PATH`. Install it, confirm that it runs in a terminal, then restart Typeward. See [Troubleshooting](/troubleshooting/troubleshooting/).
+A missing server is never an error, and Typeward continues without it and says nothing. If completion beyond `\ref` and `\cite` never appears, the server is missing from your `PATH`. Install it, confirm that it runs in a terminal, then run **Restart language server** from the command palette. If Typeward still does not find it, restart Typeward, so that it sees your new `PATH`. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
 :::note[The Autocomplete setting never disables reference completion]
 The **Autocomplete** toggle under **Settings → Editor** is described in the app as "Built-in word/snippet completion. Language-server completion is unaffected." It governs the editor's base completion only. Turning it off leaves both the index-backed `\ref` and `\cite` source and any language server untouched. Typeward also suppresses the base completion while a language server owns the editor, so the two never stack.
 :::
+
+## Environments in LaTeX
+
+Typing the closing brace of `\begin{name}` adds the matching `\end{name}`, and `Enter` between the two opens an indented line. Nothing is added when that environment already has its end. Changing the name at either end changes the other one with it, and one undo takes both back. The two ends light up while the cursor is on one of them.
+
+The first part follows the **Auto-close brackets** setting and the last one **Bracket matching**, both under **Settings → Editor**.
+
+## Math preview
+
+In a LaTeX file, a formula appears in a card above the line as it will be typeset, while the cursor is in it or the pointer rests on it. The preview knows the commands that you define with `\newcommand`, `\renewcommand`, `\providecommand`, `\DeclareMathOperator`, and `\def`, in the main file, in the files it takes in, and in packages that are part of the project.
+
+- A formula that is incomplete, or that needs a package the preview does not know, shows no card and no error. While you edit a formula, the last complete version stays until the cursor leaves.
+- Commands with an optional argument are not understood.
+- `Esc` puts the card away until the cursor comes back.
+- **Math preview** under **Settings → Editor** turns it off.
+
+Typst files have no math preview.
+
+## Paste a picture or a table
+
+Pasting works beyond plain text in LaTeX, Typst, and Markdown files:
+
+- **A picture**, such as a screenshot, is saved into the project and gets a figure at the cursor, with the caption selected so that you can type over it. While the cursor is in a figure or table, the next one goes below it. It goes into the folder `figures`, `images`, or `img` next to the main file, whichever exists, and otherwise into a new `figures` folder. A picture without a name is called after the day, as in `pasted-2026-01-31.png`. Undo removes the figure from the text and leaves the file.
+- **Cells copied from a spreadsheet** go in as plain text, and a message offers **Paste as table**. It replaces the plain text with a table whose number columns are aligned to the right. In LaTeX the table uses the rules of `booktabs` when the project loads that package. **Paste as table** is also in the context menu and the command palette.
+
+Pictures dropped on the text from the file manager get a figure in the same way. See [Files and folders](/projects/files-and-folders/#add-existing-files-to-a-project).
 
 ## Snippets and insert templates
 

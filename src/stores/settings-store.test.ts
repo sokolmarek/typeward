@@ -132,6 +132,7 @@ describe("settings-store editor persisted shape", () => {
       "lineHeight",
       "lineNumbers",
       "lineWrap",
+      "mathPreview",
       "pdfDefaultZoom",
       "pdfInvertDark",
       "stopOnFirstError",

@@ -1,4 +1,5 @@
 import { selectAll, toggleComment } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ClipboardPaste,
@@ -9,14 +10,18 @@ import {
   ScanSearch,
   Scissors,
   SquareSlash,
+  Table2,
   TextSelect,
 } from "lucide-solid";
 import { syncForwardFromCursor } from "~/commands/actions";
 import { setRequestHistoryPanel } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
+import { formattingLanguageForPath } from "~/commands/format-actions";
+import { pasteAsTable } from "~/lib/editing/paste";
+import { toLF } from "~/lib/reviews/lines";
 import { notifyError } from "~/lib/toast";
-import { lastResult, project } from "~/stores/editor-store";
+import { activeFile, lastResult, project } from "~/stores/editor-store";
 import {
   registerEditorMenuAction,
   type EditorMenuContext,
@@ -32,27 +37,31 @@ import {
  * splice stale ranges. `ctx` fields feed the `when()`/`enabled()` predicates.
  */
 
+/** What is selected, a line for each cursor that has something. */
+const selectedText = ({ state }: EditorView): string =>
+  state.selection.ranges
+    .filter((range) => !range.empty)
+    .map(({ from, to }) => state.sliceDoc(from, to))
+    .join("\n");
+
 const cut = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
     notifyError("Couldn't cut", describeIpcError(e));
     return;
   }
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: "" },
-    selection: { anchor: sel.from },
-  });
+  view.dispatch(view.state.replaceSelection(""));
   view.focus();
 };
 
 const copy = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
     notifyError("Couldn't copy", describeIpcError(e));
   }
@@ -67,12 +76,8 @@ const paste = async ({ view }: EditorMenuContext) => {
     return;
   }
   if (!text) return;
-  const sel = view.state.selection.main;
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: text },
-    selection: { anchor: sel.from + text.length },
-    scrollIntoView: true,
-  });
+  // The document counts a Windows line ending as one character.
+  view.dispatch(view.state.replaceSelection(toLF(text)), { scrollIntoView: true });
   view.focus();
 };
 
@@ -108,6 +113,15 @@ export function registerBaseEditorMenuActions(): void {
     group: "clipboard",
     order: 2,
     run: paste,
+  });
+  registerEditorMenuAction({
+    id: "editor.pasteAsTable",
+    label: "Paste as table",
+    icon: Table2,
+    group: "clipboard",
+    order: 2.5,
+    when: () => formattingLanguageForPath(activeFile()?.relPath ?? "") !== null,
+    run: ({ view }) => pasteAsTable(view),
   });
   registerEditorMenuAction({
     id: "editor.selectAll",

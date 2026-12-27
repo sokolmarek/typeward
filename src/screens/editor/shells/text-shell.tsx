@@ -76,6 +76,7 @@ import {
   setActiveIndex,
   setPdfViewportTop,
   updateActiveFile,
+  type OpenFile,
 } from "~/stores/editor-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import {
@@ -110,8 +111,8 @@ import {
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import { closeHoverTooltips, type EditorView } from "@codemirror/view";
 import {
-  isVisualEligibleFile,
   languageForFile,
+  lspDocumentLanguage,
   lspLanguageForFile,
   previewKindForFile,
   proseSyntaxForFile,
@@ -119,7 +120,7 @@ import {
 import {
   markVisualPaused,
   requestVisualPopover,
-  visualPaused,
+  visualEditing,
   visualPopoverIntent,
 } from "~/stores/visual-store";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
@@ -137,7 +138,6 @@ import {
   revealLogs,
   setCenterSplit,
   hideConsoleAfterErrors,
-  setPreviewMode,
   showConsoleForErrors,
   setSidebarPx,
   setTabActionIntent,
@@ -167,7 +167,7 @@ import {
 } from "~/commands/actions";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { installSwipeListener } from "~/lib/gestures";
-import { pathToFileUri } from "~/lib/lsp/cm6";
+import { pathToFileUri } from "~/lib/lsp/protocol";
 import { refCiteCompletionExtension } from "~/lib/lsp/ref-cite-completion";
 import { refCiteGotoExtension } from "~/lib/lsp/ref-cite-goto";
 import { refDiagnosticsExtension } from "~/lib/lsp/ref-diagnostics";
@@ -179,7 +179,12 @@ import {
 import { anchoredMenuEvent } from "~/lib/menu-position";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { createSidebarResize } from "~/lib/sidebar-resize";
-import { findSession } from "~/stores/lsp-store";
+import {
+  findSession,
+  restartServer,
+  SERVER_NAMES,
+  serverTrouble,
+} from "~/stores/lsp-store";
 
 // Off means zero grammar UI and zero grammar IPC.
 const grammarActive = () => integrationsSettings().grammar.enabled;
@@ -1026,10 +1031,12 @@ const CenterPane: Component<{
     const f = activeFile();
     if (!f?.path) return null;
     const lspLang = lspLanguageForFile(f.relPath);
-    const lspReady = lspLang ? !!findSession(lspLang) : false;
+    // The session itself, not only that there is one: a background tab must
+    // not keep talking to a server that has been replaced.
+    const server = lspLang ? (findSession(lspLang)?.id ?? 0) : 0;
     const grammarOn = grammarActive();
     const grammarLang = integrationsSettings().grammar.language ?? "";
-    return `${f.path}::a${f.adoptGeneration ?? 0}::${lspReady ? "lsp" : "nolsp"}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
+    return `${f.path}::a${f.adoptGeneration ?? 0}::s${server}::${grammarOn ? "g1" : "g0"}::${grammarLang}`;
   });
 
   // --- Editor view pool -----------------------------------------------------
@@ -1048,7 +1055,7 @@ const CenterPane: Component<{
     setPool((prev) =>
       withActiveEntry(
         prev,
-        { key, path: f.path, relPath: f.relPath },
+        { key, path: f.path, relPath: f.relPath, tabId: f.tabId },
         POOL_LIMIT,
       ),
     );
@@ -1296,7 +1303,7 @@ const CenterPane: Component<{
                 const extras = lspSession
                   ? lspSession.document({
                       uri: pathToFileUri(entry.path),
-                      languageId: lang,
+                      languageId: lspDocumentLanguage(entry.relPath),
                     }) ?? []
                   : [];
                 const extrasList = Array.isArray(extras) ? extras : [extras];
@@ -1348,13 +1355,16 @@ const CenterPane: Component<{
                     requestThreadPanel(threadId),
                 });
                 const isActive = () => entry.key === editorKey();
-                // This entry's OWN live content (a memo, so a keystroke in the
-                // active file doesn't re-run every pooled view's review effect).
-                const fileContent = createMemo(
-                  () =>
-                    openFiles().find((of) => of.path === entry.path)?.content ??
-                    "",
+                // This entry's OWN tab (a memo, so a keystroke in the active
+                // file doesn't re-run every pooled view's review effect). It
+                // keeps the last state of a tab that has closed: the view
+                // outlives its tab for a moment, and an empty text then would
+                // take the undo history and unsaved comment positions with it.
+                const tab = createMemo<OpenFile | undefined>(
+                  (last) =>
+                    openFiles().find((of) => of.tabId === entry.tabId) ?? last,
                 );
+                const fileContent = createMemo(() => tab()?.content ?? "");
                 const [reviewView, setReviewView] =
                   createSignal<EditorView | null>(null);
                 // The review store is the single source of truth for anchors;
@@ -1366,10 +1376,7 @@ const CenterPane: Component<{
                   if (!v) return;
                   syncThreadsToView(v, threads, entry.relPath, fileContent());
                 });
-                const visualOn = () =>
-                  editorSettings().visualModeLatex &&
-                  isVisualEligibleFile(entry.relPath) &&
-                  !visualPaused(entry.relPath);
+                const visualOn = () => visualEditing(entry.relPath);
                 // A fast-path reveal (an already-built view shown again) fires no
                 // onReady, so stamp the tab-switch measure when this entry
                 // becomes active. perfMeasure dedups per mark instance.
@@ -1411,6 +1418,7 @@ const CenterPane: Component<{
                       }
                       autocomplete={editorSettings().autocomplete}
                       bracketMatching={editorSettings().bracketMatching}
+                      mathPreview={editorSettings().mathPreview}
                       autoCloseBrackets={editorSettings().autoCloseBrackets}
                       tabSize={editorSettings().tabSize}
                       keybindings={editorSettings().keybindings}
@@ -1427,7 +1435,9 @@ const CenterPane: Component<{
                         return resolveProjectAsset(root, rel);
                       }}
                       lspActive={!!lspSession}
-                      stashKey={entry.path}
+                      // A renamed file finds its undo history under the new
+                      // path, which is where the closing view puts it.
+                      stashKey={tab()?.path ?? entry.path}
                       onReady={(v) => {
                         setReviewView(v);
                         perfMeasure(
@@ -1542,10 +1552,47 @@ const StatusBar: Component = () => {
       </Show>
       <span class="ml-auto flex items-center gap-3">
         <SaveStateIndicator />
+        <LanguageServerIndicator />
         <GrammarProblemsIndicator />
         <CompileIndicator />
       </span>
     </div>
+  );
+};
+
+/** Shown only while the language server of the open file should run and does not. */
+const LanguageServerIndicator: Component = () => {
+  const server = () => {
+    const f = activeFile();
+    return f ? lspLanguageForFile(f.relPath) : null;
+  };
+  const trouble = () => {
+    const s = server();
+    return s ? serverTrouble(s) : undefined;
+  };
+  return (
+    <Switch>
+      <Match when={trouble() === "restarting"}>
+        <span class="inline-flex items-center gap-1.5">
+          <Loader2 size={12} class="animate-spin" />
+          Restarting {SERVER_NAMES[server()!]}
+        </span>
+      </Match>
+      <Match when={trouble() === "stopped"}>
+        <button
+          type="button"
+          onClick={() => void restartServer(server()!)}
+          title="Completion and checks from it are off. Select to start it again."
+          class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+        >
+          <span
+            class="h-1.5 w-1.5 rounded-full"
+            style={{ background: "var(--color-warn)" }}
+          />
+          {SERVER_NAMES[server()!]} stopped, restart
+        </button>
+      </Match>
+    </Switch>
   );
 };
 

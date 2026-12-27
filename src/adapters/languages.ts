@@ -78,6 +78,12 @@ export function lspLanguageForFile(relPath: string): LspLanguage | null {
   return LANGUAGE_TO_LSP[languageForFile(relPath)];
 }
 
+/** What the language server protocol calls the language of a file. */
+export function lspDocumentLanguage(relPath: string): string {
+  // Announced as LaTeX, texlab would read a bibliography as a document.
+  return relPath.toLowerCase().endsWith(".bib") ? "bibtex" : languageForFile(relPath);
+}
+
 const LSP_LANGUAGES: readonly LspLanguage[] = ["latex", "typst"];
 
 /**

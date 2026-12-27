@@ -12,12 +12,13 @@ import { quoteForDraft } from "~/integrations/ai/chat-text";
 import {
   type AssembledContext,
   type ActionPromptSpec,
+  SELECTION_CAP,
   assembleContext,
   buildActionMessages,
   languageLabel,
 } from "~/integrations/ai/context";
 import { setRequestAiAction } from "~/commands/palette-store";
-import { notifyError } from "~/lib/toast";
+import { notifyError, notifyInfo } from "~/lib/toast";
 import {
   sendChatMessage,
   setChatDraft,
@@ -162,6 +163,14 @@ export function runAiAction(id: AiActionId): void {
   if (!view || !file) return;
   const sel = view.state.selection.main;
   if (def.needsSelection && sel.from === sel.to) return;
+  // The model would see the start of it, and Replace would delete the rest.
+  if (def.kind !== "answer" && sel.to - sel.from > SELECTION_CAP) {
+    notifyInfo(
+      "The selection is too long",
+      "AI edits take up to 16,000 characters at a time, about 2,500 words. Select a shorter passage.",
+    );
+    return;
+  }
 
   const isExplain = def.id === "ai.explain";
   const compile = isExplain ? lastResult() : null;
