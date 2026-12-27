@@ -850,6 +850,7 @@ export const gitStatus = (repoPath: string): Promise<GitStatusSummary> => {
   return invoke("git_status", { repoPath });
 };
 
+/** An empty `paths` stages every change. */
 export const gitStage = (repoPath: string, paths: string[]): Promise<void> => {
   assertDesktopCommand("git_stage");
   return invoke("git_stage", { repoPath, paths });
@@ -891,12 +892,37 @@ export const gitBranchCheckout = (repoPath: string, name: string): Promise<void>
   return invoke("git_branch_checkout", { repoPath, name });
 };
 
-export const gitFetch = (repoPath: string, remote?: string): Promise<void> => {
+export interface GitFetchResult {
+  remote: string;
+  /** Branches and tags that moved or appeared. */
+  updated: number;
+}
+
+export interface GitPullResult {
+  /** The branch pulled from, for example "origin/main". */
+  upstream: string;
+  /** 0 means the branch was already up to date. */
+  commits: number;
+}
+
+export interface GitPushResult {
+  /** The branch pushed to, for example "origin/main". */
+  upstream: string;
+  /** True when the push created the branch on the remote. */
+  created: boolean;
+  /** Commits sent to an existing branch; 0 means it was already up to date. */
+  commits: number;
+}
+
+export const gitFetch = (
+  repoPath: string,
+  remote?: string,
+): Promise<GitFetchResult> => {
   assertDesktopCommand("git_fetch");
   return invoke("git_fetch", { repoPath, remote });
 };
 
-export const gitPull = (repoPath: string, remote?: string): Promise<void> => {
+export const gitPull = (repoPath: string, remote?: string): Promise<GitPullResult> => {
   assertDesktopCommand("git_pull");
   return invoke("git_pull", { repoPath, remote });
 };
@@ -905,7 +931,7 @@ export const gitPush = (
   repoPath: string,
   remote?: string,
   branch?: string,
-): Promise<void> => {
+): Promise<GitPushResult> => {
   assertDesktopCommand("git_push");
   return invoke("git_push", { repoPath, remote, branch });
 };
