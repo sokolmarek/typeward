@@ -72,6 +72,7 @@ import {
   COMPILE_CANCELLED,
   beginCompileAttempt,
   cancelCompile,
+  currentCompileId,
   endCompileAttempt,
   setCompileRunners,
   wasCancelledEarly,
@@ -372,14 +373,16 @@ export async function compileActiveProject(opts?: {
   // adapter.compile is a long IPC await; the user can switch projects before
   // it resolves. Stamp the request with the active project's root and drop
   // the result if the project changed underneath us, so a stale compile can't
-  // paint project A's PDF/status/diagnostics into project B.
+  // paint project A's PDF/status/diagnostics into project B. The id covers the
+  // way back to A, where the root matches but a newer attempt may be running.
   const compileRoot = p.rootPath;
-  const isCurrent = () => project()?.rootPath === compileRoot;
+  const compileId = beginCompileAttempt();
+  const isCurrent = () =>
+    project()?.rootPath === compileRoot && currentCompileId() === compileId;
 
   setCompileState("compiling");
   setCompileStartedAtInternal(Date.now());
   perfMark("compile");
-  const compileId = beginCompileAttempt();
   // Live log: Rust's LogSink streams compiler output over compile:log while
   // the build runs. Subscribe in parallel (not awaited before the compile, so
   // the compile isn't gated on the listener attaching) and always unlisten in
@@ -459,8 +462,8 @@ export async function compileActiveProject(opts?: {
     // Settle bookkeeping runs on every path — including the stale-project
     // early returns — so the elapsed pill and cancel handle can't leak.
     void logListener.then((un) => un()).catch(() => {});
+    if (currentCompileId() === compileId) setCompileStartedAtInternal(null);
     endCompileAttempt(compileId);
-    setCompileStartedAtInternal(null);
   }
 }
 

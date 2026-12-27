@@ -54,6 +54,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import {
   compileActiveProject,
+  compileStartedAt,
   pathRelativeToProjectRoot,
   saveActiveFile,
 } from "./actions";
@@ -296,6 +297,31 @@ describe("compileActiveProject", () => {
     resolveFirst(okResult("/A/out.pdf"));
     await first;
     expect(compileState()).toBe("ok");
+  });
+
+  // A to B to A: the first build can still be shutting down when A is back.
+  it("ignores a build that was started before the project was left and reopened", async () => {
+    setProject(projectA);
+    const finish: ((r: CompileResult) => void)[] = [];
+    h.latexCompile.mockImplementation(
+      () => new Promise<CompileResult>((r) => finish.push(r)),
+    );
+    const old = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    resetCompileState();
+
+    const fresh = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[0](okResult("/A/old.pdf"));
+    await old;
+    expect(compileState()).toBe("compiling");
+    expect(lastResult()).toBeNull();
+    expect(compileStartedAt()).not.toBeNull();
+
+    finish[1](okResult("/A/new.pdf"));
+    await fresh;
+    expect(lastResult()?.outputPath).toBe("/A/new.pdf");
+    expect(compileStartedAt()).toBeNull();
   });
 
   it("routes a save failure into the Issues tab instead of throwing", async () => {
