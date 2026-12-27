@@ -97,7 +97,8 @@ html[data-platform="macos"] .glass {
 
 /* Accent gradients ----------------------------------------------------- */
 
-.accent-grad {
+.accent-grad,
+.switch-track[data-checked] {
   background: linear-gradient(
     135deg,
     var(--color-accent-1) 0%,
@@ -366,6 +367,7 @@ body {
   --accent-text-2: var(--color-accent-1);
 }
 :root[data-accent-gradient="off"] .accent-grad,
+:root[data-accent-gradient="off"] .switch-track[data-checked],
 :root[data-accent-gradient="off"] .accent-border,
 :root[data-accent-gradient="off"] .caret,
 :root[data-accent-gradient="off"] .side-active::before {

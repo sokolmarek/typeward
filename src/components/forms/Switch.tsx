@@ -18,7 +18,7 @@ interface SwitchProps {
  * hidden input's :focus-visible through Tailwind's peer variant.
  */
 export const SwitchControl: Component = () => (
-  <KSwitch.Control class="relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border border-glass-stroke-strong bg-control-track-off transition data-[checked]:border-transparent data-[checked]:accent-grad data-[disabled]:opacity-[var(--ui-disabled-opacity)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-focus-ring)]">
+  <KSwitch.Control class="relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border border-glass-stroke-strong bg-control-track-off transition switch-track data-[checked]:border-transparent data-[disabled]:opacity-[var(--ui-disabled-opacity)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-focus-ring)]">
     {/* Thumb is constant per theme; the track carries state (platform
         convention). The hairline keeps a light thumb defined on light
         accents once --shadow-raised is zeroed on the basic themes. */}
