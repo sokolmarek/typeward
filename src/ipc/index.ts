@@ -448,6 +448,14 @@ export const trustSet = (
 ): Promise<TrustDecision> => invoke("trust_set", { projectRoot, kind, grant });
 
 /**
+ * Open a web or mail address that came out of a document. Rust shows it in a
+ * native question first. Resolves to whether it was opened; rejects for any
+ * other kind of address.
+ */
+export const openExternalLink = (url: string): Promise<boolean> =>
+  invoke("open_external_link", { url });
+
+/**
  * Clear a stored DENIAL so the trust prompt can run again, the reverse path for
  * "Blocked on this machine". A stored grant is untouched.
  */

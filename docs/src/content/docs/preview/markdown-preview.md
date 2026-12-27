@@ -55,8 +55,9 @@ The pane has no address bar and no back button, so it never navigates itself. Wh
 | Link | What a click does |
 | --- | --- |
 | `#anchor` | Jumps to that heading in the rendered file. This is the only link that resolves in place. |
-| `http` and `https` | Opens the URL in your system browser. |
-| Relative targets such as `notes.md`, plus `mailto:` and `tel:` | Nothing happens. The target still looks like a link, but the click is intercepted. |
+| `http` and `https` | Typeward shows the full address and asks. Select **Open link** to open it in your system browser. |
+| `mailto:` | Typeward asks the same way. Select **Open mail program** to start a message. |
+| Relative targets such as `notes.md`, plus `tel:` | Nothing happens. The target still looks like a link, but the click is intercepted. |
 
 If your browser does not open, a notification titled **Link not opened** shows the URL. A `javascript:` URL never becomes a link at all, and renders as plain text.
 

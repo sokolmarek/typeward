@@ -111,7 +111,8 @@ export interface Diagnostic {
 
 export interface CompileResult {
   ok: boolean;
-  /** Absolute path to PDF/HTML/etc. when ok === true. */
+  /** Absolute path to PDF/HTML/etc. After a failed build, the one of the last
+   *  good build, which the preview still shows. */
   outputPath?: string;
   diagnostics: Diagnostic[];
   /** Raw compiler stdout/stderr; useful for the build log pane. */

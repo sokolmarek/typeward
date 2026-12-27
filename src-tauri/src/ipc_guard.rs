@@ -66,6 +66,7 @@ mod tests {
             "webdav_put",
             "start_lsp",
             "export_project_zip",
+            "open_external_link",
         ] {
             assert!(!is_allowed(command, "preview"), "{command}");
         }

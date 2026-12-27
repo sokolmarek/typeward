@@ -8,6 +8,7 @@ import {
   type PreviewState,
   type PreviewUp,
 } from "~/lib/preview-window/bridge";
+import { openDocumentLink } from "~/lib/external-link";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import {
   compileActiveProject,
@@ -54,6 +55,7 @@ export const PreviewBridge: Component = () => {
     pdfPath: lastResult()?.outputPath ?? null,
     pdfVersion: pdfVersion(),
     compiling: compileState() === "compiling",
+    stale: compileState() === "error" && !!lastResult()?.outputPath,
     theme: theme(),
     accent: accent(),
     annotations: annotations(),
@@ -95,6 +97,9 @@ export const PreviewBridge: Component = () => {
         break;
       case "openThread":
         requestThreadPanel(m.threadId);
+        break;
+      case "openLink":
+        openDocumentLink(m.url);
         break;
       case "createThread":
         void createThreadFromPdfSelection(m.input);

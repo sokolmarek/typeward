@@ -695,9 +695,14 @@ export async function compileActiveProject(opts?: {
     run.missedText = run.again = false;
     const result = await adapter.compile(p, opts);
     if (!isCurrent()) return;
-    setLastResult(result);
+    // Typst can say where a source line is only once it has compiled, so the
+    // first good build is news to the preview even when it made the same bytes.
+    const before = lastResult();
+    const firstBuild = !before?.ok || before.seeded === true;
+    // A failed build has no PDF of its own, and the preview keeps the last one.
+    setLastResult(result.ok ? result : { ...result, outputPath: before?.outputPath });
     setCompileState(result.ok ? "ok" : "error");
-    if (result.ok && result.outputPath && !result.pdfUnchanged) {
+    if (result.ok && result.outputPath && (!result.pdfUnchanged || firstBuild)) {
       perfMark("pdf-reload");
       bumpPdfVersion();
     } else if (result.ok && result.outputPath) {
@@ -728,6 +733,7 @@ export async function compileActiveProject(opts?: {
     }
     setLastResult({
       ok: false,
+      outputPath: lastResult()?.outputPath,
       diagnostics: [
         {
           severity: "error",
@@ -859,7 +865,7 @@ async function typstForwardAt(
   p: Project,
   relPath: string,
   line: number,
-): Promise<{ page: number; y: number } | null> {
+): Promise<{ page: number; x: number; y: number } | null> {
   try {
     return await ipc.typstForward(p.rootPath, relPath, line);
   } catch (e) {
@@ -928,12 +934,14 @@ export async function resolveForward(
   line: number,
 ): Promise<{
   page: number;
+  /** Only where the engine answers with a point instead of a box. */
+  x?: number;
   y: number;
   box: { left: number; top: number; width: number; height: number } | null;
 } | null> {
   if (p.format === "typst") {
     const at = await typstForwardAt(p, relPath, line);
-    return at ? { page: at.page, y: at.y, box: null } : null;
+    return at ? { page: at.page, x: at.x, y: at.y, box: null } : null;
   }
   if (effectiveBuild(p).engine === "texlive-wasm") {
     return resolveForwardWithWasmSynctex(p, outputPath, relPath, line);

@@ -40,7 +40,7 @@ Each of those features has a page that covers its setup and behavior in full: [H
 
 An Overleaf zip import makes no network requests at all. Cloning the Overleaf git bridge is an ordinary git clone of `https://git.overleaf.com/<projectId>`, so the Git row covers it. See [Importing from Overleaf](/getting-started/import-from-overleaf/).
 
-Typeward can also hand an address to your default browser, which is a handoff to another application rather than a request Typeward makes. The set of addresses is fixed: the Mendeley authorization page, `zotero.org`, `tug.org`, `typst.app/download`, and the API key pages at `console.anthropic.com`, `platform.openai.com`, and `aistudio.google.com`.
+Typeward can also hand an address to your default browser, which is a handoff to another application rather than a request Typeward makes. The set of addresses behind Typeward's own buttons is fixed: the Mendeley authorization page, `zotero.org`, `tug.org`, `typst.app/download`, `tectonic-typesetting.github.io`, and the API key pages at `console.anthropic.com`, `platform.openai.com`, and `aistudio.google.com`. A link inside a document can point anywhere, so Typeward shows its full address in a system dialog and opens it only after you agree.
 
 ## Update checks
 

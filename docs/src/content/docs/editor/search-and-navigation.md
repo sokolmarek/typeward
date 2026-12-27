@@ -9,7 +9,7 @@ Open a project in the editor before you start. Every route here except the comma
 
 ## Known limitations
 
-- Search covers the open file only. Typeward has no project-wide text search.
+- Search covers the open file only. Typeward has no project-wide text search. To search the compiled document instead, see [Find text in the PDF](/preview/pdf-preview/#find-text-in-the-pdf).
 - Typeward has no multiple cursors. The editor keeps one selection range, so `Ctrl+D` (`Cmd+D` on macOS) steps between occurrences rather than adding a cursor.
 - The find bar in visual editing mode has no replace field and no regexp toggle.
 

@@ -247,6 +247,7 @@ body {
   height: 10px;
 }
 .scroll::-webkit-scrollbar-track,
+.scroll::-webkit-scrollbar-corner,
 .md-preview pre::-webkit-scrollbar-track,
 .md-preview .katex-display::-webkit-scrollbar-track {
   background: transparent;

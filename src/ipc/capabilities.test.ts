@@ -117,4 +117,27 @@ describe("capability scopes stay narrow", () => {
       expect(host.includes("*"), `wildcard host in opener url: ${url}`).toBe(false);
     }
   });
+
+  // Anything missing from the list fails at click time only, and only on the
+  // builds that show the link (the Tectonic one appears on ARM alone).
+  it("covers every address the onboarding screen opens", () => {
+    const screen = readFileSync(
+      join(here, "..", "screens", "onboarding", "OnboardingScreen.tsx"),
+      "utf8",
+    );
+    const opened = [...screen.matchAll(/"(https:\/\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(opened.length).toBeGreaterThan(1);
+    const opener = def.permissions.find(
+      (p) => typeof p !== "string" && p.identifier === "opener:allow-open-url",
+    ) as { allow: { url: string }[] };
+    const allowed = opener.allow.map(
+      ({ url }) =>
+        new RegExp(
+          `^${url.split("*").map((s) => s.replace(/[.?+^$()[\]{}|\\]/g, "\\$&")).join(".*")}$`,
+        ),
+    );
+    for (const url of opened) {
+      expect(allowed.some((re) => re.test(url)), `not on the opener list: ${url}`).toBe(true);
+    }
+  });
 });

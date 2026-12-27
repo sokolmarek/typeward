@@ -94,3 +94,9 @@
 .pdf-text-layer.selecting .endOfContent {
   top: 0;
 }
+
+/* The layer covers the page, links included, so it has to show their cursor. */
+.pdf-link-hover .pdf-text-layer,
+.pdf-link-hover .pdf-text-layer span {
+  cursor: pointer;
+}

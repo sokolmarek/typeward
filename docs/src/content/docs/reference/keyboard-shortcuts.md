@@ -105,8 +105,12 @@ These shortcuts write the file, start a compile, and jump into the PDF.
 | Save and compile | `Ctrl+S` | `Cmd+S` |
 | Compile | `Ctrl+Enter` | `Cmd+Enter` |
 | Jump to PDF (forward search) | `Ctrl+J` | `Cmd+J` |
+| Find in PDF | `Ctrl+F` | `Cmd+F` |
+| Next / previous match in the PDF | `F3` / `Shift+F3` | `F3` / `Shift+F3` |
+| Go back after a jump in the PDF | `Alt+Left` | `Option+Left` |
 
 - **Save and compile** writes every open file with unsaved changes to disk, and it always starts a compile afterward. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+- The three PDF rows apply while the focus is in the preview. Select a page to put it there. In the source pane, `Ctrl+F` searches the file. See [PDF preview](/preview/pdf-preview/).
 - **Jump to PDF** needs SyncTeX in a LaTeX project and the built-in compiler in a Typst project. The inverse direction is a mouse gesture, not a key: double-click a page in the preview pane, or `Shift+click` it, to jump to the matching source line.
 - No shortcut stops a compile. While a compile runs, the **Compile** button in the preview toolbar turns into **Stop**. On macOS, **Compile → Stop Compile** in the menu bar does the same.
 

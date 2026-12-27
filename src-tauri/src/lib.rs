@@ -17,6 +17,7 @@ mod drop_allow;
 mod export_annotated;
 #[cfg(desktop)]
 mod export_pandoc;
+mod external_link;
 mod fs_ops;
 mod history;
 mod index;
@@ -345,6 +346,7 @@ pub fn run() {
         export_pandoc::export_pandoc,
         #[cfg(desktop)]
         export_annotated::export_pdf_annotated,
+        external_link::open_external_link,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,
