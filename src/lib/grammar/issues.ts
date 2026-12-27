@@ -9,13 +9,13 @@
  */
 
 import { forEachDiagnostic, forceLinting, setDiagnostics, type Diagnostic } from "@codemirror/lint";
-import { StateEffect } from "@codemirror/state";
+import { StateEffect, type Extension } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
-import { dropGrammarIssues } from "~/stores/grammar-store";
+import { dropGrammarIssues, keepGrammarReports } from "~/stores/grammar-store";
 
 /** An underline in the editor, with the issue it stands for. */
 export interface GrammarCmDiagnostic extends Diagnostic {
@@ -27,13 +27,14 @@ const recheck = StateEffect.define<null>();
 export const asksForRecheck = (update: ViewUpdate): boolean =>
   update.transactions.some((tr) => tr.effects.some((e) => e.is(recheck)));
 
-/** Every editor with the checker on. The background tabs stay mounted. */
-const views = new Set<EditorView>();
+/** Every editor with the checker on, and its file. Background tabs stay mounted. */
+const views = new Map<EditorView, string>();
 
-export const trackCheckedView = ViewPlugin.define((view) => {
-  views.add(view);
-  return { destroy: () => views.delete(view) };
-});
+export const trackCheckedView = (file: string): Extension =>
+  ViewPlugin.define((view) => {
+    views.set(view, file);
+    return { destroy: () => views.delete(view) };
+  });
 
 /** Check an open file again, now. */
 export function recheckView(view: EditorView): void {
@@ -42,9 +43,27 @@ export function recheckView(view: EditorView): void {
   forceLinting(view);
 }
 
+/**
+ * Check a file again in a moment, as after an edit. Its languages are declared in
+ * another file, which may have changed while this one was out of sight.
+ */
+export function recheckSoon(view: EditorView): void {
+  if (views.has(view)) view.dispatch({ effects: recheck.of(null) });
+}
+
 /** Check every open file again, now. */
 export function recheckGrammar(): void {
-  for (const view of views) recheckView(view);
+  for (const view of views.keys()) recheckView(view);
+}
+
+/**
+ * The document is in other languages than before, or their dictionaries have
+ * changed, so no result so far means anything. The ones of a file without an
+ * editor are dropped, since nothing would ever correct them.
+ */
+export function languagesChanged(): void {
+  keepGrammarReports(new Set(views.values()));
+  recheckGrammar();
 }
 
 const MAX_SUGGESTIONS = 5;
@@ -79,7 +98,7 @@ export function liveIssues(view: EditorView): LiveIssue[] {
 
 function dropIssues(matches: (issue: ipc.GrammarDiagnostic) => boolean): void {
   dropGrammarIssues(matches);
-  for (const view of views) {
+  for (const view of views.keys()) {
     const kept: Diagnostic[] = [];
     let dropped = false;
     forEachDiagnostic(view.state, (d, from, to) => {

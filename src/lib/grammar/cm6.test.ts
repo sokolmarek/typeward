@@ -12,6 +12,7 @@ const backend = vi.hoisted(() => ({
   checks: 0,
   linesPerCheck: Infinity,
   diskFull: false,
+  languages: ["en"],
 }));
 
 vi.mock("~/ipc", async () => {
@@ -49,7 +50,7 @@ vi.mock("~/ipc", async () => {
       );
       return {
         diagnostics,
-        languages: ["en"],
+        languages: backend.languages,
         missing: [],
         unclear: false,
         complete: done >= lines.length,
@@ -70,7 +71,8 @@ vi.mock("~/ipc", async () => {
 const ipc = await import("~/ipc");
 const { harperLinter } = await import("./cm6");
 const { pendingToasts } = await import("~/lib/toast");
-const { clearGrammarReports, grammarTotalCount } = await import("~/stores/grammar-store");
+const { clearGrammarReports, grammarReports, grammarTotalCount, setGrammarFileReport } =
+  await import("~/stores/grammar-store");
 
 const views: EditorView[] = [];
 
@@ -111,6 +113,7 @@ beforeEach(() => {
   backend.checks = 0;
   backend.diskFull = false;
   backend.linesPerCheck = Infinity;
+  backend.languages = ["en"];
   clearGrammarReports();
 });
 
@@ -156,6 +159,26 @@ describe("grammar underlines in the editor", () => {
       kind: "error",
       description: "There is not enough space on the disk. (os error 112)",
     });
+  });
+
+  it("checks every file again once the document is in another language", async () => {
+    const main = await open("an xylo");
+    const chapter = await open("one xeno", "chapter.tex");
+    // Its tab is open, but there is no editor for it at the moment.
+    setGrammarFileReport({ ...grammarReports().get("main.tex")!, file: "far.tex" });
+
+    // The words are right in Czech, which the main file has just declared.
+    backend.languages = ["cs"];
+    backend.dictionary.add("xylo").add("xeno");
+    main.dispatch({ changes: { from: 0, insert: "babel " } });
+    await settle();
+
+    expect(underlined(chapter)).toEqual([]);
+    expect([...grammarReports().keys()]).toEqual(["main.tex", "chapter.tex"]);
+    expect(grammarTotalCount()).toBe(0);
+    const { checks } = backend;
+    await settle();
+    expect(backend.checks).toBe(checks);
   });
 
   it("offers to remove text when that is the fix", async () => {

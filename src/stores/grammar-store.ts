@@ -43,6 +43,11 @@ export function removeGrammarFileReport(file: string): void {
   setReports(next);
 }
 
+/** Drop the reports of all other files. */
+export function keepGrammarReports(files: ReadonlySet<string>): void {
+  setReports(new Map([...reports()].filter(([file]) => files.has(file))));
+}
+
 /** Take the matching issues out of every file. */
 export function dropGrammarIssues(
   matches: (issue: ipc.GrammarDiagnostic) => boolean,

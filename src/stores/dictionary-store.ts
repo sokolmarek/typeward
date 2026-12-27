@@ -6,7 +6,7 @@
 import { createSignal } from "solid-js";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
-import { recheckGrammar } from "~/lib/grammar/issues";
+import { languagesChanged } from "~/lib/grammar/issues";
 import { notifyError, notifySuccess } from "~/lib/toast";
 
 const [dictionaries, setDictionaries] = createSignal<ipc.SpellDictionary[]>([]);
@@ -26,7 +26,7 @@ export async function refreshDictionaries(): Promise<void> {
 
 async function changed(): Promise<void> {
   await refreshDictionaries();
-  recheckGrammar();
+  languagesChanged();
 }
 
 export async function downloadDictionary(dictionary: ipc.SpellDictionary): Promise<void> {

@@ -89,6 +89,7 @@ import {
   LINE_HEIGHT_VALUES,
 } from "~/stores/settings-store";
 import { harperLinter } from "~/lib/grammar/cm6";
+import { recheckSoon } from "~/lib/grammar/issues";
 import { languageName } from "~/stores/dictionary-store";
 import {
   clearGrammarReports,
@@ -1370,12 +1371,14 @@ const CenterPane: Component<{
                   on(
                     isActive,
                     (active) => {
-                      if (active && reviewView()) {
+                      const view = reviewView();
+                      if (active && view) {
                         perfMeasure(
                           "tab-switch-to-editor",
                           "tab-switch",
                           entry.relPath,
                         );
+                        recheckSoon(view);
                       }
                     },
                     { defer: true },

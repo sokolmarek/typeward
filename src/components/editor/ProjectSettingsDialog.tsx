@@ -14,7 +14,7 @@ import { MissingDictionary } from "~/components/editor/MissingDictionary";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
-import { recheckGrammar } from "~/lib/grammar/issues";
+import { languagesChanged } from "~/lib/grammar/issues";
 import { recordError } from "~/lib/telemetry";
 import {
   dictionaries,
@@ -331,7 +331,7 @@ const LanguagesSection: Component = () => {
     if (!p) return;
     try {
       updateProject(await ipc.setProjectLanguages(p.rootPath, languages));
-      recheckGrammar();
+      languagesChanged();
     } catch (e) {
       notifyError("Couldn't set the languages", describeIpcError(e));
     }

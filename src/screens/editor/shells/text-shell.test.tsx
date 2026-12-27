@@ -1,9 +1,20 @@
 import { cleanup, render } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The languages the main file declares.
+const declared = vi.hoisted(() => ({ languages: ["en"] }));
+
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   return ipcMock({
+    asGrammarDialect: vi.fn(() => undefined),
+    grammarCheck: vi.fn(async () => ({
+      diagnostics: [],
+      languages: declared.languages,
+      missing: declared.languages.filter((tag) => tag !== "en"),
+      unclear: declared.languages[0] === "en",
+      complete: true,
+    })),
     loadSettings: vi.fn(async () => Promise.reject(new Error("no IPC"))),
     saveSettings: vi.fn(async () => undefined),
     scanProjectTodos: vi.fn(async () => []),
@@ -29,7 +40,10 @@ vi.stubGlobal(
 );
 
 import {
+  openFile,
   resetCompileState,
+  resetTabs,
+  setActiveIndex,
   setCompileState,
   setLastResult,
   setProject,
@@ -112,6 +126,8 @@ describe("the problem count in the status bar", () => {
     setIntegrationsSettings((s) => ({ ...s, grammar: { enabled: true } }));
   });
   afterEach(() => {
+    declared.languages = ["en"];
+    resetTabs();
     setPreviewDetached(false);
     setIntegrationsSettings((s) => ({ ...s, grammar: { enabled: false } }));
   });
@@ -133,5 +149,21 @@ describe("the problem count in the status bar", () => {
     getByTitle("Show spelling and grammar problems").click();
 
     expect(await findByText("Unknown word")).toBeTruthy();
+  });
+
+  it("follows the language of the main file when a tab comes back into view", async () => {
+    setEditorLayout("editor");
+    for (const relPath of ["main.tex", "chapter.tex"]) {
+      openFile({ path: `/A/${relPath}`, relPath, content: "Závěr práce.", dirty: false });
+    }
+    const { findByText } = show();
+    await findByText("Language not clear");
+    setActiveIndex(0);
+    await findByText("Language not clear");
+
+    // Declared in a file of its own that the main one loads.
+    declared.languages = ["cs"];
+    setActiveIndex(1);
+    await findByText("No Czech dictionary");
   });
 });

@@ -20,12 +20,17 @@ import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
 import { recordError } from "~/lib/telemetry";
-import { removeGrammarFileReport, setGrammarFileReport } from "~/stores/grammar-store";
+import {
+  grammarReports,
+  removeGrammarFileReport,
+  setGrammarFileReport,
+} from "~/stores/grammar-store";
 import {
   addToDictionary,
   applyReplacement,
   asksForRecheck,
   ignoreIssue,
+  languagesChanged,
   liveIssues,
   recheckView,
   replacementLabel,
@@ -76,7 +81,12 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
       // detached view.
       if (!view.dom.isConnected) return [];
       const { diagnostics: items, languages, missing, unclear } = report;
+      const before = grammarReports().get(opts.file)?.languages;
       setGrammarFileReport({ file: opts.file, items, languages, missing, unclear });
+      // All files of a project share them. This compares with the same file only:
+      // the main file is read from the editor and by the others from disk, so
+      // two files can disagree until it is saved.
+      if (before && before.join() !== languages.join()) setTimeout(languagesChanged);
       // Shows what there is so far first.
       if (!report.complete) setTimeout(() => recheckView(view));
       return items.map((d): GrammarCmDiagnostic => {
@@ -97,7 +107,7 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
     },
     { delay: DEBOUNCE_MS, needsRefresh: asksForRecheck },
   );
-  return [lint, trackCheckedView];
+  return [lint, trackCheckedView(opts.file)];
 }
 
 function buildActions(d: ipc.GrammarDiagnostic): Action[] {
