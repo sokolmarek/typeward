@@ -13,6 +13,8 @@
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
 
+import { isNotFoundError } from "~/lib/errors";
+
 import { type ParsedEntry, dedupeBibTex, extractFields, parseBibTex, withKey } from "../bibtex";
 
 export const LOCAL_REL_PATH = ".typeward/citations/local.bib";
@@ -21,8 +23,10 @@ export const LIBRARY_REL_PATH = ".typeward/citations/library.bib";
 export async function readLocalAdditions(project: Project): Promise<string> {
   try {
     return await ipc.readProjectTextFile(project.rootPath, LOCAL_REL_PATH);
-  } catch {
-    return "";
+  } catch (e) {
+    // A locked file is not an empty one: the next write would replace it.
+    if (isNotFoundError(e)) return "";
+    throw e;
   }
 }
 

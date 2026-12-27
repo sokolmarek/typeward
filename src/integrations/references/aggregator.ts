@@ -24,7 +24,7 @@
 
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
 
 import { dedupeBibTex, entriesBySource } from "./bibtex";
@@ -57,9 +57,13 @@ export async function refreshLibraryBib(project: Project): Promise<RefreshResult
   const sources: Array<{ providerId: string; bibtex: string }> = [];
   const failures: RefreshResult["failures"] = [];
   let providersOk = 0;
+  let unreadable: unknown = null;
   const existing = await ipc
     .readProjectTextFile(project.rootPath, LIBRARY_REL_PATH)
-    .catch(() => null);
+    .catch((e: unknown) => {
+      if (!isNotFoundError(e)) unreadable = e;
+      return null;
+    });
   const previous = entriesBySource(existing ?? "");
 
   for (const provider of citationProviders()) {
@@ -86,6 +90,10 @@ export async function refreshLibraryBib(project: Project): Promise<RefreshResult
       recordError("references-refresh", `provider ${provider.id} export failed`, e);
     }
   }
+
+  // The entries to keep are in the file that could not be read. Writing it now
+  // would drop them for good.
+  if (failures.length > 0 && unreadable !== null) throw unreadable;
 
   // Project-local DOI / arXiv lookups live in their own file so they
   // survive across provider changes and aren't tied to any account.

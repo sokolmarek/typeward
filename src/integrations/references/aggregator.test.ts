@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CitationProvider } from "~/integrations/types";
 
 import { LIBRARY_REL_PATH, refreshLibraryBib, refreshProblem } from "./aggregator";
-import { LOCAL_REL_PATH } from "./doi-lookup/cache";
+import { LOCAL_REL_PATH, appendLocalAddition } from "./doi-lookup/cache";
 import {
   registerCitationProvider,
   unregisterCitationProvider,
 } from "./registry";
 
 const disk = new Map<string, string>();
+let locked: string | null = null;
 const writes: Array<{ projectRoot: string; relPath: string; content: string }> = [];
 
 vi.mock("~/ipc", () => ({
@@ -20,6 +21,7 @@ vi.mock("~/ipc", () => ({
     },
   ),
   readProjectTextFile: vi.fn(async (_root: string, relPath: string) => {
+    if (relPath === locked) throw new Error("used by another process (os error 32)");
     const content = disk.get(relPath);
     if (content === undefined) throw new Error("no such file");
     return content;
@@ -48,6 +50,7 @@ function fakeProvider(id: string, bibtex: string): CitationProvider {
 afterEach(() => {
   writes.length = 0;
   disk.clear();
+  locked = null;
 });
 
 describe("refreshLibraryBib", () => {
@@ -191,6 +194,20 @@ describe("refreshLibraryBib", () => {
       expect(keys()).toEqual(["new"]);
     });
 
+    it("leaves the library alone when it cannot read what to keep", async () => {
+      open("zotero");
+      answers.zotero = null;
+      disk.set(LIBRARY_REL_PATH, "% Source: zotero\n\n@article{z1, title = {Z1}}\n");
+      locked = LIBRARY_REL_PATH;
+      await expect(refreshLibraryBib(project)).rejects.toThrow("used by another process");
+      expect(keys()).toEqual(["z1"]);
+
+      // Nothing has to be kept when every source answers.
+      answers.zotero = "@article{z2, title = {Z2}}";
+      await refreshLibraryBib(project);
+      expect(keys()).toEqual(["z2"]);
+    });
+
     it("says so when there is nothing to keep", async () => {
       open("zotero", "mendeley");
       answers.zotero = null;
@@ -212,5 +229,16 @@ describe("refreshLibraryBib", () => {
 
     expect(result.providersOk).toBe(1);
     expect(result.totalKeys).toBe(1);
+  });
+});
+
+describe("appendLocalAddition", () => {
+  it("does not replace the earlier lookups when it cannot read them", async () => {
+    disk.set(LOCAL_REL_PATH, "@article{old, title = {Old}}");
+    locked = LOCAL_REL_PATH;
+    await expect(appendLocalAddition(project, "@article{new, title = {New}}")).rejects.toThrow(
+      "used by another process",
+    );
+    expect(disk.get(LOCAL_REL_PATH)).toContain("{old,");
   });
 });
