@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -200,6 +201,8 @@ pub enum ProjectError {
     InvalidBuildRecipe(String),
     #[error("{0} is a link to another place, so nothing was written; remove it and try again")]
     LinkedOutput(String),
+    #[error("the project's .typeward/project.json is larger than 1 MB, so it was not read")]
+    ProjectFileTooLarge,
     #[error("root file extension does not match project format: {0}")]
     InvalidRootFileExtension(String),
 }
@@ -299,10 +302,20 @@ pub fn ensure_sidecar_git_excluded(root: &Path) {
     let _ = fs::write(&exclude, updated);
 }
 
+/// Real files are a few KB. The folder can come from anywhere, and listing the
+/// library reads every one of them.
+const MAX_PROJECT_JSON: u64 = 1024 * 1024;
+
 /// Read project metadata from `<root>/.typeward/project.json`.
 pub fn read_project(root: &Path) -> Result<Project, ProjectError> {
     let path = project_json_path(root);
-    let bytes = fs::read(path)?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_PROJECT_JSON + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PROJECT_JSON {
+        return Err(ProjectError::ProjectFileTooLarge);
+    }
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
     // Schema evolution degrades gracefully: older files (no `schemaVersion`)
     // are treated as the current schema, and a newer version than we understand
@@ -340,7 +353,23 @@ pub fn write_project(project: &Project) -> Result<(), ProjectError> {
     Ok(())
 }
 
-/// Read-modify-write update of the integrations block. Used after
+/// Change an existing project.json. Every change goes through here: opening a
+/// project already stamps the file while the UI saves other fields, and without
+/// one lock around read and write the later write would restore the old values
+/// of everything else.
+fn update_project(
+    root: &Path,
+    change: impl FnOnce(&mut Project) -> Result<(), ProjectError>,
+) -> Result<Project, ProjectError> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut project = read_project(root)?;
+    change(&mut project)?;
+    write_project(&project)?;
+    Ok(project)
+}
+
+/// Update of the integrations block. Used after
 /// `create_project` to attach a cloudOrigin / git binding without
 /// shipping a separate setter for every field. Keeps the rest of the
 /// project shape (rootFile, format, name) untouched.
@@ -348,10 +377,10 @@ pub fn update_project_integrations(
     root: &Path,
     integrations: ProjectIntegrations,
 ) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.integrations = integrations;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.integrations = integrations;
+        Ok(())
+    })
 }
 
 /// Enumerate Typeward projects under `root` (one folder per project).
@@ -431,10 +460,10 @@ fn project_fs_times(project: &Project) -> (Option<i64>, Option<i64>) {
 /// Read-modify-write the project's deadline (`None` clears it). Returns the
 /// updated project. Deadlines are plain ISO dates; the caller validates shape.
 pub fn set_deadline(root: &Path, deadline: Option<String>) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.deadline = deadline;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.deadline = deadline;
+        Ok(())
+    })
 }
 
 const MAX_TAGS: usize = 32;
@@ -488,10 +517,10 @@ pub fn normalize_project_name(name: &str) -> Result<String, ProjectError> {
 
 pub fn set_tags(root: &Path, tags: Vec<String>) -> Result<Project, ProjectError> {
     let tags = normalize_tags(tags)?;
-    let mut project = read_project(root)?;
-    project.tags = tags;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.tags = tags;
+        Ok(())
+    })
 }
 
 pub fn set_space(root: &Path, space: Option<String>) -> Result<Project, ProjectError> {
@@ -503,34 +532,35 @@ pub fn set_space(root: &Path, space: Option<String>) -> Result<Project, ProjectE
         }
         None => None,
     };
-    let mut project = read_project(root)?;
-    project.space = space;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.space = space;
+        Ok(())
+    })
 }
 
 pub fn set_trashed(root: &Path, trashed_at: Option<i64>) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.trashed_at = trashed_at;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.trashed_at = trashed_at;
+        Ok(())
+    })
 }
 
 pub fn set_archived(root: &Path, archived: bool) -> Result<Project, ProjectError> {
-    let mut project = read_project(root)?;
-    project.archived = archived;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.archived = archived;
+        Ok(())
+    })
 }
 
 /// Stamp the last-opened time (epoch millis). Writing into `.typeward/` bumps
 /// only the sidecar dir's mtime, not the project folder / root-file mtimes that
 /// drive the modified-sort — so this is safe to call on every open.
 pub fn touch_opened(root: &Path, at_ms: i64) -> Result<(), ProjectError> {
-    let mut project = read_project(root)?;
-    project.last_opened_at = Some(at_ms);
-    write_project(&project)?;
-    Ok(())
+    update_project(root, |project| {
+        project.last_opened_at = Some(at_ms);
+        Ok(())
+    })
+    .map(drop)
 }
 
 const VALID_BUILD_ENGINES: &[&str] = &["pdflatex", "xelatex", "lualatex", "tectonic"];
@@ -557,10 +587,10 @@ pub fn set_build(root: &Path, build: Option<ProjectBuild>) -> Result<Project, Pr
             return Err(ProjectError::InvalidBuildRecipe(recipe.clone()));
         }
     }
-    let mut project = read_project(root)?;
-    project.build = build;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.build = build;
+        Ok(())
+    })
 }
 
 /// Point the project at a different entry file. The path must be a validated,
@@ -573,22 +603,22 @@ pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectErro
     if !resolved.is_file() {
         return Err(ProjectError::NoRootFile);
     }
-    let mut project = read_project(root)?;
-    let expected_ext = match project.format {
-        ProjectFormat::Latex => "tex",
-        ProjectFormat::Typst => "typ",
-    };
-    let ext_ok = Path::new(rel_path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case(expected_ext))
-        .unwrap_or(false);
-    if !ext_ok {
-        return Err(ProjectError::InvalidRootFileExtension(rel_path.to_string()));
-    }
-    project.root_file = rel.to_string_lossy().into_owned();
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        let expected_ext = match project.format {
+            ProjectFormat::Latex => "tex",
+            ProjectFormat::Typst => "typ",
+        };
+        let ext_ok = Path::new(rel_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case(expected_ext))
+            .unwrap_or(false);
+        if !ext_ok {
+            return Err(ProjectError::InvalidRootFileExtension(rel_path.to_string()));
+        }
+        project.root_file = rel.to_string_lossy().into_owned();
+        Ok(())
+    })
 }
 
 /// Rewrite the display name only. Folder rename is deliberately out of scope
@@ -597,10 +627,10 @@ pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectErro
 /// import picker.
 pub fn rename(root: &Path, name: String) -> Result<Project, ProjectError> {
     let name = normalize_project_name(&name)?;
-    let mut project = read_project(root)?;
-    project.name = name;
-    write_project(&project)?;
-    Ok(project)
+    update_project(root, |project| {
+        project.name = name;
+        Ok(())
+    })
 }
 
 /// Move a project folder to the OS trash (Recycle Bin / Trash / freedesktop).
@@ -1600,5 +1630,59 @@ mod tests {
         ] {
             assert!(is_importable_name(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn overlapping_changes_to_one_project_all_survive() {
+        let dir = temp_dir();
+        let created = create_project(&dir, "Test", ProjectFormat::Latex).unwrap();
+        let root = PathBuf::from(&created.root_path);
+        for round in 0..40i64 {
+            let at_once = std::sync::Barrier::new(4);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    at_once.wait();
+                    touch_opened(&root, round).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    set_tags(&root, vec![format!("tag{round}")]).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    set_deadline(&root, Some(format!("2027-01-{:02}", round % 28 + 1))).unwrap();
+                });
+                s.spawn(|| {
+                    at_once.wait();
+                    rename(&root, format!("Name {round}")).unwrap();
+                });
+            });
+            let now = read_project(&root).unwrap();
+            assert_eq!(now.last_opened_at, Some(round));
+            assert_eq!(now.tags, [format!("tag{round}")]);
+            assert_eq!(now.deadline, Some(format!("2027-01-{:02}", round % 28 + 1)));
+            assert_eq!(now.name, format!("Name {round}"));
+        }
+    }
+
+    #[test]
+    fn an_oversized_project_file_is_refused_and_does_not_hide_the_others() {
+        let dir = temp_dir();
+        create_project(&dir, "Good", ProjectFormat::Latex).unwrap();
+        let bad = create_project(&dir, "Bad", ProjectFormat::Latex).unwrap();
+        let bad_root = PathBuf::from(&bad.root_path);
+        let path = project_json_path(&bad_root);
+        let padded = fs::read_to_string(&path).unwrap() + &" ".repeat(MAX_PROJECT_JSON as usize);
+        fs::write(&path, padded).unwrap();
+        assert!(matches!(
+            read_project(&bad_root),
+            Err(ProjectError::ProjectFileTooLarge)
+        ));
+        let names: Vec<String> = list_projects(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(names, ["Good"]);
     }
 }

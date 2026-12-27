@@ -27,6 +27,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 - **Secure storage never silently mocks.** `keyring` 3.x has no Android backend and falls through to an in-memory store where a write "succeeds" and the next read returns `None`. `ensure_secure_storage` makes that a hard error.
 - **Tectonic compiles `--untrusted`** unless the per-machine shell-escape grant applies.
 - **Zip import, template instantiation and template capture are bounded** (5k entries, 500 MB) and are staged in a `fs_ops::StagedDir`, so a failure leaves nothing under the final name. Entries reject symlinks, `.typeward`/`.git`, traversal, absolute paths and leading dashes. Compare a name with `project::is_protected_name`, never with `== ".git"`: Windows and macOS fold `.git.`, `.git::$INDEX_ALLOCATION` and `GIT~1` into the real folder.
+- **Change an existing `project.json` only through `project::update_project`.** Commands overlap on the blocking pool (opening a project stamps the file), so an unlocked read-change-write drops somebody's change.
 - **IPC error contract**: every `#[tauri::command]` maps its typed error to `String` at the boundary (`.map_err(|e| e.to_string())`); internal fns keep `thiserror`. A serialized enum surfaces as `[object Object]` in the webview. Never put secrets, tokens, or response bodies in error strings.
 
 ## Traps that cost real debugging time
