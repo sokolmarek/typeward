@@ -362,6 +362,29 @@ mod device {
         .map_err(|e| e.to_string())?
     }
 
+    /// Ask for access to devices in the home network. Without it Android 17 drops
+    /// the connection silently, which looks like a server that is switched off.
+    pub fn allow_local_network(app: &AppHandle) -> Result<(), String> {
+        #[derive(Deserialize)]
+        struct Answer {
+            allowed: bool,
+        }
+        let answer = app
+            .state::<DeviceFiles>()
+            .0
+            .run_mobile_plugin::<Answer>("allowLocalNetwork", ())
+            .map_err(|e| e.to_string())?;
+        if answer.allowed {
+            Ok(())
+        } else {
+            Err(
+                "Android does not let Typeward connect to devices near you. \
+                 Allow it in Android's settings for Typeward, then try again."
+                    .into(),
+            )
+        }
+    }
+
     /// Another app asked for a file to be opened ("Open with" or "Share").
     pub fn opened(app: &AppHandle, urls: Vec<Url>) {
         // Shared text and web links arrive here too, and a `file:` address would

@@ -1,15 +1,20 @@
 package com.typeward.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -41,12 +46,19 @@ class ShareArgs {
   lateinit var path: String
 }
 
+private const val LOCAL_NETWORK = "localNetwork"
+
 /**
- * Copies files between the app and `content://` addresses. Only Rust calls it
- * (src-tauri/src/android.rs), which also decides on names, limits and what may
- * leave the app: no capability grants these commands to the web view.
+ * Copies files between the app and `content://` addresses, and asks for access
+ * to the home network. Only Rust calls it (src-tauri/src/android.rs), which also
+ * decides on names, limits and what may leave the app: no capability grants
+ * these commands to the web view.
  */
-@TauriPlugin
+@TauriPlugin(
+  permissions = [
+    Permission(strings = [Manifest.permission.ACCESS_LOCAL_NETWORK], alias = LOCAL_NETWORK)
+  ]
+)
 class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
   // Commands arrive on the main thread, and an app that keeps its files on a
   // server can take minutes to deliver one.
@@ -135,6 +147,23 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
     activity.startActivity(Intent.createChooser(send, null))
     invoke.resolve()
   }
+
+  /** Resolves to whether the app may connect to devices in the home network. */
+  @Command
+  fun allowLocalNetwork(invoke: Invoke) {
+    if (mayUseLocalNetwork()) localNetworkAnswered(invoke)
+    else requestPermissionForAlias(LOCAL_NETWORK, invoke, "localNetworkAnswered")
+  }
+
+  @PermissionCallback
+  fun localNetworkAnswered(invoke: Invoke) {
+    invoke.resolve(JSObject().put("allowed", mayUseLocalNetwork()))
+  }
+
+  /** Android 16 and older have no such permission and let every app connect. */
+  private fun mayUseLocalNetwork() = Build.VERSION.SDK_INT < 37 ||
+    activity.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+    PackageManager.PERMISSION_GRANTED
 
   /** Truncating is optional for a provider, so the plain mode is the fallback. */
   private fun openForWriting(uri: Uri): OutputStream {

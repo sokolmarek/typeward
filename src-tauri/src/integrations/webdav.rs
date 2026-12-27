@@ -584,6 +584,13 @@ async fn execute(
         // message specific so the UI can explain it.
         if e.is_redirect() {
             WebdavError::BlockedRedirect(host.clone())
+        } else if cfg!(target_os = "android") && addrs.iter().any(|a| is_blocked_ip(a.ip(), false))
+        {
+            // The permission can go away again: the user can take it back, and
+            // Android does that itself for an app that was not used for months.
+            WebdavError::Network(format!(
+                "{e}. Check in Android's settings that Typeward may connect to devices near you"
+            ))
         } else {
             WebdavError::Network(e.to_string())
         }
@@ -1027,7 +1034,16 @@ fn derive_account_id(host: &str, username: &str) -> String {
 ///     match the one passed in, so a compromised renderer cannot point an
 ///     already-enrolled account's stored password at a host of its choosing.
 #[tauri::command]
-pub async fn webdav_enroll_probe(account: WebdavAccount) -> Result<bool, String> {
+pub async fn webdav_enroll_probe(
+    app: tauri::AppHandle,
+    account: WebdavAccount,
+) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    if account.allow_private_host {
+        blocking(move || crate::android::allow_local_network(&app)).await??;
+    }
+    #[cfg(not(target_os = "android"))]
+    drop(app);
     webdav_enroll_probe_body(account)
         .await
         .map_err(|e| e.to_string())
