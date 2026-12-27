@@ -696,9 +696,12 @@ export async function compileActiveProject(opts?: {
     run.missedText = run.again = false;
     const result = await adapter.compile(p, opts);
     if (!isCurrent()) return;
+    // Typst can say where a source line is only once it has compiled, so the
+    // first build is news to the preview even when it made the same bytes.
+    const firstBuild = lastResult()?.seeded === true;
     setLastResult(result);
     setCompileState(result.ok ? "ok" : "error");
-    if (result.ok && result.outputPath && !result.pdfUnchanged) {
+    if (result.ok && result.outputPath && (!result.pdfUnchanged || firstBuild)) {
       perfMark("pdf-reload");
       bumpPdfVersion();
     } else if (result.ok && result.outputPath) {

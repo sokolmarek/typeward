@@ -66,8 +66,10 @@ import {
   compileState,
   lastResult,
   openFile,
+  pdfVersion,
   resetCompileState,
   resetTabs,
+  setLastResult,
   setProject,
   type OpenFile,
 } from "~/stores/editor-store";
@@ -314,6 +316,19 @@ describe("compileActiveProject", () => {
 
     expect(lastResult()?.outputPath).toBe("/A/out.pdf");
     expect(compileState()).toBe("ok");
+  });
+
+  it("refreshes the preview after the first build even when the PDF is the same", async () => {
+    setProject(projectA);
+    setLastResult({ ...okResult("/A/out.pdf"), seeded: true });
+    h.latexCompile.mockResolvedValue({ ...okResult("/A/out.pdf"), pdfUnchanged: true });
+    const shown = pdfVersion();
+
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
+
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
   });
 
   it("is a no-op while a compile is already in flight (guards dueling latexmk runs)", async () => {
