@@ -15,6 +15,7 @@ import {
   Shield,
   Sparkles,
   SpellCheck,
+  TextCursorInput,
   Trash2,
   Type,
   User,
@@ -41,6 +42,7 @@ import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { IntegrationsPanel } from "./IntegrationsPanel";
 import { ProfileSection } from "./ProfileSection";
 import { ShortcutsPanel } from "./ShortcutsPanel";
+import { SnippetsPanel } from "./SnippetsPanel";
 import { Card, Row } from "./panel-parts";
 import {
   type CompileEngine,
@@ -131,6 +133,7 @@ type SectionId =
   | "editor"
   | "appearance"
   | "shortcuts"
+  | "snippets"
   | "projects-files"
   | "int-references"
   | "int-cloud"
@@ -169,6 +172,7 @@ const NAV: NavGroup[] = [
       { id: "editor", label: "Editor", icon: Type },
       { id: "appearance", label: "Appearance", icon: Palette },
       { id: "shortcuts", label: "Keyboard", icon: Keyboard },
+      { id: "snippets", label: "Snippets", icon: TextCursorInput },
       { id: "projects-files", label: "Projects & files", icon: Folder },
     ],
   },
@@ -222,6 +226,7 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
     "density", "scale", "zoom", "animations", "ambient", "custom theme",
   ],
   shortcuts: ["keyboard", "keybinding", "hotkey", "binding", "shortcut", "remap", "keys"],
+  snippets: ["snippet", "trigger", "expand", "completion", "autocomplete", "template", "text"],
   "projects-files": [
     "storage", "projects folder", "path", "location", "spaces", "tags",
     "word count", "notifications panel", "workspace",
@@ -273,6 +278,9 @@ const SectionPanel: Component<{ id: SectionId }> = (props) => (
     </Show>
     <Show when={props.id === "shortcuts"}>
       <ShortcutsPanel />
+    </Show>
+    <Show when={props.id === "snippets"}>
+      <SnippetsPanel />
     </Show>
   </>
 );
@@ -1663,7 +1671,7 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Autocomplete"
-          hint="Built-in word/snippet completion. Language-server completion is unaffected."
+          hint="Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing."
           checked={editorSettings().autocomplete}
           onChange={(v) => update("autocomplete", v)}
         />

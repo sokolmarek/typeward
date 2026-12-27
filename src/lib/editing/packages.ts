@@ -47,14 +47,16 @@ export async function documentHas(name: string): Promise<boolean> {
 const LOAD_RE = /^\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/gm;
 const CLASS_RE = /^[^\S\n]*\\documentclass\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/m;
 
+const listed = (names: readonly string[]): string => new Intl.ListFormat("en").format(names);
+
 /**
- * The change that loads `name` in the main file `text`, or null when it has no
+ * The change that loads `names` in the main file `text`, or null when it has no
  * preamble to put it in. It goes below the packages that are there. An indented
  * one may stand in a condition, so it does not count.
  */
-export function loadPackage(
+export function loadPackages(
   text: string,
-  name: string,
+  names: readonly string[],
 ): { from: number; insert: string } | null {
   const documentClass = CLASS_RE.exec(text);
   if (!documentClass) return null;
@@ -62,18 +64,19 @@ export function loadPackage(
   const preamble = body < 0 ? text : text.slice(0, body);
   const last = [...preamble.matchAll(LOAD_RE)].pop() ?? documentClass;
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  const line = `\\usepackage{${name}}`;
+  const line = names.map((name) => `\\usepackage{${name}}`).join(newline);
   const end = text.indexOf("\n", last.index + last[0].length);
   return end < 0
     ? { from: text.length, insert: newline + line }
     : { from: end + 1, insert: line + newline };
 }
 
-/** Loads the LaTeX package `name` in the main file of the open project. */
-export async function addPackage(name: string): Promise<void> {
+/** Loads LaTeX packages in the main file of the open project. */
+export async function addPackages(names: readonly string[]): Promise<void> {
   const p = project();
   if (!p) return;
   const relPath = p.rootFile;
+  const what = listed(names);
   const tab = openFiles().find((f) => f.relPath === relPath);
   const view = getActiveEditorView();
   try {
@@ -82,11 +85,11 @@ export async function addPackage(name: string): Promise<void> {
       shown?.state.doc.toString() ??
       tab?.content ??
       (await readProjectTextFile(p.rootPath, relPath));
-    const change = loadPackage(text, name);
+    const change = loadPackages(text, names);
     if (!change) {
       notifyError(
-        `Couldn't add ${name}`,
-        `${relPath} has no \\documentclass line. Add \\usepackage{${name}} where the document loads its packages.`,
+        `Couldn't add ${what}`,
+        `${relPath} has no \\documentclass line. Add \\usepackage{${names.join(",")}} where the document loads its packages.`,
       );
       return;
     }
@@ -104,18 +107,26 @@ export async function addPackage(name: string): Promise<void> {
       };
       await saveOpenFile(p, { ...file, content, dirty: true });
     }
-    notifySuccess(`Added \\usepackage{${name}} to ${relPath}`);
+    notifySuccess(`${relPath} now loads ${what}`);
   } catch (e) {
-    notifyError(`Couldn't add ${name}`, describeIpcError(e));
+    notifyError(`Couldn't add ${what}`, describeIpcError(e));
   }
 }
 
 /**
- * Say that what was just put into the text needs the LaTeX package `name`, when
- * the document does not load it. True when it said so.
+ * Say which of the LaTeX packages `names`, which what was just put into the text
+ * needs, the document does not load. True when one is missing.
  */
-export async function offerPackage(name: string, title: string, why: string): Promise<boolean> {
-  if (project()?.format !== "latex" || (await documentHas(name))) return false;
-  notifyInfo(title, why, { label: `Add ${name}`, run: () => void addPackage(name) });
+export async function offerPackages(names: readonly string[], title: string): Promise<boolean> {
+  if (project()?.format !== "latex") return false;
+  const has = await Promise.all(names.map(documentHas));
+  const missing = names.filter((_, i) => !has[i]);
+  if (missing.length === 0) return false;
+  const [packages, them] = missing.length === 1 ? ["package", "it"] : ["packages", "them"];
+  notifyInfo(
+    title,
+    `This needs the ${packages} ${listed(missing)}. The document does not load ${them}, so it does not compile yet.`,
+    { label: `Add ${listed(missing)}`, run: () => void addPackages(missing) },
+  );
   return true;
 }

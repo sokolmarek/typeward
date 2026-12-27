@@ -63,7 +63,7 @@ Some rows depend on the file type, the platform, or how the source pane treats a
 - On Linux, `Ctrl+Shift+Z` is a second shortcut for **Redo**.
 - **Bold**, **Italic**, and **Underline** follow the active file, not the project. They work in files that take prose formatting (LaTeX, Typst, and Markdown) and disappear in `.bib` and plain-text files. Markdown has no underline construct, so `Ctrl+U` does nothing in a `.md` file. A `README.md` inside a LaTeX project gets Markdown syntax.
 - **Toggle line comment** inserts `%` in LaTeX and `//` in Typst.
-- `Tab` never indents. It moves keyboard focus out of the source pane, which keeps the app navigable without a mouse. `Ctrl+[` and `Ctrl+]` indent instead. **Toggle tab-focus mode** forces `Tab` to move focus even where the source pane would otherwise capture it.
+- `Tab` never indents. It accepts the highlighted completion, expands the trigger of a [snippet](/editor/autocomplete-and-snippets/#snippets), and moves through the places of the snippet that you inserted. Otherwise it moves keyboard focus out of the source pane, which keeps the app navigable without a mouse. `Ctrl+[` and `Ctrl+]` indent instead. **Toggle tab-focus mode** forces `Tab` to move focus even where the source pane would otherwise capture it.
 - macOS also honors the Emacs-style `Ctrl` shortcuts (`Ctrl+A`, `Ctrl+E`, `Ctrl+K`, and the rest) that come with the platform keymap.
 - On macOS, `` Alt+` `` and `Alt+I` also request completions, alongside `Ctrl+Space`.
 
@@ -158,7 +158,7 @@ See [Review comments and TODOs](/editor/review-comments/).
 
 With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label.
 
-The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, and **AI**. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
+The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, **Snippets**, and **AI**. The **Snippets** group holds the [snippets](/editor/autocomplete-and-snippets/#snippets) for the active file. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
 
 Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
 

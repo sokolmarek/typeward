@@ -35,6 +35,7 @@ mod project;
 mod rename;
 mod reviews;
 mod settings;
+mod snippets;
 #[cfg(desktop)]
 mod synctex;
 mod tex;
@@ -357,6 +358,9 @@ pub fn run() {
         external_link::open_external_link,
         #[cfg(desktop)]
         menu_shortcuts::set_menu_shortcuts,
+        snippets::snippets_load,
+        snippets::snippets_save,
+        snippets::snippets_parse,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,

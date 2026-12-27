@@ -850,6 +850,36 @@ export const clearProfileAvatar = (): Promise<void> =>
 export const setMenuShortcuts = (shortcuts: Record<string, string>): Promise<void> =>
   invoke("set_menu_shortcuts", { shortcuts });
 
+// ----- Snippets -----------------------------------------------------------
+
+export type SnippetFormat = "latex" | "typst" | "markdown" | "any";
+
+export interface Snippet {
+  id: string;
+  name: string;
+  /** What to type to get it. Empty for one that is only picked by name. */
+  trigger: string;
+  /** With `${1:hint}` for the places to fill in, see `~/lib/snippets/template`. */
+  body: string;
+  format: SnippetFormat;
+}
+
+export interface SnippetsResult {
+  snippets: Snippet[];
+  /** One line for each entry that could not be used. */
+  problems: string[];
+}
+
+export const snippetsLoad = (): Promise<SnippetsResult> => invoke("snippets_load");
+
+/** Replace all snippets. Returns them as they were stored. */
+export const snippetsSave = (snippets: Snippet[]): Promise<Snippet[]> =>
+  invoke("snippets_save", { snippets });
+
+/** Check the text of a file to import. Its snippets have no ids of use. */
+export const snippetsParse = (json: string): Promise<SnippetsResult> =>
+  invoke("snippets_parse", { json });
+
 // ----- Custom themes -------------------------------------------------------
 
 export interface CustomTheme {

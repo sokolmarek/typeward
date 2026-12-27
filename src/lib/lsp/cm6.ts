@@ -34,6 +34,7 @@ import {
   type LspRange,
 } from "./protocol";
 import { perfMeasure, perfRecord } from "../perf-marks";
+import { snippetSource } from "~/lib/snippets/completion";
 import { isRefCiteContext, refCiteSource } from "./ref-cite-completion";
 
 // ---- Session setup --------------------------------------------------------
@@ -137,14 +138,13 @@ interface DocSync {
 function lspDocumentExtensions(opts: LspDocOptions): Extension {
   const sync: DocSync = { flush: () => {} };
   // StateField + Effect for LSP-pushed diagnostics. linter() reads from here.
-  // Completion override runs both sources: the local index source (owns
-  // \ref/\cite, uncapped, synchronous) and the texlab source (everything else;
-  // it yields \ref/\cite to the local one). LaTeX only — Typst keeps texlab/
-  // tinymist as the sole source.
+  // An override has to name every source: the snippets, the server, and for
+  // LaTeX the local index, which owns \ref/\cite (uncapped, synchronous; the
+  // server yields those to it).
   const sources =
     opts.languageId === "latex"
-      ? [refCiteSource, completionSource(opts, sync)]
-      : [completionSource(opts, sync)];
+      ? [refCiteSource, snippetSource, completionSource(opts, sync)]
+      : [snippetSource, completionSource(opts, sync)];
   return [diagnosticsField, lifecyclePlugin(opts, sync), linter((view) =>
     view.state.field(diagnosticsField),
   ), autocompletion({ override: sources }), serverFeatures(opts, () => sync.flush())];

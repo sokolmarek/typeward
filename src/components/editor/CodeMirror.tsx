@@ -43,6 +43,7 @@ import {
   setLineEndings,
 } from "~/lib/editing/line-endings";
 import { appKeys } from "~/lib/editing/app-keys";
+import { snippetSupport } from "~/lib/snippets/completion";
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
@@ -443,6 +444,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // Loaded on demand once an engine is selected.
         keybindingsCompartment.of([]),
         appKeys,
+        snippetSupport(),
         lineNumbersCompartment.of(toggle(props.lineNumbers ?? true, lineNumbers)),
         sourceCompartment.of(sourceExtension(props.visualMode ?? false)),
         history(),

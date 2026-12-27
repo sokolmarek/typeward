@@ -25,10 +25,10 @@ import { pendingToasts } from "~/lib/toast";
 import { openFile, openFiles, resetTabs, setLastResult, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { memoryFs } from "~/test/memory-fs";
-import { addPackage, documentHas, loadPackage } from "./packages";
+import { addPackages, documentHas, loadPackages } from "./packages";
 
-const add = (text: string, name = "graphicx"): string | null => {
-  const change = loadPackage(text, name);
+const add = (text: string, ...names: string[]): string | null => {
+  const change = loadPackages(text, names.length > 0 ? names : ["graphicx"]);
   return change && text.slice(0, change.from) + change.insert + text.slice(change.from);
 };
 
@@ -59,6 +59,12 @@ describe("where the package line goes", () => {
   it("ends the way the other lines of the file do", () => {
     expect(add("\\documentclass{article}\r\n\\begin{document}\r\n")).toBe(
       "\\documentclass{article}\r\n\\usepackage{graphicx}\r\n\\begin{document}\r\n",
+    );
+  });
+
+  it("is a line for each of several", () => {
+    expect(add("\\documentclass{book}\n", "graphicx", "subcaption")).toBe(
+      "\\documentclass{book}\n\\usepackage{graphicx}\n\\usepackage{subcaption}\n",
     );
   });
 
@@ -104,7 +110,7 @@ describe("adding a package", () => {
 
   it("writes the main file when it is not open", async () => {
     memoryFs.put("/A/main.tex", main);
-    await addPackage("graphicx");
+    await addPackages(["graphicx"]);
     expect(memoryFs.text("/A/main.tex")).toBe(wanted);
     expect(openFiles()).toEqual([]);
   });
@@ -113,7 +119,7 @@ describe("adding a package", () => {
     memoryFs.put("/A/main.tex", "\\documentclass{article}\n");
     openFile({ path: "/A/main.tex", relPath: "main.tex", content: main, dirty: true });
     openFile({ path: "/A/one.tex", relPath: "one.tex", content: "", dirty: false });
-    await addPackage("graphicx");
+    await addPackages(["graphicx"]);
     expect(openFiles()[0]).toMatchObject({ content: wanted, dirty: false });
     expect(memoryFs.text("/A/main.tex")).toBe(wanted);
   });
@@ -124,7 +130,7 @@ describe("adding a package", () => {
     const view = new EditorView({ state: EditorState.create({ doc: main }) });
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     setActiveEditorView(view);
-    await addPackage("graphicx");
+    await addPackages(["graphicx"]);
     expect(view.state.doc.toString()).toBe(wanted.replaceAll("\r", ""));
     expect(view.state.selection.main.head).toBe(view.state.doc.length);
     expect(memoryFs.text("/A/main.tex")).toBe(main);
@@ -133,7 +139,7 @@ describe("adding a package", () => {
 
   it("says where to put it when it cannot", async () => {
     memoryFs.put("/A/main.tex", "\\input{setup}\n");
-    await addPackage("graphicx");
+    await addPackages(["graphicx"]);
     expect(pendingToasts().at(-1)?.description).toContain("no \\documentclass line");
     expect(memoryFs.text("/A/main.tex")).toBe("\\input{setup}\n");
   });

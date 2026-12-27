@@ -25,6 +25,9 @@ import { Card, Row } from "./panel-parts";
 
 const list = (titles: string[]): string => new Intl.ListFormat("en").format(titles);
 
+/** Long groups whose commands come without a shortcut. */
+const LAST = ["AI", "Snippets"];
+
 const matchesFilter = (entry: CatalogEntry, query: string): boolean => {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -50,7 +53,7 @@ export const ShortcutsPanel: Component = () => {
       byGroup.set(entry.group, [...(byGroup.get(entry.group) ?? []), entry]);
     }
     return [...byGroup]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => LAST.indexOf(a) - LAST.indexOf(b) || a.localeCompare(b))
       .map(([name, entries]) => ({
         name,
         entries: entries.sort((a, b) => a.title.localeCompare(b.title)),
@@ -304,7 +307,7 @@ const ShortcutDialog: Component<{
         <Show when={conflicts()?.commands.length}>
           <p class="text-fg-1">
             {list(conflicts()!.commands.map((c) => c.title))} has these keys now. If you save, it
-            has no shortcut anymore.
+            has no shortcut.
           </p>
         </Show>
         <For each={conflicts()?.notes}>{(note) => <p>{note}</p>}</For>

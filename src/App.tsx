@@ -106,6 +106,8 @@ setCloudPullListener((rootPath, relPath) => {
 initAiProviders();
 registerAiEditorActions();
 initCustomThemes();
+// Off the boot path: nothing on the first screen has a use for them.
+void import("~/commands/snippet-commands").then((m) => m.installSnippetCommands());
 
 /**
  * Recoverable fallback for a render/effect throw anywhere under the app shell.

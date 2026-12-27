@@ -92,7 +92,7 @@ The card subtitle reads "Behaviour of the source pane." The app uses the British
 | **Tab size** | 2 | "Indent width in spaces." 2, 4, or 8. |
 | **Line numbers** | On | Shows the line-number gutter. |
 | **Highlight active line** | On | Tints the line the cursor is on. |
-| **Autocomplete** | On | "Built-in word/snippet completion. Language-server completion is unaffected." |
+| **Autocomplete** | On | "Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing." |
 | **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
 | **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
 | **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
@@ -168,6 +168,12 @@ The **Interface scale** slider is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zo
 The card **With the mouse** names the keys to hold while you click, such as `Shift` for **Jump to source**. These cannot be changed.
 
 Shortcuts read `Ctrl` on Windows and Linux and `⌘` on macOS. The keys of the source pane that belong to no command are only in [Keyboard shortcuts](/reference/keyboard-shortcuts/).
+
+### Snippets
+
+**Snippets** holds two cards. **Your snippets** lists the ones you wrote, with **Import**, **Export**, and **New snippet**, a filter box, and buttons to edit or delete each one. A deleted snippet can be brought back with **Undo** in the message that follows. **Built-in snippets** lists the ones that come with Typeward, each with a button that copies it into a new one of yours.
+
+See [Snippets](/editor/autocomplete-and-snippets/#snippets).
 
 ### Projects & files
 

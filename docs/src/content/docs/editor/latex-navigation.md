@@ -24,7 +24,7 @@ Type inside the brace argument of a reference or citation command, and the index
 
 Completion is comma-aware, so each slot in `\cite{einstein1905,bohr1913}` completes on its own. Every suggestion carries a hint: the section the label sits under, or the title of the `.bib` entry. Typeward serves the list from memory and never caps it, so the full set of matches appears at once.
 
-This completion is always on in LaTeX projects, with or without texlab. The **Autocomplete** toggle under **Settings → Editor** does not affect it, because that toggle governs only the editor's base word completion. For where citation keys come from in the first place, see [How references work](/references/how-references-work/).
+This completion is always on in LaTeX projects, with or without texlab. The **Autocomplete** toggle under **Settings → Editor** does not affect it, because that toggle governs only snippets. For where citation keys come from in the first place, see [How references work](/references/how-references-work/).
 
 ## Jump from a key to its definition
 
