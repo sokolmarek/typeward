@@ -860,7 +860,7 @@ async function typstForwardAt(
   p: Project,
   relPath: string,
   line: number,
-): Promise<{ page: number; y: number } | null> {
+): Promise<{ page: number; x: number; y: number } | null> {
   try {
     return await ipc.typstForward(p.rootPath, relPath, line);
   } catch (e) {
@@ -929,12 +929,14 @@ export async function resolveForward(
   line: number,
 ): Promise<{
   page: number;
+  /** Only where the engine answers with a point instead of a box. */
+  x?: number;
   y: number;
   box: { left: number; top: number; width: number; height: number } | null;
 } | null> {
   if (p.format === "typst") {
     const at = await typstForwardAt(p, relPath, line);
-    return at ? { page: at.page, y: at.y, box: null } : null;
+    return at ? { page: at.page, x: at.x, y: at.y, box: null } : null;
   }
   if (effectiveBuild(p).engine === "texlive-wasm") {
     return resolveForwardWithWasmSynctex(p, outputPath, relPath, line);

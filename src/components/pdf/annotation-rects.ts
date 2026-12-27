@@ -71,13 +71,8 @@ function itemWords(
       });
     }
   }
-  // Reading order: baseline-major, left-minor (with the same tolerance the
-  // merge uses, so a jittered baseline doesn't interleave two lines).
-  out.sort((a, b) =>
-    Math.abs(a.baseline - b.baseline) < BASELINE_GROUP_PT
-      ? a.rect.left - b.rect.left
-      : a.baseline - b.baseline,
-  );
+  // In the order of the file, which for TeX and Typst is reading order. Sorting
+  // by position would weave the columns of a two-column page into each other.
   return out;
 }
 
@@ -170,4 +165,53 @@ export function locateAnchorRects(
     if (matched) return mergePerBaseline(matched);
   }
   return null;
+}
+
+/** Text this far from the position still counts as being on its line. */
+const LINE_REACH_PT = 8;
+/** A wider gap than this many line heights separates two columns. */
+const COLUMN_GAP = 2.5;
+
+/**
+ * The typeset line a bare position is on, for a thread whose words could not be
+ * matched and that came without a box. `y` is a baseline. With `x` the answer
+ * stays inside that column; without it the whole line counts.
+ */
+export function textLineRect(
+  items: Array<{ str: string; transform: number[]; width: number; height: number }>,
+  pageHeightPt: number,
+  at: { x?: number; y: number },
+): PtRect | null {
+  const placed = items
+    .filter((it) => it.str.trim() !== "" && it.width > 0)
+    .map((it) => ({
+      left: it.transform[4]!,
+      right: it.transform[4]! + it.width,
+      height: it.height,
+      baseline: pageHeightPt - it.transform[5]!,
+    }));
+  // Nearest baseline; the column decides between two that are equally near.
+  const distance = (it: (typeof placed)[number]) => {
+    const { x } = at;
+    const beside = x === undefined ? 0 : Math.max(it.left - x, x - it.right, 0);
+    return Math.abs(it.baseline - at.y) + beside / 1000;
+  };
+  const nearest = placed.reduce<(typeof placed)[number] | null>(
+    (best, it) => (best === null || distance(it) < distance(best) ? it : best),
+    null,
+  );
+  if (!nearest || Math.abs(nearest.baseline - at.y) > LINE_REACH_PT) return null;
+
+  const line = placed
+    .filter((it) => Math.abs(it.baseline - nearest.baseline) < BASELINE_GROUP_PT)
+    .sort((a, b) => a.left - b.left);
+  let { left, right } = nearest;
+  const gap = COLUMN_GAP * nearest.height;
+  const joined = (it: (typeof placed)[number]) =>
+    at.x === undefined || (it.left <= right + gap && it.right >= left - gap);
+  // Outwards from the nearest piece, so a column gap on either side stops it.
+  for (const it of line) if (it.left >= left && joined(it)) right = Math.max(right, it.right);
+  for (const it of line.reverse()) if (it.left <= left && joined(it)) left = Math.min(left, it.left);
+  const height = Math.max(...line.map((it) => it.height));
+  return { left, top: nearest.baseline - height * 0.8, width: right - left, height };
 }

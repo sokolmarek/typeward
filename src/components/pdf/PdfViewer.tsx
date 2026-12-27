@@ -43,7 +43,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { computeFitScale, type ZoomMode } from "~/components/pdf/zoom";
-import { locateAnchorRects, type PtRect } from "~/components/pdf/annotation-rects";
+import { locateAnchorRects, textLineRect, type PtRect } from "~/components/pdf/annotation-rects";
 import {
   createRenderEngine,
   type PageSize,
@@ -679,7 +679,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         if (!content) continue;
         const items = content.items.filter((it): it is TextItem => "str" in it);
         const rects = locateAnchorRects(items, size.h, a);
+        const line = rects || a.box ? null : textLineRect(items, size.h, a);
         if (rects) next.set(a.threadId, rects);
+        else if (line) next.set(a.threadId, [line]);
       }
       if (gen !== engine.generation()) return;
       setRefinedRects(next);

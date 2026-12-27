@@ -15,9 +15,12 @@ export interface PdfAnnotation {
   kind: "comment" | "todo";
   /** 1-based page number. */
   page: number;
-  /** PDF points from the top of the page (SyncTeX y). */
+  /** PDF points from the left edge, when the position is a point (Typst). */
+  x?: number;
+  /** PDF points from the top of the page: the baseline of the line. */
   y: number;
-  /** SyncTeX hbox in top-origin pt; null when unreported. */
+  /** SyncTeX hbox in top-origin pt; null when unreported. Without it the
+   *  viewer marks the typeset line the position is on. */
   box?: { left: number; top: number; width: number; height: number } | null;
   anchorText: string;
 }

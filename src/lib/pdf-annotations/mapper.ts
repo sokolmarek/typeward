@@ -30,6 +30,7 @@ export interface PdfAnnotationDeps {
     line: number,
   ) => Promise<{
     page: number;
+    x?: number;
     y: number;
     box?: { left: number; top: number; width: number; height: number } | null;
   } | null>;
@@ -83,6 +84,7 @@ export function createPdfAnnotations(deps: PdfAnnotationDeps): () => PdfAnnotati
               threadId: t.id,
               kind: t.kind === "todo" ? "todo" : "comment",
               page: loc.page,
+              x: loc.x,
               y: loc.y,
               box: loc.box ?? null,
               anchorText: t.anchorText,
