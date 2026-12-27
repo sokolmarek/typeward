@@ -259,7 +259,7 @@ The dictionary and the ignore list are plain files in the app data folder, besid
 
 ## How these values are stored
 
-Everything in **Settings** is written to `settings.json` in Typeward's app data folder. Writes are debounced by 250 ms, and a failed write raises a **Couldn't save settings** toast. A hand-edited value outside the allowed range is clamped, or falls back to the default, the next time the app loads it, so a bad edit cannot wedge the app. See [Data locations](/reference/data-locations/) for the exact path.
+Everything in **Settings** is written to `settings.json` in Typeward's app data folder. Writes are debounced by 250 ms, and a failed write raises a **Couldn't save settings** toast. If Typeward cannot read the file at launch, it raises **Couldn't load your settings** with a **Retry** action and leaves the file alone. A hand-edited value outside the allowed range is clamped, or falls back to the default, the next time the app loads it, so a bad edit cannot wedge the app. See [Data locations](/reference/data-locations/) for the exact path.
 
 Nothing here syncs. There is no account, no Typeward server, and no settings sync of any kind, so every value belongs to the machine you set it on. Passwords, API keys, and OAuth tokens never reach `settings.json`, because they go to the operating system keyring (Windows Credential Manager, Apple Keychain, or the Secret Service on Linux).
 

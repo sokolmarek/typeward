@@ -1,8 +1,9 @@
 import type { Component } from "solid-js";
-import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Router, Route, useNavigate } from "@solidjs/router";
 import {
   onboarded,
+  settingsLoadFailed,
   settingsLoaded,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
@@ -145,12 +146,14 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
  * onboarding yet, redirect them. Otherwise render Projects.
  *
  * We wait for `settingsLoaded()` before rendering Projects — otherwise a
- * fresh install briefly flashes Projects then jumps to Onboarding.
+ * fresh install briefly flashes Projects then jumps to Onboarding. When the
+ * settings could not be read, `onboarded()` is only a default and says nothing
+ * about this user, so they get the library and the Retry notification.
  */
 const RootRoute: Component = () => {
   const navigate = useNavigate();
   createEffect(() => {
-    if (settingsLoaded() && !onboarded()) {
+    if (settingsLoaded() && !settingsLoadFailed() && !onboarded()) {
       navigate("/onboarding", { replace: true });
     }
   });
@@ -243,12 +246,12 @@ const AppShell: Component<{ children?: any }> = (props) => {
 
   // Kick the list_projects IPC the moment settings resolve so it overlaps
   // the ProjectsScreen chunk fetch/parse instead of waiting for the screen's
-  // onMount (whose refresh() stays as an idempotent re-sync).
-  let libraryPrefetched = false;
+  // onMount (whose refresh() stays as an idempotent re-sync). Settings that
+  // only loaded on Retry bring the real projects folder with them, so the
+  // library is read then instead.
   createEffect(() => {
-    if (settingsLoaded() && !libraryPrefetched) {
-      libraryPrefetched = true;
-      void refreshProjects();
+    if (settingsLoaded() && !settingsLoadFailed()) {
+      untrack(() => void refreshProjects());
     }
   });
 

@@ -20,6 +20,7 @@ import { BrandMark } from "~/components/primitives/BrandMark";
 import { Button } from "~/components/primitives/Button";
 import { dismissBootSplash } from "~/lib/boot-splash";
 import * as ipc from "~/ipc";
+import { isTauriMobile } from "~/lib/platform";
 import { setCompileEngine, setOnboarded } from "~/stores/settings-store";
 
 // The Rust detector also probes pandoc, which no supported project format
@@ -80,7 +81,11 @@ const OnboardingScreen: Component = () => {
           // Detection unavailable — fall back to the bundled engine.
         }
       }
-      setCompileEngine(p?.anyLatexAvailable ? "system-tex" : "tectonic");
+      // A tablet has one engine and loading the settings already chose it; the
+      // probe above only knows about desktop ones.
+      if (!isTauriMobile()) {
+        setCompileEngine(p?.anyLatexAvailable ? "system-tex" : "tectonic");
+      }
       setOnboarded(true);
       navigate(path);
     })();

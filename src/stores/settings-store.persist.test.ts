@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ipcTypes from "~/ipc";
 
 // Isolated from settings-store.test.ts on purpose: that suite runs against the
@@ -35,6 +35,10 @@ const DEBOUNCE_MS = 250;
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
 const TIMEOUT_MS = 15_000;
+// Longer than the whole load backoff, whatever its exact steps are.
+const LOAD_GIVE_UP_MS = 10_000;
+const LOCKED =
+  "The process cannot access the file because it is being used by another process. (os error 32)";
 
 type Store = typeof import("./settings-store");
 
@@ -43,10 +47,27 @@ function savedArg(i: number): ipcTypes.AppSettings {
 }
 
 /**
+ * What Rust answers on a first boot: a missing settings.json is not an error
+ * there, it resolves to the defaults. A rejection always means the file is
+ * present and could not be read.
+ */
+let savedDefaults: ipcTypes.AppSettings;
+
+beforeAll(async () => {
+  vi.useFakeTimers();
+  mocks.loadSettings.mockRejectedValue(new Error("no IPC"));
+  mocks.saveSettings.mockResolvedValue(undefined);
+  const store = await import("./settings-store");
+  savedDefaults = JSON.parse(JSON.stringify(store.buildSettings()));
+  // Let this throwaway instance settle, so none of its writes reach a test.
+  await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
+  vi.useRealTimers();
+});
+
+/**
  * Fresh module per test (the persistence effect lives in a module-scope
- * createRoot). loadSettings rejects (first-boot path), so after the load
- * settles the effect writes the defaults snapshot once; let it succeed so
- * `lastSavedJson` is seeded and each test starts from a clean store.
+ * createRoot). The load resolves, so nothing is written until a test changes
+ * a setting.
  */
 async function bootStore(): Promise<Store> {
   vi.resetModules();
@@ -56,13 +77,22 @@ async function bootStore(): Promise<Store> {
   }
   expect(store.settingsLoaded()).toBe(true);
   await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-  expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
-  mocks.saveSettings.mockClear();
+  expect(mocks.saveSettings).not.toHaveBeenCalled();
+  return store;
+}
+
+/** Fresh module whose first load keeps failing until the backoff runs out. */
+async function bootStoreWithUnreadableFile(): Promise<Store> {
+  mocks.loadSettings.mockRejectedValue(LOCKED);
+  vi.resetModules();
+  const store = await import("./settings-store");
+  await vi.advanceTimersByTimeAsync(LOAD_GIVE_UP_MS);
   return store;
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
+  localStorage.clear();
   // The failure path (telemetry + toast + retry) is gated on Tauri IPC being
   // present so plain-browser dev and Vitest keep the old swallow behavior;
   // these tests exercise the Tauri branch.
@@ -73,8 +103,8 @@ beforeEach(() => {
   mocks.saveSettings.mockReset();
   mocks.recordError.mockReset();
   mocks.notifyError.mockReset();
-  mocks.loadSettings.mockRejectedValue(new Error("no settings.json"));
   mocks.saveSettings.mockResolvedValue(undefined);
+  mocks.loadSettings.mockResolvedValue(savedDefaults);
 });
 
 afterEach(() => {
@@ -313,5 +343,120 @@ describe("settings-store persistence", () => {
 
     await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 2);
     expect(mocks.saveSettings).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("settings-store when settings.json cannot be read", () => {
+  it("never writes the defaults over the file it could not read", async () => {
+    const store = await bootStoreWithUnreadableFile();
+
+    store.setOnboarded(true);
+    store.setProjectsRoot("C:/Elsewhere");
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 2);
+
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    expect(store.settingsLoaded()).toBe(true);
+    expect(store.settingsLoadFailed()).toBe(true);
+  });
+
+  it("tells the user once, with the reason and a way to retry", async () => {
+    await bootStoreWithUnreadableFile();
+
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1);
+    const [title, description, action] = mocks.notifyError.mock.calls[0];
+    expect(title).toBe("Couldn't load your settings");
+    expect(description).toContain("os error 32");
+    expect(action.label).toBe("Retry");
+  });
+
+  it("recovers on its own from a lock that clears within the backoff", async () => {
+    mocks.loadSettings
+      .mockReset()
+      .mockRejectedValueOnce(LOCKED)
+      .mockRejectedValueOnce(LOCKED)
+      .mockResolvedValue({ ...savedDefaults, onboarded: true, projectsRoot: "C:/Thesis" });
+    vi.resetModules();
+    const store = await import("./settings-store");
+    await vi.advanceTimersByTimeAsync(LOAD_GIVE_UP_MS);
+
+    expect(store.onboarded()).toBe(true);
+    expect(store.projectsRoot()).toBe("C:/Thesis");
+    expect(store.settingsLoadFailed()).toBe(false);
+    expect(mocks.notifyError).not.toHaveBeenCalled();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("a successful retry restores the saved settings and arms saving", async () => {
+    const store = await bootStoreWithUnreadableFile();
+    store.setProjectsRoot("C:/Set while nothing could be saved");
+
+    mocks.loadSettings.mockResolvedValue({
+      ...savedDefaults,
+      onboarded: true,
+      projectsRoot: "C:/Thesis",
+    });
+    mocks.notifyError.mock.calls[0][2].run();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+    expect(store.settingsLoadFailed()).toBe(false);
+    expect(store.onboarded()).toBe(true);
+    expect(store.projectsRoot()).toBe("C:/Thesis");
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+
+    store.setUpdatesCheckAutomatically(false);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
+    expect(savedArg(0).updates?.checkAutomatically).toBe(false);
+    expect(savedArg(0).projectsRoot).toBe("C:/Thesis");
+  });
+
+  it("a retry that fails as well leaves saving off and offers Retry again", async () => {
+    const store = await bootStoreWithUnreadableFile();
+
+    mocks.notifyError.mock.calls[0][2].run();
+    await vi.advanceTimersByTimeAsync(LOAD_GIVE_UP_MS);
+    expect(mocks.notifyError).toHaveBeenCalledTimes(2);
+    expect(mocks.notifyError.mock.calls[1][2].label).toBe("Retry");
+
+    store.setOnboarded(true);
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("falls back to defaults without a message outside Tauri", async () => {
+    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    mocks.loadSettings.mockRejectedValue(new Error("no IPC"));
+    vi.resetModules();
+    const store = await import("./settings-store");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.settingsLoaded()).toBe(true);
+    expect(store.settingsLoadFailed()).toBe(false);
+    expect(mocks.notifyError).not.toHaveBeenCalled();
+  });
+});
+
+describe("settings-store compile engine on a tablet", () => {
+  const onPlatform = (platform: string) => {
+    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: () => {},
+      metadata: { platform },
+    };
+  };
+
+  it("uses the built-in engine on a first boot, where the file is missing", async () => {
+    onPlatform("android");
+    const store = await bootStore();
+    expect(store.compileEngine()).toBe("texlive-wasm");
+  });
+
+  it("replaces a desktop engine an earlier build stored there", async () => {
+    mocks.loadSettings.mockResolvedValue({
+      ...savedDefaults,
+      compileEngine: "tectonic",
+    });
+    onPlatform("ios");
+    const store = await bootStore();
+    expect(store.compileEngine()).toBe("texlive-wasm");
   });
 });
