@@ -12,7 +12,9 @@ import {
   supportsFormat,
   type FormatKind,
 } from "./format-actions";
+import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
+import { gitAvailable } from "~/ipc";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { refreshLibraryBib } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
@@ -125,6 +127,17 @@ const CORE_COMMANDS: EditorCommand[] = [
     when: () => activeFile() !== null,
     run: () => {
       setRequestHistoryPanel(true);
+    },
+  },
+  {
+    id: "git.initialize",
+    title: "Initialize repository",
+    subtitle: "Put this project under git",
+    group: "Project",
+    scope: "global",
+    when: () => gitAvailable() && project() !== null,
+    run: () => {
+      void initializeRepository();
     },
   },
   {

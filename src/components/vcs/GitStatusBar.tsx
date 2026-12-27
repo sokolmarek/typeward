@@ -19,8 +19,10 @@ import {
   onCleanup,
 } from "solid-js";
 
+import { reconcileOpenFilesWithDisk } from "~/commands/actions";
 import * as ipc from "~/ipc";
 import { project } from "~/stores/editor-store";
+import { gitStateVersion } from "~/stores/git-store";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -38,12 +40,13 @@ export const GitStatusBar: Component = () => {
   const refresh = () => {
     if (handle !== undefined) setTick((t) => t + 1);
   };
-  // Re-arm polling whenever the active project changes; a non-repo result
-  // halts it (see the fetcher) so we don't run libgit2 status walks
-  // forever on plain folders for the whole session.
+  // Re-arm polling whenever the active project changes, or a git action in the
+  // app may have made it a repository; a non-repo result halts it (see the
+  // fetcher) so we don't run libgit2 status walks forever on plain folders for
+  // the whole session.
   createEffect(
     on(
-      () => project()?.rootPath,
+      () => [project()?.rootPath, gitStateVersion()],
       () => {
         stopPolling();
         // Slow background cadence only catches external git activity while
@@ -67,15 +70,28 @@ export const GitStatusBar: Component = () => {
     document.removeEventListener("visibilitychange", onVisibilityChange);
   });
 
+  // Another git client can switch branches under the app, which replaces the
+  // files that open tabs were loaded from.
+  let seen: { root: string; branch: string | null } | null = null;
+
   const [summary] = createResource(
-    () => [ipc.gitAvailable() ? project()?.rootPath : null, tick()] as const,
+    () =>
+      [
+        ipc.gitAvailable() ? project()?.rootPath : null,
+        tick(),
+        gitStateVersion(),
+      ] as const,
     async ([rootPath]) => {
       if (!rootPath) {
         stopPolling();
         return null;
       }
       try {
-        return await ipc.gitStatus(rootPath);
+        const status = await ipc.gitStatus(rootPath);
+        const switched = seen?.root === rootPath && seen.branch !== status.branch;
+        seen = { root: rootPath, branch: status.branch };
+        if (switched) void reconcileOpenFilesWithDisk(rootPath);
+        return status;
       } catch {
         // Not a git repo, or some transient error. Stop polling and collapse
         // the bar — quieter than a "not a repo" pill, and avoids pointless
