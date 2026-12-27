@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import {
   openFile,
   openFiles,
+  project,
   restoreFileContent,
   resetTabs,
+  setProject,
+  updateProject,
   type OpenFile,
 } from "./editor-store";
 
@@ -46,5 +49,29 @@ describe("editor-store restoreFileContent (crash recovery, TW-S1-02)", () => {
     const f = openFiles().find((o) => o.relPath === "other.tex");
     expect(f?.dirty).toBe(true);
     expect(f?.content).toBe("x");
+  });
+});
+
+describe("editor-store updateProject", () => {
+  const at = (rootPath: string, name = "") => ({
+    rootPath,
+    name,
+    rootFile: "main.tex",
+    format: "latex" as const,
+  });
+
+  it("takes over new details of the open project", () => {
+    setProject(at("/a", "Old name"));
+    updateProject(at("/a", "New name"));
+    expect(project()?.name).toBe("New name");
+  });
+
+  it("does not bring back a project that was left before the answer came", () => {
+    setProject(at("/b"));
+    updateProject(at("/a"));
+    expect(project()?.rootPath).toBe("/b");
+    setProject(null);
+    updateProject(at("/a"));
+    expect(project()).toBeNull();
   });
 });

@@ -133,6 +133,8 @@ import {
 } from "./open-project";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+/** Long enough for a read that was let go to be hashed and land where it should not. */
+const settle = () => new Promise((r) => setTimeout(r, 30));
 const until = (check: () => void) => vi.waitFor(check, { timeout: 4_000, interval: 5 });
 const opened = async (path: string) => {
   const outcome = await openProject(path);
@@ -216,6 +218,18 @@ describe("coming back to the open project", () => {
     await until(() => expect(textOf("/A/main.tex")).toBe("A main, changed outside"));
     expect(textOf("/A/ch/one.tex")).toBe("A one, mine");
   });
+
+  it("never replaces text typed while a file was being read again", async () => {
+    autosave(false);
+    await opened("/A");
+    h.disk.set("/A/main.tex", "A main, changed outside");
+    const release = hold("/A/main.tex");
+    await openProject("/A");
+    edit("/A/main.tex", "A main, typed meanwhile");
+    release();
+    await settle();
+    expect(activeFile()).toMatchObject({ content: "A main, typed meanwhile", dirty: true });
+  });
 });
 
 describe("switching projects", () => {
@@ -257,14 +271,18 @@ describe("switching projects", () => {
   it("drops the text and its recovery copy on Don't save", async () => {
     autosave(false);
     await opened("/A");
+    await openProjectFile("ch/one.tex");
     edit("/A/main.tex", "A main, edited");
+    edit("/A/ch/one.tex", "A one, edited");
     h.snapshots.set("/A/main.tex", "A main, edited");
+    h.snapshots.set("/A/ch/one.tex", "A one, edited");
     const done = openProject("/B");
     await until(() => expect(unsavedPrompt()).not.toBeNull());
     unsavedPrompt()!.answer("discard");
     await done;
     await tick();
     expect(h.disk.get("/A/main.tex")).toBe("A main");
+    expect(h.disk.get("/A/ch/one.tex")).toBe("A one");
     expect([...h.snapshots]).toEqual([]);
   });
 
@@ -316,6 +334,17 @@ describe("switching projects", () => {
     await until(() => expect(tabsReady()).toBe(true));
     await until(() => expect(h.servers).toEqual(["/A"]));
     expect(h.watchers).toEqual(["/A"]);
+    expect(openFiles().map((f) => f.path)).toEqual(["/A/main.tex"]);
+  });
+
+  it("does not bring in remembered tabs that finish loading after the project was left", async () => {
+    await opened("/B");
+    await opened("/A");
+    const release = hold("/B/main.tex");
+    await openProject("/B");
+    await opened("/A");
+    release();
+    await settle();
     expect(openFiles().map((f) => f.path)).toEqual(["/A/main.tex"]);
   });
 
