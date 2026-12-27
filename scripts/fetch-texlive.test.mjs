@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DOWNLOADS,
   FILES,
+  icuSubset,
   missingFiles,
   standInFonts,
   tarEntries,
@@ -51,6 +52,29 @@ describe("fetch-texlive", () => {
       ["texmf/bibtex/b.bst", 513],
     ]);
     expect(found[1].blocks.length).toBe(512 * 3);
+  });
+
+  it("cuts ICU data down to the named tables", () => {
+    const header = Buffer.alloc(32);
+    header.writeUInt16LE(32, 0);
+    const contents = Buffer.alloc(64);
+    contents.writeUInt32LE(3, 0);
+    ["i/a.res\0", "i/b.res\0", "i/c.res\0"].forEach((name, i) => {
+      contents.writeUInt32LE(28 + i * 8, 4 + i * 8);
+      contents.writeUInt32LE(64 + i * 16, 8 + i * 8);
+      contents.write(name, 28 + i * 8, "latin1");
+    });
+    const bodies = ["a", "b", "c"].map((x) => Buffer.from(x.repeat(16)));
+    const cut = icuSubset(Buffer.concat([header, contents, ...bodies]), ["a.res", "c.res"]);
+    expect(cut.readUInt32LE(32)).toBe(2);
+    const item = (i) => {
+      const nameAt = 32 + cut.readUInt32LE(36 + i * 8);
+      const bodyAt = 32 + cut.readUInt32LE(40 + i * 8);
+      return [cut.toString("latin1", nameAt, nameAt + 7), cut.toString("latin1", bodyAt, bodyAt + 16)];
+    };
+    expect(item(0)).toEqual(["i/a.res", "a".repeat(16)]);
+    expect(item(1)).toEqual(["i/c.res", "c".repeat(16)]);
+    expect(() => icuSubset(Buffer.concat([header, contents, ...bodies]), ["d.res"])).toThrow();
   });
 
   it("writes a header whose checksum adds up", () => {

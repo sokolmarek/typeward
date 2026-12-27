@@ -43,6 +43,10 @@ export const DOWNLOADS = {
     size: 28351165,
     sha256: "b4f1236b97eee201ea1a60df4fb6213d188c6bfa8783465ccc84403b3cb54c64",
   },
+  "icudt78l.dat.gz": {
+    size: 9684582,
+    sha256: "f63534648f480b082d9c4a1d50e1cc05377178f94e685a0c6c0efd8c2f7c7ef1",
+  },
   "texmf.tar.gz": {
     bytes: 192 * 1024,
     size: 192 * 1024,
@@ -68,6 +72,8 @@ export const FILES = {
     "35acfc41d4090f66dd5efaf85b5094f321a50e7b19a1590379546a706dff5b74",
   "bibtexu/emscripten/bibtexu.wasm":
     "db5503b156277e94a9ca8ad4aab48a9ac4246737c545d3ca2e6b71673476010d",
+  "bibtexu/icu-collation.dat":
+    "17a46cfd4cd47ef7e92b9bb00ba0b559a5e8a24d1e41739c67a6f7753bd33b9c",
   "core-files.txt":
     "17689c9da0c5ab939602842afe171e3345f420c4baf26d3cbc396f5c7eddd286",
   "makeindex/emscripten/NOTICE":
@@ -171,6 +177,41 @@ export function standInFonts() {
     }
   }
   return [...fonts, ["ecssdc10", "ec-lmssdc10"]];
+}
+
+/**
+ * Keeps the named items of an ICU data file. BibTeX stops without a word when
+ * it cannot sort, and to sort it needs these tables, one twentieth of the file.
+ */
+export function icuSubset(data, names) {
+  const base = data.readUInt16LE(0);
+  const count = data.readUInt32LE(base);
+  const items = Array.from({ length: count }, (_, i) => {
+    const nameAt = base + data.readUInt32LE(base + 4 + i * 8);
+    return {
+      name: data.toString("latin1", nameAt, data.indexOf(0, nameAt) + 1),
+      start: base + data.readUInt32LE(base + 8 + i * 8),
+    };
+  });
+  const kept = items
+    .map((item, i) => ({ ...item, body: data.subarray(item.start, items[i + 1]?.start) }))
+    .filter((item) => names.includes(item.name.slice(item.name.indexOf("/") + 1, -1)));
+  if (kept.length !== names.length) throw new Error("The ICU data does not have every table");
+
+  const aligned = (length) => Math.ceil(length / 16) * 16;
+  let nameAt = 4 + kept.length * 8;
+  let bodyAt = aligned(nameAt + kept.reduce((sum, item) => sum + item.name.length, 0));
+  const contents = Buffer.alloc(bodyAt);
+  contents.writeUInt32LE(kept.length, 0);
+  const bodies = kept.map(({ name, body }, i) => {
+    contents.writeUInt32LE(nameAt, 4 + i * 8);
+    contents.writeUInt32LE(bodyAt, 8 + i * 8);
+    contents.write(name, nameAt, "latin1");
+    nameAt += name.length;
+    bodyAt += aligned(body.length);
+    return Buffer.concat([body, Buffer.alloc(aligned(body.length) - body.length)]);
+  });
+  return Buffer.concat([data.subarray(0, base), contents, ...bodies]);
 }
 
 /** One tar entry with a fixed date and owner, so the archive has one digest. */

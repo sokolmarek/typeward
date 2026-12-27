@@ -19,6 +19,7 @@ import {
   DOWNLOADS,
   RELEASE,
   RELEASE_URL,
+  icuSubset,
   missingFiles,
   standInFonts,
   tarEntries,
@@ -87,6 +88,11 @@ async function main() {
       else save(name, body);
     }
   }
+
+  save(
+    "bibtexu/icu-collation.dat",
+    icuSubset(gunzipSync(await download("icudt78l.dat.gz")), ["coll/root.res", "coll/ucadata.icu"]),
+  );
 
   const core = await download("texmf-core-pdflatex.tar.gz");
   save("texmf-core-pdflatex.tar.gz", core);
