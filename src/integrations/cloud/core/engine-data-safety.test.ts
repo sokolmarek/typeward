@@ -4,7 +4,7 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
 import { memoryDav } from "~/test/memory-dav";
-import { memoryFs } from "~/test/memory-fs";
+import { memoryFs, pluginFsMock } from "~/test/memory-fs";
 import {
   NEWER,
   OLDER,
@@ -454,6 +454,20 @@ describe("files that change while they are transferred", () => {
     expect(remote.text("main.tex")).toBe("v2");
   });
 
+  it("uploads the newer text right after an upload it was saved during", async () => {
+    const engine = await synced({ "main.tex": "v0" });
+    local.put("main.tex", "v1");
+    memoryDav.after = (request) => {
+      // Written by another program, so no save is reported for it.
+      if (request.startsWith("PUT ") && local.text("main.tex") === "v1") local.put("main.tex", "v2");
+    };
+
+    engine.queuePush(["main.tex"]);
+    await settle(engine);
+
+    expect(remote.text("main.tex")).toBe("v2");
+  });
+
   it("keeps an edit saved while the server's version was downloading", async () => {
     const engine = await synced({ "main.tex": "base" });
     remote.put("main.tex", "their edit", NEWER);
@@ -630,6 +644,56 @@ describe("conflicts", () => {
     expect(local.text("main.tex")).toBe("their edit");
     expect(local.copies()).toHaveLength(1);
     expect(local.text(local.copies()[0])).toBe("my edit");
+  });
+
+  it("leaves no conflict copy behind when the file cannot be replaced", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    local.put("main.tex", "my edit", OLDER);
+    remote.put("main.tex", "their edit", NEWER);
+    memoryFs.fail = (op, path) =>
+      op === "rename" && path === `${PROJECT_ROOT}/main.tex`
+        ? new Error("os error 32: used by another process")
+        : undefined;
+
+    await expect(engine.pullNow()).rejects.toThrow("used by another process");
+
+    expect(local.list()).toEqual(["main.tex"]);
+    expect(local.text("main.tex")).toBe("my edit");
+    expect(status().conflicts).toEqual([]);
+  });
+
+  it("keeps the copy and the file when the chosen version was not written completely", async () => {
+    const engine = await synced({ "fig.png": PNG });
+    local.put("fig.png", PNG_2, OLDER);
+    remote.put("fig.png", Uint8Array.from([255, 254, 0]), NEWER);
+    await engine.pullNow();
+    const [conflict] = status().conflicts;
+    // A full disk, or a network drive that dropped the end of the write.
+    pluginFsMock.writeFile.mockImplementationOnce((path, data) =>
+      memoryFs.writeFile(path, data.slice(0, 3)),
+    );
+
+    await expect(
+      engine.resolveConflict(conflict.sidecarRelPath, "copy", conflict.originalHash!),
+    ).rejects.toThrow("incomplete");
+
+    expect(local.bytes("fig.png")).toEqual([255, 254, 0]);
+    expect(local.bytes(conflict.sidecarRelPath)).toEqual([...PNG_2]);
+    expect(status().conflicts).toEqual([conflict]);
+  });
+
+  it("does not upload a conflict copy that is edited and saved here", async () => {
+    const engine = await synced({ "main.tex": "base" });
+    local.put("main.tex", "my edit", OLDER);
+    remote.put("main.tex", "their edit", NEWER);
+    await engine.pullNow();
+    const [copy] = local.copies();
+
+    local.put(copy, "my edit, continued");
+    engine.queuePush([copy]);
+    await settle(engine);
+
+    expect(remote.list()).toEqual(["main.tex"]);
   });
 
   it("uploads the winning local version at the next open when its push was lost", async () => {
