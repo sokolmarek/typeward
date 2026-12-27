@@ -233,6 +233,57 @@ describe("files another program deletes or renames while the project is open", (
 });
 
 describe("many files gone at once", () => {
+  it("does not ask when a copy of each was uploaded before", async () => {
+    const before = many("fig", 12);
+    const engine = await synced({ "main.tex": "one", ...before });
+    for (const [rel, content] of Object.entries(before)) {
+      local.put(rel.replace("fig/", "img/"), content);
+    }
+    engine.noteDiskChanges(["img"]);
+    await settled(engine);
+    for (const rel of Object.keys(before)) local.delete(rel);
+    engine.noteDiskChanges(["fig"]);
+    await settled(engine);
+
+    expect(status().heldDeletions).toEqual([]);
+    expect(remote.list()).toHaveLength(13);
+  });
+
+  it("asks when the copies have been changed since", async () => {
+    const before = many("fig", 12);
+    const copies = Object.keys(before).map((rel) => rel.replace("fig/", "img/"));
+    const engine = await synced({
+      "main.tex": "one",
+      ...before,
+      ...Object.fromEntries(copies.map((rel, i) => [rel, `fig${i}`])),
+    });
+    for (const rel of copies) local.put(rel, "edited");
+    for (const rel of Object.keys(before)) local.delete(rel);
+    engine.noteDiskChanges(undefined);
+    await settled(engine);
+
+    expect(status().heldDeletions).toEqual(Object.keys(before));
+  });
+
+  it("asks once, also about files whose deletion was already waiting", async () => {
+    const engine = await synced({ "main.tex": "one", "a.tex": "a" });
+    memoryDav.before = () => {
+      throw new Error("error sending request for url");
+    };
+    local.delete("a.tex");
+    engine.noteDiskChanges(["a.tex"]);
+    await settled(engine);
+    local.delete("main.tex");
+    engine.noteDiskChanges(["main.tex"]);
+    await settled(engine);
+    expect(status().heldDeletions.sort()).toEqual(["a.tex", "main.tex"]);
+
+    memoryDav.before = null;
+    await engine.answerHeldDeletions("delete");
+    expect(status().heldDeletions).toEqual([]);
+    expect(remote.list()).toEqual([]);
+  });
+
   const figures = many("fig", 12);
 
   async function emptied(): Promise<SyncEngine> {

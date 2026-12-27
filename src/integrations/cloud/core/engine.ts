@@ -403,7 +403,7 @@ export class SyncEngine {
     const { listing, uploads, missing } = await this.compareFolder();
     if (!this.running) return;
     await this.restoreConflicts(listing);
-    this.enqueue(uploads, await this.deletionsToSend(missing, uploads, listing));
+    this.enqueueFound(uploads, await this.deletionsToSend(missing, uploads, listing));
   }
 
   /** The files whose content is only on this device, conflict copies included. */
@@ -478,7 +478,7 @@ export class SyncEngine {
     // gone on meanwhile. What counts is how many files are missing by now.
     const absent: NormalizedRelPath[] = [];
     for (const { relPath } of Object.values(files)) {
-      if (!(await exists(this.abs(relPath)))) absent.push(relPath);
+      if (await this.isGone(relPath)) absent.push(relPath);
     }
     // Looked up last: a drive that went away during the comparison made every
     // file after that moment look deleted.
@@ -489,20 +489,23 @@ export class SyncEngine {
     const gone = absent.filter((rel) => !this.pendingDelete.has(rel) || this.unasked.has(rel));
     let lost: NormalizedRelPath[] = [];
     if (isMany(gone.length)) {
-      // A file that has another name now is not lost.
+      // A file that has another name now is not lost, whether that name is still
+      // to be uploaded or synced already.
       const contents = new Set<string>();
       for (const rel of uploads) {
         const local = files[rel] ? null : await readLocalFile(this.abs(rel)).catch(() => null);
         if (local) contents.add(local.hash);
+      }
+      const notAsSynced = new Set<string>([...absent, ...uploads]);
+      for (const { relPath, hash } of Object.values(files)) {
+        if (!notAsSynced.has(relPath)) contents.add(hash);
       }
       lost = gone.filter((rel) => !contents.has(files[rel].hash));
       if (!isMany(lost.length)) lost = [];
     }
     for (const rel of lost) this.pendingDelete.delete(rel);
     this.hold(lost);
-    const found = missing.filter((rel) => gone.includes(rel) && !lost.includes(rel));
-    for (const rel of found) this.unasked.add(rel);
-    return found;
+    return missing.filter((rel) => gone.includes(rel) && !lost.includes(rel));
   }
 
   /** Show which deletions wait for the user, and ask when they are new. */
@@ -528,9 +531,14 @@ export class SyncEngine {
     if (held.length === 0) return;
     const still: string[] = [];
     for (const rel of held) {
-      if (this.syncState!.files[rel] && !(await exists(this.abs(rel)))) still.push(rel);
+      if (this.syncState!.files[rel] && (await this.isGone(rel))) still.push(rel);
     }
     this.hold(still);
+  }
+
+  /** A file that cannot be looked at is not known to be gone. */
+  private async isGone(rel: string): Promise<boolean> {
+    return !(await exists(this.abs(rel)).catch(() => true));
   }
 
   /** The user's answer about the held deletions. */
@@ -642,7 +650,7 @@ export class SyncEngine {
       }
       this.noticed.delete(rel);
     }
-    this.enqueue(uploads, await this.settledDeletions(missing, uploads));
+    this.enqueueFound(uploads, await this.settledDeletions(missing, uploads));
     await this.refreshHeld();
   }
 
@@ -949,8 +957,15 @@ export class SyncEngine {
       const waitsFor = this.pendingDelete.get(rel);
       if (!waitsFor) added = true;
       this.pendingDelete.set(rel, new Set([...(waitsFor ?? []), ...batch]));
+      this.unasked.delete(rel);
     }
     if (added) this.armPush(PUSH_DEBOUNCE_MS);
+  }
+
+  /** Queue what was found on disk, as opposed to what the user did in the app. */
+  private enqueueFound(uploads: NormalizedRelPath[], deletions: NormalizedRelPath[]): void {
+    this.enqueue(uploads, deletions);
+    for (const rel of deletions) this.unasked.add(rel);
   }
 
   private armPush(delay: number): void {
@@ -1096,7 +1111,6 @@ export class SyncEngine {
         }
         try {
           await this.deleteRemote(rel);
-          this.unasked.delete(rel);
         } catch (err) {
           failures.push({ rel, err, isDeletion: true });
           this.pendingDelete.set(rel, new Set());
