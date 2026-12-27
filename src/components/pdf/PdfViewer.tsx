@@ -601,11 +601,13 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
   let zoomSaveTimer: number | undefined;
   let saveZoom: (() => void) | undefined;
+  let chosenWithoutPdf = false;
   // A choice of the user's, as opposed to the zoom a project starts with. A
   // wheel zoom arrives in many small steps, so the write waits for the last.
   const chooseZoom = (mode: ZoomMode) => {
     setZoomMode(mode);
     const { path } = props;
+    chosenWithoutPdf = !path;
     if (!path) return;
     saveZoom = () => {
       window.clearTimeout(zoomSaveTimer);
@@ -622,7 +624,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       (path, before) => {
         if (!path || (before && projectOfPdf(before) === projectOfPdf(path))) return;
         saveZoom?.();
-        setZoomMode(startZoom(path));
+        // Picked in the empty pane, before the first compile.
+        if (chosenWithoutPdf) chooseZoom(zoomMode());
+        else setZoomMode(startZoom(path));
       },
       { defer: true },
     ),
