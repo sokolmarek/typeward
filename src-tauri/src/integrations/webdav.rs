@@ -546,6 +546,24 @@ fn build_client(host: &str, addrs: &[SocketAddr]) -> Result<Client, WebdavError>
         .map_err(|e| WebdavError::Network(e.to_string()))
 }
 
+/// What the user of a tablet can do about a request that got no answer.
+fn android_hint(error: &dyn std::error::Error, local_timeout: bool) -> &'static str {
+    // The permission can go away again: the user can take it back, and Android
+    // does that itself for an app that was not used for months.
+    if local_timeout {
+        return ". Check in Android's settings that Typeward may connect to devices near you";
+    }
+    let mut cause = Some(error);
+    while let Some(e) = cause {
+        // The certificates that a user installs on the device are not used.
+        if e.to_string().contains("UnknownIssuer") {
+            return ". The server needs a certificate from a public authority, such as Let's Encrypt";
+        }
+        cause = e.source();
+    }
+    ""
+}
+
 struct RawResponse {
     status: u16,
     etag: Option<String>,
@@ -584,15 +602,14 @@ async fn execute(
         // message specific so the UI can explain it.
         if e.is_redirect() {
             WebdavError::BlockedRedirect(host.clone())
-        } else if cfg!(target_os = "android") && addrs.iter().any(|a| is_blocked_ip(a.ip(), false))
-        {
-            // The permission can go away again: the user can take it back, and
-            // Android does that itself for an app that was not used for months.
-            WebdavError::Network(format!(
-                "{e}. Check in Android's settings that Typeward may connect to devices near you"
-            ))
         } else {
-            WebdavError::Network(e.to_string())
+            let is_local = addrs.iter().any(|a| is_blocked_ip(a.ip(), false));
+            let hint = if cfg!(target_os = "android") {
+                android_hint(&e, e.is_timeout() && is_local)
+            } else {
+                ""
+            };
+            WebdavError::Network(format!("{e}{hint}"))
         }
     })?;
 
@@ -1559,6 +1576,15 @@ mod tests {
             webdav_enroll_probe_body(mismatched).await,
             Err(WebdavError::AccountNotTrusted(_))
         ));
+    }
+
+    #[test]
+    fn a_tablet_is_told_what_it_can_do_about_a_failed_connection() {
+        let certificate = std::io::Error::other("invalid peer certificate: UnknownIssuer");
+        let expired = std::io::Error::other("invalid peer certificate: Expired");
+        assert!(android_hint(&certificate, false).contains("public authority"));
+        assert_eq!(android_hint(&expired, false), "");
+        assert!(android_hint(&expired, true).contains("devices near you"));
     }
 
     #[tokio::test]
