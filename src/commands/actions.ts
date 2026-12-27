@@ -525,6 +525,12 @@ export async function syncForwardFromCursor(): Promise<void> {
   const line = currentCursorLine();
   if (!line) return;
 
+  if (p.format === "typst") {
+    const at = await typstForwardAt(p, file.relPath, line);
+    if (at) requestPdfScroll(at.page, at.y);
+    return;
+  }
+
   if (effectiveBuild(p).engine === "texlive-wasm") {
     await syncForwardWithWasmSynctex(p, result.outputPath, file.relPath, line);
     return;
@@ -545,6 +551,20 @@ export async function syncForwardFromCursor(): Promise<void> {
   }
 }
 
+/** Typst answers from the compiled document in memory, not a SyncTeX file. */
+async function typstForwardAt(
+  p: Project,
+  relPath: string,
+  line: number,
+): Promise<{ page: number; y: number } | null> {
+  try {
+    return await ipc.typstForward(p.rootPath, relPath, line);
+  } catch (e) {
+    recordError("typst-forward", "typst_forward IPC threw", e);
+    return null;
+  }
+}
+
 /**
  * Inverse-search lookup ONLY (no navigation): PDF (page, x, y) → source
  * (relPath, line), or null. Split out so the PDF selection chip can anchor a
@@ -560,6 +580,16 @@ export async function resolveInverse(
   if (!p) return null;
   const result = lastResult();
   if (!result?.outputPath) return null;
+
+  if (p.format === "typst") {
+    try {
+      const at = await ipc.typstInverse(p.rootPath, pageNum, x, y);
+      return at ? { relPath: at.file, line: at.line } : null;
+    } catch (e) {
+      recordError("typst-inverse", "typst_inverse IPC threw", e);
+      return null;
+    }
+  }
 
   if (effectiveBuild(p).engine === "texlive-wasm") {
     return resolveInverseWithWasmSynctex(p, result.outputPath, pageNum, x, y);
@@ -598,6 +628,10 @@ export async function resolveForward(
   y: number;
   box: { left: number; top: number; width: number; height: number } | null;
 } | null> {
+  if (p.format === "typst") {
+    const at = await typstForwardAt(p, relPath, line);
+    return at ? { page: at.page, y: at.y, box: null } : null;
+  }
   if (effectiveBuild(p).engine === "texlive-wasm") {
     return resolveForwardWithWasmSynctex(p, outputPath, relPath, line);
   }

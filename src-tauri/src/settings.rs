@@ -24,6 +24,9 @@ pub struct Settings {
     pub projects_root: String,
     #[serde(rename = "compileEngine")]
     pub compile_engine: String,
+    /// "auto", "builtin" or "cli"; see `compile::TypstEngine`.
+    #[serde(rename = "typstEngine", default = "default_typst_engine")]
+    pub typst_engine: String,
     #[serde(default)]
     pub onboarded: bool,
     #[serde(default)]
@@ -40,6 +43,10 @@ pub struct Settings {
     pub history: HistorySettings,
     #[serde(default)]
     pub compile: CompileSettings,
+}
+
+fn default_typst_engine() -> String {
+    "auto".into()
 }
 
 /// Compile behaviour the Rust side owns.
@@ -456,6 +463,7 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             projects_root: default_projects_root().to_string_lossy().into(),
             compile_engine: "system-tex".into(),
+            typst_engine: default_typst_engine(),
             onboarded: false,
             ui: UiSettings::default(),
             workspace: WorkspaceSettings::default(),

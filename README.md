@@ -73,10 +73,11 @@ roadmap.
 
 - [x] **LaTeX and Typst projects.** LaTeX compiles through your system TeX
       (`latexmk`, falling back to `pdflatex`) or through the bundled Tectonic
-      sidecar, which needs no TeX installation. Typst compiles through the
-      `typst` CLI on your PATH.
-- [x] **PDF preview with SyncTeX.** Forward search from the cursor, inverse
-      search by double-clicking the page. Compile errors and warnings are
+      sidecar, which needs no TeX installation. Typst compiles with nothing
+      installed: the compiler is built in, and a `typst` CLI on your PATH is
+      used instead when there is one.
+- [x] **PDF preview with source sync.** Forward search from the cursor, inverse
+      search by double-clicking the page, in LaTeX and Typst. Compile errors and warnings are
       parsed into the editor gutter, with the raw log a click away.
 - [x] **Chapter drafts for big documents.** After a full build, "Draft this
       chapter" recompiles only the chapter you are editing against the last
@@ -204,7 +205,8 @@ npm run tauri build
 
 A system TeX distribution (TeX Live, MiKTeX, MacTeX) and the `typst` CLI are
 both optional and neither is bundled. Install them if you want to use them;
-Tectonic covers LaTeX with no TeX install at all. `synctex`, which ships with
+Tectonic covers LaTeX with no TeX install at all, and the built-in compiler
+covers Typst. `synctex`, which ships with
 every TeX distribution, is what powers forward and inverse search. Without it
 compilation still works and sync is quietly unavailable.
 

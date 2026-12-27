@@ -5,10 +5,11 @@ import type {
   Project,
 } from "~/adapters/types";
 import * as ipc from "~/ipc";
-import { currentCompileId, runCompile } from "~/commands/compile-runner";
+import { currentCompileId, runCompile, runSyncForward } from "~/commands/compile-runner";
+import { typstEngine } from "~/stores/settings-store";
 
 const compile = async (project: Project): Promise<CompileResult> =>
-  ipc.compileTypst(project, currentCompileId());
+  ipc.compileTypst(project, currentCompileId(), typstEngine());
 
 /**
  * Typst compiles natively to PDF — no LaTeX engine required, which is
@@ -24,13 +25,25 @@ const commands: EditorCommand[] = [
   {
     id: "typst.compile",
     title: "Compile Typst",
-    subtitle: "typst CLI: native PDF, no LaTeX engine needed",
+    subtitle: "Straight to PDF, no LaTeX engine needed",
     shortcut: "Mod+Enter",
     group: "Build",
     scope: "editor",
     when: () => true,
     run: async () => {
       await runCompile();
+    },
+  },
+  {
+    id: "typst.syncForward",
+    title: "Jump to PDF (forward search)",
+    subtitle: "Scroll the preview to the cursor's location (built-in compiler)",
+    shortcut: "Mod+J",
+    group: "Navigation",
+    scope: "editor",
+    when: () => true,
+    run: async () => {
+      await runSyncForward();
     },
   },
 ];

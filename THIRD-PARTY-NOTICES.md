@@ -34,6 +34,9 @@ redistributed here in source form. The notable ones and their licenses:
 | lucide-solid | ISC |
 | `@typeward/texlive-wasm` (the JS/wasm wrapper package) | MIT |
 | `harper-core`, `harper-tex`, `harper-typst` (grammar engine) | Apache-2.0 |
+| `typst`, `typst-pdf`, `typst-layout`, `typst-ide`, `typst-kit` (built-in Typst compiler) | Apache-2.0 |
+| Libertinus Serif, New Computer Modern (`typst-assets`) | SIL Open Font License 1.1, GUST Font License 1.0 |
+| DejaVu Sans Mono (`typst-assets`) | Bitstream Vera and Arev font licenses |
 | `git2` (Rust bindings) | MIT OR Apache-2.0 |
 | libgit2 (C library) | GPL-2.0-only WITH a linking exception |
 
@@ -51,8 +54,13 @@ no MIT option, so Apache-2.0 governs it. Apache-2.0 imposes nothing that
 conflicts with MIT, but it does carry obligations MIT does not: preserve the
 license and any NOTICE file with redistributions, state significant changes,
 and accept its patent grant and the termination clause attached to it. PDF.js
-and the `harper-*` grammar crates are Apache-2.0 on the same footing. DOMPurify
+and the `harper-*` and `typst*` crates are Apache-2.0 on the same footing. DOMPurify
 is taken under its Apache-2.0 option.
+
+The desktop builds embed the fonts the Typst compiler falls back to. They come
+from the `typst-assets` crate, whose `NOTICE` file holds the copyright notices
+and the full text of every font license named above, along with those of the
+smaller data files (ICC profiles, HTML and Unicode tables) in that crate.
 
 The fonts and the compiled frontend assets do end up inside the binary. The
 SIL Open Font License 1.1 text and both font copyright notices travel with
@@ -94,7 +102,7 @@ travel with it.
 
 ## Tools invoked, not bundled
 
-Typeward shells out to TeX and Typst toolchains the user installs themselves
+Typeward shells out to TeX and Typst tools the user installs themselves
 (`latexmk`, `pdflatex`, `typst`, `texlab`, `tinymist`, `synctex`). Those are
 separate programs under their own licenses and are not part of this work.
 

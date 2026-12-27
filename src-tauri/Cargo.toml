@@ -92,6 +92,17 @@ tauri-plugin-window-state = "2.5"
 # switched on only by the release workflow, so a local build needs no key.
 tauri-plugin-updater = "2.14"
 tauri-plugin-process = "2.4"
+# Built-in Typst compiler (typst_engine/): the official crates, pinned exactly
+# because they are released together and make no stability promise between
+# versions. typst-kit's own package loader stays off; typst_engine/packages.rs
+# downloads through the shared outbound client instead.
+typst = "=0.15.1"
+typst-ide = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+# Reads Typst Universe package archives. Already in the graph through the updater.
+tar = { version = "0.4", default-features = false }
 # VCS — Phase 3. libgit2 bindings; the "https" feature uses the OS-native TLS
 # stack (WinHTTP/SChannel) on Windows and Security.framework on macOS, but
 # OpenSSL on every other unix — including aarch64-linux-android, where

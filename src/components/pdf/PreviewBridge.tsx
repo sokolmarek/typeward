@@ -38,8 +38,7 @@ export const PreviewBridge: Component = () => {
   // Its own annotation mapper, active only while detached (the in-pane
   // PreviewPane owns the attached case, and is unmounted when detached).
   const annotations = createPdfAnnotations({
-    enabled: () =>
-      previewDetached() && project()?.format === "latex" && !!lastResult()?.outputPath,
+    enabled: () => previewDetached() && !!lastResult()?.outputPath,
     threads: () => allThreads().filter((t) => t.status === "open"),
     project,
     outputPath: () => lastResult()?.outputPath ?? null,

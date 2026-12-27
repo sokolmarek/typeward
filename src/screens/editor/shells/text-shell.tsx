@@ -373,13 +373,12 @@ const PreviewPane: Component<{
   const showMarkdown = () =>
     props.previewKind === "markdown" && previewMode() === "pdf";
 
-  // In-PDF review/TODO highlights (E10c): open threads SyncTeX-forwarded to
-  // page geometry. Only maps LaTeX projects while the PDF is actually showing.
+  // In-PDF review/TODO highlights (E10c): open threads forward-searched to page
+  // geometry, only while the PDF is actually showing.
   const annotations = createPdfAnnotations({
     enabled: () =>
       !showMarkdown() &&
       previewMode() === "pdf" &&
-      project()?.format === "latex" &&
       !!props.pdfPath,
     threads: () => allThreads().filter((t) => t.status === "open"),
     project,

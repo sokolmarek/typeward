@@ -115,7 +115,7 @@ fn register_compile(
 
 /// Resolves when the compile's cancel flag fires; pends forever when the run
 /// has no cancel handle (no compileId supplied, or the sender already gone).
-async fn wait_cancelled(rx: &mut Option<watch::Receiver<bool>>) {
+pub(crate) async fn wait_cancelled(rx: &mut Option<watch::Receiver<bool>>) {
     let Some(rx) = rx else {
         return std::future::pending().await;
     };
@@ -907,7 +907,7 @@ impl LogSink {
         })
     }
 
-    fn push(&self, chunk: &[u8]) {
+    pub(crate) fn push(&self, chunk: &[u8]) {
         let text = {
             let mut g = self.buf.lock().unwrap();
             g.0.push_str(&String::from_utf8_lossy(chunk));
@@ -1899,9 +1899,21 @@ fn digits_after(s: &str, marker: &str) -> Option<u32> {
 
 // ---------- Typst compile -------------------------------------------------
 
-/// Compile a Typst project by invoking `typst compile <root_file>`. Output
-/// defaults to `<base>.pdf` alongside the entry; we don't pass an explicit
-/// output path so the user's filesystem layout stays in their control.
+/// Which Typst compiler to run. A strict enum for the same reason as
+/// [`LatexEngine`]: the renderer picks a case, never a program.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TypstEngine {
+    /// The installed `typst` tool, or the built-in engine when there is none.
+    /// The installed one wins because the user chose its version.
+    #[default]
+    Auto,
+    Builtin,
+    Cli,
+}
+
+/// Compile a Typst project, with the built-in engine or by invoking
+/// `typst compile <root_file>`. Either way the PDF lands beside the entry file.
 ///
 /// Diagnostics are parsed out of stderr — Typst prints `error:` and
 /// `warning:` lines with optional file:line:col context. The parser is
@@ -1912,10 +1924,41 @@ pub async fn compile_typst(
     app: tauri::AppHandle,
     project: Project,
     compile_id: Option<String>,
+    engine: Option<TypstEngine>,
 ) -> CmdResult<CompileResult> {
     let started = Instant::now();
     let (root, root_file) = checked_project_root_and_file(&project)?;
     let (cancel, _cancel_registration) = register_compile(compile_id)?;
+
+    #[cfg(desktop)]
+    {
+        let builtin = match engine.unwrap_or_default() {
+            TypstEngine::Builtin => true,
+            TypstEngine::Cli => false,
+            TypstEngine::Auto => crate::detect::resolve_program("typst").is_err(),
+        };
+        if builtin {
+            use tauri::Manager;
+            let packages = app
+                .path()
+                .app_local_data_dir()
+                .map_err(err)?
+                .join("typst-packages");
+            return crate::typst_engine::compile(crate::typst_engine::CompileJob {
+                pdf: root.join(replace_ext(&root_file, "pdf")),
+                root,
+                main: root_file,
+                packages,
+                offline: strict_offline(&app, &BuildOptions::default()),
+                cancel,
+                sink: Some(LogSink::tauri(app.clone(), "compile:log")),
+            })
+            .await;
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = engine;
+
     // Resolve the absolute path on PATH and spawn THAT, not the bare name.
     // Bare `Command::new("typst")` + `current_dir(project)` lets Windows'
     // CreateProcess search the project dir first, so a planted `typst.exe`

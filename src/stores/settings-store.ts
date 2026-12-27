@@ -202,6 +202,9 @@ const [editorSettings, setEditorSettings] = createSignal<EditorSettings>({
 });
 const [projectsRoot, setProjectsRoot] = createSignal<string>("");
 const [compileEngine, setCompileEngine] = createSignal<CompileEngine>("system-tex");
+const [typstEngine, setTypstEngine] = createSignal<ipc.TypstEngine>("auto");
+/** Compiles never download packages. Off by default: a first compile needs them. */
+const [compileOffline, setCompileOffline] = createSignal(false);
 const [onboarded, setOnboarded] = createSignal<boolean>(false);
 const [integrationsSettings, setIntegrationsSettings] =
   createSignal<ipc.IntegrationsSettings>(DEFAULT_INTEGRATIONS);
@@ -345,6 +348,25 @@ const FIELDS: FieldSpec[] = [
       out.compileEngine = v;
     },
     validate: migrateCompileEngine,
+  }),
+  field<ipc.TypstEngine>({
+    key: "typstEngine",
+    read: (s) => (s.typstEngine ?? "auto") as ipc.TypstEngine,
+    value: typstEngine,
+    apply: setTypstEngine,
+    write: (out, v) => {
+      out.typstEngine = v;
+    },
+    validate: (raw) => validEnum<ipc.TypstEngine>(raw, ["auto", "builtin", "cli"], "auto"),
+  }),
+  field<boolean>({
+    key: "compile.strictOffline",
+    read: (s) => s.compile?.strictOffline ?? false,
+    value: compileOffline,
+    apply: setCompileOffline,
+    write: (out, v) => {
+      out.compile = { strictOffline: v };
+    },
   }),
   field<boolean>({
     key: "onboarded",
@@ -745,6 +767,7 @@ export function buildSettings(): ipc.AppSettings {
     editor: undefined,
     projectsRoot: undefined,
     compileEngine: undefined,
+    typstEngine: undefined,
     onboarded: undefined,
     ui: {},
     workspace: {},
@@ -752,6 +775,7 @@ export function buildSettings(): ipc.AppSettings {
     profile: undefined,
     updates: undefined,
     history: undefined,
+    compile: undefined,
   } as unknown as ipc.AppSettings;
   for (const f of FIELDS) f.serialize(out);
   return out;
@@ -920,6 +944,8 @@ createRoot(() => {
 
 export {
   compileEngine,
+  typstEngine,
+  compileOffline,
   editorSettings,
   historyMaxVersions,
   integrationsSettings,
@@ -932,6 +958,8 @@ export {
   uiScale,
   updatesCheckAutomatically,
   setCompileEngine,
+  setTypstEngine,
+  setCompileOffline,
   setEditorSettings,
   setHistoryMaxVersions,
   setIntegrationsSettings,

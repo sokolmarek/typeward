@@ -349,6 +349,8 @@ type EngineMeta = {
    *  with a download link rather than as the red not-on-PATH state, since
    *  nothing about onboarding or compiling LaTeX depends on it. */
   optional?: { hint: string; url: string };
+  /** Shown instead of "not on PATH" for an engine that works without a tool. */
+  absent?: string;
 };
 
 const ENGINE_META: Record<string, EngineMeta> = {
@@ -361,8 +363,9 @@ const ENGINE_META: Record<string, EngineMeta> = {
     glyph: "t",
     color: "var(--format-typst)",
     label: "Typst",
-    sub: "Only for Typst projects",
-    optional: { hint: "Get it from typst.app", url: "https://typst.app/download" },
+    sub: "Used for Typst",
+    absent: "Built in, nothing to install",
+    optional: { hint: "Optional, from typst.app", url: "https://typst.app/download" },
   },
 };
 
@@ -393,8 +396,8 @@ const EnginesPane: Component<{
           </h2>
           <p class="m-0 text-sm text-fg-2">
             {(props.probe?.tectonicBundled ?? true)
-              ? "Typeward compiles LaTeX with your system TeX when you have one, or its bundled Tectonic engine; zero install either way. Typst is optional and compiles through its own CLI."
-              : "Typeward compiles LaTeX with your system TeX. This build does not include the bundled Tectonic engine, so install a TeX distribution (or the tectonic CLI) if you don't have one yet. Typst is optional and compiles through its own CLI."}
+              ? "Typeward compiles LaTeX with your system TeX when you have one, or its bundled Tectonic engine; zero install either way. Typst works out of the box."
+              : "Typeward compiles LaTeX with your system TeX. This build does not include the bundled Tectonic engine, so install a TeX distribution (or the tectonic CLI) if you don't have one yet. Typst works out of the box."}
           </p>
         </div>
         <button
@@ -494,7 +497,9 @@ const EnginesPane: Component<{
                       class="mono mt-0.5 truncate text-xs"
                       style={{ color: ok ? "var(--color-fg-2)" : missingTone }}
                     >
-                      {ok ? (e.version ?? e.path ?? "found") : `${e.name} not on PATH`}
+                      {ok
+                        ? (e.version ?? e.path ?? "found")
+                        : (meta.absent ?? `${e.name} not on PATH`)}
                     </div>
                   </div>
                   <Show

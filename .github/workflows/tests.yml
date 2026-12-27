@@ -152,6 +152,15 @@ jobs:
       # either plugin accepts zbus 6 yet.
       # Owner: Marek Sokol. Review by: 2027-02-28.
       # Exit: both plugins depend on zbus >= 6.9.
+      #
+      # quick-xml < 0.41 (RUSTSEC-2026-0194 / 0195): a crafted file can use up
+      # time or memory. The app's own WebDAV parser is on a fixed version. The
+      # old copy is citationberg's, inside the Typst compiler, and reads only a
+      # `.csl` file a Typst project names. That happens in the engine's child
+      # process, which Stop and the compile timeout kill, and a Typst document
+      # can loop or allocate without any XML at all.
+      # Owner: Marek Sokol. Review by: 2027-02-28.
+      # Exit: a typst release whose citationberg depends on quick-xml >= 0.41.
       - name: Cargo audit
         working-directory: app/src-tauri
         run: >-
@@ -165,6 +174,8 @@ jobs:
           --ignore RUSTSEC-2026-0547
           --ignore RUSTSEC-2026-0548
           --ignore RUSTSEC-2026-0724
+          --ignore RUSTSEC-2026-0194
+          --ignore RUSTSEC-2026-0195
 
   rust:
     # Test on Linux AND Windows: cfg(windows)-gated paths (the compile

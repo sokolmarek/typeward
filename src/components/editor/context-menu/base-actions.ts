@@ -175,12 +175,9 @@ export function registerBaseEditorMenuActions(): void {
     icon: ScanSearch,
     group: "navigate",
     order: 1,
-    // Forward search needs SyncTeX data, so: a LaTeX project, a LaTeX source
-    // file, and a compiled PDF to point into.
-    when: (ctx) =>
-      ctx.language === "latex" &&
-      project()?.format === "latex" &&
-      !!lastResult()?.outputPath,
+    // Forward search needs a source file of the project's own format and a
+    // compiled PDF to point into.
+    when: (ctx) => ctx.language === project()?.format && !!lastResult()?.outputPath,
     run: () => void syncForwardFromCursor(),
   });
 }

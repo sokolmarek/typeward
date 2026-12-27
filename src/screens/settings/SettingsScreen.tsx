@@ -48,12 +48,16 @@ import {
   type LineHeightMode,
   buildSettings,
   compileEngine,
+  typstEngine,
+  compileOffline,
   editorSettings,
   historyMaxVersions,
   integrationsSettings,
   projectsRoot,
   latchDensityChoice,
   setCompileEngine,
+  setTypstEngine,
+  setCompileOffline,
   setEditorSettings,
   setHistoryMaxVersions,
   setIntegrationsSettings,
@@ -205,7 +209,7 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
   security: ["reset", "danger"],
   about: ["version", "updates", "release", "check for updates"],
   editor: [
-    "engine", "compile", "latexmk", "tectonic", "autosave", "history", "versions",
+    "engine", "compile", "latexmk", "tectonic", "typst", "offline", "autosave", "history", "versions",
     "font", "wrap", "line height", "tab size", "line numbers", "autocomplete",
     "brackets", "keybindings", "vim", "emacs", "grammar", "spell", "pdf", "zoom", "invert",
   ],
@@ -1390,6 +1394,12 @@ const ENGINE_LABEL: Record<CompileEngine, string> = {
   "texlive-wasm": "TeX Live (WASM)",
 };
 
+const TYPST_ENGINE_LABEL: Record<ipc.TypstEngine, string> = {
+  auto: "Automatic",
+  builtin: "Built in",
+  cli: "Installed typst",
+};
+
 interface EngineStatus {
   text: string;
   tone: "ok" | "warn" | "err";
@@ -1473,6 +1483,16 @@ const EditorPanel: Component = () => {
     async (enabled) => (enabled ? await ipc.detectTex().catch(() => null) : null),
   );
   const engineStatus = () => engineStatusFor(texProbe() ?? null, compileEngine());
+  const typstHint = () => {
+    const found = texProbe()?.engines.find((e) => e.name === "typst" && e.installed);
+    const version = shortToolVersion(found?.version ?? null);
+    const base =
+      "Automatic uses the typst tool installed on this computer, or the built-in compiler when there is none. Jumping between source and PDF needs the built-in one.";
+    if (!texProbe()) return base;
+    return found
+      ? `${base} Found typst${version ? ` ${version}` : ""}.`
+      : `${base} No typst tool found.`;
+  };
 
   // The WASM engine's assets are downloaded per-host/CI, never checked in — so
   // a build can ship without them. Say so here instead of only at compile time.
@@ -1544,6 +1564,24 @@ const EditorPanel: Component = () => {
               Re-check
             </Button>
           </div>
+        </Show>
+        <Show when={!isTauriMobile()}>
+          <Row label="Typst compiler" hint={typstHint()}>
+            <SelectStub
+              value={TYPST_ENGINE_LABEL[typstEngine()]}
+              options={(["auto", "builtin", "cli"] as const).map((value) => ({
+                value,
+                label: TYPST_ENGINE_LABEL[value],
+              }))}
+              onChange={(v) => setTypstEngine(v as ipc.TypstEngine)}
+            />
+          </Row>
+          <ToggleRow
+            label="Compile offline"
+            hint="Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first."
+            checked={compileOffline()}
+            onChange={setCompileOffline}
+          />
         </Show>
         <Show when={compileEngine() === "texlive-wasm"}>
           <Row

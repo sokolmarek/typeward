@@ -1,0 +1,689 @@
+//! The compiler itself: a `World` confined to one project, and the lookups
+//! between a place in the source and a place on a page.
+
+use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic, Warned};
+use typst::foundations::{Bytes, Datetime, Duration};
+use typst::introspection::PagedPosition;
+use typst::layout::{Abs, Point};
+use typst::syntax::{
+    DiagSpan, FileId, LinkedNode, RootedPath, Source, SyntaxKind, VirtualPath, VirtualRoot,
+};
+use typst::text::{Font, FontBook};
+use typst::utils::LazyHash;
+use typst::{Library, LibraryExt, World, WorldExt};
+use typst_ide::{IdeWorld, Jump};
+use typst_kit::datetime::Time;
+use typst_kit::files::{FileLoader, FileStore};
+use typst_kit::fonts::{self, FontStore};
+use typst_layout::PagedDocument;
+
+use super::{CompileReply, CompileRequest, Issue, Location};
+
+/// Largest single file a document may pull in. Typst holds every file in
+/// memory, so an unbounded read is an easy way to exhaust it.
+const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// How many compiles an unused memoized result survives. Higher keeps more
+/// memory for little extra speed.
+const CACHE_AGE: usize = 10;
+
+/// Limits on what one compile reports. A document decides how many errors it
+/// raises and what they say, and nobody reads past the first few hundred.
+const MAX_ISSUES: usize = 500;
+const MAX_TEXT_BYTES: usize = 8 * 1024;
+const MAX_HINTS: usize = 10;
+const MAX_MISSING: usize = 200;
+
+/// How far from the requested line a forward search looks for typeset text.
+const FORWARD_LINE_REACH: usize = 25;
+
+/// Reads files for the compiler, from the project or from a package.
+struct Loader {
+    root: PathBuf,
+    packages: Vec<PathBuf>,
+    missing: Mutex<BTreeSet<String>>,
+}
+
+impl Loader {
+    fn package_dir(&self, spec: &typst::syntax::package::PackageSpec) -> FileResult<PathBuf> {
+        let sub = format!("{}/{}/{}", spec.namespace, spec.name, spec.version);
+        if let Some(dir) = self
+            .packages
+            .iter()
+            .map(|base| base.join(&sub))
+            .find(|dir| dir.is_dir())
+        {
+            return Ok(dir);
+        }
+        if spec.namespace == super::packages::NAMESPACE {
+            let mut missing = self.missing.lock().unwrap();
+            if missing.len() < MAX_MISSING {
+                missing.insert(spec.to_string());
+            }
+        }
+        Err(FileError::Package(PackageError::NotFound(spec.clone())))
+    }
+}
+
+/// Resolve `path` under `root` and refuse anything that ends up outside it.
+/// The virtual path cannot climb out on its own; the canonical check is for a
+/// symlink inside a cloned project that points at the user's other files.
+fn confined(root: &Path, path: &VirtualPath) -> FileResult<PathBuf> {
+    let joined = path.realize(root)?;
+    let io = |e| FileError::from_io(e, path.as_path_for_error());
+    let real = joined.canonicalize().map_err(io)?;
+    let real_root = root.canonicalize().map_err(io)?;
+    if !real.starts_with(&real_root) {
+        return Err(FileError::AccessDenied);
+    }
+    Ok(real)
+}
+
+/// The project-relative form for error text, so a message never carries the
+/// user's absolute path.
+trait ErrorPath {
+    fn as_path_for_error(&self) -> &Path;
+}
+
+impl ErrorPath for VirtualPath {
+    fn as_path_for_error(&self) -> &Path {
+        Path::new(self.get_without_slash())
+    }
+}
+
+impl FileLoader for Loader {
+    fn load(&self, id: FileId) -> FileResult<Bytes> {
+        let vpath = id.vpath();
+        let real = match id.root() {
+            VirtualRoot::Project => confined(&self.root, vpath)?,
+            VirtualRoot::Package(spec) => confined(&self.package_dir(spec)?, vpath)?,
+        };
+        let io = |e| FileError::from_io(e, vpath.as_path_for_error());
+        let meta = std::fs::metadata(&real).map_err(io)?;
+        if meta.is_dir() {
+            return Err(FileError::IsDirectory);
+        }
+        // Opening a named pipe would wait for a writer that may never come.
+        if !meta.is_file() {
+            return Err(FileError::AccessDenied);
+        }
+        if meta.len() > MAX_FILE_BYTES {
+            return Err(FileError::Other(Some(
+                format!(
+                    "the file is larger than {} MB",
+                    MAX_FILE_BYTES / (1024 * 1024)
+                )
+                .into(),
+            )));
+        }
+        std::fs::read(&real).map(Bytes::new).map_err(io)
+    }
+}
+
+struct ProjectWorld {
+    library: LazyHash<Library>,
+    fonts: FontStore,
+    files: FileStore<Loader>,
+    main: FileId,
+    time: Time,
+}
+
+impl World for ProjectWorld {
+    fn library(&self) -> &LazyHash<Library> {
+        &self.library
+    }
+    fn book(&self) -> &LazyHash<FontBook> {
+        self.fonts.book()
+    }
+    fn main(&self) -> FileId {
+        self.main
+    }
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        self.files.source(id)
+    }
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        self.files.file(id)
+    }
+    fn font(&self, index: usize) -> Option<Font> {
+        self.fonts.font(index)
+    }
+    fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
+        self.time.today(offset)
+    }
+}
+
+impl IdeWorld for ProjectWorld {
+    fn upcast(&self) -> &dyn World {
+        self
+    }
+}
+
+fn project_file(path: &str) -> Option<FileId> {
+    let vpath = VirtualPath::new(path).ok()?;
+    Some(RootedPath::new(VirtualRoot::Project, vpath).intern())
+}
+
+/// One long-lived compiler. Keeps the fonts for its whole life, and the files
+/// and the last document until another project is compiled.
+#[derive(Default)]
+pub(crate) struct Engine {
+    world: Option<ProjectWorld>,
+    document: Option<PagedDocument>,
+}
+
+impl Engine {
+    pub fn compile(&mut self, req: &CompileRequest) -> CompileReply {
+        let Some(main) = project_file(&req.main) else {
+            return failed("the main file has a name Typst cannot use");
+        };
+        self.prepare(req, main);
+        let world = self.world.as_ref().expect("prepared above");
+
+        let Warned { output, warnings } = typst::compile::<PagedDocument>(world);
+        let mut diagnostics: Vec<Issue> = Vec::new();
+        let mut reply = CompileReply::default();
+
+        match output {
+            Ok(document) => {
+                match typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()) {
+                    Ok(bytes) => match write_pdf(&req.pdf, &bytes) {
+                        Ok(unchanged) => {
+                            reply.ok = true;
+                            reply.unchanged = unchanged;
+                        }
+                        Err(e) => diagnostics.push(plain_error(format!(
+                            "could not write the PDF: {e}. If another program has it open, close it there and compile again."
+                        ))),
+                    },
+                    Err(errors) => diagnostics.extend(errors.iter().map(|d| issue(world, d))),
+                }
+                reply.pages = document.pages().len();
+                self.document = Some(document);
+            }
+            Err(errors) => diagnostics.extend(errors.iter().map(|d| issue(world, d))),
+        }
+        diagnostics.extend(warnings.iter().map(|d| issue(world, d)));
+        // A failing import is reported once per use; one line per problem is
+        // what a reader can act on.
+        let mut seen: Vec<Issue> = Vec::new();
+        for d in diagnostics {
+            if seen.contains(&d) {
+                continue;
+            }
+            if seen.len() == MAX_ISSUES {
+                seen.push(plain_error(format!(
+                    "Only the first {MAX_ISSUES} problems are listed."
+                )));
+                break;
+            }
+            seen.push(d);
+        }
+        reply.diagnostics = seen;
+        reply.missing = std::mem::take(&mut *world.files.loader().missing.lock().unwrap())
+            .into_iter()
+            .collect();
+        typst::comemo::evict(CACHE_AGE);
+        reply
+    }
+
+    fn prepare(&mut self, req: &CompileRequest, main: FileId) {
+        let same_project = self
+            .world
+            .as_ref()
+            .is_some_and(|w| w.files.loader().root == req.root);
+        if same_project {
+            let world = self.world.as_mut().expect("checked above");
+            // Reset rather than rebuild: sources are then edited in place,
+            // which is what lets the compiler reuse unchanged work.
+            world.files.reset();
+            world.files.loader_mut().packages.clone_from(&req.packages);
+            world.main = main;
+            world.time = Time::system();
+            return;
+        }
+        let fonts = match self.world.take() {
+            Some(previous) => previous.fonts,
+            None => {
+                let mut store = FontStore::new();
+                store.extend(fonts::embedded());
+                store.extend(fonts::system());
+                store
+            }
+        };
+        self.document = None;
+        self.world = Some(ProjectWorld {
+            library: LazyHash::new(Library::default()),
+            fonts,
+            files: FileStore::new(Loader {
+                root: req.root.clone(),
+                packages: req.packages.clone(),
+                missing: Mutex::default(),
+            }),
+            main,
+            time: Time::system(),
+        });
+    }
+
+    fn compiled(&self, root: &Path) -> Option<(&ProjectWorld, &PagedDocument)> {
+        let world = self.world.as_ref()?;
+        (world.files.loader().root == root).then_some(())?;
+        Some((world, self.document.as_ref()?))
+    }
+
+    /// Source line to page position. A line can hold only markup that typesets
+    /// nothing, so the nearest line with text wins, later lines first.
+    pub fn forward(&self, root: &Path, file: &str, line: u32) -> Option<Location> {
+        let (world, document) = self.compiled(root)?;
+        let source = world.source(project_file(file)?).ok()?;
+        let wanted = (line.max(1) - 1) as usize;
+        let last = source.lines().len_lines().checked_sub(1)?;
+        let nearby = (0..=FORWARD_LINE_REACH)
+            .flat_map(|d| {
+                [
+                    wanted.checked_add(d),
+                    (d > 0).then(|| wanted.checked_sub(d)).flatten(),
+                ]
+            })
+            .flatten()
+            .filter(|l| *l <= last);
+        for candidate in nearby {
+            for offset in text_offsets(&source, candidate) {
+                let hits = typst_ide::jump_from_cursor(document, &source, offset);
+                if let Some(hit) = hits.first() {
+                    return Some(Location::Page {
+                        page: u32::try_from(hit.page.get()).ok()?,
+                        x: hit.point.x.to_pt(),
+                        y: hit.point.y.to_pt(),
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// Page position to source line. Only glyphs carry a source position, so a
+    /// click between words or lines probes the closest text around it.
+    pub fn inverse(&self, root: &Path, page: u32, x: f64, y: f64) -> Option<Location> {
+        const DY: [f64; 5] = [0.0, -5.0, 5.0, -11.0, 11.0];
+        const DX: [f64; 9] = [0.0, -4.0, 4.0, -12.0, 12.0, -36.0, 36.0, -100.0, 100.0];
+        let (world, document) = self.compiled(root)?;
+        let page = NonZeroUsize::new(page as usize)?;
+        for dy in DY {
+            for dx in DX {
+                let point = Point::new(Abs::pt(x + dx), Abs::pt(y + dy));
+                let hit =
+                    typst_ide::jump_from_click(world, document, &PagedPosition { page, point });
+                if let Some(Jump::File(id, offset)) = hit
+                    && matches!(id.root(), VirtualRoot::Project)
+                    && let Some(line) = world.source(id).ok()?.lines().byte_to_line(offset)
+                {
+                    return Some(Location::Source {
+                        file: id.vpath().get_without_slash().to_string(),
+                        line: u32::try_from(line).ok()? + 1,
+                    });
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Byte offsets inside each piece of text on a zero-based line.
+fn text_offsets(source: &Source, line: usize) -> Vec<usize> {
+    let Some(range) = source.lines().line_to_range(line) else {
+        return Vec::new();
+    };
+    let root = LinkedNode::new(source.root());
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let span = node.range();
+        if span.end <= range.start || span.start >= range.end {
+            continue;
+        }
+        if matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText) {
+            out.push(span.start.max(range.start));
+        }
+        stack.extend(node.children());
+    }
+    out.sort_unstable();
+    out
+}
+
+fn clip(text: &str) -> String {
+    if text.len() <= MAX_TEXT_BYTES {
+        return text.to_string();
+    }
+    format!("{}...", &text[..text.floor_char_boundary(MAX_TEXT_BYTES)])
+}
+
+fn failed(message: impl Into<String>) -> CompileReply {
+    CompileReply {
+        diagnostics: vec![plain_error(message)],
+        ..CompileReply::default()
+    }
+}
+
+fn plain_error(message: impl Into<String>) -> Issue {
+    Issue {
+        error: true,
+        message: message.into(),
+        hints: Vec::new(),
+        at: None,
+        external: false,
+    }
+}
+
+fn issue(world: &ProjectWorld, d: &SourceDiagnostic) -> Issue {
+    let own = locate(world, d.span);
+    let in_package = d
+        .span
+        .id()
+        .is_some_and(|id| matches!(id.root(), VirtualRoot::Package(_)));
+    // An error raised inside a package is caused by the call that led there, so
+    // point at the innermost place in the user's own files.
+    let at = own.or_else(|| d.trace.iter().find_map(|t| locate(world, t.span)));
+    Issue {
+        error: d.severity == Severity::Error,
+        message: clip(&d.message),
+        hints: d.hints.iter().take(MAX_HINTS).map(|h| clip(&h.v)).collect(),
+        external: at.is_none() && in_package,
+        at,
+    }
+}
+
+fn locate(world: &ProjectWorld, span: impl Into<DiagSpan>) -> Option<(String, u32)> {
+    let span = span.into();
+    let id = span.id()?;
+    if !matches!(id.root(), VirtualRoot::Project) {
+        return None;
+    }
+    let start = world.range(span)?.start;
+    // Not every located file is Typst source: a bad CSV or bibliography is
+    // reported by its own range.
+    let line = match world.source(id) {
+        Ok(source) => source.lines().byte_to_line(start)?,
+        Err(_) => world.file(id).ok()?.lines().ok()?.byte_to_line(start)?,
+    };
+    Some((
+        id.vpath().get_without_slash().to_string(),
+        u32::try_from(line).ok()? + 1,
+    ))
+}
+
+/// Returns whether the file already held exactly these bytes.
+fn write_pdf(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
+    let same_size =
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+    if same_size && std::fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(true);
+    }
+    crate::fs_ops::atomic_write(path, bytes)?;
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Project {
+        dir: PathBuf,
+        engine: Engine,
+    }
+
+    impl Project {
+        fn new(name: &str, files: &[(&str, &str)]) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("typeward-typst-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("project")).unwrap();
+            let project = Self {
+                dir: dir.canonicalize().unwrap(),
+                engine: Engine::default(),
+            };
+            for (file, text) in files {
+                project.write(file, text);
+            }
+            project
+        }
+
+        fn root(&self) -> PathBuf {
+            self.dir.join("project")
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path = self.root().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn compile(&mut self) -> CompileReply {
+            let root = self.root();
+            self.engine.compile(&CompileRequest {
+                pdf: root.join("main.pdf"),
+                root,
+                main: "main.typ".into(),
+                packages: vec![self.dir.join("packages")],
+            })
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn writes_a_pdf_and_notices_an_identical_one() {
+        let mut p = Project::new("ok", &[("main.typ", "= Title\nHello")]);
+        let first = p.compile();
+        assert!(first.ok, "{:?}", first.diagnostics);
+        assert_eq!((first.pages, first.unchanged), (1, false));
+        assert!(
+            std::fs::read(p.root().join("main.pdf"))
+                .unwrap()
+                .starts_with(b"%PDF")
+        );
+        assert!(p.compile().unchanged);
+        p.write("main.typ", "= Title\nHello again");
+        assert!(!p.compile().unchanged);
+    }
+
+    #[test]
+    fn reports_the_file_and_line_of_an_error_in_an_included_file() {
+        let mut p = Project::new(
+            "err",
+            &[
+                ("main.typ", "#include \"parts/one.typ\""),
+                ("parts/one.typ", "= Čeština\n\n#missing-name"),
+            ],
+        );
+        let reply = p.compile();
+        assert!(!reply.ok);
+        assert_eq!(reply.diagnostics[0].at, Some(("parts/one.typ".into(), 3)));
+        assert!(reply.diagnostics[0].message.contains("missing-name"));
+    }
+
+    #[test]
+    fn a_document_cannot_read_outside_its_project() {
+        let mut p = Project::new("escape", &[("main.typ", "")]);
+        std::fs::write(p.dir.join("secret.txt"), "hunter2").unwrap();
+        let absolute = p
+            .dir
+            .join("secret.txt")
+            .to_string_lossy()
+            .replace('\\', "/");
+        for path in [
+            "../secret.txt",
+            "/../secret.txt",
+            "a/../../secret.txt",
+            &absolute,
+        ] {
+            p.write("main.typ", &format!("#read({path:?})"));
+            let reply = p.compile();
+            assert!(!reply.ok, "{path} was readable");
+            let text = format!("{:?}", reply.diagnostics);
+            assert!(!text.contains("hunter2"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_cannot_lead_out_of_the_project() {
+        let mut p = Project::new("symlink", &[("main.typ", "#read(\"link.txt\")")]);
+        std::fs::write(p.dir.join("secret.txt"), "hunter2").unwrap();
+        std::os::unix::fs::symlink(p.dir.join("secret.txt"), p.root().join("link.txt")).unwrap();
+        assert!(!p.compile().ok);
+    }
+
+    /// A junction needs no privilege on Windows, so a cloned folder can hold
+    /// one where a symlink could not be created.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_cannot_lead_out_of_the_project() {
+        let mut p = Project::new("junction", &[("main.typ", "#read(\"link/secret.txt\")")]);
+        let outside = p.dir.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "hunter2").unwrap();
+        let plain = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let made = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &plain(&p.root().join("link")),
+                &plain(&outside),
+            ])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert!(!p.compile().ok);
+    }
+
+    #[test]
+    fn names_a_package_it_does_not_have_and_uses_one_it_has() {
+        let mut p = Project::new(
+            "package",
+            &[("main.typ", "#import \"@preview/tiny:1.0.0\": x\n#x")],
+        );
+        assert_eq!(p.compile().missing, ["@preview/tiny:1.0.0"]);
+
+        let dir = p.dir.join("packages/preview/tiny/1.0.0");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("typst.toml"),
+            "[package]\nname = \"tiny\"\nversion = \"1.0.0\"\nentrypoint = \"lib.typ\"",
+        )
+        .unwrap();
+        std::fs::write(dir.join("lib.typ"), "#let x = [from the package]").unwrap();
+        let reply = p.compile();
+        assert!(reply.ok, "{:?}", reply.diagnostics);
+        assert!(reply.missing.is_empty());
+    }
+
+    #[test]
+    fn a_missing_package_outside_the_registry_is_not_offered_for_download() {
+        let mut p = Project::new("local", &[("main.typ", "#import \"@local/mine:1.0.0\": x")]);
+        let reply = p.compile();
+        assert!(!reply.ok);
+        assert!(reply.missing.is_empty());
+    }
+
+    #[test]
+    fn a_document_cannot_flood_the_app_with_errors() {
+        let mut p = Project::new("flood", &[("main.typ", "#panic(\"ž\" * 100000)")]);
+        let reply = p.compile();
+        assert!(reply.diagnostics[0].message.len() < MAX_TEXT_BYTES + 8);
+
+        p.write(
+            "main.typ",
+            "#for i in range(3000) { context panic(\"x\" + str(i)) }",
+        );
+        assert_eq!(p.compile().diagnostics.len(), MAX_ISSUES + 1);
+
+        p.write(
+            "main.typ",
+            "#for i in range(3000) { context { import \"@preview/p\" + str(i) + \":1.0.0\" as q } }",
+        );
+        assert_eq!(p.compile().missing.len(), MAX_MISSING);
+    }
+
+    #[test]
+    fn maps_a_line_to_the_page_and_back() {
+        let mut p = Project::new(
+            "jump",
+            &[(
+                "main.typ",
+                "#set text(size: 11pt)\n\nFirst paragraph.\n\n#pagebreak()\n\nSecond page text.",
+            )],
+        );
+        let root = p.root();
+        assert!(
+            p.engine.forward(&root, "main.typ", 3).is_none(),
+            "nothing compiled yet"
+        );
+        assert!(p.compile().ok);
+
+        let Some(Location::Page { page, x, y }) = p.engine.forward(&root, "main.typ", 7) else {
+            panic!("line 7 has text");
+        };
+        assert_eq!(page, 2);
+        let back = p.engine.inverse(&root, page, x + 2.0, y - 2.0);
+        assert_eq!(
+            back,
+            Some(Location::Source {
+                file: "main.typ".into(),
+                line: 7
+            })
+        );
+
+        // A line of pure markup lands on the nearest text instead of nowhere.
+        let near = p.engine.forward(&root, "main.typ", 1);
+        assert!(
+            matches!(near, Some(Location::Page { page: 1, .. })),
+            "{near:?}"
+        );
+        // Another project's document is never consulted.
+        assert!(p.engine.forward(&p.dir, "main.typ", 7).is_none());
+    }
+
+    #[test]
+    fn maps_lines_of_an_included_file() {
+        let mut p = Project::new(
+            "included",
+            &[
+                ("main.typ", "#include \"parts/one.typ\""),
+                ("parts/one.typ", "= Included\n\nSome text."),
+            ],
+        );
+        assert!(p.compile().ok);
+        let root = p.root();
+        let Some(Location::Page { page, x, y }) = p.engine.forward(&root, "parts/one.typ", 3)
+        else {
+            panic!("the included line has text");
+        };
+        assert_eq!(
+            p.engine.inverse(&root, page, x + 2.0, y - 2.0),
+            Some(Location::Source {
+                file: "parts/one.typ".into(),
+                line: 3
+            })
+        );
+    }
+
+    #[test]
+    fn a_failed_compile_keeps_the_previous_pdf() {
+        let mut p = Project::new("keep", &[("main.typ", "Good")]);
+        assert!(p.compile().ok);
+        let before = std::fs::read(p.root().join("main.pdf")).unwrap();
+        p.write("main.typ", "#broken");
+        assert!(!p.compile().ok);
+        assert_eq!(std::fs::read(p.root().join("main.pdf")).unwrap(), before);
+    }
+}

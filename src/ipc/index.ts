@@ -429,13 +429,18 @@ export const shellEscapeTrustSet = (
 ): Promise<"granted" | "denied"> =>
   invoke("shell_escape_trust_set", { projectRoot, grant });
 
+/** "auto" uses an installed `typst` tool, else the engine built into the app. */
+export type TypstEngine = "auto" | "builtin" | "cli";
+
 export const compileTypst = async (
   project: Project,
   compileId?: string,
+  engine: TypstEngine = "auto",
 ): Promise<CompileResult> => {
   const result = await invoke<BackendCompileResult>("compile_typst", {
     project,
     compileId,
+    engine,
   });
   return {
     ok: result.ok,
@@ -498,6 +503,29 @@ export const synctexInverse = (args: {
   return invoke("synctex_inverse", { args });
 };
 
+/** Source line to a place in the PDF, for the last document the built-in Typst
+ *  engine compiled. Null when it did not compile this project. Points from the
+ *  top left of the page. */
+export const typstForward = (
+  projectRoot: string,
+  sourceFile: string,
+  line: number,
+): Promise<{ page: number; x: number; y: number } | null> => {
+  assertDesktopCommand("typst_forward");
+  return invoke("typst_forward", { projectRoot, sourceFile, line });
+};
+
+/** The reverse of {@link typstForward}. `file` is project-relative. */
+export const typstInverse = (
+  projectRoot: string,
+  page: number,
+  x: number,
+  y: number,
+): Promise<{ file: string; line: number } | null> => {
+  assertDesktopCommand("typst_inverse");
+  return invoke("typst_inverse", { projectRoot, page, x, y });
+};
+
 // ----- Settings ------------------------------------------------------------
 
 export interface AppSettings {
@@ -526,6 +554,8 @@ export interface AppSettings {
   };
   projectsRoot: string;
   compileEngine: string;
+  // Optional: settings.json files predating the built-in engine lack it.
+  typstEngine?: string;
   onboarded: boolean;
   ui: UiSettings;
   workspace: WorkspaceSettings;
@@ -536,6 +566,8 @@ export interface AppSettings {
   updates?: UpdatesSettings;
   // Optional: settings.json files predating the history section lack it.
   history?: HistorySettings;
+  // Optional: absent until the offline switch was first used.
+  compile?: { strictOffline?: boolean };
 }
 
 /** Local file-history retention (versions kept per file, clamped 10–200). */
