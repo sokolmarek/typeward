@@ -43,6 +43,7 @@ import { citationProviders } from "~/integrations/references/registry";
 import { connectWebdav, disconnectWebdav } from "~/integrations/cloud/webdav";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { isTauriAndroid } from "~/lib/platform";
 import { notifySuccess } from "~/lib/toast";
 import * as ipc from "~/ipc";
 
@@ -464,6 +465,13 @@ const MendeleyRow: Component = () => {
               {secretSaved() ? "Update" : "Save secret"}
             </Button>
           </div>
+        </div>
+      </Show>
+      {/* Android stops an app that is out of sight after about a minute, and the
+          browser's request then waits until the app is in front again. */}
+      <Show when={busy() && isTauriAndroid()}>
+        <div role="status" class="mt-3 text-xs text-fg-2">
+          Allow access in the browser, then come back to Typeward to finish.
         </div>
       </Show>
       <Show when={error()}>
