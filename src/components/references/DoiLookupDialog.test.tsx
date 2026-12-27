@@ -71,6 +71,8 @@ describe("adding a citation by DOI", () => {
     await screen.findByText("Smith_2020");
     expect(h.disk.get(LIBRARY)).toContain("@article{Smith_2020");
     expect(screen.getByText(`\\addbibresource{${LIBRARY}}`)).toBeTruthy();
+    // Without biblatex that line is an unknown command.
+    expect(screen.getByText("\\bibliography{.typeward/citations/library}")).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Insert citation" }));
     expect(view.state.doc.toString()).toBe("As shown in \\cite{Smith_2020}.\n");

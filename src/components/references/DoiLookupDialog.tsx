@@ -2,7 +2,7 @@ import { describeIpcError } from "~/lib/errors";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { Plus } from "lucide-solid";
 import type { Component } from "solid-js";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { citationSnippet } from "~/adapters/format-tables";
 import { requestDoiLookup_, setRequestDoiLookup } from "~/commands/palette-store";
@@ -24,8 +24,11 @@ import { insertAtCursor } from "~/stores/editor-view-store";
 
 /** How a document loads the library. Without it the new citation stays undefined. */
 const LOAD_LIBRARY = {
-  latex: `\\addbibresource{${LIBRARY_REL_PATH}}`,
-  typst: `#bibliography("${LIBRARY_REL_PATH}")`,
+  latex: [
+    { code: `\\addbibresource{${LIBRARY_REL_PATH}}`, use: "with biblatex" },
+    { code: `\\bibliography{${LIBRARY_REL_PATH.replace(/\.bib$/, "")}}`, use: "with BibTeX" },
+  ],
+  typst: [{ code: `#bibliography("${LIBRARY_REL_PATH}")`, use: "" }],
 };
 
 /** Rendered once at the App root and opened through `setRequestDoiLookup`. */
@@ -168,8 +171,14 @@ export const DoiLookupDialog: Component = () => {
               <Show when={project()}>
                 {(proj) => (
                   <div class="text-fg-2">
-                    The document has to load the library once:{" "}
-                    <span class="mono select-all">{LOAD_LIBRARY[proj().format]}</span>
+                    The document has to load the library once:
+                    <For each={LOAD_LIBRARY[proj().format]}>
+                      {(line) => (
+                        <div>
+                          <span class="mono select-all">{line.code}</span> {line.use}
+                        </div>
+                      )}
+                    </For>
                   </div>
                 )}
               </Show>
