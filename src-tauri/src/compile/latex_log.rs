@@ -293,8 +293,10 @@ fn is_file_name(text: &str) -> bool {
 pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
     let lines = join_wrapped_lines(log);
     let mut stack = FileStack::new(sources);
-    // An error waits here for the "Emergency stop" that may belong to it.
-    let mut pending: Option<Diagnostic> = None;
+    // An error waits here for the "Emergency stop" that may belong to it, with
+    // whether its line is known.
+    let mut pending: Option<(Diagnostic, bool)> = None;
+    let mut runaway: Option<String> = None;
 
     let mut i = 0;
     while i < lines.len() {
@@ -313,16 +315,18 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
             if message.starts_with("==> Fatal error occurred") {
                 // Restates the error above it.
             } else if message == "Emergency stop."
-                && let Some(error) = pending.as_mut().filter(|e| e.context.is_none())
+                && let Some((error, placed)) = pending.as_mut().filter(|(_, placed)| !placed)
             {
                 // TeX gives up on the error above, and only now says where.
+                *placed = block.line.is_some();
                 error.line = block.line.unwrap_or(error.line);
-                error.context = block.context;
+                error.context = error.context.take().or(block.context);
             } else {
-                found.extend(pending.take());
+                found.extend(pending.take().map(|p| finished(p, sources)));
                 let (file, scope) = stack.current(found, "error");
                 let innermost = message == "Undefined control sequence.";
-                pending = Some(Diagnostic {
+                let swallowed = runaway.take();
+                let error = Diagnostic {
                     severity: "error".into(),
                     message: match block.reason {
                         Some(reason) => format!("{message} {reason}"),
@@ -337,12 +341,13 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
                     context: if innermost {
                         block.innermost.or(block.context)
                     } else {
-                        block.context
+                        swallowed.or(block.context)
                     },
-                });
+                };
+                pending = Some((error, block.line.is_some()));
             }
         } else if trimmed.contains("Warning:") {
-            found.extend(pending.take());
+            found.extend(pending.take().map(|p| finished(p, sources)));
             quotes_source = ["LaTeX ", "Package ", "Class ", "Module "]
                 .iter()
                 .any(|p| trimmed.starts_with(p));
@@ -367,7 +372,7 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
         } else if (trimmed.starts_with("Overfull") || trimmed.starts_with("Underfull"))
             && trimmed.contains("box")
         {
-            found.extend(pending.take());
+            found.extend(pending.take().map(|p| finished(p, sources)));
             let (file, scope) = stack.current(found, "info");
             let line = digits_after(trimmed, "at lines ").or(digits_after(trimmed, "at line "));
             found.add(Diagnostic {
@@ -381,7 +386,12 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
             });
             next = after_box_excerpt(&lines, i);
         } else if trimmed.starts_with("Runaway ") && trimmed.trim_end().ends_with('?') {
+            // The text an unclosed brace swallowed, for the error below. TeX
+            // notices at the end of the paragraph or the file.
+            runaway = lines.get(i + 1).map(|l| capped(l, MAX_CONTEXT_CHARS));
             next = i + 2;
+        } else if trimmed.starts_with("Missing character: ") {
+            quotes_source = true;
         } else if trimmed.starts_with("[output truncated: ") {
             // The files that closed in the gap are unknown.
             stack.clear();
@@ -391,7 +401,16 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
         }
         i = next;
     }
-    found.extend(pending);
+    found.extend(pending.map(|p| finished(p, sources)));
+}
+
+/// An error without a line in the main file has no place to go to.
+fn finished((mut error, placed): (Diagnostic, bool), sources: &Sources) -> Diagnostic {
+    let whole_document = sources.fallback();
+    if !placed && error.file == whole_document.0 {
+        (error.file, error.scope) = whole_document;
+    }
+    error
 }
 
 impl Extend<Diagnostic> for Findings {
@@ -1009,6 +1028,47 @@ Package hyperref Warning: Draft mode on.
         assert_eq!(
             diags[0].message,
             "Emergency stop. (job aborted, no legal \\end found)"
+        );
+    }
+
+    #[test]
+    fn an_unclosed_brace_shows_the_text_it_swallowed() {
+        // From pdfTeX. The end of the file is no place, and the text after the
+        // brace is all that says where to look.
+        let log = "(./it.tex\n)\n\
+                   Runaway argument?\n\
+                   {open \\par \\emph {fine} next \\par \\end {document} \n\
+                   ! File ended while scanning use of \\textbf .\n\
+                   <inserted text> \n\
+                   \x20               \\par \n\
+                   <*> ./it.tex\n\
+                   \x20           \n\
+                   I suspect you have forgotten a `}', causing me\n\
+                   to read past where you wanted me to stop.\n\n\
+                   ! Emergency stop.\n\
+                   <*> ./it.tex\n\
+                   \x20           \n\
+                   *** (job aborted, no legal \\end found)\n";
+        let diags = parse_latex_log(log, "it.tex", None);
+        assert_eq!(
+            summary(&diags),
+            ["error it.tex:1 File ended while scanning use of \\textbf ."]
+        );
+        assert_eq!(
+            diags[0].context.as_deref(),
+            Some("{open \\par \\emph {fine} next \\par \\end {document}")
+        );
+        assert_eq!(diags[0].scope, "root-fallback");
+    }
+
+    #[test]
+    fn a_parenthesis_a_font_lacks_closes_no_file() {
+        let log = "(main.tex (chapters/a.tex\n\
+                   Missing character: There is no ) in font nullfont!\n\
+                   LaTeX Warning: Here on input line 2.\n))\n";
+        assert_eq!(
+            places(&parse_latex_log(log, "main.tex", None)),
+            ["chapters/a.tex:2 project"]
         );
     }
 
