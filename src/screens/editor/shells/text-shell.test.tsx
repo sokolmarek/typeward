@@ -29,9 +29,20 @@ vi.mock("~/components/pdf/PdfViewer", async () => {
   return { PdfViewer: () => () => (previewMode() === "console" ? LogsView({}) : null) };
 });
 vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }));
-vi.mock("~/components/editor/EditorSidebar", () => ({
-  EditorSidebar: (props: { tab: string }) => () => `sidebar: ${props.tab}`,
-}));
+vi.mock("~/components/editor/EditorSidebar", async () => {
+  const { SearchPanel } = await import("~/components/editor/SearchPanel");
+  return {
+    EditorSidebar: (props: { tab: string }) => {
+      const tab = document.createElement("button");
+      tab.setAttribute("role", "tab");
+      return [
+        tab,
+        () => `sidebar: ${props.tab}`,
+        () => props.tab === "search" && SearchPanel({ onSelectFile: async () => false }),
+      ];
+    },
+  };
+});
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -102,6 +113,23 @@ it("shows the sidebar for a search in the project, out of focus mode too", () =>
   openProjectSearch();
   expect(focusMode()).toBe(false);
   expect(container.textContent).toContain("sidebar: search");
+});
+
+describe("in a narrow window", () => {
+  const resize = (width: number) => {
+    window.innerWidth = width;
+    window.dispatchEvent(new Event("resize"));
+  };
+  afterEach(() => resize(1024));
+
+  it("a search in the project opens the drawer with the cursor in its field", async () => {
+    resize(900);
+    show();
+    openProjectSearch();
+    // The drawer takes the focus one frame after it opens.
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Search the project");
+  });
 });
 
 describe("the console after a failed build", () => {

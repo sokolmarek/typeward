@@ -844,6 +844,8 @@ const FilesDrawer: Component<{
     }
     wasOpen = true;
     requestAnimationFrame(() => {
+      // A search in the project has put it in the search field already.
+      if (drawerRef?.contains(document.activeElement)) return;
       drawerRef?.querySelector<HTMLElement>('[role="tab"]')?.focus();
     });
   });
