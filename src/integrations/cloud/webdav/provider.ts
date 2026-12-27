@@ -239,7 +239,7 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
     async delta(
       rootId: string,
       cursor: string | undefined,
-      tracked: readonly string[] = [],
+      tracked: readonly Pick<RemoteFile, "id" | "relPath">[] = [],
     ): Promise<DeltaResult> {
       const prev = decodeCursor(cursor);
       const curr: Record<string, string> = {};
@@ -261,8 +261,7 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
           changes.push({ kind: "removed", relPath: stripRoot(id, rootId) });
         }
       }
-      for (const relPath of tracked) {
-        const id = joinUnderBase(rootId, relPath);
+      for (const { id, relPath } of tracked) {
         if (id in prev || id in curr) continue;
         // Asked for by name, because some servers leave files such as dotfiles
         // out of their listings, and "removed" deletes the local file.

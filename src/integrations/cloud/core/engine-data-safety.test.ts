@@ -552,6 +552,47 @@ describe("remote deletions", () => {
     expect(status().phase).toBe("idle");
   });
 
+  it.each([" draft.tex", "fig/plot.png "])("keeps %j, whose name has a space at the edge", async (name) => {
+    const engine = await synced({ "main.tex": "hello", [name]: "text" });
+
+    await engine.pullNow();
+    expect(local.text(name)).toBe("text");
+
+    local.put(name, "edited");
+    engine.queuePush([name]);
+    await settle(engine);
+    expect(remote.text(name)).toBe("edited");
+    expect(remote.list()).toHaveLength(2);
+    expect(local.copies()).toEqual([]);
+  });
+
+  it("keeps a file that an older version saved under a trimmed name", async () => {
+    const engine = await synced({ " draft.tex": "text" });
+    await closeProject(engine);
+    const state = memoryFs.allPaths().find((p) => p.endsWith("sync-state.json"))!;
+    const { files } = JSON.parse(memoryFs.text(state)!);
+    const record = { ...files[" draft.tex"], relPath: "draft.tex" };
+    memoryFs.put(state, JSON.stringify({ version: 1, files: { "draft.tex": record } }));
+    local.delete(" draft.tex");
+    local.put("draft.tex", "text");
+
+    const reopened = await startEngine();
+    await reopened.pullNow();
+
+    expect(local.text("draft.tex")).toBe("text");
+  });
+
+  it("does not mistake a backslash in a server name for a folder", async () => {
+    remote.put("fig\\plot.tex", "from a Linux machine");
+    const engine = await synced({ "main.tex": "hello" });
+    expect(local.list()).toEqual(["main.tex"]);
+
+    await engine.pullNow();
+
+    expect(local.list()).toEqual(["main.tex"]);
+    expect(remote.list()).toEqual(["fig\\plot.tex", "main.tex"]);
+  });
+
   it("never deletes a local file it has no sync record for", async () => {
     remote.put("main.tex", "x");
     const engine = await startEngine();

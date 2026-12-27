@@ -123,21 +123,34 @@ export function legacyProviderStateDir(cacheRoot: string, providerId: string): s
   return joinPath(cacheRoot, ".typeward", "integrations", providerId);
 }
 
+/** Windows drops dots and spaces at the end of a name, so `a. ` opens `a`. */
+function withoutTail(segment: string): string {
+  return segment.replace(/[. ]+$/, "");
+}
+
 /**
- * One spelling per name for disks that ignore letter case (Windows, macOS) or
- * store accents decomposed (HFS+). Two paths with the same key are one file
- * there, and two files on Linux.
+ * One spelling per name for disks that ignore letter case (Windows, macOS),
+ * store accents decomposed (HFS+) or drop the end of a name (Windows). Two paths
+ * with the same key are one file there, and two files on Linux.
  */
 export function pathKey(relPath: string): string {
-  return relPath.normalize("NFC").toLowerCase();
+  return relPath.normalize("NFC").toLowerCase().split("/").map(withoutTail).join("/");
 }
 
 function providerStatePath(cacheRoot: string, providerId: string, fileName: string): string {
   return joinPath(providerStateDir(cacheRoot, providerId), fileName);
 }
 
+/** The state folder, also under the short name NTFS gives it. */
+const STATE_DIR_NAME = /^(\.typeward|typewa~\d+)$/i;
+
+/**
+ * Check a relative path and bring it to forward slashes. Nothing else changes:
+ * ` a.tex` and `a.tex` are two files, and treating one as the other would look
+ * up the wrong one on the server.
+ */
 export function normalizeRemoteRelPath(relPath: string): NormalizedRelPath {
-  const normalized = relPath.trim().replace(/\\/g, "/");
+  const normalized = relPath.replace(/\\/g, "/");
   if (
     !normalized ||
     normalized.includes("\0") ||
@@ -148,18 +161,19 @@ export function normalizeRemoteRelPath(relPath: string): NormalizedRelPath {
     throw new Error(`Unsafe remote path '${relPath}'`);
   }
 
-  const segments = normalized.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+  // Judged by what Windows makes of each name: `.typeward.` opens `.typeward`.
+  const names = normalized.split("/").map(withoutTail);
+  if (names.some((name) => !name)) {
     throw new Error(`Unsafe remote path '${relPath}'`);
   }
   // Reject the internal sidecar dir at any depth, case-insensitively: on
   // Windows / default macOS a remote file named `.Typeward/...` would
   // otherwise normalize to the real sidecar and let malicious remote content
   // overwrite snapshots, the sync cursor, or the id<->path map.
-  if (segments.some((segment) => segment.toLowerCase() === ".typeward")) {
+  if (names.some((name) => STATE_DIR_NAME.test(name))) {
     throw new Error(`Remote path '${relPath}' targets Typeward's internal state`);
   }
-  return segments.join("/") as NormalizedRelPath;
+  return normalized as NormalizedRelPath;
 }
 
 export function cachePathForRemoteRel(cacheRoot: string, relPath: string): string {

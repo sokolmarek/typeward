@@ -216,11 +216,12 @@ export interface CloudFsProvider extends IntegrationProvider {
    * Pull changes since `cursor`. `tracked` are the files the caller believes the
    * server has. A provider that finds removals by comparing listings has to check
    * them too: one uploaded after `cursor` and deleted since is in neither listing.
+   * Look them up by `id`: `relPath` is the name on this device.
    */
   delta(
     rootId: string,
     cursor: string | undefined,
-    tracked?: readonly string[],
+    tracked?: readonly Pick<RemoteFile, "id" | "relPath">[],
   ): Promise<DeltaResult>;
 }
 

@@ -399,7 +399,7 @@ export class SyncEngine {
     for (const file of files) {
       let normRel: NormalizedRelPath;
       try {
-        normRel = normalizeRemoteRelPath(file.relPath);
+        normRel = checkRemoteName(file.relPath);
       } catch {
         // Skip unsafe remote paths (traversal, .typeward, absolute) — same
         // rule the pull path enforces.
@@ -833,13 +833,13 @@ export class SyncEngine {
         const result = await this.provider.delta(
           this.opts.rootId,
           this.cursor,
-          Object.keys(this.syncState!.files),
+          Object.values(this.syncState!.files),
         );
         for (const change of result.changes) {
           const rel = change.kind === "removed" ? change.relPath : change.file.relPath;
           let normRel: NormalizedRelPath;
           try {
-            normRel = normalizeRemoteRelPath(rel);
+            normRel = checkRemoteName(rel);
           } catch (e) {
             // One unsafe/malformed remote entry (e.g. a file literally named
             // ".typeward" or carrying traversal segments) must not wedge the
@@ -1305,6 +1305,16 @@ function isUsableRecord(copy: string, conflict: Partial<SyncConflict> | null): b
     parseConflictCopy(copy) !== null &&
     normalizeAll([copy, relPath]).join("\n") === `${copy}\n${relPath}`
   );
+}
+
+/**
+ * Check a name the server sent. One that the path rule would rewrite is refused:
+ * the file would be looked up under the new name later, and not be found.
+ */
+function checkRemoteName(relPath: string): NormalizedRelPath {
+  const rel = normalizeRemoteRelPath(relPath);
+  if (rel !== relPath) throw new Error(`Unsafe remote path '${relPath}'`);
+  return rel;
 }
 
 /** Normalize paths, dropping the ones sync must never touch. */
