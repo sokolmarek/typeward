@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // WebDAV transport (PROPFIND / GET / PUT / DELETE / status) lives in Rust behind
-// ./ipc; the fs plugin only stages download/upload bytes. Stub both so the
+// ./ipc; the fs plugin only writes downloaded bytes. Stub both so the
 // poll-and-diff delta, revOf fallback, and two-path-space bridge run headlessly.
 vi.mock("@tauri-apps/plugin-fs", () => ({
-  readFile: vi.fn(async () => new TextEncoder().encode("local bytes")),
   writeFile: vi.fn(async () => {}),
 }));
 
@@ -17,7 +16,7 @@ vi.mock("./ipc", () => ({
   webdavStatusProbe: vi.fn(),
 }));
 
-import { readFile, writeFile } from "@tauri-apps/plugin-fs";
+import { writeFile } from "@tauri-apps/plugin-fs";
 
 import {
   webdavDelete,
@@ -31,6 +30,8 @@ import {
 } from "./ipc";
 import { createWebdavProvider } from "./provider";
 import { normalizeRemoteRelPath } from "../core/paths";
+import { RemoteChangedError } from "../core/remote-changed";
+import { davIpcMock, memoryDav } from "~/test/memory-dav";
 
 const ACCOUNT: WebdavAccount = {
   accountId: "acc-1",
@@ -94,12 +95,12 @@ describe("createWebdavProvider listRoots", () => {
   });
 
   it("reads a missing Typeward folder as empty, not an error", async () => {
-    vi.mocked(webdavPropfind).mockRejectedValueOnce(new Error("WebDAV 404 Not Found"));
+    vi.mocked(webdavPropfind).mockRejectedValueOnce("server returned 404: Not Found");
     await expect(createWebdavProvider(ACCOUNT).listRoots()).resolves.toEqual([]);
   });
 
   it("still surfaces a non-404 listing failure", async () => {
-    vi.mocked(webdavPropfind).mockRejectedValueOnce(new Error("WebDAV 401 Unauthorized"));
+    vi.mocked(webdavPropfind).mockRejectedValueOnce(new Error("server returned 401: see error 404 in the log"));
     await expect(createWebdavProvider(ACCOUNT).listRoots()).rejects.toThrow("401");
   });
 });
@@ -225,24 +226,20 @@ describe("createWebdavProvider download/upload round-trip", () => {
 
   it("joins the relPath back under the rootId and returns the base-relative id", async () => {
     const bytes = new TextEncoder().encode("hello");
-    vi.mocked(readFile).mockResolvedValueOnce(bytes);
     vi.mocked(webdavPut).mockResolvedValueOnce({ etag: "up-etag" });
 
     const meta = await createWebdavProvider(ACCOUNT).uploadFile(
       "projects/paper",
       "sections/intro.tex",
-      "/cache/sections/intro.tex",
+      bytes,
+      { kind: "create" },
     );
 
-    expect(readFile).toHaveBeenCalledWith("/cache/sections/intro.tex");
     // joinUnderBase: rootId + relPath -> base-relative id used by the Rust IPC.
-    // No expectedRev: a first upload is an unconditional create.
-    expect(webdavPut).toHaveBeenCalledWith(
-      ACCOUNT,
-      "projects/paper/sections/intro.tex",
-      bytes,
-      undefined,
-    );
+    // A first upload may only create the file, never replace one.
+    expect(webdavPut).toHaveBeenCalledWith(ACCOUNT, "projects/paper/sections/intro.tex", bytes, {
+      ifNoneMatch: true,
+    });
     expect(meta).toEqual({
       id: "projects/paper/sections/intro.tex",
       relPath: "sections/intro.tex",
@@ -250,58 +247,110 @@ describe("createWebdavProvider download/upload round-trip", () => {
       size: bytes.length,
     });
   });
+});
 
-  // Without If-Match the PUT is unconditional: a second device's edit inside
-  // our poll window is replaced, and echo suppression matches our own new ETag
-  // on the next delta — so the loss is never detected and no `.conflict-*`
-  // sidecar is written.
-  it("sends the last synced revision as If-Match when it has one", async () => {
-    const bytes = new TextEncoder().encode("hello");
-    vi.mocked(readFile).mockResolvedValueOnce(bytes);
-    vi.mocked(webdavPut).mockResolvedValueOnce({ etag: "new-etag" });
+/** The provider against an in-memory server that really checks conditions. */
+describe("createWebdavProvider conditional writes", () => {
+  const ROOT = "projects/paper";
+  const NEW = new TextEncoder().encode("new");
 
-    await createWebdavProvider(ACCOUNT).uploadFile(
-      "projects/paper",
-      "main.tex",
-      "/cache/main.tex",
-      "known-etag",
-    );
-
-    expect(webdavPut).toHaveBeenCalledWith(
-      ACCOUNT,
-      "projects/paper/main.tex",
-      bytes,
-      "known-etag",
-    );
+  beforeEach(() => {
+    memoryDav.reset();
+    vi.mocked(webdavPropfind).mockImplementation(davIpcMock.webdavPropfind);
+    vi.mocked(webdavPut).mockImplementation(davIpcMock.webdavPut);
+    vi.mocked(webdavDelete).mockImplementation(davIpcMock.webdavDelete);
   });
 
-  it("reports a precondition failure as a skipped upload, not a generic error", async () => {
-    const bytes = new TextEncoder().encode("hello");
-    vi.mocked(readFile).mockResolvedValueOnce(bytes);
-    vi.mocked(webdavPut).mockRejectedValueOnce(
-      "WebDAV request failed with status 412",
-    );
+  async function revOnServer(provider: ReturnType<typeof createWebdavProvider>) {
+    return (await provider.statFile(ROOT, "main.tex"))!.rev!;
+  }
 
+  it("refuses to create a file that exists by now", async () => {
+    memoryDav.put(`${ROOT}/main.tex`, "theirs");
     await expect(
-      createWebdavProvider(ACCOUNT).uploadFile(
-        "projects/paper",
-        "main.tex",
-        "/cache/main.tex",
-        "stale-etag",
-      ),
-    ).rejects.toThrow(/changed on the server/);
+      createWebdavProvider(ACCOUNT).uploadFile(ROOT, "main.tex", NEW, { kind: "create" }),
+    ).rejects.toBeInstanceOf(RemoteChangedError);
+    expect(memoryDav.text(`${ROOT}/main.tex`)).toBe("theirs");
+  });
+
+  for (const etags of ["strong", "weak", "none"] as const) {
+    describe(`with ${etags} ETags`, () => {
+      beforeEach(() => {
+        memoryDav.etags = etags;
+        memoryDav.put(`${ROOT}/main.tex`, "old");
+      });
+
+      it("uploads over the revision it knows and returns the new one", async () => {
+        const provider = createWebdavProvider(ACCOUNT);
+        const rev = await revOnServer(provider);
+        const uploaded = await provider.uploadFile(ROOT, "main.tex", NEW, {
+          kind: "unchanged",
+          rev,
+        });
+        expect(memoryDav.text(`${ROOT}/main.tex`)).toBe("new");
+        expect(uploaded.rev).toBe(await revOnServer(provider));
+      });
+
+      it("refuses to overwrite or delete a revision it does not know", async () => {
+        const provider = createWebdavProvider(ACCOUNT);
+        const rev = await revOnServer(provider);
+        memoryDav.put(`${ROOT}/main.tex`, "their edit", Date.UTC(2030, 0, 1));
+
+        await expect(
+          provider.uploadFile(ROOT, "main.tex", NEW, { kind: "unchanged", rev }),
+        ).rejects.toBeInstanceOf(RemoteChangedError);
+        await expect(
+          provider.deleteRemoteFile(ROOT, { id: `${ROOT}/main.tex`, relPath: "main.tex", rev }),
+        ).rejects.toBeInstanceOf(RemoteChangedError);
+        expect(memoryDav.text(`${ROOT}/main.tex`)).toBe("their edit");
+      });
+
+      it("deletes the revision it knows", async () => {
+        const provider = createWebdavProvider(ACCOUNT);
+        const rev = await revOnServer(provider);
+        await provider.deleteRemoteFile(ROOT, {
+          id: `${ROOT}/main.tex`,
+          relPath: "main.tex",
+          rev,
+        });
+        expect(memoryDav.list()).toEqual([]);
+      });
+    });
+  }
+
+  it("never sends a made-up revision as If-Match", async () => {
+    memoryDav.etags = "none";
+    memoryDav.put(`${ROOT}/main.tex`, "old");
+    const provider = createWebdavProvider(ACCOUNT);
+    const rev = await revOnServer(provider);
+    expect(rev).toMatch(/^s:3:m:/);
+    await provider.uploadFile(ROOT, "main.tex", NEW, { kind: "unchanged", rev });
+    expect(vi.mocked(webdavPut).mock.calls[0][3]).toBeUndefined();
+  });
+
+  it("reports a missing file as null and a failing lookup as an error", async () => {
+    const provider = createWebdavProvider(ACCOUNT);
+    await expect(provider.statFile(ROOT, "nope.tex")).resolves.toBeNull();
+    vi.mocked(webdavPropfind).mockRejectedValueOnce("server returned 500: 404 is not the status");
+    await expect(provider.statFile(ROOT, "nope.tex")).rejects.toBeTruthy();
   });
 });
 
-describe("createWebdavProvider deleteRemoteFile", () => {
-  it("deletes by the base-relative id, conditional on the known revision", async () => {
-    vi.mocked(webdavDelete).mockResolvedValueOnce(undefined);
-    await createWebdavProvider(ACCOUNT).deleteRemoteFile("projects/paper", {
-      id: "projects/paper/old.tex",
-      relPath: "old.tex",
-      rev: "e",
-    });
-    expect(webdavDelete).toHaveBeenCalledWith(ACCOUNT, "projects/paper/old.tex", "e");
+describe("an answer that does not mention the file it was asked about", () => {
+  // Seen behind proxies that rewrite the paths in a listing. "Removed" would
+  // delete the local file, so it takes a 404 to say so.
+  it("is an error, not a missing file", async () => {
+    propfindFrom({});
+    const provider = createWebdavProvider(ACCOUNT);
+    await expect(provider.statFile("paper", "main.tex")).rejects.toThrow('"main.tex"');
+    await expect(
+      provider.delta("paper", undefined, [{ id: "paper/main.tex", relPath: "main.tex" }]),
+    ).rejects.toThrow('"main.tex"');
+  });
+
+  it("still reads a folder at that path as the file being gone", async () => {
+    propfindFrom({ "paper/main.tex": [dir("paper/main.tex")] });
+    await expect(createWebdavProvider(ACCOUNT).statFile("paper", "main.tex")).resolves.toBeNull();
   });
 });
 

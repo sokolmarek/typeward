@@ -13,10 +13,10 @@ A cloud-backed project is a normal folder on your disk. Editing, compiling, prev
 
 - Sync runs only while the cloud-backed project is open. Closing it or switching to another project stops sync, and nothing runs in the background for projects you are not working in.
 - Typeward has no manual sync control. There is no "sync now" button, no command palette entry, and no action on the sync status badge that forces a pass.
-- A file you copy into the project folder from Explorer or Finder stays local until you open it in Typeward and save it once. It then uploads like any other file.
-- A file you delete or rename in the **Files** tab reaches the server at the next project open, not immediately. The catch-up pass at open is what propagates it.
+- A file you add, rename, or delete outside Typeward, for example in Explorer or Finder, reaches the server at the next project open. Changes you make in the **Files** tab upload within seconds.
+- An empty folder never syncs. It appears on the server with the first file you put in it.
 
-Some state never leaves the machine that made it.
+Some files never leave the machine that made them.
 
 | Never syncs | Where it stays |
 | --- | --- |
@@ -24,6 +24,9 @@ Some state never leaves the machine that made it.
 | The WebDAV app password | The operating system keyring on that one machine |
 | The project's `.typeward` folder | The local project. Crash-recovery snapshots, review comments, AI conversations, the citation cache, and the sync engine's own bookkeeping are rejected in both directions, at any depth |
 | Version history | The app data folder rather than the project, so it is per machine too. See [Version history](/projects/version-history/). |
+| Conflict copies | Beside the file they belong to, on the machine where the conflict was found |
+| Build output | The local project. LaTeX auxiliary files, SyncTeX data, and the PDF that a compile writes are recreated on each machine. A PDF you use as a figure syncs like any other file |
+| Version control and dependency folders | The local project: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded. Keep them out of the remote folder too, because files that are already there download like any other file |
 
 ## Connect a WebDAV server
 
@@ -36,7 +39,7 @@ Before you start, issue an application password on your server. Most servers req
 5. Optional: Select **Allow a private / LAN server (10.x, 172.16.x, 192.168.x). Loopback and cloud-metadata addresses stay blocked.** when the server sits on your own network.
 6. Select **Connect**. The button reads **Connecting…** while it works.
 
-A bare host is accepted in **Server URL**, and Typeward adds `https://` and a trailing slash for you.
+A bare host is accepted in **Server URL**, and Typeward adds `https://` and a trailing slash for you. An address that contains credentials, such as `https://you:password@cloud.example.com/`, is rejected before anything is saved. Enter the username and the password in their own fields.
 
 Connecting runs three checks in order. Typeward validates and screens the host, writes the password to the operating system keyring, then makes one probe request to confirm the credentials. Nothing is saved unless all three pass. If the probe fails, the stored password is deleted again and the form shows "WebDAV sign-in failed. Check the username and app password." Leaving a field empty gives "Server URL, username, and app password are all required."
 
@@ -76,8 +79,8 @@ What happens on create depends on what the remote folder already holds.
 | Remote folder | Result |
 | --- | --- |
 | Holds files, including a `.tex` or `.typ` | Everything downloads first and is recorded as the sync baseline, so the first poll has nothing to argue with |
-| Holds files, but no `.tex` or `.typ` | The same download, plus a starter `main.tex` or `main.typ` written locally, which uploads on its first save |
-| Empty | The normal starter project, which uploads on its first save |
+| Holds files, but no `.tex` or `.typ` | The same download, plus a starter `main.tex` or `main.typ` written locally, which uploads when the project opens |
+| Empty | The normal starter project, which uploads when the project opens |
 
 The project itself lives in a cache folder inside your projects root, under `.remote-cache/webdav/<project-id>/`. When the remote folder already held files, that cache folder is the project root. When the remote folder was empty, the starter project sits one level deeper, in a subfolder named after the project. It is a normal Typeward project, down to the project's `.typeward` folder, the file watcher, and the compile pipeline. The binding to the server is stored with the project, so opening it later resumes sync automatically. Cloud-backed projects carry a small cloud chip whose tooltip reads "Synced · webdav". See [The projects library](/projects/library/).
 
@@ -107,37 +110,41 @@ Connection trouble is deliberately not treated as an error. Dropped connections,
 Typeward runs exactly two cadences, and no control in the app forces a pass.
 
 - Pull: once as soon as the project opens, then every 60 seconds for as long as it stays open. WebDAV offers no change feed for files, so each poll re-walks the remote folder and compares revisions against the last snapshot.
-- Push: on save. Autosave is on by default at a 500 ms idle pause, and uploads coalesce on a further 1.5 second debounce. An edit typically reaches the server about two seconds after you stop typing.
+- Push: on save, and after every file operation in the **Files** tab: new file, add, rename, move, duplicate, and delete. Autosave is on by default at a 500 ms idle pause, and uploads coalesce on a further 1.5 second debounce. An edit typically reaches the server about two seconds after you stop typing.
 
 With autosave off, only real saves push: `Ctrl+S` (`Cmd+S` on macOS), which is **Save and compile**, and the save-all that runs before a compile. Crash-recovery snapshots never push. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
-Opening a project also runs a catch-up pass. Typeward compares every tracked file against the hash it recorded at the last sync and re-queues anything that diverged. That recovers pushes lost to an offline save, a project switch, or a quit at the wrong moment. Tracked files that are now missing locally are deleted on the server in the same pass.
+Opening a project also runs a catch-up pass, after the first pull. Typeward compares every tracked file against the hash it recorded at the last sync and queues anything that differs, together with files that have never synced. That recovers uploads lost to an offline save, a project switch, or a quit at the wrong moment, and it picks up files you added outside Typeward. Tracked files that are now missing locally are deleted on the server in the same pass, but only after the new files have arrived there. A file you renamed is therefore never absent from the server.
 
 ## Resolve a conflict
 
-A conflict is a file that changed on both sides: your copy changed locally, and the server's revision changed too, since the last successful sync. Typeward compares the recorded content hash and the server revision rather than trusting file timestamps alone, so a touched but unchanged file is never a conflict. For a file with no recorded baseline on either side, timestamps more than a second apart count as a conflict.
+A conflict is a file that changed on both sides: your copy changed locally, and the server's revision changed too, since the last successful sync. Typeward compares the recorded content hash and the server revision rather than trusting file timestamps alone, so a touched but unchanged file is never a conflict. A file that exists on both sides but has never synced from this machine is a conflict only when the contents differ.
 
 The resolution rule is newest wins, and the loser is always kept.
 
-- The copy with the newer modification time stays at the real path.
+- The copy with the newer modification time stays at the real path. A file that has never synced from this machine always stays in place, whatever its age.
 - Typeward writes the other copy beside it as `<name>.conflict-<timestamp><extension>`, for example `main.conflict-2026-05-22T18-30-00-000Z.tex`. The timestamp is the ISO time with colons and dots replaced by hyphens, milliseconds included.
-- If the file was deleted on the server while you edited it locally, your copy is preserved as that conflict copy before the original path is removed.
+- If the file was deleted on the server while you edited it locally, your version is renamed to that conflict copy.
 
 Typeward never attempts a three-way merge, because sync carries arbitrary text and binary files that a wrong merge would corrupt silently. Both versions survive, and you decide.
 
-The first conflict of a run raises a toast titled `Sync conflict in "main.tex"`, with the body "Both this device and the cloud copy changed. The other version is kept beside yours." and a **Resolve** action. Further conflicts stay quiet, because the badge count already carries them. Conflicts stay on the badge until you resolve each one, and a later clean pass never clears them.
+The first conflict raises a toast titled `Sync conflict in "main.tex"`, with a **Resolve** action and a sentence that says whose version is in place. Further conflicts stay quiet, because the badge count already carries them. Conflicts stay on the badge until you resolve each one, also after you restart Typeward. A conflict copy that Typeward finds in the project without a record of its own, for example from an earlier version, joins the list at the next project open.
 
-Select **Resolve** on the toast, or select the badge, to open **Resolve sync conflicts (N)**. The dialog is described as "The cloud and local copies diverged for these files. Keep one, or open both to merge by hand." Each row shows the file path and, underneath, "Other copy:" with the conflict copy's name. Each row offers three actions.
+Select **Resolve** on the toast, or select the badge, to open **Resolve sync conflicts (N)**. Each row shows the file path, a sentence that says which version is where, and the name of the conflict copy. Read that sentence first: the copy holds your version in some conflicts and the server's version in others.
 
-| Action | What it does | Confirmation |
-| --- | --- | --- |
-| **Keep mine** | Deletes the conflict copy and keeps what is at the real path | `Delete the conflict copy "<path>"? This is the only saved copy of the other version.`, with the button **Delete other copy** |
-| **Keep theirs** | Overwrites the file with the conflict copy's content, deletes the conflict copy, and reloads the tab if the file is open | `Replace your local "<path>" with the remote version? Your local edits will be lost.`, with the button **Replace local copy** |
-| **Open both** | Loads the original and the conflict copy as editor tabs so you can merge by hand | None |
+| Action | What it does |
+| --- | --- |
+| **Keep mine** | Your version ends up at the real path, whether it is there already or in the conflict copy. The server's version is discarded |
+| **Keep theirs** | The server's version ends up at the real path, and yours is discarded. If the server had deleted the file, the deletion is accepted |
+| **Open both** | Opens the file and its conflict copy as tabs, so you can merge by hand. Offered for text files only |
 
-**Open both** is usually what you want for a `.tex` or `.typ` file. Save the merged file and the merge uploads like any other save, then clear the conflict copy with **Keep mine**.
+**Keep mine** and **Keep theirs** delete one version for good, so each asks first and names the version you are about to lose. The one exception is **Keep mine** for a file the server deleted, which loses nothing. Your choice uploads on its own, and a tab that shows the file reloads. If the file has unsaved changes, the dialog asks you to save or close it first. If sync brings in a newer version while the dialog is asking, nothing is discarded, and you choose again with that version in view.
 
-If the conflict copy has already been removed, the row says so instead of offering a path. When nothing is outstanding the dialog reads "No outstanding conflicts." Close it with **Close**.
+**Open both** is usually what you want for a `.tex` or `.typ` file. Merge into the real file, not the copy, and save it. The merge uploads like any other save. Then open the resolver again and clear the conflict: select **Keep current file** when it is offered, or **Keep mine** when the row says that your version is in place.
+
+**Keep current file** and **Use conflict copy** replace the usual pair when Typeward cannot be sure whose version is whose, for example after you edited the file by hand. If the file itself is gone, the row offers **Restore from the copy** and **Delete the copy**. If the conflict copy is gone, the row says so and offers **Dismiss**.
+
+When nothing is outstanding the dialog reads "No outstanding conflicts." Close it with **Close**.
 
 ## Plan around the limits
 
@@ -153,7 +160,8 @@ Exceeding the tree cap fails the pass with "Remote folder listing exceeded 20000
 
 Several safeguards run without any action from you.
 
-- An upload of a file that has synced before carries the revision Typeward last saw. If another device changed it inside the poll window, the server refuses and the upload is skipped rather than overwriting the other edit: `"<file>" changed on the server since it was last synced; the upload was skipped so the remote edit isn't overwritten. It will be reconciled on the next pull.` The next pull turns it into a normal conflict, with both copies kept.
+- An upload never overwrites a version Typeward has not seen. If another device changed the file inside the poll window, or created one with the same name, Typeward fetches that version first and treats the pair as a normal conflict, with both kept. Servers that send no usable ETag cannot make that check part of the upload, so Typeward asks for the file's current state right before it uploads.
+- A download lands beside the project's own records first and replaces your file only when it is complete. An edit you save in the meantime is noticed and kept.
 - Missing parent folders on the server are created automatically on upload.
 - The sync cursor and the file manifest are written by atomic replace, so a crash or a power cut cannot leave a half-written baseline.
 - A baseline that exists but cannot be read stops the engine, which says so on the badge instead of starting from a blank slate. Starting fresh would risk resurrecting files you deleted remotely and would lose conflict detection.
@@ -167,8 +175,8 @@ Several safeguards run without any action from you.
 2. Read the sync status badge in the top bar. **Offline, will retry** means the server could not be reached and Typeward is still retrying, so no action is needed.
 3. Select the badge when it reads **Sync error**, and read the detail in the toast.
 4. Reconnect the account under **Settings → Integrations → Cloud storage** when the badge reads **Sync off**.
-5. Open any file that never uploaded and save it once in Typeward, because saving through the editor is what queues a file for upload.
-6. Read the badge for "N file(s) couldn't be synced and will be retried". The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`.
+5. If a file you added outside Typeward has not uploaded, close the project and open it again. Files on the never-syncs list above stay local by design.
+6. Read the badge for "N file(s) couldn't be synced and will be retried". The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`. On Windows and macOS it can also be two remote files whose names differ only in letter case, such as `Fig.png` and `fig.png`, because the disk can hold only one of them. Both stay untouched on the server. Rename one of them there.
 
 ## Disconnect a server or delete a project
 

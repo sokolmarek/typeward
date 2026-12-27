@@ -5,6 +5,7 @@ import {
   cursorPathForCacheRoot,
   legacyProviderStateDir,
   normalizeRemoteRelPath,
+  pathKey,
   providerStateSegment,
 } from "./paths";
 
@@ -68,5 +69,36 @@ describe("normalizeRemoteRelPath", () => {
       /internal state/,
     );
     expect(() => normalizeRemoteRelPath("nested/.TypeWard/cursor")).toThrow(/internal state/);
+  });
+
+  // Windows opens the real folder through each of these names.
+  it.each([".typeward./project.json", ".typeward /x", "a/.Typeward. ./x", "TYPEWA~1/project.json"])(
+    "rejects %j, another name for the internal state",
+    (path) => {
+      expect(() => normalizeRemoteRelPath(path)).toThrow(/internal state/);
+    },
+  );
+
+  it("keeps spaces at the edge of a name, which make it a different file", () => {
+    expect(normalizeRemoteRelPath(" draft.tex")).toBe(" draft.tex");
+    expect(normalizeRemoteRelPath("fig/plot.png ")).toBe("fig/plot.png ");
+  });
+
+  it.each([" ", "a/ /b.tex", "a/.. /b.tex", "a/...", "a/."])(
+    "rejects %j, whose name Windows reduces to nothing",
+    (path) => {
+      expect(() => normalizeRemoteRelPath(path)).toThrow(/Unsafe remote path/);
+    },
+  );
+});
+
+describe("pathKey", () => {
+  it("is shared by names that open the same file on Windows or macOS", () => {
+    const key = pathKey("fig/résumé.tex");
+    for (const same of ["Fig/Résumé.tex", "fig/résumé.tex".normalize("NFD"), "fig./résumé.tex. "]) {
+      expect(pathKey(same)).toBe(key);
+    }
+    expect(pathKey("fig/resume.tex")).not.toBe(key);
+    expect(pathKey(" fig/résumé.tex")).not.toBe(key);
   });
 });

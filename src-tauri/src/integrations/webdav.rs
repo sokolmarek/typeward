@@ -160,7 +160,7 @@ async fn trusted_webdav_account_for_app(
 /// A trusted WebDAV account plus its keyring password, resolved once per IPC
 /// command. Hoisting the password out of [`execute`] avoids a spawn-blocking
 /// keyring read (a D-Bus round trip on Linux) per sub-request — `webdav_put`
-/// alone issues the PUT, an MKCOL chain, a retry, and an ETag PROPFIND. Every
+/// alone issues the PUT, an MKCOL chain, and a retry. Every
 /// sub-request still resolves + SSRF-screens + pins its own connection, so
 /// anti-rebinding protection is unchanged.
 struct WebdavSession {
@@ -409,13 +409,35 @@ fn host_of(url: &Url) -> Result<String, WebdavError> {
         .ok_or_else(|| WebdavError::InvalidUrl(url.as_str().to_string()))
 }
 
-/// Normalize a user-supplied base URL: require https, force a single trailing
-/// slash on the path. Returns the parsed URL plus its decoded path prefix.
+/// Refuse an address like `https://me:secret@host/` at enrollment, before any of
+/// it is persisted: the base URL goes to settings.json in clear text, where no
+/// secret may land. The message must not repeat the address.
+fn reject_embedded_credentials(url: &str) -> Result<(), WebdavError> {
+    match Url::parse(url) {
+        Ok(u) if !u.username().is_empty() || u.password().is_some() => {
+            Err(WebdavError::InvalidUrl(
+                "enter the username and password in their own fields, not in the address".into(),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Normalize a user-supplied base URL: require https, drop query and fragment,
+/// force a single trailing slash on the path. Returns the parsed URL plus its
+/// decoded path prefix.
 fn normalize_base(base_url: &str) -> Result<(Url, String), WebdavError> {
     let mut url = Url::parse(base_url).map_err(|e| WebdavError::InvalidUrl(e.to_string()))?;
     if url.scheme() != "https" {
         return Err(WebdavError::InsecureScheme(url.scheme().to_string()));
     }
+    // An account saved before enrollment refused embedded credentials still has
+    // them here. reqwest would turn them into a second Authorization header,
+    // which some servers answer with 400.
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
     if !url.path().ends_with('/') {
         let p = format!("{}/", url.path());
         url.set_path(&p);
@@ -856,17 +878,16 @@ fn href_to_path(href: &str) -> String {
     percent_decode_str(&path).decode_utf8_lossy().into_owned()
 }
 
-/// Convert parsed raw entries into account-relative entries, dropping the
-/// listed collection itself (`request_path`) and computing `rel_path` against
-/// `base_path`.
-fn to_entries(raw: Vec<RawEntry>, base_path: &str, request_path: &str) -> Vec<WebdavEntry> {
+/// Convert parsed raw entries into account-relative entries, computing
+/// `rel_path` against `base_path`. `listed_path` is the collection whose children
+/// were asked for; its own entry is dropped. Pass `None` for a Depth 0 lookup,
+/// where the requested path is the answer.
+fn to_entries(raw: Vec<RawEntry>, base_path: &str, listed_path: Option<&str>) -> Vec<WebdavEntry> {
     let base = ensure_trailing_slash(base_path);
-    let req = ensure_trailing_slash(request_path);
     let mut out = Vec::new();
     for e in raw {
         let href = ensure_trailing_slash_if(&e.href_path, e.is_dir);
-        // skip the listed directory itself
-        if trim_trailing_slash(&href) == trim_trailing_slash(&req) {
+        if listed_path.is_some_and(|p| trim_trailing_slash(&href) == trim_trailing_slash(p)) {
             continue;
         }
         let Some(rel) = href.strip_prefix(base.as_str()) else {
@@ -925,6 +946,7 @@ async fn webdav_validate_host_inner(
     url: String,
     allow_private: bool,
 ) -> Result<HostVerdict, WebdavError> {
+    reject_embedded_credentials(&url)?;
     let (base, base_path) = normalize_base(&url)?;
     let host = host_of(&base)?;
     let port = base
@@ -1012,6 +1034,7 @@ pub async fn webdav_enroll_probe(account: WebdavAccount) -> Result<bool, String>
 }
 
 async fn webdav_enroll_probe_body(requested: WebdavAccount) -> Result<bool, WebdavError> {
+    reject_embedded_credentials(&requested.base_url)?;
     let (base, _) = normalize_base(&requested.base_url)?;
     let host = host_of(&base)?;
     let expected_id = derive_account_id(&host, &requested.username);
@@ -1047,7 +1070,8 @@ async fn webdav_status_probe_inner(session: &WebdavSession) -> Result<bool, Webd
     Ok(http_ok(res.status))
 }
 
-/// PROPFIND Depth:1 listing of `rel_path` under the account base.
+/// PROPFIND under the account base: Depth 1 lists the folder at `rel_path`,
+/// Depth 0 describes the single file at `rel_path`.
 #[tauri::command]
 pub async fn webdav_propfind(
     app: tauri::AppHandle,
@@ -1076,8 +1100,10 @@ async fn webdav_propfind_inner(
     depth: u8,
 ) -> Result<WebdavListResult, WebdavError> {
     let account = &session.account;
-    let url = request_url(account, rel_path, true)?;
-    let depth_header = if depth == 0 { "0" } else { "1" };
+    // A file asked for with a trailing slash is a 404 on most servers.
+    let is_listing = depth != 0;
+    let url = request_url(account, rel_path, is_listing)?;
+    let depth_header = if is_listing { "1" } else { "0" };
     let body = Bytes::from_static(PROPFIND_BODY.as_bytes());
     let res = execute(
         session,
@@ -1100,7 +1126,7 @@ async fn webdav_propfind_inner(
         .into_owned();
     let raw = parse_multistatus(&res.body)?;
     Ok(WebdavListResult {
-        entries: to_entries(raw, &base_path, &request_path),
+        entries: to_entries(raw, &base_path, is_listing.then_some(request_path.as_str())),
     })
 }
 
@@ -1134,12 +1160,48 @@ async fn webdav_get_body(
     ))
 }
 
-/// PUT file bytes. Creates missing ancestor collections (MKCOL chain), and
-/// uses `If-Match` for optimistic concurrency when a known rev is given.
+/// What must still be true on the server for an upload to go through. When it
+/// is not, the server answers 412 and keeps the file it has.
+#[derive(Debug, PartialEq)]
+enum PutCondition {
+    /// The file still has this ETag.
+    Unchanged(String),
+    /// Nothing exists at the path yet, so a file another device created in the
+    /// meantime is not replaced.
+    Absent,
+    /// No check. The caller has compared the server's state itself, because the
+    /// server offers no ETag it would honor.
+    Unchecked,
+}
+
+impl PutCondition {
+    fn parse(if_match: Option<String>, if_none_match: Option<String>) -> Result<Self, WebdavError> {
+        match (if_match, if_none_match.as_deref()) {
+            (None, None) => Ok(Self::Unchecked),
+            (Some(etag), None) => Ok(Self::Unchanged(etag)),
+            (None, Some("*")) => Ok(Self::Absent),
+            _ => Err(WebdavError::Network("invalid upload condition".into())),
+        }
+    }
+
+    fn headers(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Unchanged(etag) => vec![if_match_header(etag)],
+            Self::Absent => vec![("If-None-Match", "*".into())],
+            Self::Unchecked => Vec::new(),
+        }
+    }
+}
+
+fn if_match_header(etag: &str) -> (&'static str, String) {
+    ("If-Match", format!("\"{etag}\""))
+}
+
+/// PUT file bytes, creating missing ancestor collections (MKCOL chain).
 struct PutRequest {
     account: WebdavAccount,
     rel_path: String,
-    if_match: Option<String>,
+    condition: PutCondition,
     body: Bytes,
 }
 
@@ -1152,7 +1214,7 @@ fn ensure_upload_within_cap(len: usize) -> Result<(), WebdavError> {
     Ok(())
 }
 
-/// Upload bytes ride as the raw IPC body; account/path/if-match as
+/// Upload bytes ride as the raw IPC body; account/path/condition as
 /// percent-encoded headers (the JSON arg slot is taken by the raw body).
 /// Parsed synchronously so the borrowed `Request` never crosses an await.
 /// The size cap runs before the body is copied out of the request so an
@@ -1171,10 +1233,12 @@ fn parse_put_request(request: &tauri::ipc::Request<'_>) -> Result<PutRequest, We
         .map_err(WebdavError::Network)?;
     let if_match = crate::integrations::ipc::decode_opt_header(request, "x-if-match")
         .map_err(WebdavError::Network)?;
+    let if_none_match = crate::integrations::ipc::decode_opt_header(request, "x-if-none-match")
+        .map_err(WebdavError::Network)?;
     Ok(PutRequest {
         account,
         rel_path,
-        if_match,
+        condition: PutCondition::parse(if_match, if_none_match)?,
         body,
     })
 }
@@ -1196,44 +1260,29 @@ async fn webdav_put_body(
 ) -> Result<WebdavPutResult, WebdavError> {
     let session = WebdavSession::open(app, req.account).await?;
     let url = request_url(&session.account, &req.rel_path, false)?;
-    let mut headers: Vec<(&str, String)> = Vec::new();
-    if let Some(rev) = &req.if_match {
-        headers.push(("If-Match", format!("\"{rev}\"")));
-    }
-
-    let res = execute(
-        &session,
-        Method::PUT,
-        &url,
-        &headers,
-        Some(req.body.clone()),
-        MAX_XML_BYTES,
-    )
-    .await?;
-    if needs_parent_collection(res.status) {
-        ensure_ancestors(&session, &req.rel_path).await?;
-        let retry = execute(
+    // The same condition on the retry: another device may have created the
+    // folder and the file while the parents were being made.
+    let headers = req.condition.headers();
+    let put = || {
+        execute(
             &session,
             Method::PUT,
             &url,
             &headers,
-            Some(req.body),
+            Some(req.body.clone()),
             MAX_XML_BYTES,
         )
-        .await?;
-        if !http_ok(retry.status) {
-            return Err(status_err(retry.status, &retry.body));
-        }
-        return Ok(WebdavPutResult {
-            etag: resolve_put_etag(&session, &req.rel_path, retry.etag).await,
-        });
+    };
+
+    let mut res = put().await?;
+    if needs_parent_collection(res.status) {
+        ensure_ancestors(&session, &req.rel_path).await?;
+        res = put().await?;
     }
     if !http_ok(res.status) {
         return Err(status_err(res.status, &res.body));
     }
-    Ok(WebdavPutResult {
-        etag: resolve_put_etag(&session, &req.rel_path, res.etag).await,
-    })
+    Ok(WebdavPutResult { etag: res.etag })
 }
 
 /// Create a collection at `rel_path`, with any missing ancestors. Idempotent,
@@ -1282,10 +1331,11 @@ async fn webdav_delete_body(
 ) -> Result<(), WebdavError> {
     let session = WebdavSession::open(app, account).await?;
     let url = request_url(&session.account, &rel_path, false)?;
-    let mut headers: Vec<(&str, String)> = Vec::new();
-    if let Some(rev) = &if_match {
-        headers.push(("If-Match", format!("\"{rev}\"")));
-    }
+    let headers: Vec<_> = if_match
+        .as_deref()
+        .map(if_match_header)
+        .into_iter()
+        .collect();
     let res = execute(
         &session,
         Method::DELETE,
@@ -1370,23 +1420,6 @@ async fn ensure_ancestors(session: &WebdavSession, rel_path: &str) -> Result<(),
         return Ok(());
     }
     ensure_collection(session, &segments[..segments.len() - 1].join("/")).await
-}
-
-/// Some servers omit the ETag on the PUT response; fetch it with a Depth:0
-/// PROPFIND so echo suppression and conditional writes still work.
-async fn resolve_put_etag(
-    session: &WebdavSession,
-    rel_path: &str,
-    from_put: Option<String>,
-) -> Option<String> {
-    if from_put.is_some() {
-        return from_put;
-    }
-    let list = webdav_propfind_inner(session, rel_path, 0).await.ok()?;
-    list.entries
-        .into_iter()
-        .find(|e| !e.is_dir)
-        .and_then(|e| e.etag)
 }
 
 #[cfg(test)]
@@ -1674,7 +1707,11 @@ mod tests {
           </lp1:response>
         </d:multistatus>"#;
         let raw = parse_multistatus(xml).unwrap();
-        let entries = to_entries(raw, "/dav/files/me/project/", "/dav/files/me/project/");
+        let entries = to_entries(
+            raw,
+            "/dav/files/me/project/",
+            Some("/dav/files/me/project/"),
+        );
         assert_eq!(entries.len(), 2);
         let file = entries.iter().find(|e| e.rel_path == "main.tex").unwrap();
         assert!(!file.is_dir);
@@ -1698,7 +1735,11 @@ mod tests {
           </d:response>
         </d:multistatus>"#;
         let raw = parse_multistatus(xml).unwrap();
-        let entries = to_entries(raw, "/dav/files/me/project/", "/dav/files/me/project/");
+        let entries = to_entries(
+            raw,
+            "/dav/files/me/project/",
+            Some("/dav/files/me/project/"),
+        );
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].rel_path, "a&b & c&d <e>.tex");
         assert_eq!(entries[0].etag.as_deref(), Some("e1"));
@@ -1732,7 +1773,11 @@ mod tests {
         </d:multistatus>"#;
         let raw = parse_multistatus(xml).unwrap();
         assert_eq!(raw.len(), 2);
-        let entries = to_entries(raw, "/dav/files/me/project/", "/dav/files/me/project/");
+        let entries = to_entries(
+            raw,
+            "/dav/files/me/project/",
+            Some("/dav/files/me/project/"),
+        );
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].rel_path, "before.tex");
         assert_eq!(entries[1].rel_path, "after.tex");
@@ -1762,7 +1807,11 @@ mod tests {
         let raw = parse_multistatus(xml).unwrap();
         assert_eq!(raw.len(), 1);
         assert_eq!(raw[0].href_path, "/dav/files/me/project/ab.tex");
-        let entries = to_entries(raw, "/dav/files/me/project/", "/dav/files/me/project/");
+        let entries = to_entries(
+            raw,
+            "/dav/files/me/project/",
+            Some("/dav/files/me/project/"),
+        );
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].rel_path, "ab.tex");
         assert_eq!(entries[0].etag.as_deref(), Some("real"));
@@ -1785,7 +1834,11 @@ mod tests {
           </d:response>
         </d:multistatus>"#;
         let raw = parse_multistatus(xml).unwrap();
-        let entries = to_entries(raw, "/dav/files/me/project/", "/dav/files/me/project/");
+        let entries = to_entries(
+            raw,
+            "/dav/files/me/project/",
+            Some("/dav/files/me/project/"),
+        );
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].rel_path, "main.tex");
         assert_eq!(entries[0].etag.as_deref(), Some("e1"));
@@ -1819,7 +1872,7 @@ mod tests {
         let entries = to_entries(
             raw,
             "/dav/files/me/project/",
-            "/dav/files/me/project/figures/",
+            Some("/dav/files/me/project/figures/"),
         );
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].rel_path, "figures/plot.pdf");
@@ -1849,6 +1902,111 @@ mod tests {
             normalize_base("http://h.example/dav/"),
             Err(WebdavError::InsecureScheme(_))
         ));
+    }
+
+    #[test]
+    fn a_depth_0_lookup_keeps_the_requested_file() {
+        let xml = br#"<?xml version="1.0"?>
+        <d:multistatus xmlns:d="DAV:">
+          <d:response>
+            <d:href>/dav/files/me/project/main.tex</d:href>
+            <d:propstat>
+              <d:prop><d:resourcetype/><d:getcontentlength>12</d:getcontentlength></d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>
+        </d:multistatus>"#;
+        let entries = to_entries(
+            parse_multistatus(xml).unwrap(),
+            "/dav/files/me/project/",
+            None,
+        );
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].rel_path, "main.tex");
+        assert_eq!(entries[0].size, Some(12));
+    }
+
+    #[test]
+    fn enrollment_refuses_credentials_in_the_address_without_repeating_them() {
+        for url in [
+            "https://me:app-password@dav.example.com/files/me/",
+            "https://me@dav.example.com/files/me/",
+            "https://:app-password@dav.example.com/files/me/",
+        ] {
+            let message = reject_embedded_credentials(url).unwrap_err().to_string();
+            assert!(message.contains("in their own fields"), "{message}");
+            assert!(!message.contains("app-password"), "{message}");
+            assert!(!message.contains("dav.example.com"), "{message}");
+        }
+        assert!(reject_embedded_credentials("https://dav.example.com/files/me/").is_ok());
+        // An `@` in the path is not a credential.
+        assert!(reject_embedded_credentials("https://dav.example.com/files/me@x.org/").is_ok());
+    }
+
+    #[tokio::test]
+    async fn both_enrollment_commands_refuse_credentials_in_the_address() {
+        let url = "https://alice:app-password@dav.example.com/dav/";
+        assert!(matches!(
+            webdav_validate_host_inner(url.into(), false).await,
+            Err(WebdavError::InvalidUrl(_))
+        ));
+        let account = WebdavAccount {
+            account_id: "alice@dav.example.com".into(),
+            base_url: url.into(),
+            username: "alice".into(),
+            allow_private_host: false,
+        };
+        assert!(matches!(
+            webdav_enroll_probe_body(account).await,
+            Err(WebdavError::InvalidUrl(_))
+        ));
+    }
+
+    #[test]
+    fn requests_never_carry_credentials_query_or_fragment_from_a_stored_address() {
+        let account = WebdavAccount {
+            base_url: "https://alice:app-password@dav.example.com/dav/?a=1#top".into(),
+            ..enrolled_account()
+        };
+        assert_eq!(
+            request_url(&account, "main.tex", false).unwrap().as_str(),
+            "https://dav.example.com/dav/main.tex"
+        );
+    }
+
+    #[test]
+    fn an_upload_carries_exactly_the_condition_it_was_given() {
+        let headers = |if_match: Option<&str>, if_none_match: Option<&str>| {
+            PutCondition::parse(if_match.map(Into::into), if_none_match.map(Into::into))
+                .map(|condition| condition.headers())
+        };
+        assert_eq!(
+            headers(Some("abc"), None).unwrap(),
+            vec![("If-Match", "\"abc\"".to_string())]
+        );
+        assert_eq!(
+            headers(None, Some("*")).unwrap(),
+            vec![("If-None-Match", "*".to_string())]
+        );
+        assert!(headers(None, None).unwrap().is_empty());
+        // Neither of these has a meaning, and dropping one half would turn a
+        // guarded upload into a different one.
+        assert!(headers(Some("abc"), Some("*")).is_err());
+        assert!(headers(None, Some("\"abc\"")).is_err());
+    }
+
+    #[test]
+    fn a_refused_condition_is_reported_with_its_status_first() {
+        // The sync provider tells "changed on the server" from every other
+        // failure by this prefix.
+        assert!(!http_ok(412));
+        let message = status_err(412, b"<html>Precondition Failed</html>").to_string();
+        assert!(message.starts_with("server returned 412: "), "{message}");
+        assert!(
+            status_err(404, b"")
+                .to_string()
+                .starts_with("server returned 404: ")
+        );
     }
 
     #[test]

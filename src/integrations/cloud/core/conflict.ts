@@ -4,7 +4,7 @@
  * When a file changed on both sides since the last successful sync, the
  * engine picks the newer mtime as the winner and writes the loser to
  * `<name>.conflict-<ISO>.<ext>` next to the original. The user can then
- * inspect the loser via the ConflictResolverDialog (Phase 2.6).
+ * inspect the loser via the ConflictResolverDialog.
  *
  * Rationale for newest-wins (vs a 3-way merge): we're dealing with
  * arbitrary binary + text files, and a wrong merge would silently
@@ -12,24 +12,11 @@
  * the .conflict-* suffix is a visible-in-FileTree breadcrumb.
  */
 
-export interface ConflictDecision {
-  /** Side whose content should land at the canonical path. */
-  winner: "local" | "remote";
-  /** Where to write the losing copy. Relative to the same parent as the original. */
-  conflictPath: string;
-}
+import type { SyncConflict } from "~/integrations/types";
 
-export function decideConflict(
-  relPath: string,
-  localMtime: number,
-  remoteMtime: number,
-  now: number = Date.now(),
-): ConflictDecision {
-  const winner = localMtime >= remoteMtime ? "local" : "remote";
-  return {
-    winner,
-    conflictPath: suffixWithConflict(relPath, now),
-  };
+/** Side whose content should land at the canonical path. Ties go to local. */
+export function decideConflict(localMtime: number, remoteMtime: number): "local" | "remote" {
+  return localMtime >= remoteMtime ? "local" : "remote";
 }
 
 /**
@@ -51,4 +38,24 @@ export function suffixWithConflict(relPath: string, atMs: number): string {
   const stem = base.slice(0, dot);
   const ext = base.slice(dot);
   return `${dir}${stem}.conflict-${iso}${ext}`;
+}
+
+const CONFLICT_COPY = /^(.+)\.conflict-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3})?Z(\.[^.]*)?$/;
+
+/** The file a `.conflict-*` copy belongs to, or null for any other path. */
+export function parseConflictCopy(relPath: string): string | null {
+  const nameStart = Math.max(relPath.lastIndexOf("/"), relPath.lastIndexOf("\\")) + 1;
+  const match = CONFLICT_COPY.exec(relPath.slice(nameStart));
+  return match ? `${relPath.slice(0, nameStart)}${match[1]}${match[2] ?? ""}` : null;
+}
+
+/**
+ * What to keep when the user picks a side: the file as it is, or the conflict
+ * copy. It depends on whose version the copy holds, which differs per conflict.
+ */
+export function fileToKeep(
+  conflict: SyncConflict,
+  choice: "mine" | "theirs",
+): "original" | "copy" {
+  return (choice === "mine") === (conflict.sidecarHolds === "local") ? "copy" : "original";
 }

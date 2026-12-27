@@ -49,6 +49,7 @@ import {
 import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { refsAvailability } from "~/integrations/references/availability";
@@ -251,6 +252,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           recordError("new-file", `creating ${name} failed`, e);
           throw e;
         }
+        notifyLocalPathsChanged(p.rootPath, { changed: [name] });
         props.onSelectFile(name);
       },
     });
@@ -333,6 +335,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           recordError("rename-file", `renaming ${node.relPath} failed`, e);
           throw e;
         }
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
         await afterPathMove(node, newRel);
       },
     });
@@ -352,6 +355,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     try {
       const created = await ipc.importFilesIntoProject(p.rootPath, dirRel, paths);
       if (created.length === 0) return;
+      notifyLocalPathsChanged(p.rootPath, { changed: created });
       notifySuccess(
         created.length === 1
           ? `Added ${created[0].split("/").pop()}`
@@ -392,6 +396,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!node || !p) return;
     try {
       const newRel = await ipc.moveProjectPath(p.rootPath, node.relPath, destRel);
+      notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
       await afterPathMove(node, newRel);
     } catch (e) {
       notifyError("Couldn't move", describeIpcError(e));
@@ -404,6 +409,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!p) return;
     try {
       const newRel = await ipc.duplicateProjectFile(p.rootPath, node.relPath);
+      notifyLocalPathsChanged(p.rootPath, { changed: [newRel] });
       props.onSelectFile(newRel);
     } catch (e) {
       notifyError("Couldn't duplicate file", describeIpcError(e));
@@ -429,6 +435,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       recordError("delete-path", `deleting ${node.relPath} failed`, e);
       return;
     }
+    notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath] });
     // Close any open tab(s) the delete just orphaned. Threads are left in
     // place — the file is trash-recoverable.
     if (node.isDir) {

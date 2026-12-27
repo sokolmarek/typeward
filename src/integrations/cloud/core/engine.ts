@@ -1,10 +1,17 @@
 /**
- * Sync engine — orchestrates pull / push / delta for a single
- * (provider, project) pair.
+ * Sync engine: orchestrates pull, push and conflict handling for a single
+ * (provider, project) pair. Provider-specific transport details (enumeration,
+ * delta derivation, conditional writes) live in the provider.
  *
- * Phase 2.1 ships the scaffold: lifecycle, status hooks, conflict
- * detection, cursor persistence. Provider-specific transport details
- * (enumeration, delta derivation, poll cadence) arrive with each provider.
+ * Two rules carry the data safety, and every path below serves them:
+ *
+ * - `files[rel]` in the sync state always pairs a remote revision with the hash
+ *   of the content AT that revision. It is never written ahead of a transfer,
+ *   so a local file whose hash differs from it still has something to upload,
+ *   however the last session ended.
+ * - Nothing replaces or removes content without a second copy: every branch that
+ *   overrides a differing version leaves it in a `.conflict-*` file and records
+ *   a conflict saying whose version that file holds.
  */
 
 import { createSignal } from "solid-js";
@@ -12,38 +19,45 @@ import { createSignal } from "solid-js";
 import { describeIpcError } from "~/lib/errors";
 import {
   exists,
-  mkdir,
-  readFile,
+  readDir,
   readTextFile,
   remove,
   rename,
   stat,
-  writeFile,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import { nanoid } from "nanoid";
 
-import type { CloudFsProvider, DeltaChange, RemoteFile } from "~/integrations/types";
+import type { CloudFsProvider, DeltaChange, RemoteFile, SyncConflict } from "~/integrations/types";
 import { recordError } from "~/lib/telemetry";
 import { notifyError } from "~/lib/toast";
 import { pushNotification } from "~/stores/notifications-store";
 
-import { decideConflict, suffixWithConflict } from "./conflict";
+import { decideConflict, parseConflictCopy, suffixWithConflict } from "./conflict";
+import { compiledPdfs, isNeverUploaded, isSyncIgnored } from "./ignore";
+import {
+  listLocalFiles,
+  mkdirParents,
+  readLocalFile,
+  writeVerified,
+  type LocalFile,
+  type LocalListing,
+} from "./local-files";
 import {
   cachePathForRemoteRel,
   cursorPathForCacheRoot,
   legacyProviderStateDir,
   normalizeRemoteRelPath,
+  pathKey,
   projectCacheRoot,
   providerStateDir,
+  stagingDir,
+  stagingPath,
   syncStatePathForCacheRoot,
   type NormalizedRelPath,
 } from "./paths";
-import {
-  getSyncStatus,
-  recordConflicts,
-  setSyncPhase,
-} from "./sync-status";
+import { RemoteChangedError } from "./remote-changed";
+import { getSyncStatus, setConflicts, setSyncPhase } from "./sync-status";
 
 /**
  * Transport-shaped failures (reqwest strings crossing the IPC verbatim) are
@@ -88,13 +102,28 @@ export interface SyncEngineOptions {
   projectsRoot: string;
   /** Actual local project/cache root opened by the editor. */
   cacheRoot?: string;
+  /** The project's main file, which tells its compiled PDF from a figure. */
+  rootFile?: string;
   /** Default poll interval; providers can override per call. */
   pollIntervalMs?: number;
+  /**
+   * Called after a pass that wrote, replaced or removed project files on disk,
+   * with their project-relative paths. Open editors hold older text by then.
+   */
+  onPulled?: (rootPath: string, relPaths: string[]) => void;
+}
+
+/** Project-relative files or folders the user changed outside the save path. */
+export interface LocalPathChange {
+  /** Paths with new content: created, imported, copied, or the new name after a move. */
+  changed?: string[];
+  /** Paths that no longer exist: deleted, or the old name after a move. */
+  removed?: string[];
 }
 
 export interface PullPassResult {
   applied: number;
-  conflicts: string[];
+  conflicts: SyncConflict[];
   nextCursor: string;
 }
 
@@ -107,10 +136,14 @@ const PUSH_RETRY_MAX_MS = 5 * 60_000;
 // salvage mode (failing entries become persisted pending-retries and the
 // cursor advances past the page).
 const PULL_PAGE_MAX_ATTEMPTS = 3;
+// How often one file is compared and sent again within a pass while the other
+// side keeps changing it, before it is left for a later pass.
+const MAX_SETTLE_ATTEMPTS = 3;
 
 interface SyncedFileState {
   id: string;
   relPath: NormalizedRelPath;
+  /** Remote revision whose content has `hash`; absent when the server gave none. */
   rev?: string;
   hash: string;
   size: number;
@@ -121,10 +154,6 @@ interface PendingRetryEntry {
   relPath: NormalizedRelPath;
   /** Human-readable apply-failure reason, surfaced in the sync badge. */
   reason: string;
-  /** Remote snapshot to re-download for a failed write; absent for deletions. */
-  file?: RemoteFile;
-  /** Provider id of the removed entry when the failed change was a deletion. */
-  removedId?: string;
 }
 
 interface SyncStateManifest {
@@ -137,7 +166,22 @@ interface SyncStateManifest {
    * before this field existed keep loading.
    */
   pendingRetries?: Record<string, PendingRetryEntry>;
+  /**
+   * Unresolved conflicts by the path of their `.conflict-*` copy, so they are
+   * still offered after a restart. Optional for the same reason.
+   */
+  conflicts?: Record<string, SyncConflict>;
+  /**
+   * What the server may hold because of us: the hash of each upload that failed,
+   * or `DELETED`, by path. A connection can break after the server did its work
+   * and before we hear so. Meeting one of these states later is not a change made
+   * by another device. Optional for the same reason.
+   */
+  unconfirmed?: Record<string, string[]>;
 }
+
+/** Stands for a deletion among the `unconfirmed` content hashes. */
+const DELETED = "deleted";
 
 export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -154,11 +198,11 @@ export class SyncEngine {
   /** Project-relative paths awaiting upload (normalized remote form). */
   private pendingPush = new Set<NormalizedRelPath>();
   /**
-   * rev of files we just uploaded, keyed by normalized relPath. When the next
-   * delta echoes our own write back, its rev matches and we skip it instead of
-   * minting a spurious conflict sidecar (the file is byte-identical to local).
+   * Paths awaiting deletion on the server, each with the uploads that must land
+   * first. After a rename the server must hold the new name before it loses the
+   * old one, or a failure in between leaves the content on this device only.
    */
-  private pushedRevs = new Map<NormalizedRelPath, string>();
+  private pendingDelete = new Map<NormalizedRelPath, Set<NormalizedRelPath>>();
   /**
    * Flipped by `stop()`; a late pass that was already in flight when teardown
    * ran checks this before writing status or persisting state so it can't
@@ -205,8 +249,14 @@ export class SyncEngine {
       // whole-project re-sync (an undefined cursor makes a poll-and-diff
       // provider emit zero deletions, resurrecting remotely-deleted files; an
       // empty manifest drops conflict detection).
-      await this.ensureCursorLoaded();
-      await this.ensureSyncStateLoaded();
+      // Queued like a pass, so a change that arrives meanwhile runs after it.
+      await this.runExclusive(async () => {
+        await this.ensureCursorLoaded();
+        await this.ensureSyncStateLoaded();
+        // Whatever an interrupted transfer left behind; nothing refers to it.
+        const staging = stagingDir(this.cacheRoot(), this.opts.providerId);
+        await remove(staging, { recursive: true }).catch(() => {});
+      });
     } catch (err) {
       // Back out (clearing `running` so a later start() can retry on project
       // reopen / re-instantiation) and surface the error on the badge.
@@ -219,11 +269,12 @@ export class SyncEngine {
       this.reportPassFailure(err);
       return;
     }
-    // Re-queue any local edits that diverged from sync-state while no engine
-    // was running (a push dropped by a project switch, an offline save, or an
-    // app quit mid-debounce). Fire-and-forget so it doesn't gate the first poll.
-    void this.reconcileLocalChanges();
+    if (!this.running) return;
+    this.publishConflicts();
+    // The pull is queued ahead of the comparison, so a file another device
+    // added in the meantime is already known when it runs.
     void this.tick();
+    void this.reconcileLocalChanges();
   }
 
   /**
@@ -253,26 +304,14 @@ export class SyncEngine {
   }
 
   /**
-   * Compare each file tracked in sync-state against its recorded content hash
-   * and re-queue those that diverged (or push a deletion for tracked files now
-   * missing). This is the recovery path for pushes that were dropped while the
-   * engine wasn't running — without it a locally-saved file whose push was lost
-   * stays silently divergent until the user happens to re-save that exact file.
+   * Compare the project folder with the sync state and queue what differs. This
+   * is what recovers a push lost to a project switch, an offline save or a quit,
+   * and what picks up files that were added, renamed or deleted while no engine
+   * was running. Without it they would stay on this device, unannounced.
    */
   private async reconcileLocalChanges(): Promise<void> {
-    if (!this.running) return;
     try {
-      await this.ensureSyncStateLoaded();
-      const diverged: NormalizedRelPath[] = [];
-      for (const state of Object.values(this.syncState!.files)) {
-        const abs = cachePathForRemoteRel(this.cacheRoot(), state.relPath);
-        if (!(await safeExists(abs))) {
-          diverged.push(state.relPath); // tracked-but-missing → deletion push
-          continue;
-        }
-        if (!(await localMatchesState(abs, state))) diverged.push(state.relPath);
-      }
-      if (diverged.length > 0) this.queuePush(diverged);
+      await this.runExclusive(() => this.reconcilePass());
     } catch (err) {
       recordError(
         "cloud-sync",
@@ -282,10 +321,78 @@ export class SyncEngine {
     }
   }
 
+  private async reconcilePass(): Promise<void> {
+    if (!this.running) return;
+    const { files } = this.syncState!;
+    const listing = await listLocalFiles(this.cacheRoot());
+    const uploads: NormalizedRelPath[] = [];
+    const missing: NormalizedRelPath[] = [];
+    for (const known of Object.values(files)) {
+      if (!this.running) return;
+      try {
+        const local = await readLocalFile(this.abs(known.relPath));
+        if (!local) missing.push(known.relPath);
+        else if (!this.isUnedited(known, local)) uploads.push(known.relPath);
+      } catch {
+        // Unreadable right now: let the push try, retry, and say so on the badge.
+        uploads.push(known.relPath);
+      }
+    }
+
+    const listed = new Set(listing.relPaths);
+    const knownByKey = new Map(Object.keys(files).map((rel) => [pathKey(rel), rel]));
+    const compiled = compiledPdfs(listing.relPaths, this.opts.rootFile);
+    for (const rel of listing.relPaths) {
+      if (files[rel] || isSyncIgnored(rel) || compiled.has(rel)) continue;
+      // On a disk that ignores letter case this can be a synced file whose name
+      // the server spells differently.
+      const twin = knownByKey.get(pathKey(rel));
+      if (twin && !listed.has(twin) && (await exists(this.abs(twin)))) continue;
+      uploads.push(normalizeRemoteRelPath(rel));
+    }
+
+    await this.restoreConflicts(listing);
+    this.enqueue(uploads, listing.complete ? missing : []);
+  }
+
+  /**
+   * Bring the conflict list in line with the `.conflict-*` files on disk: drop
+   * the ones the user already deleted, and list copies that have no record (an
+   * older version kept none) rather than leave them without a way to resolve
+   * them. A copy that is itself synced came from another device as a plain file.
+   */
+  private async restoreConflicts(listing: LocalListing): Promise<void> {
+    const { files } = this.syncState!;
+    const conflicts = (this.syncState!.conflicts ??= {});
+    let changed = false;
+    if (listing.complete) {
+      for (const copy of Object.keys(conflicts)) {
+        if (await exists(this.abs(copy))) continue;
+        delete conflicts[copy];
+        changed = true;
+      }
+    }
+    for (const copy of listing.relPaths) {
+      const original = parseConflictCopy(copy);
+      if (!original || conflicts[copy] || files[copy]) continue;
+      conflicts[copy] = {
+        relPath: original,
+        sidecarRelPath: copy,
+        sidecarHolds: "unknown",
+        originalMissing: !(await exists(this.abs(original))),
+      };
+      changed = true;
+    }
+    if (!changed) return;
+    await this.persistSyncState();
+    this.publishConflicts();
+  }
+
   async pullNow(): Promise<PullPassResult> {
-    await this.ensureCursorLoaded();
-    await this.ensureSyncStateLoaded();
-    return this.runExclusive(() => this.pullPass());
+    return this.runExclusive(async () => {
+      await this.ensureCursorLoaded();
+      return this.pullPass();
+    });
   }
 
   /**
@@ -300,18 +407,23 @@ export class SyncEngine {
     await this.ensureSyncStateLoaded();
     const { files, cursor } = await this.provider.enumerateFiles(this.opts.rootId);
     for (const file of files) {
-      let normRel: string;
+      let normRel: NormalizedRelPath;
       try {
-        normRel = normalizeRemoteRelPath(file.relPath);
+        normRel = checkRemoteName(file.relPath);
       } catch {
         // Skip unsafe remote paths (traversal, .typeward, absolute) — same
         // rule the pull path enforces.
         continue;
       }
-      const abs = cachePathForRemoteRel(this.cacheRoot(), normRel);
+      const abs = this.abs(normRel);
+      const twin = this.twinOf(normRel);
+      if (twin && (await exists(abs))) {
+        await this.recordPendingRetry(normRel, sameNameError(normRel, twin));
+        continue;
+      }
       await mkdirParents(abs);
       await this.provider.downloadFile(file, abs);
-      await this.recordSyncedFile(normRel, file, abs);
+      await this.recordSynced(normRel, file, await readDownload(abs));
     }
     this.cursor = cursor;
     await this.persistCursor(cursor);
@@ -320,23 +432,160 @@ export class SyncEngine {
 
   /**
    * Queue local saves for upload. Called from the save path via the
-   * init-layer notifier. Internal-state paths (`.typeward/...`) throw in
-   * `normalizeRemoteRelPath` and are silently skipped — they must never push.
+   * init-layer notifier. Paths that must stay on this device (`.typeward/...`,
+   * VCS folders, conflict copies) are silently skipped.
    */
   queuePush(relPaths: string[]): void {
+    // The state is absent while the engine still loads it.
+    const files = this.syncState?.files ?? {};
+    this.enqueue(normalizeAll(relPaths).filter((rel) => files[rel] || !isNeverUploaded(rel)));
+  }
+
+  /**
+   * Queue files the user created, moved or deleted outside the save path. A
+   * folder stands for the files in it. The deletions wait for the uploads of the
+   * same change, so a rename never passes through a state where the server holds
+   * neither name.
+   */
+  async queueLocalChanges(change: LocalPathChange): Promise<void> {
     if (!this.running) return;
+    const changed = normalizeAll(change.changed ?? []);
+    // A new name that cannot be synced has no upload to wait for. The server
+    // then keeps the old name rather than nothing.
+    const allSyncable = changed.length === (change.changed?.length ?? 0);
+    const removed = allSyncable ? normalizeAll(change.removed ?? []) : [];
+    try {
+      // Behind the running pass: an upload still in flight for the old name is
+      // in the sync state by the time its removal is looked up.
+      await this.runExclusive(() => this.localChangePass(changed, removed));
+    } catch (err) {
+      recordError("cloud-sync", `queueing file changes failed for ${this.opts.projectId}`, err);
+    }
+  }
+
+  private async localChangePass(
+    changed: NormalizedRelPath[],
+    removed: NormalizedRelPath[],
+  ): Promise<void> {
+    if (!this.running) return;
+    const isGone = (rel: string) =>
+      removed.some((root) => rel === root || rel.startsWith(`${root}/`));
+    const gone = Object.keys(this.syncState!.files).filter(isGone) as NormalizedRelPath[];
+    const uploads = new Set<NormalizedRelPath>();
+    for (const rel of changed) {
+      for (const file of await this.filesAt(rel)) uploads.add(file);
+    }
+
+    const movedTo =
+      changed.length === 1 && removed.length === 1
+        ? (rel: string) => `${changed[0]}${rel.slice(removed[0].length)}` as NormalizedRelPath
+        : undefined;
+    // A synced file keeps syncing after its folder moved, even with a name a
+    // scan would skip. Otherwise its only copy would go from the server.
+    if (movedTo) for (const rel of gone) uploads.add(movedTo(rel));
+    await this.relocateConflicts(isGone, movedTo);
+
+    // Renamed again before the first rename was pushed: what waited for the
+    // intermediate name now waits for the final one. Deleted instead: nothing
+    // is left to wait for.
+    for (const [rel, waitsFor] of this.pendingDelete) {
+      const remaining = [...waitsFor].filter((upload) => !isGone(upload));
+      if (remaining.length === waitsFor.size) continue;
+      this.pendingDelete.set(rel, new Set([...remaining, ...uploads]));
+    }
+    this.enqueue(uploads, gone);
+  }
+
+  /** The files a created, copied or moved path stands for. */
+  private async filesAt(rel: NormalizedRelPath): Promise<NormalizedRelPath[]> {
+    const abs = this.abs(rel);
+    if (isNeverUploaded(rel) || !(await exists(abs))) return [];
+    if (!(await stat(abs)).isDirectory) return [rel];
+    const { relPaths } = await listLocalFiles(this.cacheRoot(), rel);
+    return normalizeAll(relPaths.filter((file) => !isSyncIgnored(file)));
+  }
+
+  /** Keep conflict records pointing at files that moved; drop deleted copies. */
+  private async relocateConflicts(
+    isGone: (rel: string) => boolean,
+    movedTo: ((rel: string) => string) | undefined,
+  ): Promise<void> {
+    const conflicts = this.syncState!.conflicts ?? {};
+    let changed = false;
+    for (const conflict of Object.values(conflicts)) {
+      const copyGone = isGone(conflict.sidecarRelPath);
+      const fileMoved = movedTo !== undefined && isGone(conflict.relPath);
+      if (!copyGone && !fileMoved) continue;
+      changed = true;
+      delete conflicts[conflict.sidecarRelPath];
+      const copy = copyGone ? movedTo?.(conflict.sidecarRelPath) : conflict.sidecarRelPath;
+      // Deleted, or renamed into an ordinary file: the user has settled it.
+      if (!copy || !parseConflictCopy(copy)) continue;
+      conflicts[copy] = {
+        ...conflict,
+        sidecarRelPath: copy,
+        relPath: fileMoved ? movedTo(conflict.relPath) : conflict.relPath,
+      };
+    }
+    if (!changed) return;
+    await this.persistSyncState();
+    this.publishConflicts();
+  }
+
+  /**
+   * Settle one conflict: keep the file as it is, or replace it with the
+   * conflict copy. Works on bytes, and deletes the copy only after the file is
+   * known to hold them. The result is queued for upload.
+   *
+   * `shownHash` is the hash of the file the user was asked about, null when there
+   * was none. Sync goes on while the question is on screen, and a version that
+   * arrived meanwhile must not be discarded by an answer about the one before.
+   */
+  async resolveConflict(
+    sidecarRelPath: string,
+    keep: "original" | "copy",
+    shownHash: string | null,
+  ): Promise<void> {
+    await this.runExclusive(async () => {
+      await this.ensureSyncStateLoaded();
+      const conflict = this.syncState!.conflicts?.[sidecarRelPath];
+      if (!conflict) return;
+      const original = await readLocalFile(this.abs(conflict.relPath));
+      if ((original?.hash ?? null) !== shownHash) {
+        throw new Error("The file changed in the meantime. Look at both versions, then choose again.");
+      }
+      const copyAbs = this.abs(conflict.sidecarRelPath);
+      const copy = await readLocalFile(copyAbs);
+      if (keep === "copy") {
+        if (!copy) throw new Error(`"${sidecarRelPath}" is no longer in the project folder.`);
+        await writeVerified(this.abs(conflict.relPath), copy, this.stagingPath());
+        this.noteResolvedWith(conflict);
+      }
+      if (copy) await remove(copyAbs);
+      delete this.syncState!.conflicts![sidecarRelPath];
+      await this.persistSyncState();
+      this.publishConflicts();
+      this.queuePush([conflict.relPath]);
+    });
+  }
+
+  /** Queue uploads, and deletions that have to wait for all of them. */
+  private enqueue(
+    uploads: Iterable<NormalizedRelPath>,
+    deletions: Iterable<NormalizedRelPath> = [],
+  ): void {
+    if (!this.running) return;
+    const batch = [...uploads];
     let added = false;
-    for (const rel of relPaths) {
-      let norm: NormalizedRelPath;
-      try {
-        norm = normalizeRemoteRelPath(rel);
-      } catch {
-        continue;
-      }
-      if (!this.pendingPush.has(norm)) {
-        this.pendingPush.add(norm);
-        added = true;
-      }
+    for (const rel of batch) {
+      if (this.pendingPush.has(rel)) continue;
+      this.pendingPush.add(rel);
+      added = true;
+    }
+    for (const rel of deletions) {
+      const waitsFor = this.pendingDelete.get(rel);
+      if (!waitsFor) added = true;
+      this.pendingDelete.set(rel, new Set([...(waitsFor ?? []), ...batch]));
     }
     if (!added) return;
     if (this.pushTimer) clearTimeout(this.pushTimer);
@@ -358,6 +607,7 @@ export class SyncEngine {
   /** Route a failed pass to the badge: transient network shapes read as a
    *  neutral offline state, everything else as a real error. */
   private reportPassFailure(err: unknown): void {
+    if (this.dead) return;
     const detail = describeIpcError(err);
     setSyncPhase(
       this.opts.providerId,
@@ -368,37 +618,38 @@ export class SyncEngine {
   }
 
   /**
-   * Record newly-detected conflicts and, on the 0 -> N transition only, raise
-   * a one-shot toast (the badge itself deliberately stays non-live — see its
-   * comment). Later passes that add MORE conflicts stay quiet: the badge
-   * already shows the count.
+   * Show the unresolved conflicts and, when a pass just found the first ones,
+   * raise a one-shot toast (the badge itself deliberately stays non-live, see
+   * its comment). Later passes that add more stay quiet: the badge already
+   * shows the count.
    */
-  private recordConflictsWithNotice(conflicts: string[]): void {
-    if (conflicts.length === 0) return;
-    const prevCount = getSyncStatus(
-      this.opts.providerId,
-      this.opts.projectId,
-    ).conflicts.length;
-    recordConflicts(this.opts.providerId, this.opts.projectId, conflicts);
-    if (prevCount > 0) return;
-    const [first] = conflicts;
+  private publishConflicts(announce = false): void {
+    // A stopped engine would re-insert the status entry that teardown is about
+    // to delete, stranding a phantom conflict badge on a closed project.
+    if (this.dead) return;
+    const { providerId, projectId } = this.opts;
+    const conflicts = Object.values(this.syncState?.conflicts ?? {});
+    const shownBefore = getSyncStatus(providerId, projectId).conflicts.length;
+    setConflicts(providerId, projectId, conflicts);
+    if (!announce || shownBefore > 0 || conflicts.length === 0) return;
     const rest = conflicts.length - 1;
+    const title = `Sync conflict in "${conflicts[0].relPath}"`;
+    const body =
+      describeOutcome(conflicts[0]) +
+      (rest > 0 ? ` ${rest} more file${rest === 1 ? " has" : "s have"} a conflict too.` : "");
     pushNotification({
       kind: "err",
-      title: `Sync conflict in "${first}"`,
-      body:
-        rest > 0
-          ? `Both this device and the cloud copy changed (and ${rest} more file${rest === 1 ? "" : "s"}). The other version is kept beside yours.`
-          : "Both this device and the cloud copy changed. The other version is kept beside yours.",
-      key: `sync-conflict:${this.opts.providerId}:${this.opts.projectId}`,
+      title,
+      body,
+      key: `sync-conflict:${providerId}:${projectId}`,
     });
-    notifyError(
-      `Sync conflict in "${first}"`,
-      rest > 0
-        ? `Both this device and the cloud copy changed (and ${rest} more file${rest === 1 ? "" : "s"}). The other version is kept beside yours.`
-        : "Both this device and the cloud copy changed. The other version is kept beside yours.",
-      { label: "Resolve", run: requestConflictResolver },
-    );
+    notifyError(title, body, { label: "Resolve", run: requestConflictResolver });
+  }
+
+  /** Report what a pass did to the project folder, also when it failed halfway. */
+  private finishPass(touched: Set<string>): void {
+    this.publishConflicts(true);
+    if (touched.size > 0) this.opts.onPulled?.(this.cacheRoot(), [...touched]);
   }
 
   private async tick(): Promise<void> {
@@ -421,7 +672,7 @@ export class SyncEngine {
       // (base 15s, doubling to a 5-minute cap).
       const delay = Math.min(PUSH_RETRY_MS * 2 ** this.pushFailures, PUSH_RETRY_MAX_MS);
       this.pushFailures++;
-      if (this.running && this.pendingPush.size > 0 && !this.pushTimer) {
+      if (this.running && this.pendingPush.size + this.pendingDelete.size > 0 && !this.pushTimer) {
         this.pushTimer = setTimeout(() => {
           this.pushTimer = null;
           void this.drainPush();
@@ -431,47 +682,56 @@ export class SyncEngine {
   }
 
   private async pushPass(): Promise<void> {
-    if (!this.running || this.pendingPush.size === 0) return;
+    if (!this.running || this.pendingPush.size + this.pendingDelete.size === 0) return;
     // Snapshot + pre-clear (not delete-per-success) so a queuePush for a path
     // whose stale upload is in flight re-adds it to the emptied set and
     // re-arms the debounce for the newer save.
-    const batch = [...this.pendingPush];
+    const uploads = [...this.pendingPush];
+    const deletions = [...this.pendingDelete];
     this.pendingPush.clear();
+    this.pendingDelete.clear();
     setSyncPhase(this.opts.providerId, this.opts.projectId, "pushing");
-    await this.ensureSyncStateLoaded();
-    // Attempt every item — one permanently failing upload (an oversized file,
-    // a provider-rejected name) must not head-of-line-block the rest of the
+    // Attempt every item: one permanently failing upload (an oversized file, a
+    // provider-rejected name) must not head-of-line-block the rest of the
     // queue. Only the failed items re-queue; the aggregate rethrow still arms
     // drainPush's backoff.
     const failures: { rel: NormalizedRelPath; err: unknown }[] = [];
-    for (const rel of batch) {
-      try {
-        const abs = cachePathForRemoteRel(this.cacheRoot(), rel);
-        if (!(await safeExists(abs))) {
-          await this.pushDeletionIfTracked(rel);
+    const vanished = new Set<NormalizedRelPath>();
+    const touched = new Set<string>();
+    try {
+      for (const rel of uploads) {
+        // Closing the project must not wait for the whole queue. The next
+        // start compares the folder again and finds what is left.
+        if (!this.running) return;
+        try {
+          if (!(await this.uploadLocal(rel, touched))) vanished.add(rel);
+        } catch (err) {
+          failures.push({ rel, err });
+          this.pendingPush.add(rel);
+        }
+      }
+      for (const [rel, waitsFor] of deletions) {
+        if (!this.running) return;
+        // The file that was to replace this one is gone, and nobody told us it
+        // was deleted. Keep the server's copy: the next start compares the whole
+        // folder and sees where the content went.
+        if ([...waitsFor].some((upload) => vanished.has(upload))) continue;
+        const waiting = [...waitsFor].filter((upload) => this.pendingPush.has(upload));
+        if (waiting.length > 0) {
+          this.pendingDelete.set(rel, new Set(waiting));
           continue;
         }
-        // Send the revision we last synced so the server refuses the write if
-        // someone else changed the file since. Without it the PUT is
-        // unconditional: another device's edit is replaced, and echo
-        // suppression matches our own new rev on the next delta, so the loss is
-        // never even detected — no `.conflict-*` sidecar, contradicting the
-        // engine's own preserve-the-loser guarantee. A file we have never
-        // synced has no rev and stays a plain create.
-        const remote = await pushOne(this.provider, {
-          rootId: this.opts.rootId,
-          relPath: rel,
-          sourceAbsPath: abs,
-          expectedRev: this.syncState?.files[rel]?.rev,
-        });
-        if (remote.rev) this.pushedRevs.set(rel, remote.rev);
-        await this.recordSyncedFile(rel, remote, abs);
-      } catch (err) {
-        failures.push({ rel, err });
+        try {
+          await this.deleteRemote(rel, touched);
+        } catch (err) {
+          failures.push({ rel, err });
+          this.pendingDelete.set(rel, new Set());
+        }
       }
+    } finally {
+      this.finishPass(touched);
     }
     if (failures.length > 0) {
-      for (const failure of failures) this.pendingPush.add(failure.rel);
       const listed = failures.slice(0, 3).map((f) => f.rel).join(", ");
       const rest = failures.length > 3 ? ` and ${failures.length - 3} more` : "";
       throw new Error(
@@ -482,29 +742,162 @@ export class SyncEngine {
     this.settlePhaseAfterPass();
   }
 
+  /**
+   * Send one local file up, on the condition that the server still holds what
+   * we last synced (or nothing, for a new file). When it does not, compare both
+   * versions right away and try again with whatever that left here. Resolves to
+   * false when there is no local file to send.
+   */
+  private async uploadLocal(rel: NormalizedRelPath, touched: Set<string>): Promise<boolean> {
+    for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
+      const local = await readLocalFile(this.abs(rel));
+      // Gone again. A deletion is only pushed when the user asked for one or
+      // the next start finds it, together with a possible new name.
+      if (!local) return false;
+      const known = this.syncState!.files[rel];
+      if (this.isUnedited(known, local)) return true;
+      if (!known || known.rev) {
+        try {
+          const uploaded = await this.provider.uploadFile(
+            this.opts.rootId,
+            rel,
+            local.bytes,
+            known?.rev ? { kind: "unchanged", rev: known.rev } : { kind: "create" },
+          );
+          await this.recordSynced(rel, uploaded, local);
+          // Saved again while the bytes were in transit.
+          if ((await readLocalFile(this.abs(rel)))?.hash !== local.hash) this.queuePush([rel]);
+          return true;
+        } catch (err) {
+          if (!(err instanceof RemoteChangedError)) {
+            await this.noteUnconfirmed(rel, local.hash);
+            throw err;
+          }
+        }
+      }
+      await this.settleWithRemote(rel, touched);
+    }
+    throw new Error(`"${rel}" keeps changing on the server.`);
+  }
+
+  /** Delete one file on the server that was deleted or renamed here. */
+  private async deleteRemote(rel: NormalizedRelPath, touched: Set<string>): Promise<void> {
+    for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
+      const { files } = this.syncState!;
+      const known = files[rel];
+      if (!known) return;
+      if ((await exists(this.abs(rel))) && !(await this.isRespelled(rel))) {
+        // It came back, for example out of the system trash.
+        this.queuePush([rel]);
+        return;
+      }
+      const twin = this.twinOf(rel);
+      if (twin && files[twin].rev === known.rev) {
+        // A server that ignores letter case has one file for both spellings.
+        // Deleting the old name would delete the renamed file.
+        await this.forget(rel);
+        return;
+      }
+      if (known.rev) {
+        try {
+          await this.provider.deleteRemoteFile(this.opts.rootId, {
+            id: known.id,
+            relPath: rel,
+            rev: known.rev,
+          });
+          await this.forget(rel);
+          return;
+        } catch (err) {
+          if (!(err instanceof RemoteChangedError)) {
+            await this.noteUnconfirmed(rel, DELETED);
+            throw err;
+          }
+        }
+      }
+      await this.settleWithRemote(rel, touched);
+    }
+    throw new Error(`"${rel}" keeps changing on the server.`);
+  }
+
+  /** Bring one path up to date with the server outside the regular pull. */
+  private async settleWithRemote(
+    rel: NormalizedRelPath,
+    touched: Set<string>,
+  ): Promise<SyncConflict | undefined> {
+    const file = await this.provider.statFile(this.opts.rootId, rel);
+    return this.applyChange(
+      file ? { kind: "modified", file } : { kind: "removed", relPath: rel },
+      touched,
+    );
+  }
+
+  /** Another synced path that differs from `rel` only in letter case. */
+  private twinOf(rel: string): string | undefined {
+    const key = pathKey(rel);
+    return Object.keys(this.syncState!.files).find((p) => p !== rel && pathKey(p) === key);
+  }
+
+  /**
+   * True when `rel` only seems to exist because this disk ignores letter case
+   * and holds the file under its twin's spelling (or holds one file for both).
+   */
+  private async isRespelled(rel: string): Promise<boolean> {
+    const twin = this.twinOf(rel);
+    if (!twin) return false;
+    const listed = new Set((await listLocalFiles(this.cacheRoot())).relPaths);
+    return !(listed.has(rel) && listed.has(twin));
+  }
+
+  /**
+   * The record that applies to `rel` when another device changed only the letter
+   * case of a synced name. On a disk that ignores case, the file under the old
+   * name is this one, and without its record an unedited old version would count
+   * as a local edit and win.
+   *
+   * Throws when the server has a file under each spelling: this disk has room for
+   * one, and its content would replace the other file on the server.
+   */
+  private async recordOfRespelled(
+    rel: NormalizedRelPath,
+    file: RemoteFile,
+  ): Promise<SyncedFileState | undefined> {
+    const twin = this.twinOf(rel);
+    if (!twin || !(await exists(this.abs(rel)))) return undefined;
+    // Spelled this way on disk already: renamed or created here, not there.
+    const { relPaths } = await listLocalFiles(this.cacheRoot());
+    if (relPaths.includes(rel)) return undefined;
+    const other = await this.provider.statFile(this.opts.rootId, twin);
+    // One revision for both is a server that ignores case as well.
+    if (other && other.rev !== file.rev) throw sameNameError(rel, twin);
+    return this.syncState!.files[twin];
+  }
+
   private async pullPass(): Promise<PullPassResult> {
     setSyncPhase(this.opts.providerId, this.opts.projectId, "pulling");
     await this.ensureSyncStateLoaded();
 
-    const conflicts: string[] = [];
+    const conflicts: SyncConflict[] = [];
+    const touched = new Set<string>();
     let applied = 0;
     let nextCursor = this.cursor ?? "";
-    // Drain every page in one pass so conflicts from all pages are recorded
-    // together (a single trailing recordConflicts), not just the last page's.
     try {
-      applied += await this.retryPendingChanges(conflicts);
+      applied += await this.retryPendingChanges(conflicts, touched);
       for (;;) {
         const pageCursor = this.cursor ?? null;
         const salvage =
           this.pageFailure !== null &&
           this.pageFailure.cursor === pageCursor &&
           this.pageFailure.attempts >= PULL_PAGE_MAX_ATTEMPTS;
-        const result = await this.provider.delta(this.opts.rootId, this.cursor);
+        const result = await this.provider.delta(
+          this.opts.rootId,
+          this.cursor,
+          Object.values(this.syncState!.files),
+        );
         for (const change of result.changes) {
           const rel = change.kind === "removed" ? change.relPath : change.file.relPath;
           let normRel: NormalizedRelPath;
           try {
-            normRel = normalizeRemoteRelPath(rel);
+            normRel = checkRemoteName(rel);
           } catch (e) {
             // One unsafe/malformed remote entry (e.g. a file literally named
             // ".typeward" or carrying traversal segments) must not wedge the
@@ -515,8 +908,8 @@ export class SyncEngine {
             continue;
           }
           try {
-            const conflicted = await this.applyChange(change);
-            if (conflicted) conflicts.push(conflicted);
+            const conflict = await this.applyChange(change, touched);
+            if (conflict) conflicts.push(conflict);
             else applied++;
           } catch (err) {
             // An operational failure (download, disk, sync-state write) aborts
@@ -531,7 +924,7 @@ export class SyncEngine {
               this.notePageFailure(pageCursor);
               throw err;
             }
-            await this.recordPendingRetry(normRel, change, err);
+            await this.recordPendingRetry(normRel, err);
           }
         }
         this.pageFailure = null;
@@ -540,25 +933,15 @@ export class SyncEngine {
         await this.persistCursor(result.nextCursor);
         if (!result.hasMore) break;
       }
-    } catch (err) {
-      // Pages completed before the failure already advanced the cursor and
-      // never replay — surface their conflict sidecars before bailing.
-      if (!this.dead && conflicts.length > 0) {
-        this.recordConflictsWithNotice(conflicts);
-      }
-      throw err;
+    } finally {
+      // Also after a failure: changes applied before it are on disk, and pages
+      // that already advanced the cursor never replay.
+      this.finishPass(touched);
     }
 
-    // A completed pull proves the connection works — restore the fast push retry.
+    // A completed pull proves the connection works, so restore the fast push retry.
     this.pushFailures = 0;
-
-    // Skip once torn down: recordConflicts would otherwise re-insert a status
-    // entry that teardown's clearSyncStatus just deleted, stranding a phantom
-    // conflict badge on a closed project.
-    if (!this.dead) {
-      this.recordConflictsWithNotice(conflicts);
-      this.settlePhaseAfterPass();
-    }
+    this.settlePhaseAfterPass();
     return { applied, conflicts, nextCursor };
   }
 
@@ -570,25 +953,25 @@ export class SyncEngine {
   }
 
   /**
-   * Re-attempt every persisted pending-retry entry by re-applying the stored
-   * change (a fresh download for writes — latest content is fine — or the
-   * deferred deletion). Success removes the entry; failure keeps it, per
-   * entry, so one still-poisoned path can't block the others or the pass.
-   * Returns how many entries applied cleanly.
+   * Re-attempt every persisted pending-retry entry against what the server
+   * holds now, not against the change that failed back then: the file may have
+   * been replaced, deleted or recreated since. Success removes the entry;
+   * failure keeps it, per entry, so one still-poisoned path can't block the
+   * others or the pass. Returns how many entries applied cleanly.
    */
-  private async retryPendingChanges(conflicts: string[]): Promise<number> {
+  private async retryPendingChanges(
+    conflicts: SyncConflict[],
+    touched: Set<string>,
+  ): Promise<number> {
     await this.ensureSyncStateLoaded();
     const pending = this.syncState!.pendingRetries;
     if (!pending) return 0;
     let applied = 0;
     let changed = false;
     for (const entry of Object.values(pending)) {
-      const change: DeltaChange = entry.file
-        ? { kind: "modified", file: entry.file }
-        : { kind: "removed", relPath: entry.relPath, id: entry.removedId };
       try {
-        const conflicted = await this.applyChange(change);
-        if (conflicted) conflicts.push(conflicted);
+        const conflict = await this.settleWithRemote(entry.relPath, touched);
+        if (conflict) conflicts.push(conflict);
         else applied++;
         delete pending[entry.relPath];
         changed = true;
@@ -604,18 +987,10 @@ export class SyncEngine {
     return applied;
   }
 
-  private async recordPendingRetry(
-    normRel: NormalizedRelPath,
-    change: DeltaChange,
-    err: unknown,
-  ): Promise<void> {
+  private async recordPendingRetry(normRel: NormalizedRelPath, err: unknown): Promise<void> {
     await this.ensureSyncStateLoaded();
     const pending = (this.syncState!.pendingRetries ??= {});
-    pending[normRel] = {
-      relPath: normRel,
-      reason: describeIpcError(err),
-      ...(change.kind === "removed" ? { removedId: change.id } : { file: change.file }),
-    };
+    pending[normRel] = { relPath: normRel, reason: describeIpcError(err) };
     recordError("cloud-sync", `deferred failing remote entry ${normRel} for retry`, err);
     await this.persistSyncState();
   }
@@ -645,116 +1020,229 @@ export class SyncEngine {
     setSyncPhase(this.opts.providerId, this.opts.projectId, "idle");
   }
 
-  private async applyChange(change: DeltaChange): Promise<string | undefined> {
+  /** Bring the local copy in line with one remote change. */
+  private async applyChange(
+    change: DeltaChange,
+    touched: Set<string>,
+  ): Promise<SyncConflict | undefined> {
     await this.ensureSyncStateLoaded();
-    if (change.kind === "removed") {
-      const normRel = normalizeRemoteRelPath(change.relPath);
-      const abs = cachePathForRemoteRel(this.cacheRoot(), normRel);
-      const localExists = await safeExists(abs);
-      const synced = this.syncState?.files[normRel];
-      if (localExists && synced && !(await localMatchesState(abs, synced))) {
-        const conflictAbs = cachePathForRemoteRel(
-          this.cacheRoot(),
-          suffixWithConflict(normRel, Date.now()),
-        );
-        await mkdirParents(conflictAbs);
-        const localBytes = await readFile(abs);
-        await writeFile(conflictAbs, localBytes);
+    // An unsafe path throws here (pullPass pre-validates and skips such entries
+    // before applying); falling back to the raw string would thread an
+    // unvalidated path into the writes below.
+    return change.kind === "removed"
+      ? this.applyRemoteRemoval(normalizeRemoteRelPath(change.relPath), touched)
+      : this.applyRemoteFile(normalizeRemoteRelPath(change.file.relPath), change.file, touched);
+  }
+
+  private async applyRemoteRemoval(
+    rel: NormalizedRelPath,
+    touched: Set<string>,
+  ): Promise<SyncConflict | undefined> {
+    const known = this.syncState!.files[rel];
+    // A file that was never synced from here is not the one that was deleted.
+    if (!known) return undefined;
+    const abs = this.abs(rel);
+    const local = await readLocalFile(abs);
+    if (local && this.mayBeOurs(rel, DELETED)) {
+      // We deleted it there, and it has been restored here since.
+      await this.forget(rel);
+      this.enqueue([rel]);
+      return undefined;
+    }
+    let conflict: SyncConflict | undefined;
+    // After a rename that only changed letter case, this disk has one file for
+    // the deleted name and the new one.
+    if (local && !(await this.isRespelled(rel))) {
+      if (this.isUnedited(known, local)) {
         await remove(abs);
-        await this.removeSyncedFile(normRel);
-        return normRel;
+      } else {
+        // Moved, not copied, so an edit saved this very moment moves along.
+        const copy = await this.freeCopyPath(rel);
+        await rename(abs, this.abs(copy));
+        conflict = this.noteConflict({
+          relPath: rel,
+          sidecarRelPath: copy,
+          sidecarHolds: "local",
+          originalMissing: true,
+        });
       }
-      if (localExists) {
+      touched.add(rel);
+    }
+    await this.forget(rel);
+    return conflict;
+  }
+
+  private async applyRemoteFile(
+    rel: NormalizedRelPath,
+    file: RemoteFile,
+    touched: Set<string>,
+  ): Promise<SyncConflict | undefined> {
+    const recorded = this.syncState!.files[rel];
+    // Nothing new at this revision: the echo of our own upload, a replayed
+    // page, or a file deleted here whose deletion is still queued.
+    if (recorded?.rev && recorded.rev === file.rev) return undefined;
+
+    const known = recorded ?? (await this.recordOfRespelled(rel, file));
+    const abs = this.abs(rel);
+    const incoming = this.stagingPath();
+    await mkdirParents(incoming);
+    try {
+      await this.provider.downloadFile(file, incoming);
+      const theirs = await readDownload(incoming);
+
+      // The local file is read after the download, and again after anything
+      // slow, so an edit saved meanwhile is compared instead of overwritten.
+      for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
+        const mine = await readLocalFile(abs);
+        if (mine?.hash === theirs.hash) {
+          await this.recordSynced(rel, file, theirs);
+          return undefined;
+        }
+        if (theirs.hash === known?.hash || this.mayBeOurs(rel, theirs.hash)) {
+          // Only the revision moved, or an upload of ours got there after all.
+          // The change made here since still has to go up.
+          await this.recordSynced(rel, file, theirs);
+          this.enqueue(mine ? [rel] : [], mine ? [] : [rel]);
+          return undefined;
+        }
+        if (!mine) {
+          // Nothing may come between the last look at the file and the rename,
+          // or a file created here in that moment would be replaced unseen.
+          await mkdirParents(abs);
+          if (await exists(abs)) continue;
+        }
+        if (!mine || this.isUnedited(known, mine)) {
+          await this.install(incoming, rel, touched);
+          this.noteServerVersion(rel, mine?.hash, theirs.hash);
+          await this.recordSynced(rel, file, theirs);
+          return undefined;
+        }
+
+        // Both sides differ. Without a sync record nothing says which one is
+        // older history, so the file on this device is never the one replaced.
+        const remoteMtime = file.modifiedAt ? Date.parse(file.modifiedAt) || 0 : 0;
+        if (!known || decideConflict(mine.mtimeMs, remoteMtime) === "local") {
+          const copy = await this.keepCopy(rel, theirs);
+          const conflict = this.noteConflict({
+            relPath: rel,
+            sidecarRelPath: copy.relPath,
+            sidecarHolds: "remote",
+            originalMissing: false,
+          });
+          // Their version is what the server holds, so that is what gets
+          // recorded: until our upload succeeds, the file still counts as
+          // changed here, and a replayed page has nothing left to do.
+          await this.recordSynced(rel, file, theirs);
+          this.enqueue([rel]);
+          return conflict;
+        }
+
+        const copy = await this.keepCopy(rel, mine);
         try {
-          await remove(abs);
-        } catch {
-          // Already gone — ignore.
-        }
-      }
-      await this.removeSyncedFile(normRel);
-      return undefined;
-    }
-
-    // Suppress the echo of our own upload: the provider replays the file we
-    // just pushed as a remote change, but its rev matches what uploadFile
-    // returned and the bytes are identical to local — applying it would write
-    // a junk conflict sidecar on every save.
-    // An unsafe path throws here (pullPass pre-validates and skips such
-    // entries before applying) — falling back to the unnormalized string
-    // would thread an unvalidated path into the sync-state writes below.
-    const normRel = normalizeRemoteRelPath(change.file.relPath);
-    const pushedRev = this.pushedRevs.get(normRel);
-    if (pushedRev && change.file.rev && change.file.rev === pushedRev) {
-      this.pushedRevs.delete(normRel);
-      return undefined;
-    }
-
-    const abs = cachePathForRemoteRel(this.cacheRoot(), normRel);
-    const localExists = await safeExists(abs);
-
-    if (localExists) {
-      const synced = this.syncState?.files[normRel];
-      const remoteChanged = !synced?.rev || !change.file.rev || synced.rev !== change.file.rev;
-      if (!remoteChanged) {
-        // Already reconciled at this exact rev — e.g. a replayed page after a
-        // local-wins decision recorded the remote rev against the local bytes.
-        // Re-downloading would clobber the local winner with remote content.
-        return undefined;
-      }
-      const localChanged = synced ? !(await localMatchesState(abs, synced)) : undefined;
-      if (localChanged === true) {
-        const local = await stat(abs);
-        const remoteMtime = change.file.modifiedAt
-          ? Date.parse(change.file.modifiedAt)
-          : 0;
-        const localMtime = local.mtime ? local.mtime.getTime() : 0;
-        const decision = decideConflict(normRel, localMtime, remoteMtime);
-        if (decision.winner === "local") {
-          // Local wins → write the remote copy to the conflict path so
-          // the user can compare. Don't overwrite local.
-          const conflictAbs = cachePathForRemoteRel(this.cacheRoot(), decision.conflictPath);
-          await mkdirParents(conflictAbs);
-          await this.provider.downloadFile(change.file, conflictAbs);
-          // Adopt the remote rev against the LOCAL bytes so a replayed page
-          // sees this change as already reconciled instead of minting another
-          // sidecar; the explicit queuePush still sends the local winner up.
-          await this.recordSyncedFile(normRel, change.file, abs);
-          this.queuePush([normRel]);
-          return normRel;
-        }
-        // Remote wins → save the local copy aside, then overwrite local.
-        const sidecarAbs = cachePathForRemoteRel(this.cacheRoot(), decision.conflictPath);
-        await mkdirParents(sidecarAbs);
-        const localBytes = await readFile(abs);
-        await writeFile(sidecarAbs, localBytes);
-      } else if (localChanged === undefined) {
-        const local = await stat(abs);
-        const remoteMtime = change.file.modifiedAt
-          ? Date.parse(change.file.modifiedAt)
-          : 0;
-        const localMtime = local.mtime ? local.mtime.getTime() : 0;
-        if (remoteMtime && localMtime && Math.abs(remoteMtime - localMtime) > 1000) {
-          const decision = decideConflict(normRel, localMtime, remoteMtime);
-          if (decision.winner === "local") {
-            const conflictAbs = cachePathForRemoteRel(this.cacheRoot(), decision.conflictPath);
-            await mkdirParents(conflictAbs);
-            await this.provider.downloadFile(change.file, conflictAbs);
-            await this.recordSyncedFile(normRel, change.file, abs);
-            this.queuePush([normRel]);
-            return normRel;
+          if ((await readLocalFile(abs))?.hash !== mine.hash) {
+            if (copy.created) await remove(this.abs(copy.relPath));
+            continue;
           }
-          const sidecarAbs = cachePathForRemoteRel(this.cacheRoot(), decision.conflictPath);
-          await mkdirParents(sidecarAbs);
-          const localBytes = await readFile(abs);
-          await writeFile(sidecarAbs, localBytes);
+          await this.install(incoming, rel, touched);
+        } catch (err) {
+          // The file still holds our version, so the copy would only pile up.
+          if (copy.created) await remove(this.abs(copy.relPath)).catch(() => {});
+          throw err;
         }
+        this.noteServerVersion(rel, mine.hash, theirs.hash);
+        const conflict = this.noteConflict({
+          relPath: rel,
+          sidecarRelPath: copy.relPath,
+          sidecarHolds: "local",
+          originalMissing: false,
+          originalHash: theirs.hash,
+        });
+        await this.recordSynced(rel, file, theirs);
+        return conflict;
+      }
+      throw new Error(`"${rel}" keeps changing on disk.`);
+    } finally {
+      await remove(incoming).catch(() => {});
+    }
+  }
+
+  private async install(
+    incoming: string,
+    rel: NormalizedRelPath,
+    touched: Set<string>,
+  ): Promise<void> {
+    await rename(incoming, this.abs(rel));
+    touched.add(rel);
+  }
+
+  /**
+   * Keep `file` beside `rel` as a `.conflict-*` copy. A pass that fails further
+   * on is replayed, so a copy with the same bytes is reused instead of adding
+   * one per attempt.
+   */
+  private async keepCopy(
+    rel: NormalizedRelPath,
+    file: LocalFile,
+  ): Promise<{ relPath: string; created: boolean }> {
+    const slash = rel.lastIndexOf("/");
+    const dir = rel.slice(0, slash + 1);
+    const siblings = await readDir(slash < 0 ? this.cacheRoot() : this.abs(rel.slice(0, slash)));
+    for (const { name } of siblings) {
+      const copy = `${dir}${name}`;
+      if (parseConflictCopy(copy) !== rel || this.syncState!.files[copy]) continue;
+      if ((await readLocalFile(this.abs(copy)))?.hash === file.hash) {
+        return { relPath: copy, created: false };
       }
     }
+    const relPath = await this.freeCopyPath(rel);
+    await writeVerified(this.abs(relPath), file, this.stagingPath());
+    return { relPath, created: true };
+  }
 
-    await mkdirParents(abs);
-    await this.provider.downloadFile(change.file, abs);
-    await this.recordSyncedFile(normRel, change.file, abs);
-    return undefined;
+  private async freeCopyPath(rel: NormalizedRelPath): Promise<string> {
+    for (let at = Date.now(); ; at++) {
+      const copy = suffixWithConflict(rel, at);
+      if (!(await exists(this.abs(copy)))) return copy;
+    }
+  }
+
+  /**
+   * The server's version just went into place at `rel` while a conflict on that
+   * file is still open. Keep its record truthful: a file that already was the
+   * server's version still is, and one that was ours no longer is.
+   */
+  private noteServerVersion(rel: string, before: string | undefined, after: string): void {
+    for (const conflict of Object.values(this.syncState!.conflicts ?? {})) {
+      if (conflict.relPath !== rel) continue;
+      if (conflict.sidecarHolds === "remote") {
+        this.noteConflict({ ...conflict, sidecarHolds: "unknown" });
+      } else if (conflict.sidecarHolds === "local" && conflict.originalHash === before) {
+        this.noteConflict({ ...conflict, originalMissing: false, originalHash: after });
+      }
+    }
+  }
+
+  /**
+   * The copy of `resolved` just became the file. Its other open conflicts get new
+   * records, so that they are described anew: "your version is in place" no
+   * longer holds unless this copy was yours.
+   */
+  private noteResolvedWith(resolved: SyncConflict): void {
+    for (const conflict of Object.values(this.syncState!.conflicts ?? {})) {
+      if (conflict === resolved || conflict.relPath !== resolved.relPath) continue;
+      const stillOurs = conflict.sidecarHolds !== "remote" || resolved.sidecarHolds === "local";
+      this.noteConflict({
+        ...conflict,
+        sidecarHolds: stillOurs ? conflict.sidecarHolds : "unknown",
+        originalMissing: false,
+      });
+    }
+  }
+
+  /** Stage a conflict record; the caller persists it with the file's new state. */
+  private noteConflict(conflict: SyncConflict): SyncConflict {
+    (this.syncState!.conflicts ??= {})[conflict.sidecarRelPath] = conflict;
+    return conflict;
   }
 
   /**
@@ -831,6 +1319,11 @@ export class SyncEngine {
       throw new Error(`cloud sync-state is unreadable: ${describeIpcError(e)}`);
     }
     this.syncState = parsed.version === 1 && parsed.files ? parsed : emptySyncState();
+    // The resolver overwrites and deletes what these paths name, and the file
+    // travels with a copied project folder, so it does not get to name others.
+    for (const [copy, conflict] of Object.entries(this.syncState.conflicts ?? {})) {
+      if (!isUsableRecord(copy, conflict)) delete this.syncState.conflicts![copy];
+    }
   }
 
   private async persistSyncState(): Promise<void> {
@@ -839,40 +1332,68 @@ export class SyncEngine {
     await atomicWriteText(path, JSON.stringify(this.syncState, null, 2));
   }
 
-  private async recordSyncedFile(
-    rel: string,
+  /**
+   * Record that the server's revision `remote` holds exactly `content`. Pass the
+   * bytes that were transferred, never what is on disk afterwards: the file may
+   * have been saved again in between, and that edit would count as synced.
+   */
+  private async recordSynced(
+    rel: NormalizedRelPath,
     remote: RemoteFile,
-    absPath: string,
+    content: LocalFile,
   ): Promise<void> {
     await this.ensureSyncStateLoaded();
-    const normRel = normalizeRemoteRelPath(rel);
-    const signature = await fileSignature(absPath);
-    this.syncState!.files[normRel] = {
+    const state = this.syncState!;
+    state.files[rel] = {
       id: remote.id,
-      relPath: normRel,
+      relPath: rel,
       rev: remote.rev,
-      ...signature,
+      hash: content.hash,
+      size: content.bytes.byteLength,
+      mtimeMs: content.mtimeMs,
     };
+    // Whatever was to be retried or confirmed for this path is older than this.
+    delete state.pendingRetries?.[rel];
+    delete state.unconfirmed?.[rel];
     await this.persistSyncState();
   }
 
-  private async removeSyncedFile(rel: string): Promise<void> {
-    await this.ensureSyncStateLoaded();
-    delete this.syncState!.files[normalizeRemoteRelPath(rel)];
+  /** Remember a write that failed without telling whether the server did it. */
+  private async noteUnconfirmed(rel: NormalizedRelPath, result: string): Promise<void> {
+    const results = ((this.syncState!.unconfirmed ??= {})[rel] ??= []);
+    if (results.includes(result)) return;
+    results.push(result);
+    // Failing to store this must not hide why the write itself failed.
+    await this.persistSyncState().catch(() => {});
+  }
+
+  /** Whether the server may be in this state because of us. */
+  private mayBeOurs(rel: string, result: string): boolean {
+    return this.syncState!.unconfirmed?.[rel]?.includes(result) ?? false;
+  }
+
+  /**
+   * Whether the local file is what the server had at the last sync. While a write
+   * is unconfirmed the server may be ahead of that record, and then going back to
+   * the old content is an edit too.
+   */
+  private isUnedited(known: SyncedFileState | undefined, local: LocalFile): boolean {
+    return known?.hash === local.hash && !this.syncState!.unconfirmed?.[known.relPath];
+  }
+
+  private async forget(rel: NormalizedRelPath): Promise<void> {
+    delete this.syncState!.files[rel];
+    delete this.syncState!.pendingRetries?.[rel];
+    delete this.syncState!.unconfirmed?.[rel];
     await this.persistSyncState();
   }
 
-  private async pushDeletionIfTracked(rel: string): Promise<void> {
-    await this.ensureSyncStateLoaded();
-    const normRel = normalizeRemoteRelPath(rel);
-    const synced = this.syncState!.files[normRel];
-    if (!synced) return;
-    await this.provider.deleteRemoteFile(this.opts.rootId, {
-      id: synced.id,
-      relPath: normRel,
-      rev: synced.rev,
-    });
-    await this.removeSyncedFile(normRel);
+  private abs(rel: string): string {
+    return cachePathForRemoteRel(this.cacheRoot(), rel);
+  }
+
+  private stagingPath(): string {
+    return stagingPath(this.cacheRoot(), this.opts.providerId, nanoid());
   }
 }
 
@@ -888,36 +1409,58 @@ function pendingRetrySummary(pending: PendingRetryEntry[]): string {
   return `${count} couldn't be synced and will be retried: ${listed}${rest} (${pending[0].reason})`;
 }
 
-async function fileSignature(absPath: string): Promise<Pick<SyncedFileState, "hash" | "size" | "mtimeMs">> {
-  const [bytes, metadata] = await Promise.all([readFile(absPath), stat(absPath)]);
-  return {
-    hash: await sha256Hex(bytes),
-    size: bytes.byteLength,
-    mtimeMs: metadata.mtime ? metadata.mtime.getTime() : 0,
-  };
-}
-
-async function localMatchesState(absPath: string, state: SyncedFileState): Promise<boolean> {
-  const signature = await fileSignature(absPath);
-  return signature.hash === state.hash && signature.size === state.size;
+/** Whether a conflict record read from disk only names files of the project. */
+function isUsableRecord(copy: string, conflict: Partial<SyncConflict> | null): boolean {
+  const relPath = conflict?.relPath;
+  return (
+    typeof relPath === "string" &&
+    conflict?.sidecarRelPath === copy &&
+    parseConflictCopy(copy) !== null &&
+    normalizeAll([copy, relPath]).join("\n") === `${copy}\n${relPath}`
+  );
 }
 
 /**
- * SHA-256 of the file bytes, hex. A wide cryptographic digest so conflict
- * detection can't be fooled by a collision — remote content is attacker-
- * controlled in the threat model, and a narrow 32-bit hash could be crafted to
- * collide (same hash + size) with a local edit and silently hide it. (Persisted
- * pre-upgrade FNV hashes simply mismatch once and the file is conservatively
- * re-evaluated as changed — never the other way around.)
+ * Check a name the server sent. One that the path rule would rewrite is refused:
+ * the file would be looked up under the new name later, and not be found.
  */
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  // crypto.subtle.digest wants an ArrayBuffer-backed BufferSource; the lib
-  // types model a bare Uint8Array as possibly SharedArrayBuffer-backed. Tauri's
-  // readFile always returns a plain (non-shared) buffer, so the narrow is safe.
-  const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+function checkRemoteName(relPath: string): NormalizedRelPath {
+  const rel = normalizeRemoteRelPath(relPath);
+  if (rel !== relPath) throw new Error(`Unsafe remote path '${relPath}'`);
+  return rel;
+}
+
+function sameNameError(rel: string, twin: string): Error {
+  return new Error(
+    `This disk cannot hold "${rel}" next to "${twin}", because the names differ only in letter case or in dots and spaces at the end. Rename one of them on the server.`,
+  );
+}
+
+/** Normalize paths, dropping the ones sync must never touch. */
+function normalizeAll(relPaths: string[]): NormalizedRelPath[] {
+  return relPaths.flatMap((rel) => {
+    try {
+      return [normalizeRemoteRelPath(rel)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+async function readDownload(absPath: string): Promise<LocalFile> {
+  const file = await readLocalFile(absPath);
+  if (!file) throw new Error("The downloaded file could not be read back.");
+  return file;
+}
+
+/** What happened to the two versions, for the toast that announces a conflict. */
+function describeOutcome(conflict: SyncConflict): string {
+  if (conflict.originalMissing) {
+    return "It was deleted on the server after you edited it here. Your version is kept as a conflict copy.";
+  }
+  return conflict.sidecarHolds === "local"
+    ? "Both this device and the server changed it. The server's version is in place, and yours is kept beside it."
+    : "Both this device and the server changed it. Your version stays in place, and the server's is kept beside it.";
 }
 
 /**
@@ -940,40 +1483,10 @@ async function atomicWriteText(absPath: string, content: string): Promise<void> 
   }
 }
 
-async function mkdirParents(absPath: string): Promise<void> {
-  const lastSep = Math.max(absPath.lastIndexOf("/"), absPath.lastIndexOf("\\"));
-  if (lastSep <= 0) return;
-  const dir = absPath.slice(0, lastSep);
-  try {
-    await mkdir(dir, { recursive: true });
-  } catch {
-    // Race on parallel changes is benign.
-  }
-}
-
 async function safeExists(absPath: string): Promise<boolean> {
   try {
     return await exists(absPath);
   } catch {
     return false;
   }
-}
-
-// Upload one local file. Driven by `SyncEngine.pushPass` off the queue that
-// the save path feeds via the init-layer notifier.
-export interface PushPlan {
-  rootId: string;
-  relPath: string;
-  sourceAbsPath: string;
-  /** Last synced remote revision for this path, when one is known. */
-  expectedRev?: string;
-}
-
-export async function pushOne(provider: CloudFsProvider, plan: PushPlan): Promise<RemoteFile> {
-  return provider.uploadFile(
-    plan.rootId,
-    normalizeRemoteRelPath(plan.relPath),
-    plan.sourceAbsPath,
-    plan.expectedRev,
-  );
 }

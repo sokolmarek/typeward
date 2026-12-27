@@ -84,12 +84,12 @@ export async function createCloudBackedProject(
       project = await ipc.importProjectFolder(cacheRoot);
     } catch {
       // Remote folder has files but no .tex/.typ entry — add a starter for the
-      // requested format, then import. The starter pushes on first save.
+      // requested format, then import. The first start of the engine uploads it.
       await seedStarterFile(cacheRoot, name, opts.format);
       project = await ipc.importProjectFolder(cacheRoot);
     }
   } else {
-    // Empty remote — the usual starter shell; it pushes on first save.
+    // Empty remote — the usual starter shell; the engine uploads it on its first start.
     project = await ipc.createProject({
       name,
       format: opts.format,

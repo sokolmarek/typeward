@@ -1,12 +1,11 @@
 export {
   SyncEngine,
   conflictResolverIntent,
-  pushOne,
   requestConflictResolver,
-  type PushPlan,
+  type LocalPathChange,
   type SyncEngineOptions,
 } from "./engine";
-export { decideConflict, suffixWithConflict } from "./conflict";
+export { fileToKeep, suffixWithConflict } from "./conflict";
 export {
   REMOTE_CACHE_DIR,
   cursorPath,
@@ -25,9 +24,7 @@ export {
 } from "./remote-root";
 export {
   allSyncStatuses,
-  clearConflict,
   clearSyncStatus,
   getSyncStatus,
-  recordConflicts,
   setSyncPhase,
 } from "./sync-status";

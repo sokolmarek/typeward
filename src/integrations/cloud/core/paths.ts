@@ -100,6 +100,19 @@ export function providerStateDir(cacheRoot: string, providerId: string): string 
 }
 
 /**
+ * Where bytes land before they are renamed into the project, so a transfer that
+ * dies halfway never leaves a torn file at a real path. Inside `.typeward`, so
+ * neither the watcher nor sync itself ever sees it.
+ */
+export function stagingDir(cacheRoot: string, providerId: string): string {
+  return joinPath(providerStateDir(cacheRoot, providerId), "staging");
+}
+
+export function stagingPath(cacheRoot: string, providerId: string, name: string): string {
+  return joinPath(stagingDir(cacheRoot, providerId), name);
+}
+
+/**
  * Where the state directory sat before provider ids were escaped. The raw id is
  * a legal directory name on macOS and Linux, so installs that synced there
  * already hold their cursor and manifest under it; the engine adopts one before
@@ -110,12 +123,34 @@ export function legacyProviderStateDir(cacheRoot: string, providerId: string): s
   return joinPath(cacheRoot, ".typeward", "integrations", providerId);
 }
 
+/** Windows drops dots and spaces at the end of a name, so `a. ` opens `a`. */
+function withoutTail(segment: string): string {
+  return segment.replace(/[. ]+$/, "");
+}
+
+/**
+ * One spelling per name for disks that ignore letter case (Windows, macOS),
+ * store accents decomposed (HFS+) or drop the end of a name (Windows). Two paths
+ * with the same key are one file there, and two files on Linux.
+ */
+export function pathKey(relPath: string): string {
+  return relPath.normalize("NFC").toLowerCase().split("/").map(withoutTail).join("/");
+}
+
 function providerStatePath(cacheRoot: string, providerId: string, fileName: string): string {
   return joinPath(providerStateDir(cacheRoot, providerId), fileName);
 }
 
+/** The state folder, also under the short name NTFS gives it. */
+const STATE_DIR_NAME = /^(\.typeward|typewa~\d+)$/i;
+
+/**
+ * Check a relative path and bring it to forward slashes. Nothing else changes:
+ * ` a.tex` and `a.tex` are two files, and treating one as the other would look
+ * up the wrong one on the server.
+ */
 export function normalizeRemoteRelPath(relPath: string): NormalizedRelPath {
-  const normalized = relPath.trim().replace(/\\/g, "/");
+  const normalized = relPath.replace(/\\/g, "/");
   if (
     !normalized ||
     normalized.includes("\0") ||
@@ -126,18 +161,19 @@ export function normalizeRemoteRelPath(relPath: string): NormalizedRelPath {
     throw new Error(`Unsafe remote path '${relPath}'`);
   }
 
-  const segments = normalized.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+  // Judged by what Windows makes of each name: `.typeward.` opens `.typeward`.
+  const names = normalized.split("/").map(withoutTail);
+  if (names.some((name) => !name)) {
     throw new Error(`Unsafe remote path '${relPath}'`);
   }
   // Reject the internal sidecar dir at any depth, case-insensitively: on
   // Windows / default macOS a remote file named `.Typeward/...` would
   // otherwise normalize to the real sidecar and let malicious remote content
   // overwrite snapshots, the sync cursor, or the id<->path map.
-  if (segments.some((segment) => segment.toLowerCase() === ".typeward")) {
+  if (names.some((name) => STATE_DIR_NAME.test(name))) {
     throw new Error(`Remote path '${relPath}' targets Typeward's internal state`);
   }
-  return segments.join("/") as NormalizedRelPath;
+  return normalized as NormalizedRelPath;
 }
 
 export function cachePathForRemoteRel(cacheRoot: string, relPath: string): string {

@@ -4,6 +4,7 @@ import { FolderInput } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import * as ipc from "~/ipc";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
@@ -27,6 +28,7 @@ export const DropImport: Component = () => {
     try {
       const created = await ipc.importFilesIntoProject(p.rootPath, "", paths);
       if (created.length === 0) return;
+      notifyLocalPathsChanged(p.rootPath, { changed: created });
       notifySuccess(
         created.length === 1
           ? `Added ${created[0].split("/").pop()}`

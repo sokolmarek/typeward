@@ -1,4 +1,5 @@
 import * as ipc from "~/ipc";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { saveAllDirtyFiles } from "~/commands/actions";
 import { adoptDiskContent, openFiles } from "~/stores/editor-store";
 import { noteProjectFilesChanged } from "~/stores/index-store";
@@ -17,6 +18,7 @@ export async function renameLabelWorkflow(
 ): Promise<ipc.RenameResult> {
   await saveAllDirtyFiles();
   const result = await ipc.renameProjectLabel(projectRoot, oldKey, newKey);
+  notifyLocalPathsChanged(projectRoot, { changed: result.filesChanged });
   for (const rel of result.filesChanged) {
     const open = openFiles().find((f) => f.relPath === rel);
     if (!open) continue;
