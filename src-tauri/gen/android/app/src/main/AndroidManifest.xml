@@ -8,6 +8,7 @@
         android:theme="@style/Theme.typeward"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="true"
+        android:hasFragileUserData="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules">
         <activity
@@ -61,6 +62,19 @@
           <meta-data
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- The projects in Android's Files app. Only the system can hold the
+             permission, so other apps reach a file through its picker alone. -->
+        <provider
+            android:name=".ProjectsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
         </provider>
     </application>
 </manifest>

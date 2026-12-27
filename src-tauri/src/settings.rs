@@ -622,7 +622,9 @@ pub fn validate_projects_root(root: &Path) -> Result<(), SettingsError> {
 }
 
 fn sanitize_loaded_settings(mut settings: Settings) -> Settings {
-    if validate_projects_root(Path::new(&settings.projects_root)).is_err() {
+    // There is no folder picker on mobile, so a stored root can only be another
+    // spelling of the default one.
+    if cfg!(mobile) || validate_projects_root(Path::new(&settings.projects_root)).is_err() {
         settings.projects_root = default_projects_root().to_string_lossy().into_owned();
     }
     settings.history.max_versions_per_file = settings

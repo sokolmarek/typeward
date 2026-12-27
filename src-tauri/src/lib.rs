@@ -202,12 +202,14 @@ pub fn run() {
             // root degrades to a RELATIVE "Typeward" (useless as a trust root,
             // unwritable from an app sandbox cwd) and no setting can ever be
             // saved. Seed it BEFORE the first load: `load` sanitizes the stored
-            // root against this same anchor.
+            // root against this same anchor. Android names the directory through
+            // a link, and the compiler, the watcher and the file provider answer
+            // with resolved paths, so the links are resolved here once.
             #[cfg(mobile)]
             {
                 use tauri::Manager;
                 if let Ok(data) = app.path().app_data_dir() {
-                    settings::set_root_anchor(data);
+                    settings::set_root_anchor(data.canonicalize().unwrap_or(data));
                 }
             }
             // Mint this install's identity before the webview can issue IPC, so

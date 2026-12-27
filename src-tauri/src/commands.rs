@@ -100,6 +100,8 @@ pub async fn list_projects(root: Option<String>) -> CmdResult<Vec<project::Proje
         .unwrap_or_else(settings::default_projects_root);
     tokio::task::spawn_blocking(move || -> CmdResult<Vec<project::ProjectListing>> {
         ensure_under_projects_root(&root)?;
+        #[cfg(target_os = "android")]
+        project::adopt_plain_folders(&root);
         let listings = project::list_project_listings(&root).map_err(err)?;
         for l in &listings {
             project::register_root(Path::new(&l.project.root_path));

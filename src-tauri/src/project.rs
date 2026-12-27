@@ -807,6 +807,21 @@ pub fn import_folder_as_project(root: &Path, name: Option<&str>) -> Result<Proje
     Ok(project)
 }
 
+/// Turn folders that were copied into the projects folder from outside the app
+/// into projects. Android's Files app is the only way to bring a whole folder
+/// there, because an app gets no path to a folder that the user picks.
+#[cfg(any(target_os = "android", test))]
+pub fn adopt_plain_folders(projects_root: &Path) {
+    for entry in fs::read_dir(projects_root).into_iter().flatten().flatten() {
+        let is_visible_dir = entry.file_type().is_ok_and(|t| t.is_dir())
+            && !entry.file_name().to_string_lossy().starts_with('.');
+        if is_visible_dir && !project_json_path(&entry.path()).exists() {
+            // Fails for a folder without a document, which then stays what it is.
+            let _ = import_folder_as_project(&entry.path(), None);
+        }
+    }
+}
+
 /// Pick a root file: `main.tex`, then the first `.tex`, then the first `.typ`.
 /// LaTeX-biased, mirroring the Overleaf import heuristic.
 fn discover_root_file(root: &Path) -> Result<(String, ProjectFormat), ProjectError> {
