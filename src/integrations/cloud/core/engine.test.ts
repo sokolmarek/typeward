@@ -452,6 +452,26 @@ describe("conflict list", () => {
     expect(listed()).toEqual([]);
   });
 
+  it("withdraws a toast that names a conflict which is resolved", async () => {
+    for (const rel of ["a.tex", "b.tex", "c.tex"]) remote.put(rel, "base");
+    const engine = await startEngine();
+    for (const rel of ["a.tex", "b.tex", "c.tex"]) {
+      local.put(rel, "mine", OLDER);
+      remote.put(rel, "theirs", NEWER);
+    }
+    await engine.pullNow();
+    const toast = pendingToasts().at(-1)!;
+    expect(toast.title).toBe('Sync conflict in "a.tex"');
+    expect(toast.description).toContain("2 more files have a conflict too.");
+    expect(toast.until!()).toBe(false);
+
+    const [first] = status().conflicts;
+    await engine.resolveConflict(first.sidecarRelPath, "original", first.originalHash!);
+
+    expect(status().conflicts).toHaveLength(2);
+    expect(toast.until!()).toBe(true);
+  });
+
   it("keeps unresolved conflicts across clean pulls", async () => {
     remote.put("intro.tex", "base");
     const engine = await startEngine();

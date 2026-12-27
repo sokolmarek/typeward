@@ -142,7 +142,7 @@ The resolution rule is newest wins, and the loser is always kept.
 
 Typeward never attempts a three-way merge, because sync carries arbitrary text and binary files that a wrong merge would corrupt silently. Both versions survive, and you decide.
 
-The first conflict raises a toast titled `Sync conflict in "main.tex"`, with a **Resolve** action and a sentence that says whose version is in place. The toast goes away once everything is resolved. Further conflicts stay quiet, because the badge count already carries them. Conflicts stay on the badge until you resolve each one, also after you restart Typeward. A conflict copy that Typeward finds in the project without a record of its own, for example from an earlier version, joins the list at the next project open.
+The first conflict raises a toast titled `Sync conflict in "main.tex"`, with a **Resolve** action and a sentence that says whose version is in place. The toast goes away once you resolve one of the conflicts it is about. Further conflicts stay quiet, because the badge count already carries them. Conflicts stay on the badge until you resolve each one, also after you restart Typeward. A conflict copy that Typeward finds in the project without a record of its own, for example from an earlier version, joins the list at the next project open.
 
 Select **Resolve** on the toast, or **Resolve conflicts…** in the panel behind the badge, to open **Resolve sync conflicts (N)**. Each row shows the file path, a sentence that says which version is where, and both versions with their date and size. For an image, the row shows both pictures. Read the sentence first: the conflict copy holds your version in some conflicts and the server's version in others.
 

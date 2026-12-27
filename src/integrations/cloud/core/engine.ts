@@ -1052,9 +1052,10 @@ export class SyncEngine {
 
   /**
    * Show the unresolved conflicts and, when a pass just found the first ones,
-   * raise a toast that stays until all are resolved (the badge itself
-   * deliberately stays non-live, see its comment). Later passes that add more
-   * stay quiet: the badge already shows the count.
+   * raise a toast that stays until one of them is resolved, because from then
+   * on its text is wrong (the badge itself deliberately stays non-live, see its
+   * comment). Later passes that add more stay quiet: the badge already shows the
+   * count.
    */
   private publishConflicts(announce = false): void {
     // A stopped engine would re-insert the status entry that teardown is about
@@ -1062,8 +1063,8 @@ export class SyncEngine {
     if (this.dead) return;
     const { providerId, projectId } = this.opts;
     const conflicts = Object.values(this.syncState?.conflicts ?? {});
-    const shown = () => getSyncStatus(providerId, projectId).conflicts.length;
-    const shownBefore = shown();
+    const shown = () => getSyncStatus(providerId, projectId).conflicts;
+    const shownBefore = shown().length;
     const key = `sync-conflict:${providerId}:${projectId}`;
     setConflicts(providerId, projectId, conflicts);
     if (conflicts.length === 0 && shownBefore > 0) {
@@ -1081,7 +1082,10 @@ export class SyncEngine {
       title,
       body,
       [{ label: "Resolve", run: () => setSyncDialog("conflicts") }],
-      () => shown() === 0,
+      () => {
+        const open = new Set(shown().map((c) => c.sidecarRelPath));
+        return !conflicts.every((c) => open.has(c.sidecarRelPath));
+      },
     );
   }
 
