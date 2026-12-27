@@ -101,7 +101,7 @@ vi.mock("~/lib/lsp/cm6", () => ({
   initSession: async (client: { stop: () => Promise<void> }) => ({ stop: client.stop }),
 }));
 
-import { compileActiveProject } from "~/commands/actions";
+import { compileActiveProject, saveAllDirtyFiles } from "~/commands/actions";
 import { setupAutosave } from "~/lib/autosave";
 import { localAuthor } from "~/lib/reviews/identity";
 import { createThread } from "~/lib/reviews/types";
@@ -129,6 +129,7 @@ import {
   openProject,
   openProjectFile,
   orphanSnapshots,
+  restoreSnapshots,
   tabsReady,
   unsavedPrompt,
 } from "./open-project";
@@ -218,6 +219,10 @@ describe("coming back to the open project", () => {
     await opened("/A");
     await until(() => expect(textOf("/A/main.tex")).toBe("A main, changed outside"));
     expect(textOf("/A/ch/one.tex")).toBe("A one, mine");
+    // Autosave would be a third party to that choice, so the user is asked.
+    await until(() =>
+      expect(openFiles().find((f) => f.path === "/A/ch/one.tex")?.diskConflict).toBe("changed"),
+    );
   });
 
   it("never replaces text typed while a file was being read again", async () => {
@@ -285,6 +290,27 @@ describe("switching projects", () => {
     expect(h.disk.get("/A/main.tex")).toBe("A main");
     expect(h.disk.get("/A/ch/one.tex")).toBe("A one");
     expect([...h.snapshots]).toEqual([]);
+
+    // Only the text was given up, not the place in the project.
+    await opened("/A");
+    expect(tabs()).toEqual(["main.tex", "ch/one.tex"]);
+    expect(activeFile()).toMatchObject({ relPath: "ch/one.tex", content: "A one", dirty: false });
+  });
+
+  it("saves a file that also changed on disk, once the user picked Save for it", async () => {
+    await opened("/A");
+    edit("/A/main.tex", "A main, mine");
+    h.disk.set("/A/main.tex", "A main, theirs");
+    await openProject("/A");
+    await until(() => expect(activeFile()?.diskConflict).toBe("changed"));
+
+    const done = openProject("/B");
+    await until(() => expect(unsavedPrompt()?.error).toContain("also changed on disk"));
+    unsavedPrompt()!.answer("save");
+    expect((await done).status).toBe("open");
+    expect(h.disk.get("/A/main.tex")).toBe("A main, mine");
+    const copies = [...h.disk].filter(([path]) => path.includes(".conflict-"));
+    expect(copies.map(([, text]) => text)).toEqual(["A main, theirs"]);
   });
 
   it("explains a failed save instead of losing the text", async () => {
@@ -500,6 +526,23 @@ describe("review comments", () => {
 });
 
 describe("recovery and closing", () => {
+  it("notices a later change on disk under text that was restored", async () => {
+    h.disk.set("/A/ch/one.tex", "A one");
+    await opened("/A");
+    restoreSnapshots([
+      { relPath: "ch/one.tex", content: "A one, recovered", snapshotMtime: 2, fileMtime: 1 },
+    ]);
+    const tab = () => openFiles().find((f) => f.path === "/A/ch/one.tex");
+    expect(tab()).toMatchObject({ content: "A one, recovered", dirty: true });
+    await until(() => expect(tab()?.baseHash).toBeDefined());
+
+    h.disk.set("/A/ch/one.tex", "A one, theirs");
+    await saveAllDirtyFiles();
+    expect(h.disk.get("/A/ch/one.tex")).toBe("A one, recovered");
+    const copies = [...h.disk].filter(([path]) => path.includes(".conflict-"));
+    expect(copies.map(([, text]) => text)).toEqual(["A one, theirs"]);
+  });
+
   it("offers a project's own snapshots only, and only while it is open", async () => {
     const snap = { relPath: "main.tex", content: "A lost", snapshotMtime: 1 };
     h.orphans.set("/A", [snap]);

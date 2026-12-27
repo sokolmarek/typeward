@@ -1,7 +1,13 @@
 import { batch, createEffect, createRoot, createSignal, on } from "solid-js";
 import { asLspLanguage } from "~/adapters/languages";
 import type { Project } from "~/adapters/types";
-import { adapterFor, cancelActiveCompile, saveAllDirtyFiles } from "~/commands/actions";
+import {
+  adapterFor,
+  cancelActiveCompile,
+  discardOpenFile,
+  reconcileOpenFilesWithDisk,
+  saveAllDirtyFiles,
+} from "~/commands/actions";
 import * as ipc from "~/ipc";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
@@ -18,12 +24,10 @@ import { flushPendingAiChatSaves } from "~/stores/ai-chat-store";
 import {
   activateFileIfOpen,
   activeFile,
-  adoptDiskContent,
   clearGotoSource,
   compileState,
   gotoSourceIntent,
   lastResult,
-  markFileCleanIfUnchanged,
   openFile,
   openFiles,
   project,
@@ -32,6 +36,7 @@ import {
   restoreFileContent,
   restoreTabs,
   setLastResult,
+  setMissingBaseHash,
   setProject,
   type OpenFile,
 } from "~/stores/editor-store";
@@ -181,27 +186,6 @@ async function loadTabs(p: Project, isCurrent: () => boolean): Promise<void> {
   });
 }
 
-/**
- * Catch up with the disk after an absence. A tab without unsaved text shows the
- * file as it is now, like it would when opened again.
- */
-async function refreshCleanTabs(p: Project, isCurrent: () => boolean): Promise<void> {
-  for (const { path, relPath, dirty, baseHash } of openFiles()) {
-    if (dirty || !baseHash) continue;
-    try {
-      const fresh = await readTab(p, relPath);
-      if (!isCurrent()) return;
-      const now = openFiles().find((f) => f.path === path);
-      if (!now || now.dirty || now.baseHash !== baseHash) continue;
-      if (fresh.baseHash && fresh.baseHash !== baseHash) {
-        adoptDiskContent(path, fresh.content, fresh.baseHash);
-      }
-    } catch {
-      /* Deleted or locked: the text on screen may be the only copy left. */
-    }
-  }
-}
-
 // ----- Recovery -------------------------------------------------------------
 
 /** Crash snapshots found when the project was opened, until they are dealt with. */
@@ -216,12 +200,20 @@ export function restoreSnapshots(snapshots: ipc.Snapshot[]): void {
   const p = project();
   if (!p) return;
   for (const snap of snapshots) {
+    const path = joinProjectPath(p.rootPath, snap.relPath);
     restoreFileContent({
-      path: joinProjectPath(p.rootPath, snap.relPath),
+      path,
       relPath: snap.relPath,
       content: snap.content,
       dirty: true,
     });
+    // Without it, a save could not tell that the file changed on disk since.
+    void readTab(p, snap.relPath).then(
+      ({ baseHash }) => baseHash && setMissingBaseHash(path, baseHash),
+      () => {
+        /* The file is gone, which is why there was only the snapshot. */
+      },
+    );
   }
 }
 
@@ -264,10 +256,13 @@ function askAboutUnsavedText(
   });
 }
 
-/** Save every open file. Resolves to the reason when that did not work. */
-async function trySaveAll(): Promise<string | null> {
+/**
+ * Save every open file. Resolves to the reason when that did not work. `asked`
+ * means the user saw the list of files and chose to save them.
+ */
+async function trySaveAll(asked = false): Promise<string | null> {
   try {
-    await saveAllDirtyFiles();
+    await saveAllDirtyFiles(asked ? { undecided: "settle-all" } : undefined);
     return null;
   } catch (e) {
     recordError("project-switch", "saving before leaving a project failed", e);
@@ -289,22 +284,22 @@ async function settleUnsavedText(
     const choice = await askAboutUnsavedText(leaving, next, error);
     if (choice === "cancel") return "stay";
     if (choice === "discard") return "discarded";
-    error = await trySaveAll();
+    error = await trySaveAll(true);
     if (error === null) return "saved";
   }
 }
 
 /**
- * The user chose not to save. Marking the tabs clean keeps autosave from
- * writing the text after all, and without its snapshot the project does not
- * offer it back as crash recovery next time.
+ * The user chose not to save. The tabs close here, which keeps autosave and saves
+ * already in line from writing the text after all, but they are remembered: only
+ * the text was given up, not the place in the project.
  */
-function discardUnsavedText(leaving: Project): void {
-  for (const f of openFiles()) {
-    if (!f.dirty) continue;
-    markFileCleanIfUnchanged(f.path, f.content);
-    void ipc.clearSnapshot(leaving.rootPath, f.relPath).catch(() => {});
-  }
+async function discardUnsavedText(): Promise<void> {
+  flushSavedTabs();
+  setTabsReady(false);
+  const unsaved = openFiles().filter((f) => f.dirty);
+  // Closes every tab before the first wait; what follows clears the snapshots.
+  await Promise.all(unsaved.map((f) => discardOpenFile(f.path)));
 }
 
 // ----- The session ----------------------------------------------------------
@@ -375,7 +370,7 @@ const session = createProjectSession({
   saveUnsavedText: async () => {
     await trySaveAll();
   },
-  discardUnsavedText,
+  discardUnsavedText: () => void discardUnsavedText(),
   flushSideData: async () => {
     try {
       await flushPendingReviewSave();
@@ -421,7 +416,8 @@ const session = createProjectSession({
     setProject(p);
     // The server may have crashed, or been installed, while the user was away.
     startLanguageServer(p, isCurrent);
-    void refreshCleanTabs(p, isCurrent);
+    // Other programs, or a sync, may have changed files meanwhile.
+    void reconcileOpenFilesWithDisk(p.rootPath);
   },
 });
 
@@ -467,4 +463,22 @@ export async function openProject(path: string): Promise<OpenOutcome> {
 export function closeProject(opts?: { ask?: boolean }): Promise<boolean> {
   dismissUnsavedPrompt();
   return session.close(opts);
+}
+
+/**
+ * Save the open files, or ask about them, before the window closes. Resolves to
+ * false when the user wants to stay.
+ */
+export async function settleBeforeWindowCloses(): Promise<boolean> {
+  dismissUnsavedPrompt();
+  for (;;) {
+    const p = project();
+    if (!p || !hasUnsavedText()) return true;
+    const outcome = await settleUnsavedText(p, null);
+    if (outcome === "stay") return false;
+    if (outcome === "discarded") {
+      await discardUnsavedText();
+      return true;
+    }
+  }
 }

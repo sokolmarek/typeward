@@ -117,7 +117,10 @@ describe("choosing another projects folder", () => {
 
   it("works once they have, and keeps everything else in the file", async () => {
     h.locked = false;
-    pendingToasts().find((t) => t.action?.label === "Retry")!.action!.run();
+    pendingToasts()
+      .flatMap((t) => t.actions ?? [])
+      .find((a) => a.label === "Retry")!
+      .run();
     await until(() => expect(store.settingsLoadFailed()).toBe(false));
 
     show("projects-files");

@@ -132,14 +132,17 @@ describe("pulling remote changes", () => {
   it("applies additions, edits and deletions, and names the files it touched", async () => {
     remote.put("a.tex", "a");
     remote.put("b.tex", "b");
-    const pulled: string[][] = [];
+    let pulled: string[] = [];
     const engine = await startEngine({
-      onPulled: (rootPath, relPaths) => {
+      onPulled: (rootPath, relPath) => {
         expect(rootPath).toBe(PROJECT_ROOT);
-        pulled.push([...relPaths].sort());
+        // Whoever hears about a file reads it, so it has to be in place.
+        expect(local.text(relPath)).toBe(remote.text(relPath));
+        pulled.push(relPath);
       },
     });
-    expect(pulled).toEqual([["a.tex", "b.tex"]]);
+    expect(pulled.sort()).toEqual(["a.tex", "b.tex"]);
+    pulled = [];
 
     remote.put("a.tex", "a2");
     remote.delete("b.tex");
@@ -149,16 +152,16 @@ describe("pulling remote changes", () => {
     expect(local.text("a.tex")).toBe("a2");
     expect(local.list()).toEqual(["a.tex", "figures/c.png"]);
     expect(local.bytes("figures/c.png")).toEqual([137, 80, 255, 0]);
-    expect(pulled[1]).toEqual(["a.tex", "b.tex", "figures/c.png"]);
+    expect(pulled.sort()).toEqual(["a.tex", "b.tex", "figures/c.png"]);
 
     // Nothing changed, so nobody needs to look at the disk.
     await engine.pullNow();
-    expect(pulled).toHaveLength(2);
+    expect(pulled).toHaveLength(3);
   });
 
   it("names the files that arrived before a pass failed", async () => {
-    const pulled: string[][] = [];
-    const engine = await startEngine({ onPulled: (_root, relPaths) => pulled.push(relPaths) });
+    const pulled: string[] = [];
+    const engine = await startEngine({ onPulled: (_root, relPath) => pulled.push(relPath) });
     remote.put("a.tex", "a");
     remote.put("b.tex", "b");
     memoryDav.before = (request) => {
@@ -167,7 +170,7 @@ describe("pulling remote changes", () => {
 
     await expect(engine.pullNow()).rejects.toThrow("HTTP 500");
 
-    expect(pulled).toEqual([["a.tex"]]);
+    expect(pulled).toEqual(["a.tex"]);
   });
 
   it("does not advance the cursor when applying a change fails", async () => {

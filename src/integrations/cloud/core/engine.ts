@@ -107,10 +107,11 @@ export interface SyncEngineOptions {
   /** Default poll interval; providers can override per call. */
   pollIntervalMs?: number;
   /**
-   * Called after a pass that wrote, replaced or removed project files on disk,
-   * with their project-relative paths. Open editors hold older text by then.
+   * Called for each project file right after it was written, replaced or removed
+   * on disk, with its project-relative path. An open editor holds older text by
+   * then, and a long pass must not leave it like that until the end.
    */
-  onPulled?: (rootPath: string, relPaths: string[]) => void;
+  onPulled?: (rootPath: string, relPath: string) => void;
 }
 
 /** Project-relative files or folders the user changed outside the save path. */
@@ -646,12 +647,6 @@ export class SyncEngine {
     notifyError(title, body, { label: "Resolve", run: requestConflictResolver });
   }
 
-  /** Report what a pass did to the project folder, also when it failed halfway. */
-  private finishPass(touched: Set<string>): void {
-    this.publishConflicts(true);
-    if (touched.size > 0) this.opts.onPulled?.(this.cacheRoot(), [...touched]);
-  }
-
   private async tick(): Promise<void> {
     if (!this.running) return;
     try {
@@ -697,14 +692,13 @@ export class SyncEngine {
     // drainPush's backoff.
     const failures: { rel: NormalizedRelPath; err: unknown }[] = [];
     const vanished = new Set<NormalizedRelPath>();
-    const touched = new Set<string>();
     try {
       for (const rel of uploads) {
         // Closing the project must not wait for the whole queue. The next
         // start compares the folder again and finds what is left.
         if (!this.running) return;
         try {
-          if (!(await this.uploadLocal(rel, touched))) vanished.add(rel);
+          if (!(await this.uploadLocal(rel))) vanished.add(rel);
         } catch (err) {
           failures.push({ rel, err });
           this.pendingPush.add(rel);
@@ -722,14 +716,14 @@ export class SyncEngine {
           continue;
         }
         try {
-          await this.deleteRemote(rel, touched);
+          await this.deleteRemote(rel);
         } catch (err) {
           failures.push({ rel, err });
           this.pendingDelete.set(rel, new Set());
         }
       }
     } finally {
-      this.finishPass(touched);
+      this.publishConflicts(true);
     }
     if (failures.length > 0) {
       const listed = failures.slice(0, 3).map((f) => f.rel).join(", ");
@@ -748,7 +742,7 @@ export class SyncEngine {
    * versions right away and try again with whatever that left here. Resolves to
    * false when there is no local file to send.
    */
-  private async uploadLocal(rel: NormalizedRelPath, touched: Set<string>): Promise<boolean> {
+  private async uploadLocal(rel: NormalizedRelPath): Promise<boolean> {
     for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
       const local = await readLocalFile(this.abs(rel));
       // Gone again. A deletion is only pushed when the user asked for one or
@@ -775,13 +769,13 @@ export class SyncEngine {
           }
         }
       }
-      await this.settleWithRemote(rel, touched);
+      await this.settleWithRemote(rel);
     }
     throw new Error(`"${rel}" keeps changing on the server.`);
   }
 
   /** Delete one file on the server that was deleted or renamed here. */
-  private async deleteRemote(rel: NormalizedRelPath, touched: Set<string>): Promise<void> {
+  private async deleteRemote(rel: NormalizedRelPath): Promise<void> {
     for (let attempt = 0; attempt < MAX_SETTLE_ATTEMPTS; attempt++) {
       const { files } = this.syncState!;
       const known = files[rel];
@@ -814,20 +808,16 @@ export class SyncEngine {
           }
         }
       }
-      await this.settleWithRemote(rel, touched);
+      await this.settleWithRemote(rel);
     }
     throw new Error(`"${rel}" keeps changing on the server.`);
   }
 
   /** Bring one path up to date with the server outside the regular pull. */
-  private async settleWithRemote(
-    rel: NormalizedRelPath,
-    touched: Set<string>,
-  ): Promise<SyncConflict | undefined> {
+  private async settleWithRemote(rel: NormalizedRelPath): Promise<SyncConflict | undefined> {
     const file = await this.provider.statFile(this.opts.rootId, rel);
     return this.applyChange(
       file ? { kind: "modified", file } : { kind: "removed", relPath: rel },
-      touched,
     );
   }
 
@@ -877,11 +867,10 @@ export class SyncEngine {
     await this.ensureSyncStateLoaded();
 
     const conflicts: SyncConflict[] = [];
-    const touched = new Set<string>();
     let applied = 0;
     let nextCursor = this.cursor ?? "";
     try {
-      applied += await this.retryPendingChanges(conflicts, touched);
+      applied += await this.retryPendingChanges(conflicts);
       for (;;) {
         const pageCursor = this.cursor ?? null;
         const salvage =
@@ -908,7 +897,7 @@ export class SyncEngine {
             continue;
           }
           try {
-            const conflict = await this.applyChange(change, touched);
+            const conflict = await this.applyChange(change);
             if (conflict) conflicts.push(conflict);
             else applied++;
           } catch (err) {
@@ -936,7 +925,7 @@ export class SyncEngine {
     } finally {
       // Also after a failure: changes applied before it are on disk, and pages
       // that already advanced the cursor never replay.
-      this.finishPass(touched);
+      this.publishConflicts(true);
     }
 
     // A completed pull proves the connection works, so restore the fast push retry.
@@ -961,7 +950,6 @@ export class SyncEngine {
    */
   private async retryPendingChanges(
     conflicts: SyncConflict[],
-    touched: Set<string>,
   ): Promise<number> {
     await this.ensureSyncStateLoaded();
     const pending = this.syncState!.pendingRetries;
@@ -970,7 +958,7 @@ export class SyncEngine {
     let changed = false;
     for (const entry of Object.values(pending)) {
       try {
-        const conflict = await this.settleWithRemote(entry.relPath, touched);
+        const conflict = await this.settleWithRemote(entry.relPath);
         if (conflict) conflicts.push(conflict);
         else applied++;
         delete pending[entry.relPath];
@@ -1021,23 +1009,17 @@ export class SyncEngine {
   }
 
   /** Bring the local copy in line with one remote change. */
-  private async applyChange(
-    change: DeltaChange,
-    touched: Set<string>,
-  ): Promise<SyncConflict | undefined> {
+  private async applyChange(change: DeltaChange): Promise<SyncConflict | undefined> {
     await this.ensureSyncStateLoaded();
     // An unsafe path throws here (pullPass pre-validates and skips such entries
     // before applying); falling back to the raw string would thread an
     // unvalidated path into the writes below.
     return change.kind === "removed"
-      ? this.applyRemoteRemoval(normalizeRemoteRelPath(change.relPath), touched)
-      : this.applyRemoteFile(normalizeRemoteRelPath(change.file.relPath), change.file, touched);
+      ? this.applyRemoteRemoval(normalizeRemoteRelPath(change.relPath))
+      : this.applyRemoteFile(normalizeRemoteRelPath(change.file.relPath), change.file);
   }
 
-  private async applyRemoteRemoval(
-    rel: NormalizedRelPath,
-    touched: Set<string>,
-  ): Promise<SyncConflict | undefined> {
+  private async applyRemoteRemoval(rel: NormalizedRelPath): Promise<SyncConflict | undefined> {
     const known = this.syncState!.files[rel];
     // A file that was never synced from here is not the one that was deleted.
     if (!known) return undefined;
@@ -1066,7 +1048,7 @@ export class SyncEngine {
           originalMissing: true,
         });
       }
-      touched.add(rel);
+      this.opts.onPulled?.(this.cacheRoot(), rel);
     }
     await this.forget(rel);
     return conflict;
@@ -1075,7 +1057,6 @@ export class SyncEngine {
   private async applyRemoteFile(
     rel: NormalizedRelPath,
     file: RemoteFile,
-    touched: Set<string>,
   ): Promise<SyncConflict | undefined> {
     const recorded = this.syncState!.files[rel];
     // Nothing new at this revision: the echo of our own upload, a replayed
@@ -1112,7 +1093,7 @@ export class SyncEngine {
           if (await exists(abs)) continue;
         }
         if (!mine || this.isUnedited(known, mine)) {
-          await this.install(incoming, rel, touched);
+          await this.install(incoming, rel);
           this.noteServerVersion(rel, mine?.hash, theirs.hash);
           await this.recordSynced(rel, file, theirs);
           return undefined;
@@ -1143,7 +1124,7 @@ export class SyncEngine {
             if (copy.created) await remove(this.abs(copy.relPath));
             continue;
           }
-          await this.install(incoming, rel, touched);
+          await this.install(incoming, rel);
         } catch (err) {
           // The file still holds our version, so the copy would only pile up.
           if (copy.created) await remove(this.abs(copy.relPath)).catch(() => {});
@@ -1166,13 +1147,9 @@ export class SyncEngine {
     }
   }
 
-  private async install(
-    incoming: string,
-    rel: NormalizedRelPath,
-    touched: Set<string>,
-  ): Promise<void> {
+  private async install(incoming: string, rel: NormalizedRelPath): Promise<void> {
     await rename(incoming, this.abs(rel));
-    touched.add(rel);
+    this.opts.onPulled?.(this.cacheRoot(), rel);
   }
 
   /**

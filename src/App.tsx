@@ -14,10 +14,11 @@ import { describeIpcError } from "~/lib/errors";
 import "~/stores/settings-store";
 import { setupAutosave } from "~/lib/autosave";
 import { recordError } from "~/lib/telemetry";
+import { reconcileOpenFilesWithDisk } from "~/commands/actions";
 import { bootCoreCommands } from "~/commands/boot";
 import { registerAiEditorActions } from "~/integrations/ai/editor-actions";
 import { initAiProviders } from "~/integrations/ai/init";
-import { initCloudSync } from "~/integrations/cloud/init";
+import { initCloudSync, setCloudPullListener } from "~/integrations/cloud/init";
 import { initReferenceProviders } from "~/integrations/references/init";
 import { initCustomThemes } from "~/themes/custom-themes";
 import {
@@ -97,6 +98,9 @@ setupAutosave();
 bootCoreCommands();
 initReferenceProviders();
 initCloudSync();
+setCloudPullListener((rootPath, relPath) => {
+  void reconcileOpenFilesWithDisk(rootPath, [relPath]);
+});
 initAiProviders();
 registerAiEditorActions();
 initCustomThemes();

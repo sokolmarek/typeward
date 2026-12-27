@@ -11,11 +11,11 @@ Typeward ships a small subset of git, and these limits shape every workflow in t
 
 - Typeward pulls fast-forward only. Diverged histories fail with an error, and the app offers no merge, no rebase, and no conflict resolution.
 - Typeward creates no branch and switches to none. The branch name is display only.
-- **Fetch**, **Pull**, and **Push** act on the `origin` remote and the current branch, and nothing else.
+- **Fetch**, **Pull**, and **Push** act on the current branch and one remote, and nothing else.
 - Only `https://` remotes work. Typeward rejects `ssh://`, scp-style `git@host:path`, and `file://` remotes.
 - Typeward shows no commit log, no per-file diff, and no blame.
 - Typeward handles no tags, stashes, submodules, rebases, or reverts.
-- No keyboard shortcut and no command palette entry runs a git action.
+- No keyboard shortcut runs a git action, and the command palette offers one: **Initialize repository**.
 
 None of this locks you in. A Typeward project is a plain folder, and the repository inside it is an ordinary git repository. Any git client, graphical or command line, can work in that folder while Typeward is open, and the panel picks up the result within a couple of seconds. See [Files and folders](/projects/files-and-folders/).
 
@@ -104,33 +104,38 @@ Overleaf's premium git bridge is an ordinary HTTPS remote, so it goes through th
 
 ## Put an existing project under git
 
-1. In a terminal, run `git init` in the project folder.
-2. In Typeward, close the project and open it again.
+1. Open the project.
+2. Press `Ctrl+K` (`Cmd+K` on macOS) to open the command palette.
+3. Run **Initialize repository**.
 
-The **SCM** tab appears in the sidebar on that next open.
+A **Repository created** message confirms it, and the **SCM** tab appears in the sidebar. The new repository holds no commits yet, so your next step is to [stage and commit your files](#stage-and-commit-a-change).
 
-The panel carries its own **git init** button, under the message `This project isn't a git repo yet.`, and it reads `Initializing…` while it runs. You rarely see that button: the tab hosting it exists only once `.git` is present, so the button is reachable only when `.git` exists and the repository cannot be opened.
+A `git init` in a terminal works too. Run **Initialize repository** afterwards, or open the project again, to make the **SCM** tab appear. The command never touches a repository that already exists.
 
 Whichever way the repository is created, Typeward writes the `.typeward/` exclusion into `.git/info/exclude` the first time it touches that repository, so a fresh `git status` never lists that folder.
 
 ## Open the SCM tab
 
-In the sidebar, select **SCM**. The tab appears only when the open project contains a `.git` entry, so a project that is not a repository never shows it. Typeward runs that check when the project opens, which is why a `git init` you run in a terminal needs a project reopen before the tab appears.
+In the sidebar, select **SCM**. The tab appears only when the open project contains a `.git` entry, so a project that is not a repository never shows it. Typeward runs that check when the project opens and after each git action in the app, so a `git init` you run in a terminal does not show up at once.
 
 The top bar carries the second git surface: a chip showing the current branch name next to the sync badge. An up chevron and a count mean the branch is ahead of its upstream, and a down chevron and a count mean it is behind. The chip's tooltip reads `Tracking {upstream} · ahead {n} · behind {n}`, or `No upstream configured` when the branch tracks nothing. The chip disappears on projects that are not repositories.
 
-Both the chip and the branch line in the SCM panel are display only.
+Both the chip and the branch line in the SCM panel are display only. When you switch branches in another git client, Typeward notices on its next refresh and brings your open tabs up to date. See [Open tabs after a pull or a branch switch](#open-tabs-after-a-pull-or-a-branch-switch).
 
 ## Stage and commit a change
 
-The SCM panel lists changed files in two sections, **Staged** and **Changes**, each with a count. Typeward has no stage-all button, so staging is per file.
+The SCM panel lists changed files in two sections, **Staged** and **Changes**, each with a count.
 
-1. In **Changes**, move the pointer over a file and select the button that appears on its row. The file moves to **Staged**.
-2. Repeat for every file that belongs in the commit.
+1. In **Changes**, select the plus button on a file's row. The file moves to **Staged**.
+2. Repeat for every file that belongs in the commit, or select **Stage all** in the **Changes** header to take every file at once. A folder that is a git repository of its own is left out; stage it on its row if you want it.
 3. In **Commit message**, type a message.
-4. Select **Commit**. The button reads `Committing…` while the commit runs.
+4. Select **Commit**. The button reads `Committing…` while the commit runs, and a **Committed** message confirms it.
 
-**Commit** stays disabled until at least one file is staged and the box holds a message. To take a file back out of the commit, select the same button on its row under **Staged**.
+**Commit** stays disabled until at least one file is staged and the box holds a message. To take a file back out of the commit, select the minus button on its row under **Staged**.
+
+Git records a file as it was when you staged it. If you edit a staged file again, it appears in both sections: **Staged** holds the version the commit takes, and **Changes** holds your newer edits. Stage the file again to include them. When a commit leaves newer edits behind, the **Committed** message names the files.
+
+Typeward saves your open files before it stages or commits, so git always sees the text on your screen. If a file cannot be saved, the action stops and the message names that file.
 
 Each row carries a one-letter badge for what happened to the file.
 
@@ -149,20 +154,30 @@ Typeward's own `.typeward/` folder never appears in this list. On every reposito
 
 ## Fetch, pull, and push
 
-Three icon buttons sit in the panel header: **Fetch**, **Pull**, and **Push**. All three act on the `origin` remote and the current branch, and nothing else. A repository whose remote carries a name other than `origin` needs a git client outside Typeward for these operations.
+Three icon buttons sit in the panel header: **Fetch**, **Pull**, and **Push**. Each one reports its result in a message: how many commits it moved, or **Already up to date** when it found nothing to do.
 
-**Push** sends the current branch to a branch of the same name on `origin`. It sets up no upstream tracking, so on a repository you initialized yourself the ahead and behind counts stay empty until the branch tracks a remote branch. Either `git push -u origin <branch>` or a clone arranges that tracking.
+**Fetch** and **Pull** use the remote your branch tracks, and `origin` when it tracks none. **Push** always uses `origin`.
 
-**Pull** is a fetch followed by a fast-forward, and only a fast-forward. Two things stop it:
+**Push** sends the current branch to a branch of the same name on `origin`. The first push of a branch also makes it track that remote branch, so the ahead and behind counts work from then on. A branch that already tracks something keeps its setting. When the server turns the push down, for example because the branch is protected, Typeward shows the reason the server gave.
 
-- **A dirty worktree.** Typeward tests the worktree only once the fetch has brought something to fast-forward. At that point it refuses to move the branch while the project holds uncommitted changes, and reports `working tree has uncommitted changes; commit or stash before pulling`. Commit or stash, then pull again. A pull that finds nothing new upstream succeeds whatever the worktree holds. The project's `.typeward` folder is excluded from this check, so it never blocks a pull on its own.
-- **A diverged branch.** When your branch and the remote have both moved, the pull stops with `pull requires a merge; only fast-forward is supported in Phase 3`. The wording names an internal milestone, and the meaning is that a merge is required. Merge with a git client outside Typeward, then come back.
+**Pull** is a fetch followed by a fast-forward, and only a fast-forward. It brings in the branch yours tracks, or the branch of the same name on the remote when yours tracks none. A pull that cannot finish leaves your files and your branch as they were. These things stop it:
+
+- **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit them, or stash them with another git client, then pull again. Changes in the project's `.typeward` folder do not count.
+- **A file in the way.** A pull never overwrites a file git does not track, not even one your `.gitignore` lists. The message names the file. Move or rename it, then pull again. This can be a file in `.typeward` too, if someone committed theirs.
+- **A diverged branch.** Your branch and the remote have both moved, so the two need a merge. Merge with a git client outside Typeward, then come back.
+- **An unfinished operation.** While a merge, a rebase, or something similar is open in another git client, Typeward neither pulls nor commits. Finish or abort it there first.
+
+### Open tabs after a pull or a branch switch
+
+Typeward saves your open files before it pulls, and then shows the pulled text in the tabs you have open. Your cursor stays where it was.
+
+If you typed in a file while the pull replaced it, Typeward keeps your text and asks which version you want. See [Work with changes made outside Typeward](/projects/files-and-folders/#work-with-changes-made-outside-typeward).
 
 ## Check that it worked
 
 A successful commit empties the **Staged** section. When the project has nothing left to show, the panel reads `Working tree clean.`
 
-The branch chip is the slower signal. It refreshes when the window regains focus and on a background poll roughly every 30 seconds, so give it a moment after a push. For an independent check, run `git status` in the project folder from a terminal.
+The branch chip in the top bar follows each git action you run in Typeward. After a command in a terminal it refreshes when the window regains focus, and otherwise roughly every 30 seconds. For an independent check, run `git status` in the project folder from a terminal.
 
 ## If it does not work
 
@@ -176,8 +191,15 @@ Every message in this table comes from Typeward's git, and the last column is th
 | `no credentials for {host}; configure a git credential helper (e.g. Git Credential Manager) or embed a token in the remote URL` | Your gitconfig names no credential helper, or the helper holds nothing for that host | Configure a helper, authenticate once from the command line, or put a token in the URL |
 | `authentication failed for {host}; check the credentials in your git credential helper` | Three attempts were rejected by the host | Update or delete the stored credential for that host, then retry. Expired tokens are the usual cause |
 | `refusing to send credentials for {host} to a different host ({url})` | The repository is configured to contact a different host than the one that was validated, typically through a `pushurl` | Inspect `.git/config` before continuing. Treat it as suspicious in a repository you did not create |
-| `working tree has uncommitted changes; commit or stash before pulling` | Pull needs a clean worktree | Commit or stash your changes first |
-| `pull requires a merge; only fast-forward is supported in Phase 3` | Local and remote have diverged | Merge with a git client outside Typeward, then continue in the app |
+| `This project has uncommitted changes: {files}. Commit them, or stash them with a git client, then pull again.` | Pull needs a project without uncommitted changes | Commit the named files, then pull again |
+| `Pulling would overwrite files that git does not track: {files}. Move or rename them, then pull again.` | The remote added a file where you already have one of your own | Move or rename your file |
+| `Your branch and the remote have both changed. Merge with a git client, then pull again.` | Local and remote have diverged | Merge with a git client outside Typeward, then continue in the app |
+| `A {operation} is in progress in this repository. Finish or abort it with a git client, then try again.` | Another git client left a merge, rebase, or similar open | Finish or abort it there |
+| `The remote has commits you do not have yet. Pull first, then push again.` | Someone else pushed to the branch | Pull, then push |
+| `The remote refused the push: {reason}` | The server turned the branch down, often because it is protected | Follow the reason, or push to a branch you may write to |
+| `The remote "{remote}" has no branch named "{branch}" to pull from.` | Your branch exists only on your computer | Push it first |
+| `This repository has no remote named "origin". Add one with a git client, then try again.` | The repository is not connected to a server yet | In a terminal, run `git remote add origin <URL>` |
+| `Could not save "{file}": {reason}` | A file with unsaved edits could not be written, so the git action stopped | Close whatever holds the file open, then try again |
 | `destination already exists: {path}` | A folder of that name is already under your projects root | Pick a different project name, or remove the existing folder |
 | `Cloned to {path}, but no LaTeX/Typst entry was found. Add a main.tex/main.typ, then open the folder.` | The clone succeeded but has no top-level `.tex` or `.typ` | Add one at the top level, then import the folder |
 | `Paste a repository URL first.` | The URL field is empty, or no projects root is set | Fill in the URL. If it is filled, set a projects root in **Settings** |

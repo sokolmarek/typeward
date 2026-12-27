@@ -14,7 +14,7 @@ import { sha256Hex } from "~/lib/hash";
 import { recordError } from "~/lib/telemetry";
 import {
   adoptDiskContent,
-  closeFileByRelPath,
+  discardTab,
   openFiles,
   project,
 } from "~/stores/editor-store";
@@ -199,7 +199,7 @@ export function notifyLocalPathsChanged(rootPath: string, change: LocalPathChang
   void active.engine.queueLocalChanges(change);
 }
 
-export type CloudPullListener = (rootPath: string, relPaths: string[]) => void;
+export type CloudPullListener = (rootPath: string, relPath: string) => void;
 
 let pullListener: CloudPullListener | null = null;
 
@@ -213,9 +213,9 @@ export function setCloudPullListener(listener: CloudPullListener | null): void {
   pullListener = listener;
 }
 
-function notifyPulled(rootPath: string, relPaths: string[]): void {
+function notifyPulled(rootPath: string, relPath: string): void {
   try {
-    pullListener?.(rootPath, relPaths);
+    pullListener?.(rootPath, relPath);
   } catch (e) {
     // The files are in place, so the pass itself did not fail.
     recordError("cloud-sync", "the pull listener failed", e);
@@ -245,7 +245,8 @@ export async function resolveCloudConflict(
 
   await current.engine.resolveConflict(conflict.sidecarRelPath, keep, shownHash);
 
-  closeFileByRelPath(conflict.sidecarRelPath);
+  const copy = openFiles().find((f) => f.relPath === conflict.sidecarRelPath);
+  if (copy?.tabId !== undefined) discardTab(copy.tabId);
   const tab = openFiles().find((f) => f.relPath === conflict.relPath);
   if (keep === "original" || !tab) return;
   try {

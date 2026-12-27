@@ -49,6 +49,7 @@ import {
 } from "~/components/primitives/ContextMenu";
 import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
+import { deletePathAndCloseTabs } from "~/commands/actions";
 import * as ipc from "~/ipc";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
@@ -57,8 +58,6 @@ import { refsAvailability } from "~/integrations/references/availability";
 import { citationProviders } from "~/integrations/references/registry";
 import {
   activeFile,
-  closeFileByRelPath,
-  openFiles,
   project,
   remapOpenFilesUnderDir,
   renameOpenFile,
@@ -418,31 +417,20 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     const { ask } = await import("@tauri-apps/plugin-dialog");
     const ok = await ask(
       node.isDir
-        ? `Move the folder "${node.name}" and its contents to the trash? You can restore it from your system trash.`
+        ? `Move the folder "${node.name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
         : `Move "${node.name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
       { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
     );
     if (!ok) return;
     try {
-      await ipc.deleteProjectPath(p.rootPath, node.relPath);
+      // Review threads are left in place: the file is trash-recoverable.
+      await deletePathAndCloseTabs(p, node.relPath);
     } catch (e) {
       notifyError("Couldn't delete", describeIpcError(e));
       recordError("delete-path", `deleting ${node.relPath} failed`, e);
       return;
     }
     notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath] });
-    // Close any open tab(s) the delete just orphaned. Threads are left in
-    // place — the file is trash-recoverable.
-    if (node.isDir) {
-      const prefix = `${node.relPath}/`;
-      for (const rel of openFiles()
-        .map((f) => f.relPath)
-        .filter((rel) => rel === node.relPath || rel.startsWith(prefix))) {
-        closeFileByRelPath(rel);
-      }
-    } else {
-      closeFileByRelPath(node.relPath);
-    }
   };
 
   const copyRelPath = async (node: FileNode) => {

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { describeIpcError } from "~/lib/errors";
-import { notifyError, notifyInfo } from "~/lib/toast";
+import { notifyChoice, notifyError, notifyInfo } from "~/lib/toast";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import type { EditorAdapter, Project, ProjectFormat } from "~/adapters/types";
 import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
@@ -22,25 +22,37 @@ import { suffixWithConflict } from "~/integrations/cloud/core";
 import { notifyLocalSave } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { sha256Hex } from "~/lib/hash";
+import {
+  autosaveHeld,
+  holdAutosave,
+  lastWritten,
+  noteWritten,
+  queueOnFile,
+} from "~/lib/autosave/save-queue";
 import { recordError } from "~/lib/telemetry";
 import { listen } from "@tauri-apps/api/event";
 import {
   activeFile,
+  adoptDiskContent,
   appendLiveLog,
   bumpPdfVersion,
   clearLiveLog,
   clearScrollAnchor,
+  closeFile,
   compileState,
+  discardTab,
   lastResult,
-  markFileCleanIfUnchanged,
+  markDiskConflict,
+  markFileSaved,
+  markSaveFailed,
   openFiles,
   pdfViewportTop,
+  pendingSave,
   project,
   requestGotoSource,
   requestPdfScroll,
   requestScrollAnchor,
   setCompileState,
-  setFileBaseHash,
   setLastResult,
   type OpenFile,
 } from "~/stores/editor-store";
@@ -105,40 +117,42 @@ export async function saveActiveFile(): Promise<void> {
   await saveOpenFile(p, file);
 }
 
-// Per-file save serialization. Autosave (from the debounce timer) and an
-// explicit Mod+S can target the same file concurrently; both run the
-// read-compare-write conflict guard, and interleaving them would let one
-// clobber the other's base-hash bookkeeping (or double-write the sidecar).
-// Each save chains onto the file's in-flight tail so they run strictly in
-// order. The stored tail never rejects, so a failed save can't wedge the chain.
-const saveChainByPath = new Map<string, Promise<void>>();
-
-/**
- * Serialize `work` behind any in-flight save of `key`. The stored tail never
- * rejects, so a failed save can't wedge the chain; the caller still sees the
- * real result/rejection via the returned promise.
- */
-function chainOnPath<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const run = (saveChainByPath.get(key) ?? Promise.resolve()).then(work, work);
-  const tail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  saveChainByPath.set(key, tail);
-  void tail.finally(() => {
-    if (saveChainByPath.get(key) === tail) saveChainByPath.delete(key);
-  });
-  return run;
-}
-
 /**
  * Persist one open buffer: conflict-guarded write, cloud push notify, and the
- * auto-compile branch. Shared by the explicit save path and autosave. `file` is
- * an immutable store snapshot, so its content/identity stay fixed across the
- * awaits even if the user keeps typing.
+ * auto-compile branch. Shared by the explicit save path and autosave. Resolves
+ * to whether the file was written.
+ *
+ * `file` is an immutable store snapshot, and other saves of the same file may
+ * run first, so what to write is decided when this save gets its turn. Using
+ * the snapshot itself would put older text over newer, and would take this
+ * app's own previous write for someone else's change.
+ *
+ * `auto` marks a save the user did not ask for. It never writes a file that is
+ * waiting for the user's decision, nor any open tab while saves are held.
  */
-export function saveOpenFile(p: Project, file: OpenFile): Promise<void> {
-  return chainOnPath(file.path, () => performSave(p, file));
+export function saveOpenFile(
+  p: Project,
+  file: OpenFile,
+  opts?: { auto?: boolean },
+): Promise<boolean> {
+  return queueOnFile(file.path, async () => {
+    const current = pendingSave(p.rootPath, file);
+    if (!current) return false;
+    const held = autosaveHeld() && openFiles().includes(current);
+    if (opts?.auto && (held || current.diskConflict)) return false;
+    await writeBufferWithConflictGuard(p, current);
+    notifyLocalSave(p.rootPath, [current.relPath]);
+    recordHistorySnapshots(p.rootPath, [current.relPath]);
+    // Auto-compile rides the per-file save path only: compileActiveProject
+    // saves via saveAllDirtyFiles, so this can't recurse. LaTeX honors the
+    // per-project override; Typst uses the global setting. Guard against a
+    // stale autosave flush (from a switched-away tab) compiling a project the
+    // user has already left.
+    const autoCompile =
+      p.format === "latex" ? effectiveBuild(p).autoCompile : editorSettings().autoCompile;
+    if (autoCompile && p.rootPath === project()?.rootPath) compileSavedText();
+    return true;
+  });
 }
 
 /**
@@ -161,36 +175,74 @@ function recordHistorySnapshots(rootPath: string, relPaths: string[]): void {
   }
 }
 
-async function performSave(p: Project, file: OpenFile): Promise<void> {
-  await writeBufferWithConflictGuard(p, file);
-  notifyLocalSave(p.rootPath, [file.relPath]);
-  recordHistorySnapshots(p.rootPath, [file.relPath]);
-  // Auto-compile rides the save path only — compileActiveProject saves via
-  // saveAllDirtyFiles, so this can't recurse, and its "already compiling" guard
-  // absorbs rapid save bursts. LaTeX honors the per-project override; Typst uses
-  // the global setting. Guard against a stale autosave flush (from a
-  // switched-away tab) compiling a project the user has already left.
-  const autoCompile =
-    p.format === "latex" ? effectiveBuild(p).autoCompile : editorSettings().autoCompile;
-  if (autoCompile && p.rootPath === project()?.rootPath) void compileActiveProject();
+/** Thrown when some open files could not be saved. Names every one of them. */
+export class UnsavedFilesError extends Error {
+  constructor(files: { relPath: string; reason: string }[]) {
+    super(
+      files.length === 1
+        ? `Could not save "${files[0].relPath}": ${files[0].reason}`
+        : `Could not save ${files.length} files: ${files
+            .map((f) => `"${f.relPath}" (${f.reason})`)
+            .join(", ")}`,
+    );
+    this.name = "UnsavedFilesError";
+  }
 }
 
 /**
- * Flush every dirty open buffer to disk. A multi-file LaTeX project compiles
- * `\input{}`-ed children from disk, so saving only the active tab would
- * compile stale content for every other edited file.
+ * Flush every dirty open buffer to disk and return the paths written. A
+ * multi-file LaTeX project compiles `\input{}`-ed children from disk, so saving
+ * only the active tab would compile stale content for every other edited file.
+ *
+ * One file that cannot be saved does not stop the others; the error at the end
+ * names each failure.
+ *
+ * `undecided` says what to do with a file that also changed on disk and still
+ * waits for the user's choice: `settle-active` when the user pressed save, which
+ * answers for the file in front but not for one in another tab; `settle-all` when
+ * they asked to save files that were listed by name; `skip` when the disk version
+ * will do; otherwise it counts as a failure.
  */
-export async function saveAllDirtyFiles(): Promise<void> {
+export async function saveAllDirtyFiles(opts?: {
+  undecided?: "settle-active" | "settle-all" | "skip";
+}): Promise<string[]> {
   const p = project();
-  if (!p) return;
+  const dirty = openFiles().filter((f) => f.dirty);
+  if (!p || dirty.length === 0) return [];
+  const active = activeFile()?.tabId;
   const saved: string[] = [];
-  for (const file of openFiles()) {
-    if (!file.dirty) continue;
-    await chainOnPath(file.path, () => writeBufferWithConflictGuard(p, file));
-    saved.push(file.relPath);
+  const failed: { relPath: string; reason: string }[] = [];
+  const save = async (file: OpenFile): Promise<void> => {
+    try {
+      await queueOnFile(file.path, async () => {
+        const current = pendingSave(p.rootPath, file);
+        if (!current) return;
+        const settles =
+          opts?.undecided === "settle-all" ||
+          (opts?.undecided === "settle-active" && current.tabId === active);
+        if (current.diskConflict && !settles) {
+          if (opts?.undecided) return;
+          throw current.diskConflict === "deleted"
+            ? "it was deleted on disk. Save it again or close it first."
+            : "it also changed on disk. Choose which version to keep first.";
+        }
+        await writeBufferWithConflictGuard(p, current);
+        saved.push(current.relPath);
+      });
+    } catch (e) {
+      failed.push({ relPath: file.relPath, reason: describeIpcError(e) });
+    }
+  };
+  // Every file joins its queue now. One that waited for the others first could
+  // be edited, saved and closed by then, and its captured text would go over
+  // the newer text.
+  await Promise.all(dirty.map(save));
+  if (saved.length > 0) {
+    notifyLocalSave(p.rootPath, saved);
+    recordHistorySnapshots(p.rootPath, saved);
   }
-  notifyLocalSave(p.rootPath, saved);
-  recordHistorySnapshots(p.rootPath, saved);
+  if (failed.length > 0) throw new UnsavedFilesError(failed);
+  return saved;
 }
 
 /**
@@ -205,22 +257,26 @@ export async function saveAllDirtyFiles(): Promise<void> {
  * the other version stays recoverable and visible in the file tree.
  */
 async function writeBufferWithConflictGuard(p: Project, file: OpenFile): Promise<void> {
-  const savedContent = file.content;
+  // Hashed before the write, so the buffer turns clean and gets its new base
+  // hash in one step.
+  const hash = await sha256Hex(file.content);
   await preserveConflictingDiskCopy(p, file);
   try {
-    await ipc.writeProjectTextFile(p.rootPath, file.relPath, savedContent);
+    await ipc.writeProjectTextFile(p.rootPath, file.relPath, file.content);
   } catch (e) {
     recordError("save-failed", `write_project_text_file failed for ${file.relPath}`, e);
+    markSaveFailed(file.tabId, describeIpcError(e));
     throw e;
   }
-  markFileCleanIfUnchanged(file.path, savedContent);
-  setFileBaseHash(file.path, await sha256Hex(savedContent));
+  noteWritten(file.path, hash);
+  markFileSaved(file.tabId, file.content, hash);
+  if (compileRun && p.rootPath === project()?.rootPath) compileRun.missedText = true;
 }
 
 async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<void> {
   // No recorded origin hash (e.g. a conflict-inspection tab) → nothing to
   // compare against; fall through to a plain write.
-  if (!file.baseHash) return;
+  if (!file.baseHash && !file.diskConflict) return;
   let disk: string;
   try {
     disk = await ipc.readProjectTextFile(p.rootPath, file.relPath);
@@ -230,7 +286,9 @@ async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<
   }
   if (disk === file.content) return;
   const diskHash = await sha256Hex(disk);
-  if (diskHash === file.baseHash) return; // disk unchanged since load — safe to overwrite
+  // Unchanged since load, or changed only by our own previous save: safe to
+  // overwrite.
+  if (diskHash === file.baseHash || diskHash === lastWritten(file.path)) return;
   let sidecarRel: string;
   try {
     sidecarRel = suffixWithConflict(file.relPath, Date.now());
@@ -248,6 +306,213 @@ async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<
     // Preserving the other copy failed — record it, but don't block the save;
     // the buffer content is what the user explicitly asked to persist.
     recordError("save-conflict", `failed to preserve disk copy of ${file.relPath}`, e);
+  }
+}
+
+// ----- Open files and the disk ---------------------------------------------
+
+// Lowercased because cloud providers and Windows disagree on case. A false
+// match costs one extra comparison with the disk.
+const comparablePath = (path: string): string =>
+  path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * Bring open tabs in line with files this app just replaced on disk: a git
+ * pull, a branch change, a cloud pull. `relPaths` limits the check to those
+ * files. Without it a tab keeps the old text, and the next keystroke saves that
+ * over the text that was pulled.
+ *
+ * A tab without edits takes the new text. A tab with edits keeps them, stops
+ * saving on its own, and asks which version to keep. A tab whose file is gone
+ * keeps its text and says so. Does nothing when `rootPath` is not the open
+ * project.
+ */
+export async function reconcileOpenFilesWithDisk(
+  rootPath: string,
+  relPaths?: string[],
+): Promise<void> {
+  const p = project();
+  if (!p || comparablePath(p.rootPath) !== comparablePath(rootPath)) return;
+  const named = relPaths && new Set(relPaths.map(comparablePath));
+  await Promise.all(
+    openFiles()
+      .filter((f) => !named || named.has(comparablePath(f.relPath)))
+      .map((f) => queueOnFile(f.path, () => reconcileTab(p, f, !!named))),
+  );
+}
+
+async function reconcileTab(p: Project, tab: OpenFile, named: boolean): Promise<void> {
+  // Looked up again after every wait: the user can type, rename or leave.
+  const live = (): OpenFile | undefined =>
+    project()?.rootPath === p.rootPath
+      ? openFiles().find((f) => f.tabId === tab.tabId && f.path === tab.path)
+      : undefined;
+  if (!live()) return;
+
+  let disk: string;
+  try {
+    disk = await ipc.readProjectTextFile(p.rootPath, tab.relPath);
+  } catch (e) {
+    // Only "no such file or folder" means it is gone; the words around the code
+    // are translated by the system. A locked file says nothing about its text.
+    const gone = /\(os error [23]\)/.test(describeIpcError(e));
+    if (!gone) {
+      recordError("reconcile", `could not read ${tab.relPath} again`, e);
+    } else {
+      await holdForDecision(p, live(), "deleted");
+    }
+    return;
+  }
+  const diskHash = await sha256Hex(disk);
+  const file = live();
+  if (!file) return;
+
+  if (toLF(disk) === toLF(file.content)) {
+    markFileSaved(file.tabId, file.content, diskHash);
+  } else if (!file.dirty) {
+    adoptDiskContent(file.path, disk, diskHash, { inPlace: true });
+  } else if (file.baseHash ? diskHash === file.baseHash : !named) {
+    // Ordinary unsaved edits: the disk still holds what they started from.
+    markDiskConflict(file.tabId, undefined);
+  } else {
+    await holdForDecision(p, file, "changed");
+  }
+}
+
+async function holdForDecision(
+  p: Project,
+  file: OpenFile | undefined,
+  kind: "changed" | "deleted",
+): Promise<void> {
+  if (!file || file.diskConflict === kind) return;
+  markDiskConflict(file.tabId, kind);
+  askAboutDiskConflict({ ...file, diskConflict: kind });
+  // The buffer is now the only copy of this text. A snapshot from before the
+  // file changed would not do: recovery drops one that is older than its file.
+  try {
+    await ipc.writeSnapshot(p.rootPath, file.relPath, file.content);
+  } catch (e) {
+    recordError("reconcile", `snapshot of ${file.relPath} failed`, e);
+  }
+}
+
+/**
+ * Offer the choice for a tab with a `diskConflict`. Stays on screen until the
+ * file is settled, by these buttons or in any other way.
+ */
+export function askAboutDiskConflict(file: OpenFile): void {
+  const p = project();
+  if (!p || !file.diskConflict) return;
+  const live = (): OpenFile | undefined =>
+    openFiles().find((f) => f.tabId === file.tabId && f.diskConflict === file.diskConflict);
+  const keep = (): void => {
+    const f = live();
+    if (!f) return;
+    void saveOpenFile(p, f).catch((e) =>
+      notifyError(`Couldn't save "${f.relPath}"`, describeIpcError(e)),
+    );
+  };
+  const reload = (): void => {
+    const f = live();
+    if (!f) return;
+    void queueOnFile(f.path, async () => {
+      const disk = await ipc.readProjectTextFile(p.rootPath, f.relPath);
+      adoptDiskContent(f.path, disk, await sha256Hex(disk), { inPlace: true });
+      await ipc.clearSnapshot(p.rootPath, f.relPath);
+    }).catch((e) =>
+      notifyError(`Couldn't reload "${f.relPath}"`, describeIpcError(e)),
+    );
+  };
+  if (file.diskConflict === "deleted") {
+    notifyChoice(
+      `"${file.relPath}" was deleted on disk`,
+      "The tab still has its text, but there is no file behind it. Save it again, or close the tab to let it go.",
+      [{ label: "Save it again", run: keep }],
+      () => !live(),
+    );
+  } else {
+    notifyChoice(
+      `"${file.relPath}" changed on disk`,
+      "This tab has edits that are not saved. Reload to use the version on disk and lose those edits. Keep mine saves your version and puts the other one beside it as a .conflict copy.",
+      [
+        { label: "Reload", run: reload },
+        { label: "Keep mine", run: keep },
+      ],
+      () => !live(),
+    );
+  }
+}
+
+/**
+ * Close `tabs`, asking once when any of them has unsaved text. `confirm` shows
+ * the question and resolves to true when the user wants to discard.
+ */
+export async function closeTabs(
+  tabs: OpenFile[],
+  question: string,
+  confirm: (question: string) => Promise<boolean>,
+): Promise<void> {
+  // While the question is up, autosave must not answer it by saving.
+  const release = holdAutosave();
+  try {
+    if (tabs.some((f) => f.dirty) && !(await confirm(question))) return;
+    for (const { tabId } of tabs) {
+      const index = openFiles().findIndex((f) => f.tabId === tabId);
+      if (index < 0) continue;
+      const file = openFiles()[index];
+      if (file.dirty) void discardOpenFile(file.path);
+      else closeFile(index);
+    }
+  } finally {
+    release();
+  }
+}
+
+/** Close a tab and throw its unsaved text away, recovery copy included. */
+export async function discardOpenFile(path: string): Promise<void> {
+  const p = project();
+  const file = openFiles().find((f) => f.path === path);
+  if (!p || file?.tabId === undefined) return;
+  discardTab(file.tabId);
+  await dropSnapshot(p.rootPath, file.relPath, path);
+}
+
+// Queued, so it also removes the copy a save already in line may leave behind.
+async function dropSnapshot(root: string, relPath: string, path: string): Promise<void> {
+  try {
+    await queueOnFile(path, () => ipc.clearSnapshot(root, relPath));
+  } catch (e) {
+    recordError("discard", `could not clear the snapshot of ${relPath}`, e);
+  }
+}
+
+/**
+ * Move a file or folder to the trash and close its tabs. Neither autosave nor
+ * the recovery prompt may bring the text back afterwards: a snapshot whose file
+ * is missing is exactly what recovery offers to restore.
+ */
+export async function deletePathAndCloseTabs(p: Project, relPath: string): Promise<void> {
+  const under = (rel: string): boolean =>
+    rel === relPath || rel.startsWith(`${relPath}/`);
+  const release = holdAutosave();
+  try {
+    const tabs = openFiles().filter((f) => under(f.relPath));
+    // A save already under way would recreate the file right after the delete.
+    await Promise.all(tabs.map((f) => queueOnFile(f.path, async () => {})));
+    await ipc.deleteProjectPath(p.rootPath, relPath);
+    await Promise.all(tabs.map((f) => discardOpenFile(f.path)));
+    try {
+      // Files without a tab can still have a copy from an earlier session.
+      for (const snapshot of await ipc.listOrphanSnapshots(p.rootPath)) {
+        if (under(snapshot.relPath)) {
+          await ipc.clearSnapshot(p.rootPath, snapshot.relPath);
+        }
+      }
+    } catch (e) {
+      recordError("discard", `could not clear the snapshots of ${relPath}`, e);
+    }
+  } finally {
+    release();
   }
 }
 
@@ -355,6 +620,20 @@ function captureScrollAnchor(isCurrent: () => boolean): void {
 }
 
 /**
+ * The compile in progress. `missedText` is set when a file is saved after the
+ * run started; `again` asks for one more run, without which the preview stays
+ * one edit behind until the user types again. One object per run, because a run
+ * of the previous project can still be finishing next to this one.
+ */
+let compileRun: { missedText: boolean; again: boolean } | null = null;
+
+/** Compile what is on disk, now or right after the running compile. */
+function compileSavedText(): void {
+  if (compileState() !== "compiling") void compileActiveProject();
+  else if (compileRun?.missedText) compileRun.again = true;
+}
+
+/**
  * Orchestrates the full compile path: save-if-dirty, kick the adapter,
  * record results, push diagnostics into the store, and bump the PDF
  * version so the preview pane re-renders. Errors are reported via
@@ -381,6 +660,8 @@ export async function compileActiveProject(opts?: {
   const isCurrent = () =>
     project()?.rootPath === compileRoot && currentCompileId() === compileId;
 
+  const run = { missedText: false, again: false };
+  compileRun = run;
   setCompileState("compiling");
   setCompileStartedAtInternal(Date.now());
   perfMark("compile");
@@ -405,11 +686,13 @@ export async function compileActiveProject(opts?: {
   try {
     // Inside the try so a failed save surfaces as a compile error in the
     // Issues tab instead of an unhandled rejection.
-    await saveAllDirtyFiles();
+    await saveAllDirtyFiles({ undecided: "skip" });
     // Stop clicked during the save phase (or a shell-escape trust prompt the
     // adapter is about to raise) lands before Rust ever registers the id —
     // honor it here instead of starting the subprocess it meant to prevent.
     if (wasCancelledEarly(compileId)) throw COMPILE_CANCELLED;
+    // Everything saved up to here is part of this run.
+    run.missedText = run.again = false;
     const result = await adapter.compile(p, opts);
     if (!isCurrent()) return;
     setLastResult(result);
@@ -438,6 +721,7 @@ export async function compileActiveProject(opts?: {
     // A user-initiated cancel is a return to idle, not an error: no
     // diagnostics, no drawer auto-open, just a quiet confirmation.
     if (describeIpcError(e) === COMPILE_CANCELLED) {
+      run.again = false;
       setCompileState("idle");
       notifyInfo("Compile stopped");
       return;
@@ -464,21 +748,24 @@ export async function compileActiveProject(opts?: {
     // early returns — so the elapsed pill and cancel handle can't leak.
     void logListener.then((un) => un()).catch(() => {});
     if (currentCompileId() === compileId) setCompileStartedAtInternal(null);
+    // Asked before the attempt ends, because that is what makes it current.
+    const again = run.again && isCurrent();
     endCompileAttempt(compileId);
+    if (compileRun === run) compileRun = null;
+    if (again) void compileActiveProject();
   }
 }
 
 /**
  * Mod+S action: save every dirty buffer, then compile. Saving first (rather
  * than relying on compile's internal save) guarantees Ctrl+S during an active
- * compile still persists — `compileActiveProject` returns early on its
- * compiling-guard, but the buffers are already on disk for the next run. No
- * double-compile: `saveAllDirtyFiles` never triggers auto-compile (only the
+ * compile still persists, and the text it saved is compiled once that run ends.
+ * No double-compile: `saveAllDirtyFiles` never triggers auto-compile (only the
  * per-file save path does), so compile fires exactly once here.
  */
 export async function saveAndCompileActiveProject(): Promise<void> {
-  await saveAllDirtyFiles();
-  void compileActiveProject();
+  await saveAllDirtyFiles({ undecided: "settle-active" });
+  compileSavedText();
 }
 
 // ----- Global actions ------------------------------------------------------

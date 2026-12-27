@@ -11,10 +11,10 @@
 import { Toast, toaster } from "@kobalte/core/toast";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
-import { pendingToasts, type ToastAction, type ToastKind } from "~/lib/toast";
+import { pendingToasts, type ToastKind, type ToastRequest } from "~/lib/toast";
 
 export {
   notifyError,
@@ -56,19 +56,23 @@ const CopyErrorButton: Component<{ text: string }> = (props) => {
   );
 };
 
-function show(
-  kind: ToastKind,
-  title: string,
-  description?: string,
-  action?: ToastAction,
-): void {
+/** Closes its toast once the question the toast asks has been settled. */
+const DismissWhen: Component<{ settled: () => boolean; toastId: number }> = (props) => {
+  createEffect(() => {
+    if (props.settled()) toaster.dismiss(props.toastId);
+  });
+  return null;
+};
+
+function show(toast: ToastRequest): void {
+  const { kind, title, description, actions = [], until } = toast;
   const meta = KIND[kind];
   toaster.show((props) => (
     <Toast
       toastId={props.toastId}
       // Errors stay until the user dismisses them — a 7s window gave no time
       // to read (let alone copy) an IPC failure detail.
-      persistent={kind === "error"}
+      persistent={kind === "error" || !!until}
       priority={kind === "error" ? "high" : "low"}
       duration={4000}
       class="glass"
@@ -82,6 +86,9 @@ function show(
         "border-left": `3px solid ${meta.color}`,
       }}
     >
+      <Show when={until}>
+        {(settled) => <DismissWhen settled={settled()} toastId={props.toastId} />}
+      </Show>
       <span style={{ color: meta.color, "flex-shrink": "0", "margin-top": "1px" }}>
         <Dynamic component={meta.icon} class="ui-icon-sm" />
       </span>
@@ -94,22 +101,22 @@ function show(
             {description}
           </Toast.Description>
         </Show>
-        <Show when={action || kind === "error"}>
+        <Show when={actions.length > 0 || kind === "error"}>
           <div class="-mb-0.5 -ml-1.5 mt-1 flex items-center gap-1">
-            <Show when={action}>
-              {(a) => (
+            <For each={actions}>
+              {(action) => (
                 <button
                   type="button"
                   class="lift rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-accent-1)] hover:bg-[var(--color-control-fill)]"
                   onClick={() => {
-                    a().run();
+                    action.run();
                     toaster.dismiss(props.toastId);
                   }}
                 >
-                  {a().label}
+                  {action.label}
                 </button>
               )}
-            </Show>
+            </For>
             <Show when={kind === "error"}>
               <CopyErrorButton
                 text={description ? `${title}\n${description}` : title}
@@ -137,7 +144,7 @@ export const Toaster: Component = () => {
     for (const t of pendingToasts()) {
       if (t.id > lastShown) {
         lastShown = t.id;
-        show(t.kind, t.title, t.description, t.action);
+        show(t);
       }
     }
   });

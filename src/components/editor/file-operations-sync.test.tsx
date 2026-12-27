@@ -1,5 +1,6 @@
 import { fireEvent, render } from "@solidjs/testing-library";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "~/adapters/types";
 
 // A file operation in the Files tab has to reach the server: the assertions
 // look at what the server holds after the real sync engine ran. The Rust file
@@ -28,7 +29,13 @@ vi.mock("~/components/feedback/Toaster", () => ({
   notifyError: () => {},
   notifySuccess: () => {},
 }));
-vi.mock("~/commands/actions", () => ({ saveAllDirtyFiles: async () => {} }));
+vi.mock("~/commands/actions", () => ({
+  saveAllDirtyFiles: async () => {},
+  deletePathAndCloseTabs: async (p: Project, relPath: string) => {
+    const ipc = await import("~/ipc");
+    await ipc.deleteProjectPath(p.rootPath, relPath);
+  },
+}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   const { memoryFs } = await import("~/test/memory-fs");
@@ -256,8 +263,8 @@ describe("sync lifecycle", () => {
 
   it("tells the registered listener which files a pull changed", async () => {
     const heard: unknown[] = [];
-    setCloudPullListener((rootPath, relPaths) => {
-      heard.push([rootPath, relPaths]);
+    setCloudPullListener((rootPath, relPath) => {
+      heard.push([rootPath, relPath]);
       throw new Error("a listener that fails must not stop sync");
     });
     remote.put("main.tex", "their edit");
@@ -265,6 +272,6 @@ describe("sync lifecycle", () => {
     await until(() => local.text("main.tex") === "their edit", "the edit was pulled");
     await until(() => heard.length > 0, "the listener was called");
 
-    expect(heard).toEqual([[PROJECT_ROOT, ["main.tex"]]]);
+    expect(heard).toEqual([[PROJECT_ROOT, "main.tex"]]);
   });
 });

@@ -26,6 +26,8 @@ The **Update available** dialog names the new version and the one you are on. Un
 
 The dialog states the consequence: "Typeward saves your open files first, then closes and reopens on the new version." Nothing installs without that button. Once the download starts the dialog cannot be dismissed, because the relaunch takes over from there. On Windows the installer runs in passive mode and replaces the running executable as part of the handoff.
 
+If a file cannot be saved, nothing is installed yet. The dialog names the files and offers **Cancel**, so you can save them yourself, and **Install anyway**. Typeward writes a recovery copy of each file and offers it when you open the project again. The dialog tells you when it could not write one.
+
 If an install fails, an **Update failed to install** message appears and the app keeps running on the current version. Nothing is half-applied.
 
 ## Package signatures

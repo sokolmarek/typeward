@@ -27,9 +27,10 @@ import { isTauriMobile } from "~/lib/platform";
 import { recordError } from "~/lib/telemetry";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
+import { openFiles, project } from "~/stores/editor-store";
 import { pushNotification } from "~/stores/notifications-store";
 import { setRequestUpdateDialog } from "~/commands/palette-store";
-import { updaterInstallKind } from "~/ipc";
+import { updaterInstallKind, writeSnapshot } from "~/ipc";
 
 // `typeof` guard keeps this safe in any context where the define didn't run.
 const CONFIGURED =
@@ -218,9 +219,9 @@ async function runCheck(silent: boolean): Promise<void> {
  * queried. Autosave snapshots are deliberately not forced - they exist for
  * crash recovery, and a real save of the same buffer supersedes them.
  *
- * Failures here must not block the install; a partially flushed app that
- * updates is better than an app that refuses to update. Each step is isolated
- * so one failure cannot skip the others.
+ * Each step is isolated so one failure cannot skip the others. A failure here
+ * does not block the update for good, but text in an open file must not vanish
+ * without a word: `installPendingUpdate` checks what is still unsaved.
  */
 async function flushBeforeRestart(): Promise<void> {
   const steps: Array<() => Promise<void> | void> = [];
@@ -231,7 +232,9 @@ async function flushBeforeRestart(): Promise<void> {
       import("~/stores/ai-chat-store"),
     ]);
     steps.push(() => ai.abortActiveAiStream());
-    steps.push(() => actions.saveAllDirtyFiles());
+    steps.push(async () => {
+      await actions.saveAllDirtyFiles();
+    });
     steps.push(() => reviews.flushPendingReviewSave());
     steps.push(() => ai.flushPendingAiChatSaves());
   } catch (e) {
@@ -247,13 +250,50 @@ async function flushBeforeRestart(): Promise<void> {
   }
 }
 
+/** Thrown instead of installing while open files hold text that is not saved. */
+export class UnsavedBeforeUpdateError extends Error {
+  constructor(
+    /** Project-relative paths. */
+    readonly files: string[],
+    /** Whether every one of them has a recovery copy on disk. */
+    readonly recoverable: boolean,
+  ) {
+    super(`These files are not saved: ${files.join(", ")}`);
+    this.name = "UnsavedBeforeUpdateError";
+  }
+}
+
+/** Keep a recovery copy of every buffer that could not be saved. */
+async function snapshotUnsaved(): Promise<UnsavedBeforeUpdateError | null> {
+  const root = project()?.rootPath;
+  const unsaved = openFiles().filter((f) => f.dirty);
+  if (!root || unsaved.length === 0) return null;
+  let recoverable = true;
+  for (const file of unsaved) {
+    try {
+      await writeSnapshot(root, file.relPath, file.content);
+    } catch (e) {
+      recoverable = false;
+      recordError("updater", `no recovery copy of ${file.relPath}`, e);
+    }
+  }
+  return new UnsavedBeforeUpdateError(
+    unsaved.map((f) => f.relPath),
+    recoverable,
+  );
+}
+
 /**
  * Download + install the update found by the last check, reporting progress,
  * then relaunch into the new version. Throws on failure so the caller can keep
  * its button in an error state; callers surface the message.
+ *
+ * Throws `UnsavedBeforeUpdateError`, and installs nothing, when files stay
+ * unsaved. `acceptUnsaved` lists the ones the user agreed to leave behind.
  */
 export async function installPendingUpdate(
   onProgress?: (p: InstallProgress) => void,
+  acceptUnsaved: string[] = [],
 ): Promise<void> {
   const update = pendingUpdate;
   if (!update) throw new Error("No pending update to install.");
@@ -261,6 +301,8 @@ export async function installPendingUpdate(
   // Must happen before downloadAndInstall: on Windows the plugin terminates
   // this process from inside that call, so there is no "after" to flush in.
   await flushBeforeRestart();
+  const unsaved = await snapshotUnsaved();
+  if (unsaved?.files.some((rel) => !acceptUnsaved.includes(rel))) throw unsaved;
 
   let downloaded = 0;
   let total = 0;
