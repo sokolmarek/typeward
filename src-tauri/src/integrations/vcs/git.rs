@@ -23,8 +23,8 @@ use std::path::{Component, Path, PathBuf};
 
 use git2::{
     BranchType, CheckoutNotificationType, Config, Cred, CredentialType, ErrorCode, FetchOptions,
-    IndexAddOption, Oid, PushOptions, RemoteCallbacks, Repository, RepositoryState, Signature,
-    Sort, StatusOptions, Tree, build::CheckoutBuilder,
+    IndexAddOption, ObjectType, Oid, PushOptions, RemoteCallbacks, Repository, RepositoryState,
+    Signature, Sort, StatusOptions, Tree, build::CheckoutBuilder,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -467,12 +467,21 @@ fn fetch_callbacks(
 
 fn stage_all(repo: &Repository) -> Result<(), GitError> {
     let mut index = repo.index()?;
-    let mut skip_sidecar = |path: &Path, _matched: &[u8]| -> i32 {
-        i32::from(is_sidecar_path(&path.to_string_lossy()))
+    let mut skip = |path: &Path, _matched: &[u8]| -> i32 {
+        let name = path.to_string_lossy();
+        // The slash marks a folder that is a repository of its own. Adding it
+        // would fail the whole call, and it stays listed for the user to stage.
+        i32::from(is_sidecar_path(&name) || name.ends_with('/'))
     };
-    index.add_all(["*"], IndexAddOption::DEFAULT, Some(&mut skip_sidecar))?;
+    index.add_all(["*"], IndexAddOption::DEFAULT, Some(&mut skip))?;
     index.write()?;
     Ok(())
+}
+
+/// The path as the index has it. Status lists a folder that is a repository of
+/// its own with a slash at the end, which the index refuses.
+fn index_path(name: &str) -> &Path {
+    Path::new(name.trim_end_matches('/'))
 }
 
 /// Stage exactly these files. `Index::add_all` would read each name as a glob
@@ -487,7 +496,7 @@ fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
         if is_sidecar_path(name) {
             continue;
         }
-        let rel = Path::new(name);
+        let rel = index_path(name);
         if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
             return Err(GitError::InvalidPath(name.clone()));
         }
@@ -526,8 +535,10 @@ fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
     let head_tree = head_commit(repo)?.map(|c| c.tree()).transpose()?;
     let mut index = repo.index()?;
     for name in paths {
-        let rel = Path::new(name);
+        let rel = index_path(name);
         let entry = match head_tree.as_ref().map(|tree| tree.get_path(rel)) {
+            // A folder in HEAD: this file took its place, so HEAD lacks it.
+            Some(Ok(entry)) if entry.kind() == Some(ObjectType::Tree) => None,
             Some(Ok(entry)) => Some(entry),
             Some(Err(e)) if e.code() != ErrorCode::NotFound => return Err(e.into()),
             _ => None,
@@ -545,7 +556,7 @@ fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
                 id: entry.id(),
                 flags: 0,
                 flags_extended: 0,
-                path: name.as_bytes().to_vec(),
+                path: name.trim_end_matches('/').as_bytes().to_vec(),
             })?,
             None => index.remove_path(rel)?,
         }
@@ -1692,6 +1703,56 @@ mod tests {
         assert!(staged(&repo, "main.tex"));
         assert!(!staged(&repo, ".typeward/project.json"));
         assert!(stage_paths(&repo, &["../outside.tex".to_string()]).is_err());
+    }
+
+    #[test]
+    fn unstaging_a_file_that_replaced_a_folder() {
+        let repo = init_repo("replaced");
+        write(&repo, "ch/a.tex", "one\n");
+        commit_all(&repo, "first");
+        std::fs::remove_dir_all(file(&repo, "ch")).unwrap();
+        write(&repo, "ch", "now a file\n");
+        stage_all(&repo).unwrap();
+
+        unstage_paths(&repo, &["ch".to_string()]).unwrap();
+        unstage_paths(&repo, &["ch/a.tex".to_string()]).unwrap();
+
+        let index = repo.index().unwrap();
+        assert!(index.get_path(Path::new("ch"), 0).is_none());
+        assert!(index.get_path(Path::new("ch/a.tex"), 0).is_some());
+        assert_eq!(read(&repo, "ch"), "now a file\n");
+    }
+
+    #[test]
+    fn a_repository_inside_the_project_can_be_staged_and_unstaged() {
+        let repo = init_repo("outer");
+        write(&repo, "main.tex", "one\n");
+        commit_all(&repo, "first");
+        let inner = Repository::init(file(&repo, "nested")).unwrap();
+        write(&inner, "x.tex", "x\n");
+        let mut config = inner.config().unwrap();
+        config.set_str("user.name", "Test").unwrap();
+        config.set_str("user.email", "test@example.com").unwrap();
+        commit_all(&inner, "inner");
+        // Git reports a folder that is a repository with a slash at the end.
+        assert_eq!(dirty(&repo), ["nested/"]);
+
+        stage_paths(&repo, &["nested/".to_string()]).unwrap();
+        let in_index = |repo: &Repository| {
+            repo.index()
+                .unwrap()
+                .get_path(Path::new("nested"), 0)
+                .is_some()
+        };
+        assert!(in_index(&repo));
+        unstage_paths(&repo, &["nested".to_string()]).unwrap();
+        assert!(!in_index(&repo));
+
+        // It does not keep the other files from being staged.
+        write(&repo, "main.tex", "two\n");
+        stage_all(&repo).unwrap();
+        assert!(staged(&repo, "main.tex"));
+        assert!(!in_index(&repo));
     }
 
     #[test]

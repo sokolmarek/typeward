@@ -127,7 +127,7 @@ Both the chip and the branch line in the SCM panel are display only. When you sw
 The SCM panel lists changed files in two sections, **Staged** and **Changes**, each with a count.
 
 1. In **Changes**, select the plus button on a file's row. The file moves to **Staged**.
-2. Repeat for every file that belongs in the commit, or select **Stage all** in the **Changes** header to take every file at once.
+2. Repeat for every file that belongs in the commit, or select **Stage all** in the **Changes** header to take every file at once. A folder that is a git repository of its own is left out; stage it on its row if you want it.
 3. In **Commit message**, type a message.
 4. Select **Commit**. The button reads `Committing…` while the commit runs, and a **Committed** message confirms it.
 
@@ -162,8 +162,8 @@ Three icon buttons sit in the panel header: **Fetch**, **Pull**, and **Push**. E
 
 **Pull** is a fetch followed by a fast-forward, and only a fast-forward. It brings in the branch yours tracks, or the branch of the same name on the remote when yours tracks none. A pull that cannot finish leaves your files and your branch as they were. These things stop it:
 
-- **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit them, or stash them with another git client, then pull again. The project's `.typeward` folder never blocks a pull.
-- **A file in the way.** A pull never overwrites a file git does not track, not even one your `.gitignore` lists. The message names the file. Move or rename it, then pull again.
+- **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit them, or stash them with another git client, then pull again. Changes in the project's `.typeward` folder do not count.
+- **A file in the way.** A pull never overwrites a file git does not track, not even one your `.gitignore` lists. The message names the file. Move or rename it, then pull again. This can be a file in `.typeward` too, if someone committed theirs.
 - **A diverged branch.** Your branch and the remote have both moved, so the two need a merge. Merge with a git client outside Typeward, then come back.
 - **An unfinished operation.** While a merge, a rebase, or something similar is open in another git client, Typeward neither pulls nor commits. Finish or abort it there first.
 
