@@ -34,6 +34,7 @@ vi.mock("~/stores/settings-store", () => ({
   profileLocalId: () => "meId",
 }));
 
+import { ReviewComposePopover } from "./ReviewComposePopover";
 import { ReviewPanel } from "./ReviewPanel";
 import { TodoPanel } from "~/components/editor/TodoPanel";
 import { createThread } from "~/lib/reviews/types";
@@ -52,6 +53,7 @@ import {
   addThread,
   allThreads,
   loadThreads,
+  requestReviewCompose,
   resetThreads,
   updateThreadOffsets,
 } from "~/stores/review-store";
@@ -193,6 +195,42 @@ describe.each([
     // What was written meanwhile is still there.
     expect(allThreads()).toHaveLength(1);
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").disabled).toBe(false);
+  });
+});
+
+describe("the keys that send a comment", () => {
+  // The shortcuts of the app listen on the window, and these keys compile there.
+  const seen = vi.fn();
+  beforeEach(() => {
+    seen.mockClear();
+    window.addEventListener("keydown", seen);
+    return () => window.removeEventListener("keydown", seen);
+  });
+
+  it("send a reply and nothing else", () => {
+    const thread = createThread("main.tex", 8, 13, "three", ME, "Look here");
+    addThread(thread);
+    render(() => <ReviewPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /^Replies and actions/ }));
+    const box = screen.getByRole("textbox");
+    fireEvent.input(box, { target: { value: "Done" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(allThreads()[0].comments.map((c) => c.body)).toEqual(["Look here", "Done"]);
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("add a new comment and nothing else", () => {
+    const view = new EditorView({ parent: document.body, doc: MAIN });
+    view.coordsAtPos = () => null;
+    setActiveEditorView(view);
+    render(() => <ReviewComposePopover />);
+    requestReviewCompose({ kind: "comment", from: 8, to: 13, anchorText: "three" });
+    const box = screen.getByPlaceholderText("Add a note…");
+    fireEvent.input(box, { target: { value: "Look here" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(allThreads().map((t) => t.anchorText)).toEqual(["three"]);
+    expect(seen).not.toHaveBeenCalled();
+    view.destroy();
   });
 });
 

@@ -44,6 +44,8 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
+      // The same keys compile when they reach the window.
+      e.stopPropagation();
       handleReply();
     }
   };
