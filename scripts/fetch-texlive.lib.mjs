@@ -1,0 +1,207 @@
+// The pinned LaTeX assets of the tablet apps, and the checks on them. No
+// shebang and no side effects, so the tests and vite.config.ts can import it.
+
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const RELEASE = "v0.2.3-alpha";
+export const RELEASE_URL = `https://github.com/sokolmarek/texlive-wasm/releases/download/${RELEASE}`;
+
+/** Outside `public/`, because everything in there ships with the desktop apps. */
+export const ASSET_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "mobile-assets",
+  "texlive-wasm",
+);
+
+/**
+ * What is downloaded. `bytes` asks for the start of a file only: the core
+ * bundle has no bibliography styles, and the archive with every package keeps
+ * the standard ones right at its start.
+ */
+export const DOWNLOADS = {
+  "pdflatex-emscripten.tar.gz": {
+    size: 533273,
+    sha256: "3bd23081c00dfa4770b71887947cfad16dc57cec4758b69ed30bd3cc5bab06dd",
+  },
+  "bibtexu-emscripten.tar.gz": {
+    size: 356696,
+    sha256: "688843f415ec937990f8318ee5a543488f07173331be98d279d13b325cbd1859",
+  },
+  "makeindex-emscripten.tar.gz": {
+    size: 93690,
+    sha256: "1b8838428b4ea7aeb82601970c6f12b100eceb3d96dd2dee3a9f180b465e860c",
+  },
+  "biber-emscripten.tar.gz": {
+    size: 16744197,
+    sha256: "021f7ddf596997938868ddf72bf7f12e0881b5889dfe849dbae11cc7d5c85f73",
+  },
+  "texmf-core-pdflatex.tar.gz": {
+    size: 28351165,
+    sha256: "b4f1236b97eee201ea1a60df4fb6213d188c6bfa8783465ccc84403b3cb54c64",
+  },
+  "texmf.tar.gz": {
+    bytes: 192 * 1024,
+    size: 192 * 1024,
+    sha256: "4daaeb454aaff0a90055263a91f2ce24c5b64a6b7e1d3571b6667ba7d305f7bc",
+  },
+};
+
+/** What the app serves, as SHA-256 of each file. */
+export const FILES = {
+  "LICENSE.TL":
+    "42da738c9dabfda74d3e8fa767cbea0170673f6e821985b994cda9d47be5572a",
+  "biber/emscripten/NOTICE":
+    "3e6e1dd5ba0f4ebfc274bc674314d114e548707928b72bcb8f52ced7052be79b",
+  "biber/emscripten/biber-vfs.tar.gz":
+    "0686f3966fdac716e9e99570ea900f8cfb395b4fdd1cd741d308d3ee298ac026",
+  "biber/emscripten/biber.js":
+    "f108bb5a21f6886b80cedc29529fc12faf1f2df3c329dce39a5891cb360a5b75",
+  "biber/emscripten/biber.wasm":
+    "d45585f6a92ce82cfa8daa7e50cac995af95a2e3a13a8e60fc4f54aa4cbf2504",
+  "bibtexu/emscripten/NOTICE":
+    "d805d0c7c7e3a95e16db5d9a5ccf0c0181b36014c9ec533902729877caf77f5e",
+  "bibtexu/emscripten/bibtexu.js":
+    "35acfc41d4090f66dd5efaf85b5094f321a50e7b19a1590379546a706dff5b74",
+  "bibtexu/emscripten/bibtexu.wasm":
+    "db5503b156277e94a9ca8ad4aab48a9ac4246737c545d3ca2e6b71673476010d",
+  "core-files.txt":
+    "17689c9da0c5ab939602842afe171e3345f420c4baf26d3cbc396f5c7eddd286",
+  "makeindex/emscripten/NOTICE":
+    "268656ddbfbd2780999fb904b9cb6994194b19876498d343712156703ddcd1ce",
+  "makeindex/emscripten/makeindex.js":
+    "36381a291895081a3e0000e19cb94e90a77666163c73e7c1684cb85211072d0f",
+  "makeindex/emscripten/makeindex.wasm":
+    "72917dc0d3dbe8df3647dbd2f25ea863b92cc859a8899c5b090fe68e49c876d4",
+  "pdflatex/emscripten/NOTICE":
+    "0340382db8df9b8a2583004416635da8de25ec7273f63c50fd5862ab58043dc8",
+  "pdflatex/emscripten/pdflatex.js":
+    "bb93dbec4c0a1c5ecaaf49a6a75f27bd0238273f30362d27afe76d61e713aeec",
+  "pdflatex/emscripten/pdflatex.wasm":
+    "2c368a879cef411da7bee9f428a6a6314a7209fc4e23f7e4d62d311f5e118b50",
+  "texmf-core-pdflatex.tar.gz":
+    "b4f1236b97eee201ea1a60df4fb6213d188c6bfa8783465ccc84403b3cb54c64",
+  "texmf-fonts.tar":
+    "1dc9a222df479b5aef835b319dfc75fee67eaf1f4d8ee9c9de6ed7b1001c09c5",
+  "texmf-tools.tar":
+    "2aba22c67699b6d835131e9bc373d847efac7bd620df248715dbf0db0ce1dedc",
+};
+
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+export function verifyDownload(name, bytes) {
+  const pin = DOWNLOADS[name];
+  if (bytes.length !== pin.size || sha256(bytes) !== pin.sha256) {
+    throw new Error(
+      `${name} is not the file pinned in scripts/fetch-texlive.lib.mjs ` +
+        `(${bytes.length} bytes, SHA-256 ${sha256(bytes)}). Refusing to use it.`,
+    );
+  }
+  return bytes;
+}
+
+/** Names of the files that are absent or are not the pinned ones. */
+export function missingFiles(dir = ASSET_DIR) {
+  return Object.entries(FILES)
+    .filter(([name, digest]) => {
+      try {
+        return sha256(readFileSync(join(dir, name))) !== digest;
+      } catch {
+        return true;
+      }
+    })
+    .map(([name]) => name);
+}
+
+// The fonts LaTeX asks for with \usepackage[T1]{fontenc}, and for the bullets of
+// a plain list, are drawn by the cm-super package. No release has it, and
+// without it such a document gives no PDF at all. Latin Modern is in the core
+// bundle, has the same design, and stands in for them under their names.
+const ROMAN = ["r", { 500: 5, 600: 6, 700: 7, 800: 8, 900: 9, 1000: 10, 1200: 12, 1728: 17 }];
+const BOLD = ["bx", { 500: 5, 600: 6, 700: 7, 800: 8, 900: 9, 1000: 10, 1200: 12 }];
+const SLANTED = ["ro", { 800: 8, 900: 9, 1000: 10, 1200: 12, 1728: 17 }];
+const ITALIC = ["ri", { 700: 7, 800: 8, 900: 9, 1000: 10, 1200: 12 }];
+const SANS = ["ss", { 800: 8, 900: 9, 1000: 10, 1200: 12, 1728: 17 }];
+const SANS_SLANTED = ["sso", SANS[1]];
+const TYPEWRITER = ["tt", { 800: 8, 900: 9, 1000: 10, 1200: 12 }];
+const single = (name) => [name, { 1000: 10 }];
+
+const STAND_INS = {
+  rm: ROMAN,
+  sl: SLANTED,
+  ti: ITALIC,
+  cc: single("csc"),
+  bx: BOLD,
+  rb: single("b"),
+  bi: single("bxi"),
+  bl: single("bxo"),
+  xc: single("csc"),
+  ui: single("u"),
+  sc: single("csco"),
+  oc: single("csco"),
+  ss: SANS,
+  si: SANS_SLANTED,
+  sx: single("ssbx"),
+  so: single("ssbo"),
+  tt: TYPEWRITER,
+  st: single("tto"),
+  it: single("tti"),
+  tc: single("tcsc"),
+  vt: single("vtt"),
+  vi: single("vtto"),
+};
+const SIZES = [500, 600, 700, 800, 900, 1000, 1095, 1200, 1440, 1728, 2074, 2488, 2986, 3583];
+
+/** Every EC and TC font name with the Latin Modern font that stands in for it. */
+export function standInFonts() {
+  const fonts = [];
+  for (const [prefix, encoding] of [
+    ["ec", "ec-lm"],
+    ["tc", "ts1-lm"],
+  ]) {
+    for (const [style, [name, designs]] of Object.entries(STAND_INS)) {
+      const drawn = Object.keys(designs).map(Number);
+      for (const size of SIZES) {
+        const design = designs[drawn.filter((d) => d <= size).pop() ?? drawn[0]];
+        fonts.push([`${prefix}${style}${String(size).padStart(4, "0")}`, `${encoding}${name}${design}`]);
+      }
+    }
+  }
+  return [...fonts, ["ecssdc10", "ec-lmssdc10"]];
+}
+
+/** One tar entry with a fixed date and owner, so the archive has one digest. */
+export function tarEntry(name, body) {
+  const header = Buffer.alloc(512);
+  const octal = (value, length) => value.toString(8).padStart(length - 1, "0") + "\0";
+  header.write(name, 0, 100, "latin1");
+  header.write(octal(0o644, 8), 100);
+  header.write(octal(0, 8), 108);
+  header.write(octal(0, 8), 116);
+  header.write(octal(body.length, 12), 124);
+  header.write(octal(0, 12), 136);
+  header.write("        0", 148);
+  header.write("ustar\x0000", 257, "latin1");
+  header.write(octal(header.reduce((sum, byte) => sum + byte, 0), 7) + " ", 148);
+  return Buffer.concat([header, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
+}
+
+/** The entries of an unpacked tar as `{ name, blocks, body }`, where `blocks`
+ *  is the entry with its header, ready to be copied into another archive. An
+ *  entry that the end of the data cuts off is left out. */
+export function* tarEntries(tar) {
+  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
+    const field = (from, length) =>
+      tar.toString("latin1", at + from, at + from + length).replace(/\0.*$/s, "");
+    const prefix = field(345, 155);
+    const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
+    const size = parseInt(field(124, 12), 8);
+    const end = at + 512 + Math.ceil(size / 512) * 512;
+    if (end > tar.length) return;
+    yield { name, blocks: tar.subarray(at, end), body: tar.subarray(at + 512, at + 512 + size) };
+    at = end;
+  }
+}

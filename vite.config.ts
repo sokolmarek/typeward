@@ -2,8 +2,10 @@
 import { defaultClientConditions, defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import tailwindcss from "@tailwindcss/vite";
-import { readFileSync } from "node:fs";
+import { cpSync, createReadStream, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
+import { ASSET_DIR, missingFiles } from "./scripts/fetch-texlive.lib.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -60,6 +62,34 @@ function katexWoff2Only() {
   };
 }
 
+// The LaTeX engines ship with the tablet apps only, and are served from the
+// app's own origin because the CSP lets a worker load code from nowhere else.
+// They stay out of public/, which Vite would copy into the desktop apps too.
+function tabletLatex() {
+  if (!["android", "ios"].includes(process.env.TAURI_ENV_PLATFORM ?? "")) return null;
+  const missing = missingFiles();
+  if (missing.length > 0) {
+    throw new Error(
+      `The LaTeX engine files for tablets are missing or outdated: ${missing.join(", ")}. Run "npm run fetch:texlive" and build again.`,
+    );
+  }
+  return {
+    name: "tablet-latex",
+    writeBundle(options: { dir?: string }) {
+      cpSync(ASSET_DIR, join(options.dir ?? "dist", "texlive-wasm"), { recursive: true });
+    },
+    configureServer(server: import("vite").ViteDevServer) {
+      server.middlewares.use("/texlive-wasm", (req, res, next) => {
+        const file = join(ASSET_DIR, new URL(req.url ?? "/", "http://localhost").pathname);
+        if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return next();
+        const type = file.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+        res.setHeader("Content-Type", type);
+        createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   // hot:false under Vitest — solid-refresh's virtual module ("/@solid-refresh")
   // can't be loaded by the vitest module runner and kills .tsx test suites.
@@ -67,6 +97,7 @@ export default defineConfig({
     solid({ hot: !process.env.VITEST }),
     tailwindcss(),
     katexWoff2Only(),
+    tabletLatex(),
   ],
   resolve: {
     alias: {
