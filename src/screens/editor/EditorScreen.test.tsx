@@ -90,6 +90,10 @@ import { setEditorSettings } from "~/stores/settings-store";
 
 const { default: EditorScreen } = await import("./EditorScreen");
 
+// CodeMirror measures its text on the next frame. jsdom has no layout, so the
+// method it asks is missing and the frame would throw after the test had passed.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
 const LONG = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n");
 const route = (root: string) => `/editor?path=${encodeURIComponent(root)}`;
 const until = (check: () => void) => vi.waitFor(check, { timeout: 4_000, interval: 5 });
