@@ -211,7 +211,7 @@ SyncTeX needs the `synctex` command-line tool, which ships with TeX Live, MacTeX
 
 Three things go quiet together: forward search with `Ctrl+J` (`Cmd+J` on macOS), double-click inverse search, and the scroll anchor that keeps your place across recompiles. Everything else keeps working.
 
-Two cases have no SyncTeX by design. An install that compiles only with the bundled **Tectonic** engine and has no TeX distribution produces none. A Typst project produces none either, because Typst writes no SyncTeX data. See [Choosing a compile engine](/getting-started/compile-engines/) and [PDF preview](/preview/pdf-preview/).
+Two cases have no SyncTeX by design. With the bundled **Tectonic** engine and no TeX distribution, there is no `synctex` tool to read the data with. A Typst project does not use SyncTeX. It jumps in both directions after a compile with the built-in compiler, and not after one with an installed `typst`. See [Choosing a compile engine](/getting-started/compile-engines/), [Typst projects](/getting-started/typst/), and [PDF preview](/preview/pdf-preview/).
 
 ### `Preview is stale`
 

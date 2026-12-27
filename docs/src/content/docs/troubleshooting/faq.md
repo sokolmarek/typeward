@@ -44,7 +44,7 @@ In plain folders you can open with any other tool, under `Documents/Typeward` by
 
 ## Can I write Typst?
 
-Yes. A project is either LaTeX or Typst, and a Typst project gets the same editor: completion and diagnostics from tinymist, **Outline**, version history, references, and exports. Typst compiles through the `typst` command-line tool, which Typeward does not bundle, so install it and keep it on your `PATH`. See [Typst projects](/getting-started/typst/).
+Yes. A project is either LaTeX or Typst, and a Typst project gets the same editor: completion and diagnostics from tinymist, **Outline**, version history, references, and exports. Typeward contains a Typst compiler, so there is nothing else to install. See [Typst projects](/getting-started/typst/).
 
 ## Can I use my Zotero or Mendeley library?
 

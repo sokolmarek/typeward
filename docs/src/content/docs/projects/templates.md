@@ -20,7 +20,7 @@ Four templates ship with the app: three LaTeX and one Typst.
 
 **IEEE conference paper** needs the `IEEEtran` class in your TeX distribution. See [Choosing a compile engine](/getting-started/compile-engines/).
 
-Typst is not bundled with Typeward. **Typst article** compiles only when the `typst` command-line tool is installed and on your `PATH`. See [Typst projects](/getting-started/typst/).
+**Typst article** needs nothing else, because Typeward contains a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Create a project from a template
 

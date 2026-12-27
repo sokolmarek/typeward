@@ -10,7 +10,7 @@ This guide shows you how to build Typeward from source, run a development window
 Install two toolchains on the machine you build on:
 
 - Node at `^22.22.2 || ^24.15 || >=26`, the range the test suite requires. CI uses Node 24.
-- Rust, through [rustup](https://rustup.rs/). The toolchain version is pinned in `src-tauri/rust-toolchain.toml`, so rustup fetches the right compiler on the first build. Never pin your own version over it.
+- Rust, through [rustup](https://rustup.rs/). The toolchain version is pinned in `rust-toolchain.toml` at the root of the repository, so rustup fetches the right compiler on the first build. Never pin your own version over it.
 
 Tauri 2 also needs system packages, and the set differs by platform.
 
