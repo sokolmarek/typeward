@@ -135,9 +135,12 @@ export function buildOllamaChatBody(
       num_predict: opts.maxTokens,
     },
     stream: true,
-    // Without this a daemon with a small context drops the middle of a long
-    // message and answers as if it had read all of it. Now it reports an error,
-    // and a reply that fills the context ends with the reason "length".
+    // A daemon with a small context drops the middle of a long message and
+    // answers as if it had read all of it. With this it reports an error, and a
+    // reply that fills the context ends with the reason "length".
     shift: false,
+    // Before 0.30 Ollama goes by this one instead. It also decides whether the
+    // oldest turns of a chat may go, so it is off only when there are none.
+    truncate: messages.some((m) => m.role === "assistant") ? undefined : false,
   });
 }

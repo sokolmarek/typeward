@@ -108,6 +108,13 @@ describe("ollama wire shape", () => {
     expect(body.stream).toBe(true);
     // A prompt that does not fit is an error then, not a quiet cut.
     expect(body.shift).toBe(false);
+    // The start of a long conversation may go.
+    expect(body.truncate).toBeUndefined();
+  });
+
+  it("lets nothing be left out of a question that has no conversation before it", () => {
+    const question = TEXT_ONLY.slice(0, 2);
+    expect(JSON.parse(buildOllamaChatBody(question, { model: "llama3" })).truncate).toBe(false);
   });
 
   it("maps attachments to a message-level bare-base64 images array", () => {
