@@ -26,7 +26,7 @@ Some files never leave the machine that made them.
 | Version history | The app data folder rather than the project, so it is per machine too. See [Version history](/projects/version-history/). |
 | Conflict copies | Beside the file they belong to, on the machine where the conflict was found |
 | Build output | The local project. LaTeX auxiliary files, SyncTeX data, and the PDF that a compile writes are recreated on each machine. A PDF you use as a figure syncs like any other file |
-| Version control and dependency folders | The local project: `.git`, `.svn`, `.hg`, and `node_modules` |
+| Version control and dependency folders | The local project: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded. Keep them out of the remote folder too, because files that are already there download like any other file |
 
 ## Connect a WebDAV server
 
@@ -127,7 +127,7 @@ Select **Resolve** on the toast, or select the badge, to open **Resolve sync con
 | **Keep theirs** | The server's version ends up at the real path, and yours is discarded. If the server had deleted the file, the deletion is accepted |
 | **Open both** | Opens the file and its conflict copy as tabs, so you can merge by hand. Offered for text files only |
 
-**Keep mine** and **Keep theirs** delete one version for good, so each asks first and names the version you are about to lose. The one exception is **Keep mine** for a file the server deleted, which loses nothing. Your choice uploads on its own, and a tab that shows the file reloads. If the file has unsaved changes, the dialog asks you to save or close it first.
+**Keep mine** and **Keep theirs** delete one version for good, so each asks first and names the version you are about to lose. The one exception is **Keep mine** for a file the server deleted, which loses nothing. Your choice uploads on its own, and a tab that shows the file reloads. If the file has unsaved changes, the dialog asks you to save or close it first. If sync brings in a newer version while the dialog is asking, nothing is discarded, and you choose again with that version in view.
 
 **Open both** is usually what you want for a `.tex` or `.typ` file. Merge into the real file, not the copy, and save it. The merge uploads like any other save. Then open the resolver again and clear the conflict: select **Keep current file** when it is offered, or **Keep mine** when the row says that your version is in place.
 
@@ -165,7 +165,7 @@ Several safeguards run without any action from you.
 3. Select the badge when it reads **Sync error**, and read the detail in the toast.
 4. Reconnect the account under **Settings → Integrations → Cloud storage** when the badge reads **Sync off**.
 5. If a file you added outside Typeward has not uploaded, close the project and open it again. Files on the never-syncs list above stay local by design.
-6. Read the badge for "N file(s) couldn't be synced and will be retried". The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`.
+6. Read the badge for "N file(s) couldn't be synced and will be retried". The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`. On Windows and macOS it can also be two remote files whose names differ only in letter case, such as `Fig.png` and `fig.png`, because the disk can hold only one of them. Both stay untouched on the server. Rename one of them there.
 
 ## Disconnect a server or delete a project
 
