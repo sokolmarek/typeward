@@ -197,7 +197,7 @@ fn instantiate(
 
     // Files explicitly enumerated in the manifest are processed
     // with their `template` flag honored. Anything else in the
-    // directory (except the manifest itself) is copied verbatim —
+    // directory (except the manifest itself) is copied verbatim, which
     // gives template authors a quick path to ship `.cls`, images,
     // and other static assets without listing each one.
     let explicit_paths: std::collections::HashSet<String> =
