@@ -1,5 +1,6 @@
 import { Facet, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { isMac } from "~/lib/shortcuts";
 import { notifyInfo } from "~/lib/toast";
 
 /**
@@ -19,10 +20,13 @@ export async function goToDefinition(view: EditorView): Promise<void> {
   notifyInfo("No definition found", "Nothing at the cursor has one that Typeward knows.");
 }
 
-/** Ctrl or Cmd with a click does the same for what is under the pointer. */
+/**
+ * Ctrl with a click does the same for what is under the pointer. On a Mac it is
+ * Cmd, because Ctrl with a click opens the context menu there.
+ */
 export const definitionOnClick: Extension = EditorView.domEventHandlers({
   mousedown(event, view) {
-    if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) return false;
+    if (event.button !== 0 || !(isMac ? event.metaKey : event.ctrlKey)) return false;
     const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
     if (pos === null) return false;
     const sources = view.state.facet(definitionSource);
