@@ -5,7 +5,7 @@ import * as ipc from "~/ipc";
 import { appendLiveLog } from "~/stores/editor-store";
 import { offerLatexPackages } from "~/stores/latex-packages-store";
 import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
-import { explain, missingNames } from "./texlive-wasm-log";
+import { bibliographyErrors, explain, missingNames } from "./texlive-wasm-log";
 import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-passes";
 
 /** The limit the desktop engines have. */
@@ -25,13 +25,13 @@ let session: Session | null = null;
 
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
-const problem = (project: Project, severity: Diagnostic["severity"], message: string): Diagnostic => ({
-  severity,
-  message,
-  file: project.rootFile,
-  line: 1,
-  source: "compile",
-});
+const problem = (
+  project: Project,
+  severity: Diagnostic["severity"],
+  message: string,
+  file = project.rootFile,
+  line = 1,
+): Diagnostic => ({ severity, message, file, line, source: "compile" });
 
 /** Brings the session's files up to date and says which ones do not fit. */
 async function readSources(project: Project, current: Session): Promise<Diagnostic[]> {
@@ -139,8 +139,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       },
       async bibtex(aux, files) {
         appendLiveLog(`BibTeX ${aux}\n`);
-        // Its default limits are those of the original BibTeX, 750 references.
-        return runTool("bibtexu", ["--wolfgang", aux], files, await packagesUnder("bibtex/"), signal);
+        return runTool("bibtexu", [aux], files, await packagesUnder("bibtex/"), signal);
       },
       async biber(name, files) {
         appendLiveLog(`Biber ${name}\n`);
@@ -166,13 +165,16 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
     }
 
     const parsed = await ipc.parseLatexLog(outcome.log, project.rootFile, project.rootPath);
-    const { diagnostics, needsMore } = explain(parsed, installed);
-    if (!ok && needsMore) void offerLatexPackages();
+    const fromTools = bibliographyErrors(outcome.toolLog).map(({ message, file, line }) =>
+      problem(project, "error", message, sources.has(file) ? file : undefined, line),
+    );
+    const { diagnostics, needsMore } = explain([...parsed, ...fromTools], installed);
+    if (needsMore) void offerLatexPackages();
     return {
       ok,
       outputPath,
       diagnostics: [...diagnostics, ...notes],
-      log: outcome.log,
+      log: `${outcome.log}\n${outcome.toolLog}`,
       durationMs: Math.round(performance.now() - started),
     };
   } catch (e) {

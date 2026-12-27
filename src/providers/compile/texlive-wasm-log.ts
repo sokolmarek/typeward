@@ -27,6 +27,38 @@ export function missingNames(log: string): string[] {
   return [...names];
 }
 
+/** The errors in what BibTeX and Biber wrote, with the .bib line where they say
+ *  one. LaTeX itself only reports the citations that are missing afterwards. */
+export function bibliographyErrors(
+  log: string,
+): { message: string; file: string; line: number }[] {
+  const errors = [];
+  const bibtex = /^(.+?)\n?---line (\d+) of file (.+)$/gm;
+  for (const [, message, line, file] of log.matchAll(bibtex)) {
+    const style = /couldn't open style file (\S+)/.exec(message)?.[1];
+    errors.push({
+      message: style ? `File \`${style}' not found.` : `BibTeX: ${message}`,
+      // An .aux file is no source, and its line numbers mean nothing.
+      file,
+      line: file.endsWith(".aux") ? 1 : Number(line),
+    });
+  }
+  let source = "";
+  for (const line of log.split("\n")) {
+    source = /Found BibTeX data source '(.+)'/.exec(line)?.[1] ?? source;
+    const message = /\bERROR - (.+)$/.exec(line)?.[1];
+    if (!message) continue;
+    // It reads a copy under a name of its own.
+    const at = /^BibTeX subsystem: \S+, line (\d+), (.+)$/.exec(message);
+    errors.push({
+      message: `Biber: ${at?.[2] ?? message}`,
+      file: at ? source : "",
+      line: at ? Number(at[1]) : 1,
+    });
+  }
+  return errors;
+}
+
 /** Files that come with a package. Anything else that is missing, such as a
  *  picture or a chapter, is the document's own. */
 const PACKAGE_FILE = /\.(sty|cls|clo|def|ldf|fd|cfg|bst|bbx|cbx|lbx|code\.tex|tfm|pfb|enc)$|^tikzlibrary/;

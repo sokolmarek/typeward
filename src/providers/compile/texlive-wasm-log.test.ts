@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "~/adapters/types";
-import { explain, missingNames } from "./texlive-wasm-log";
+import { bibliographyErrors, explain, missingNames } from "./texlive-wasm-log";
 
 const error = (message: string): Diagnostic => ({
   severity: "error",
@@ -33,6 +33,36 @@ describe("missingNames", () => {
       "tikzlibrarycd",
       "apa.bbx",
       "apa.cbx",
+    ]);
+  });
+});
+
+describe("bibliographyErrors", () => {
+  it("finds the line in the .bib file that BibTeX stopped at", () => {
+    const log = [
+      "I couldn't open style file nosuch.bst",
+      "---line 3 of file main.aux",
+      " : \\bibstyle{nosuch",
+      "I found no style file---while reading file main.aux",
+      "I was expecting a `,' or a `}'---line 2 of file refs.bib",
+    ].join("\n");
+    expect(bibliographyErrors(log)).toEqual([
+      { message: "File `nosuch.bst' not found.", file: "main.aux", line: 1 },
+      { message: "BibTeX: I was expecting a `,' or a `}'", file: "refs.bib", line: 2 },
+    ]);
+  });
+
+  it("reads the errors of Biber", () => {
+    const log = [
+      "[97] Biber.pm:4610> INFO - Looking for bibtex file 'refs.bib' for section 0",
+      "[127] Utils.pm:410> ERROR - Cannot find 'refs.bib'!",
+      "[86] bibtex.pm:1519> INFO - Found BibTeX data source 'more.bib'",
+      "[87] Utils.pm:410> ERROR - BibTeX subsystem: /tmp/biber_tmp_W/8f_42.utf8, line 2, syntax error: at end of input",
+      "[87] Biber.pm:136> INFO - ERRORS: 1",
+    ].join("\n");
+    expect(bibliographyErrors(log)).toEqual([
+      { message: "Biber: Cannot find 'refs.bib'!", file: "", line: 1 },
+      { message: "Biber: syntax error: at end of input", file: "more.bib", line: 2 },
     ]);
   });
 });

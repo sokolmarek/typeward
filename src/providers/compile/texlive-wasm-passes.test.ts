@@ -132,6 +132,19 @@ describe("runPasses", () => {
     expect(biber).toHaveBeenCalledTimes(1);
   });
 
+  it("tries a failed bibliography again in the next compile, and leaves an empty one out", async () => {
+    const cite = () =>
+      tex(() => ({ "main.pdf": "%PDF", "main.aux": "\\citation{a}\n\\bibdata{refs}" }));
+    const bibtex = vi.fn(async () => result({ "main.bbl": "\\begin{thebibliography}{}" }, 2));
+    const run = () => tools({ tex: cite(), bibtex });
+    const first = await runPasses("main", SOURCES, "", emptyCarry(), run());
+    expect(first.carry.files.has("main.bbl")).toBe(false);
+    expect(first.toolLog).toContain("bibtex main.aux");
+    expect(bibtex).toHaveBeenCalledTimes(1);
+    await runPasses("main", SOURCES, "", first.carry, run());
+    expect(bibtex).toHaveBeenCalledTimes(2);
+  });
+
   it("stops at a run without a PDF", async () => {
     const failing = vi.fn(async () => result({ "main.aux": "x" }, 1));
     const run = tools({ tex: failing });

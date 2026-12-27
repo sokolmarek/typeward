@@ -23,7 +23,10 @@ export interface Outcome {
   exitCode: number;
   pdf?: Uint8Array;
   synctex?: Uint8Array;
+  /** The log of the last TeX run. */
   log: string;
+  /** What the bibliography and index programs wrote. */
+  toolLog: string;
   carry: Carry;
 }
 
@@ -88,6 +91,9 @@ export async function runPasses(
 ): Promise<Outcome> {
   let carry: Carry = { files: new Map(previous.files), toolInputs: new Map(previous.toolInputs) };
   let toolLog = "";
+  /** Inputs that failed, to run a program on them once per compile. The next
+   *  compile runs it again, so that its errors are shown again. */
+  const failed = new Map<string, string>();
   let last: RunResult;
 
   for (let pass = 1; ; pass++) {
@@ -114,16 +120,24 @@ export async function runPasses(
       run: (files: Files) => Promise<RunResult>,
       output: string,
     ) => {
-      if (carry.toolInputs.get(name) === input) return;
+      if (carry.toolInputs.get(name) === input || failed.get(name) === input) return;
       const files = new Map([...sources, ...carry.files, ...last.outputs]);
       files.delete(output);
       files.delete(`${job}.pdf`);
       const result = await run(files);
       toolLog += `${name}\n${result.log || result.stdout + result.stderr}\n`;
-      carry.toolInputs.set(name, input);
       const made = result.outputs.get(output);
-      // A failed run must not replace a bibliography the project brought along.
-      if (!made?.length || (result.exitCode > 1 && sources.has(output))) return;
+      // One is a warning. Beyond that BibTeX can still have made a usable list,
+      // but an empty one stops LaTeX, and none may replace a list that the
+      // project brought along.
+      if (result.exitCode > 1) {
+        carry.toolInputs.delete(name);
+        failed.set(name, input);
+        if (sources.has(output) || !text(made).includes("\\bibitem")) return;
+      } else {
+        carry.toolInputs.set(name, input);
+      }
+      if (!made?.length) return;
       if (text(made) === text(carry.files.get(output))) return;
       carry.files.set(output, made);
       changed = true;
@@ -170,7 +184,8 @@ export async function runPasses(
     exitCode: last.exitCode,
     pdf: last.outputs.get(`${job}.pdf`),
     synctex: last.outputs.get(`${job}.synctex.gz`),
-    log: toolLog + last.log,
+    log: last.log,
+    toolLog,
     carry,
   };
 }
