@@ -473,14 +473,19 @@ describe("files that change on disk under an open tab", () => {
     expect(toasts()).toEqual([]);
   });
 
-  it("treats a difference in line endings as the same text", async () => {
-    fakeDisk.reset({ "main.tex": "a\r\nb\r\n" });
-    await openFromDisk("main.tex");
-    type("main.tex", "a\nb\n");
+  it("treats a difference in line endings as the same text, and keeps the new ones", async () => {
     fakeDisk.files.set("main.tex", "a\r\nb\r\n");
+    await openFromDisk("main.tex");
+    type("main.tex", "a\r\nb!\r\n");
+    fakeDisk.files.set("main.tex", "a\nb!\n");
     await reconcileOpenFilesWithDisk("/A");
-    expect(tab("main.tex").dirty).toBe(false);
+    expect(tab("main.tex")).toMatchObject({ content: "a\nb!\n", dirty: false });
     expect(toasts()).toEqual([]);
+
+    type("main.tex", "a\nb?\n");
+    await saveActiveFile();
+    expect(fakeDisk.files.get("main.tex")).toBe("a\nb?\n");
+    expect(conflictCopies()).toEqual([]);
   });
 
   it("keeps the text of a file that is gone, says so, and does not recreate it", async () => {

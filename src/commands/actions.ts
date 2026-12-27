@@ -368,9 +368,9 @@ async function reconcileTab(p: Project, tab: OpenFile, named: boolean): Promise<
   const file = live();
   if (!file) return;
 
-  if (toLF(disk) === toLF(file.content)) {
-    markFileSaved(file.tabId, file.content, diskHash);
-  } else if (!file.dirty) {
+  // The same text with other line endings is not a conflict either way: the tab
+  // takes the endings the file has now.
+  if (toLF(disk) === toLF(file.content) || !file.dirty) {
     adoptDiskContent(file.path, disk, diskHash, { inPlace: true });
   } else if (file.baseHash ? diskHash === file.baseHash : !named) {
     // Ordinary unsaved edits: the disk still holds what they started from.

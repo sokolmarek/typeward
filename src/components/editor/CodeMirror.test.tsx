@@ -1,12 +1,14 @@
-import { render } from "@solidjs/testing-library";
-import { undo } from "@codemirror/commands";
+import { cleanup, render } from "@solidjs/testing-library";
+import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodeMirror } from "./CodeMirror";
 
-const mount = (initial: string) => {
+afterEach(cleanup);
+
+const mount = (initial: string, stashKey?: string) => {
   const [value, setValue] = createSignal(initial);
   // The store's side of the loop: what the editor emits comes back as `value`.
   const onChange = vi.fn((text: string) => setValue(text));
@@ -21,11 +23,19 @@ const mount = (initial: string) => {
     <CodeMirror
       value={value()}
       onChange={onChange}
+      stashKey={stashKey}
       onReady={(v) => (view = v)}
       extraExtensions={[recordInserts]}
     />
   ));
-  return { view, setValue, onChange, inserted, text: () => view.state.doc.toString() };
+  return {
+    view,
+    value,
+    setValue,
+    onChange,
+    inserted,
+    text: () => view.state.doc.toString(),
+  };
 };
 
 const type = (view: EditorView, at: number, insert: string): void =>
@@ -83,5 +93,51 @@ describe("text that changes outside the editor", () => {
     setValue("a\r\nb\r\n");
     expect(text()).toBe("a\nb\n");
     expect(view.state.selection.main.head).toBe(2);
+  });
+});
+
+describe("line endings", () => {
+  it("stay CRLF in a CRLF file, on new lines too", () => {
+    const { view, value } = mount("one\r\ntwo\r\n");
+    type(view, 3, "!\nand");
+    expect(value()).toBe("one!\r\nand\r\ntwo\r\n");
+  });
+
+  it("stay as they are around an edit in a file that mixes them", () => {
+    const { view, value } = mount("a\r\nb\nc\r\nd\re\r\n");
+    type(view, 2, "x\n");
+    type(view, view.state.doc.length, "end");
+    expect(value()).toBe("a\r\nx\r\nb\nc\r\nd\re\r\nend");
+  });
+
+  it("come back with the text that undo brings back", () => {
+    const mixed = "a\r\nb\nc\r\nd\r\n";
+    const { view, value } = mount(mixed);
+    view.dispatch({ changes: { from: 1, to: 5, insert: "" }, userEvent: "delete" });
+    expect(value()).toBe("a\r\nd\r\n");
+    undo(view);
+    expect(value()).toBe(mixed);
+    redo(view);
+    undo(view);
+    expect(value()).toBe(mixed);
+  });
+
+  it("follow a version from outside that changes only them", () => {
+    const { view, value, setValue, onChange } = mount("a\r\nb\r\n");
+    setValue("a\nb\n");
+    expect(onChange).not.toHaveBeenCalled();
+    type(view, 1, "!");
+    expect(value()).toBe("a!\nb\n");
+  });
+
+  it("do not cost a CRLF file its undo history on a remount", () => {
+    const first = mount("a\r\nb\r\n", "/p/crlf.tex");
+    type(first.view, 1, "!");
+    const text = first.value();
+    cleanup();
+
+    const second = mount(text, "/p/crlf.tex");
+    undo(second.view);
+    expect(second.value()).toBe("a\r\nb\r\n");
   });
 });

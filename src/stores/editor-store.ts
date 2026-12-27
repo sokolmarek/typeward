@@ -353,14 +353,14 @@ function adoptDiskContent(
   opts?: { inPlace?: boolean },
 ): void {
   patchTab(openFiles().find((f) => f.path === path)?.tabId, (f) => {
-    const gen = f.adoptGeneration ?? 0;
+    const remount = !opts?.inPlace && f.content !== content;
     return {
       content,
       dirty: false,
       baseHash,
       diskConflict: undefined,
       saveError: undefined,
-      adoptGeneration: opts?.inPlace || f.content === content ? gen : gen + 1,
+      adoptGeneration: remount ? (f.adoptGeneration ?? 0) + 1 : f.adoptGeneration,
     };
   });
 }

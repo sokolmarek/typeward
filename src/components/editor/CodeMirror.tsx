@@ -28,6 +28,12 @@ import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
 import type { EditorLanguage } from "~/adapters/languages";
+import {
+  fileText,
+  lineEndingsOf,
+  readLineEndings,
+  setLineEndings,
+} from "~/lib/editing/line-endings";
 import { toLF } from "~/lib/reviews/lines";
 import {
   getActiveEditorView,
@@ -430,7 +436,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         ),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !applyingExternal) {
-            const text = update.state.doc.toString();
+            const text = fileText(update.state);
             lastEmitted = text;
             props.onChange(text);
           }
@@ -450,6 +456,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             }
           }
         }),
+        lineEndingsOf(() => props.value),
         ...(props.extraExtensions ?? []),
     ];
 
@@ -457,7 +464,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     // only when the buffer hasn't diverged since (an out-of-editor content
     // replace or a stale stash falls through to a fresh state on `value`).
     const stashed = props.stashKey ? stateStash.get(props.stashKey) : undefined;
-    const restoring = !!stashed && stashed.doc === props.value;
+    const restoring = !!stashed && stashed.doc === toLF(props.value);
     let state: EditorState;
     let start = 0;
     if (restoring) {
@@ -529,7 +536,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         const current = view.state.doc.toString();
         // CodeMirror's document is LF whatever the file uses.
         const target = toLF(next);
-        if (current === target) return;
+        if (current === target && fileText(view.state) === next) return;
         // Replace only the parts that differ, so the cursor, the scroll
         // position and the review anchors outside them stay where they are.
         // The limits make a rewritten file fall back to coarser parts.
@@ -547,6 +554,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         try {
           view.dispatch({
             changes,
+            effects: setLineEndings.of(readLineEndings(next)),
             annotations: Transaction.addToHistory.of(false),
           });
         } finally {
