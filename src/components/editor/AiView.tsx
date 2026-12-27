@@ -695,7 +695,7 @@ const MessageBubble: Component<{
 
   const insertTurn = () => {
     const text = extractInsertText(props.turn.content);
-    insertAfterSelection((before) => continueAfter(before, text));
+    insertAfterSelection((before, after) => continueAfter(before, text, after));
   };
 
   const applyTurn = () => {

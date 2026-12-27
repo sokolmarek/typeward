@@ -73,7 +73,11 @@ const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Scr
 const NEEDS_SPACE_AFTER = new RegExp(`(?![${UNSPACED}])[\\p{L}\\p{N}.,;:!?)\\]}$"'’”»]$`, "u");
 const NEEDS_SPACE_BEFORE = new RegExp(`^(?![${UNSPACED}])[\\p{L}\\p{N}\\\\(\\["“«$]`, "u");
 
-/** `text` as it follows `before`, with the space between two words. */
-export function continueAfter(before: string, text: string): string {
-  return NEEDS_SPACE_AFTER.test(before) && NEEDS_SPACE_BEFORE.test(text) ? ` ${text}` : text;
+/** `text` as it stands between `before` and `after`, with the space between two words. */
+export function continueAfter(before: string, text: string, after = ""): string {
+  const gap = (left: string, right: string) =>
+    NEEDS_SPACE_AFTER.test(left) && NEEDS_SPACE_BEFORE.test(right) ? " " : "";
+  // A quote or a dollar sign after the cursor closes what was opened before it.
+  const end = /^["$]/.test(after) ? "" : gap(text, after);
+  return `${gap(before, text)}${text}${end}`;
 }

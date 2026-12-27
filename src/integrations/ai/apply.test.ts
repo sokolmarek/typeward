@@ -76,4 +76,13 @@ describe("continueAfter", () => {
     expect(continueAfter("結果は", "良好である")).toBe("良好である");
     expect(continueAfter("", "Furthermore,")).toBe("Furthermore,");
   });
+
+  it("does the same in front of what follows", () => {
+    expect(continueAfter("One. ", "Two.", "Three.")).toBe("Two. ");
+    expect(continueAfter("One", "two", "\\cite{a}")).toBe(" two ");
+    for (const after of [" Three.", "\nThree.", ".", ", three", "}", "$", '"', "三"]) {
+      expect(continueAfter("One. ", "Two", after)).toBe("Two");
+    }
+    expect(continueAfter("One. ", "Two.\n", "Three.")).toBe("Two.\n");
+  });
 });

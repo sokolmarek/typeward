@@ -94,6 +94,14 @@ describe("AiActionDialog", () => {
     );
   });
 
+  it("does not glue the new sentence to the one after the cursor", async () => {
+    const view = edit("First. Last.\n", "First. ", true);
+    reply({ delta: "Second." });
+    runAiAction("ai.continueWriting");
+    await fireEvent.click(await button("Insert at cursor"));
+    expect(view.state.doc.toString()).toBe("First. Second. Last.\n");
+  });
+
   it("continues after a selection instead of replacing it", async () => {
     const view = edit("It works.\n", "It works.");
     reply({ delta: "Mostly." });

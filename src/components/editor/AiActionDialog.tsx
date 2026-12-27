@@ -219,7 +219,7 @@ export const AiActionDialog: Component = () => {
     const pos = below ? endOfLines(doc, at) : at.to;
     const text = below
       ? `\n${result().replace(/^\n+|\s+$/g, "")}`
-      : continueAfter(doc.slice(0, pos), result());
+      : continueAfter(doc.slice(0, pos), result(), doc.slice(pos));
     if (replaceRange(pos, pos, text)) close();
   };
 
