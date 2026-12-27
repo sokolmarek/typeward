@@ -1,4 +1,5 @@
 import { isolateHistory } from "@codemirror/commands";
+import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { readDir } from "@tauri-apps/plugin-fs";
 import type { Project } from "~/adapters/types";
@@ -7,6 +8,7 @@ import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { joinProjectPath } from "~/lib/project-paths";
 import { blockOf, CAPTION, type Block } from "./cells";
+import { environmentPairs, latexStructure, typstStructure } from "./structure";
 
 /** Pictures that come in through the clipboard or a drop, and their markup. */
 
@@ -169,19 +171,50 @@ function figureMarkup(
   );
 }
 
+/** Where the figure or table around `from` to `to` ends, if there is one. */
+function endOfFigure(state: EditorState, from: number, to: number): number | null {
+  const { doc } = state;
+  const field = [latexStructure, typstStructure].find((f) => state.field(f, false));
+  if (!field) {
+    const [first, last] = [doc.lineAt(from).from, doc.lineAt(to).to];
+    const lines = doc.sliceString(first, last);
+    for (const { 0: picture, index } of lines.matchAll(/!\[[^\]]*\]\([^)]*\)/g)) {
+      const start = first + index;
+      if (start < from && to < start + picture.length) return last;
+    }
+    return null;
+  }
+  let end: number | null = null;
+  for (const [start, other] of environmentPairs(state.field(field)).partner) {
+    if (start >= from || other.from < to) continue;
+    const name = other.name === "(" ? doc.sliceString(start - 6, start) : other.name;
+    if (/(?:figure|table)\*?$/.test(name)) end = Math.max(end ?? 0, other.to);
+  }
+  return end;
+}
+
 /**
  * Puts `block` on lines of its own in place of `from` to `to`, as one step to
- * undo, with its placeholder selected.
+ * undo, with its placeholder selected. One figure cannot hold another, and the
+ * cursor stays in the caption of the last one, so there it goes below.
  */
 export function insertBlock(view: EditorView, block: Block, from: number, to: number): void {
-  const { doc } = view.state;
-  const line = doc.lineAt(from);
-  const before = /\S/.test(doc.sliceString(line.from, from)) ? "\n" : "";
-  const after = /\S/.test(doc.sliceString(to, doc.lineAt(to).to)) ? "\n" : "";
-  const start = from + before.length;
+  const { state } = view;
+  const { doc } = state;
+  const below = endOfFigure(state, from, to);
+  const at = below ?? to;
+  const lead = doc.sliceString(doc.lineAt(from).from, from);
+  const before = below !== null ? "\n\n" : /\S/.test(lead) ? "\n" : "";
+  const after = /\S/.test(doc.sliceString(at, doc.lineAt(at).to)) ? "\n" : "";
+  // A caption that nobody has written yet stays for later.
+  const replaced = below === null || doc.sliceString(from, to) !== CAPTION ? to - from : 0;
+  const start = at - replaced + before.length;
   const [anchor, head] = block.select ?? [block.text.length, block.text.length];
   view.dispatch({
-    changes: { from, to, insert: before + block.text + after },
+    changes: [
+      { from, to: from + replaced },
+      { from: at, insert: before + block.text + after },
+    ],
     selection: { anchor: start + anchor, head: start + head },
     scrollIntoView: true,
     userEvent: "input.paste",

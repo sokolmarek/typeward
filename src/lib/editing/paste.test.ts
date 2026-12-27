@@ -28,6 +28,7 @@ import { pendingToasts } from "~/lib/toast";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { getActiveEditorView, setActiveEditorView } from "~/stores/editor-view-store";
 import { memoryFs } from "~/test/memory-fs";
+import { latexStructure, typstStructure } from "./structure";
 import { figuresMarkup, importPictures, insertBlock, pictureName } from "./figures";
 import { pasteAsTable, richPaste } from "./paste";
 
@@ -37,7 +38,14 @@ const open = (relPath: string, doc: string, rootFile = "main.tex"): EditorView =
   setProject({ rootPath: "/A", rootFile, format, name: "A" });
   openFile({ path: `/A/${relPath}`, relPath, content: doc, dirty: false });
   view = new EditorView({
-    state: EditorState.create({ doc, extensions: [history(), richPaste()] }),
+    state: EditorState.create({
+      doc,
+      extensions: [
+        history(),
+        richPaste(),
+        relPath.endsWith(".tex") ? latexStructure : relPath.endsWith(".typ") ? typstStructure : [],
+      ],
+    }),
     parent: document.body,
   });
   setActiveEditorView(view);
@@ -259,6 +267,43 @@ it("selects the caption, and not a file that is called the same", () => {
     const [from, to] = select!;
     expect(text.slice(from - 1, to + 1)).toMatch(/^[[{]Caption[\]}]$/);
   }
+});
+
+describe("a picture or table while the cursor is in a figure", () => {
+  it.each([
+    ["main.tex", "\\end{figure}\n\n\\begin{figure}", "\\end{figure}\n\n\\begin{table}"],
+    ["main.typ", "\n)\n\n#figure(\n  image", "\n)\n\n#figure(\n  table"],
+    ["notes.md", "a.png)\n\n![", "b.png)\n\n| Name"],
+  ])("goes below that figure in %s", async (file, second, third) => {
+    open(file, "", file === "notes.md" ? "main.tex" : file);
+    paste({ files: [png("a.png")] });
+    await vi.waitFor(() => expect(text()).toContain("a.png"));
+    // The caption of the first one is still selected, to be typed over.
+    paste({ files: [png("b.png")] });
+    await vi.waitFor(() => expect(text()).toContain("b.png"));
+    expect(text()).toContain(second);
+    expect(text().match(/Caption/g)).toHaveLength(2);
+    expect(view.state.selection.main.from).toBe(text().lastIndexOf("Caption"));
+
+    // With a caption, and cells that first went into it as text.
+    view.dispatch(view.state.replaceSelection("Mine "));
+    const seen = pendingToasts().length;
+    paste({ text: "Name\tn\nx\t1", html: "<table></table>" });
+    await Promise.resolve();
+    newToast(seen)!.actions![0].run();
+    await vi.waitFor(() => expect(text()).not.toContain("\t"));
+    expect(text()).toContain(third);
+    expect(text()).toMatch(/[[{]Mine [\]}]/);
+    undo(view);
+    expect(text()).toContain("Mine Name\tn\nx\t1");
+  });
+
+  it("replaces a figure that is selected as a whole", () => {
+    const figure = "\\begin{figure}\nA\n\\end{figure}";
+    open("main.tex", figure);
+    insertBlock(view, { text: "BLOCK" }, 0, figure.length);
+    expect(text()).toBe("BLOCK");
+  });
 });
 
 it("keeps an empty line for the block itself", () => {
