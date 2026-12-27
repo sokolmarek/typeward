@@ -352,15 +352,15 @@ fn restore_file(
 ) -> Result<(), GitError> {
     let rel = document_path(name)?;
     let source = commit.map(|oid| find_commit(repo, oid)).transpose()?;
-    let mode = match &source {
-        Some(commit) => tree_entry(&commit.tree()?, &rel)?.map(|(_, mode)| mode),
-        None => repo.index()?.get_path(&rel, 0).map(|e| e.mode),
+    let entry = match &source {
+        Some(commit) => tree_entry(&commit.tree()?, &rel)?,
+        None => repo.index()?.get_path(&rel, 0).map(|e| (e.id, e.mode)),
     };
-    match mode {
+    let blob = match entry {
         None => return Err(GitError::NotInVersion(name.to_string())),
-        Some(mode) if !is_regular(mode) => return Err(GitError::NotAFile(name.to_string())),
-        Some(_) => {}
-    }
+        Some((_, mode)) if !is_regular(mode) => return Err(GitError::NotAFile(name.to_string())),
+        Some((id, _)) => id,
+    };
     // A project can bring a link to its own `.git`, where a file written from an
     // older commit would be run as a hook. A link out of the project is no
     // better.
@@ -396,6 +396,27 @@ fn restore_file(
     fs_ops::atomic_write(&dest, &bytes)?;
     #[cfg(unix)]
     std::fs::set_permissions(&dest, std::fs::metadata(&written)?.permissions())?;
+    // The file is back by now. A locked index only means that it stays listed.
+    let _ = note_unchanged(repo, &rel, blob);
+    Ok(())
+}
+
+/// Tell the index that the file on disk is what it has staged, when it is.
+///
+/// Git takes a file with another size than the one it staged for changed. A file
+/// that was written with other line endings than git itself uses gets another
+/// size here, so it would stay in the list of changes and stop every pull.
+fn note_unchanged(repo: &Repository, rel: &Path, restored: Oid) -> Result<(), git2::Error> {
+    let mut index = repo.index()?;
+    let staged = |index: &git2::Index| index.get_path(rel, 0).map(|e| (e.id, e.mode));
+    let before = staged(&index);
+    if before.is_some_and(|(id, _)| id == restored) {
+        index.add_path(rel)?;
+        // Never stage anything that way, whatever the filters make of the file.
+        if staged(&index) == before {
+            index.write()?;
+        }
+    }
     Ok(())
 }
 
@@ -689,6 +710,25 @@ mod tests {
         restore_file(&repo, root(&repo), "ch/main.tex", Some(commit)).unwrap();
         assert_eq!(read(&repo, "ch/main.tex"), "one\r\ntwo\r\n");
         assert!(dirty(&repo).is_empty());
+    }
+
+    /// Git for Windows turns this conversion on by default, and the editor writes
+    /// new files with plain line feeds.
+    #[test]
+    fn a_discarded_file_is_unchanged_whatever_line_endings_it_had() {
+        let repo = init_repo("eol-convert");
+        repo.config()
+            .unwrap()
+            .set_bool("core.autocrlf", true)
+            .unwrap();
+        write(&repo, "main.tex", "one\ntwo\n");
+        let commit = commit_all(&repo, "first");
+        for source in [None, Some(commit)] {
+            write(&repo, "main.tex", "edited\n");
+            restore_file(&repo, root(&repo), "main.tex", source).unwrap();
+            assert_eq!(read(&repo, "main.tex"), "one\r\ntwo\r\n");
+            assert!(dirty(&repo).is_empty(), "{source:?}");
+        }
     }
 
     #[test]
