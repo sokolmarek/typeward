@@ -1,4 +1,5 @@
 mod autosave;
+mod child_guard;
 mod commands;
 mod compile;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
@@ -446,13 +447,16 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app_handle, _event| {
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = &event {
+                child_guard::kill_all();
+            }
             // macOS delivers Finder/document opens via Apple Events — never
             // argv — so the bundle.fileAssociations registration is inert
             // there without this handler. Windows/Linux opens arrive through
             // argv (first launch + the single-instance plugin) instead.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &_event
+            if let tauri::RunEvent::Opened { urls } = &event
                 && let Some(path) = urls
                     .iter()
                     .filter_map(|u| u.to_file_path().ok())

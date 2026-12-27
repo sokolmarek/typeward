@@ -1097,6 +1097,7 @@ pub(crate) async fn run_bounded(
         });
     }
     let mut child = cmd.spawn().map_err(err)?;
+    let _ends_with_app = child.id().map(crate::child_guard::adopt);
 
     // Readers run as detached tasks over shared buffers so a timeout can
     // still harvest whatever was captured before the kill. The tail window
@@ -1559,9 +1560,11 @@ async fn run_tectonic(
             .args(tectonic_args.clone())
             .current_dir(root)
             .env(no_cwd, on)
+            .set_process_group(true)
             .spawn()
         {
             Ok((mut rx, child)) => {
+                let _ends_with_app = crate::child_guard::adopt(child.pid());
                 let deadline = tokio::time::Instant::now() + COMPILE_TIMEOUT;
                 let mut stdout = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
                 let mut stderr = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
