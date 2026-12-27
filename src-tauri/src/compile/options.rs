@@ -179,15 +179,11 @@ pub(super) fn engine_binary(engine: LatexEngine) -> &'static str {
 /// Build the shared flag list for a latexmk / direct-binary invocation. Every
 /// entry is a compile-time constant; the engine only selects which are present.
 pub(super) fn system_tex_flags(
-    engine_flag: Option<&'static str>,
     synctex: bool,
     halt_on_error: bool,
     shell_escape: bool,
 ) -> Vec<&'static str> {
     let mut args = Vec::new();
-    if let Some(f) = engine_flag {
-        args.push(f); // latexmk engine selector (-pdf / -xelatex / -lualatex)
-    }
     if synctex {
         args.push("-synctex=1");
     }

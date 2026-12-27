@@ -3,7 +3,7 @@
 //! - `tectonic`: the bundled sidecar (`binaries/tectonic-<triple>`,
 //!   tauri.conf.json externalBin), then `tectonic` from PATH.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tauri_plugin_shell::ShellExt;
@@ -17,7 +17,9 @@ use super::options::{
 };
 #[cfg(windows)]
 use super::process::kill_tree_windows;
-use super::process::{COMPILE_TAIL_CAP, CappedBuffer, LogSink, merge_io, run_bounded};
+use super::process::{
+    BoundedOutput, COMPILE_TAIL_CAP, CappedBuffer, LogSink, merge_io, run_bounded,
+};
 use super::{COMPILE_OUTPUT_CAP, COMPILE_TIMEOUT, Diagnostic};
 
 /// Tells the user why a project that brings its own latexmk settings may build
@@ -40,6 +42,45 @@ pub(super) fn ignored_rc_diagnostic(rc: &str, changed: bool) -> Diagnostic {
         line: 1,
         source: "compile".into(),
         scope: "project".into(),
+    }
+}
+
+/// One LaTeX build, after the checks in `compile_latex`: `shell_escape` has its
+/// trust grant behind it and `include_only` passed `validated_include_only`.
+pub(super) struct LatexBuild {
+    pub root: PathBuf,
+    /// Validated project-relative path of the main file.
+    pub root_file: String,
+    pub engine: LatexEngine,
+    pub synctex: bool,
+    pub halt_on_error: bool,
+    pub shell_escape: bool,
+    pub strict_offline: bool,
+    pub include_only: Option<Vec<String>>,
+    pub cancel: Option<watch::Receiver<bool>>,
+    pub sink: Option<Arc<LogSink>>,
+}
+
+impl LatexBuild {
+    async fn run(&self, program: &Path, args: &[String]) -> Result<BoundedOutput, String> {
+        run_bounded(
+            program,
+            args,
+            &self.root,
+            COMPILE_TIMEOUT,
+            COMPILE_OUTPUT_CAP,
+            self.cancel.clone(),
+            self.sink.clone(),
+        )
+        .await
+    }
+
+    /// The flags every pass of this build gets.
+    fn flags(&self) -> Vec<String> {
+        system_tex_flags(self.synctex, self.halt_on_error, self.shell_escape)
+            .into_iter()
+            .map(String::from)
+            .collect()
     }
 }
 
@@ -108,17 +149,9 @@ fn latex_timeout_line(tool: &str) -> String {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_system_tex(
-    root_file: &str,
-    root: &Path,
-    engine: LatexEngine,
-    halt_on_error: bool,
-    synctex: bool,
-    shell_escape: bool,
+    build: &LatexBuild,
     rc_args: Vec<String>,
-    cancel: &Option<watch::Receiver<bool>>,
-    sink: Option<Arc<LogSink>>,
 ) -> Result<(String, bool), String> {
     let mut accumulated_log = String::new();
 
@@ -130,29 +163,11 @@ pub(super) async fn run_system_tex(
     // planted `latexmk`/engine binary in a malicious project directory.
     if let Ok(latexmk) = crate::detect::resolve_program("latexmk") {
         let mut latexmk_args = rc_args;
-        latexmk_args.extend(
-            system_tex_flags(
-                Some(engine_latexmk_flag(engine)),
-                synctex,
-                halt_on_error,
-                shell_escape,
-            )
-            .into_iter()
-            .map(String::from),
-        );
-        latexmk_args.push(root_file.to_string());
+        latexmk_args.push(engine_latexmk_flag(build.engine).to_string());
+        latexmk_args.extend(build.flags());
+        latexmk_args.push(build.root_file.clone());
         accumulated_log.push_str(&format!("$ latexmk {}\n", latexmk_args.join(" ")));
-        match run_bounded(
-            &latexmk,
-            &latexmk_args,
-            root,
-            COMPILE_TIMEOUT,
-            COMPILE_OUTPUT_CAP,
-            cancel.clone(),
-            sink.clone(),
-        )
-        .await
-        {
+        match build.run(&latexmk, &latexmk_args).await {
             Ok(out) => {
                 accumulated_log.push_str(&merge_io(&out.stdout, &out.stderr));
                 // The user asked for the whole build to stop — never fall back.
@@ -171,20 +186,20 @@ pub(super) async fn run_system_tex(
                 accumulated_log.push_str(&format!(
                     "\n[latexmk exit: {}]\n\n--- falling back to {} ---\n",
                     out.exit_display(),
-                    engine_binary(engine),
+                    engine_binary(build.engine),
                 ));
             }
             Err(e) => {
                 accumulated_log.push_str(&format!(
                     "[latexmk spawn failed: {}]\n\n--- falling back to {} ---\n",
                     e,
-                    engine_binary(engine),
+                    engine_binary(build.engine),
                 ));
             }
         }
     }
 
-    let bin_name = engine_binary(engine);
+    let bin_name = engine_binary(build.engine);
     let bin = match crate::detect::resolve_program(bin_name) {
         Ok(path) => path,
         Err(_) => {
@@ -196,23 +211,10 @@ pub(super) async fn run_system_tex(
     };
 
     // Direct binary: same flags minus latexmk's engine selector.
-    let mut bin_args: Vec<String> = system_tex_flags(None, synctex, halt_on_error, shell_escape)
-        .into_iter()
-        .map(String::from)
-        .collect();
-    bin_args.push(root_file.to_string());
+    let mut bin_args = build.flags();
+    bin_args.push(build.root_file.clone());
     accumulated_log.push_str(&format!("\n$ {bin_name} {}\n", bin_args.join(" ")));
-    let output = match run_bounded(
-        &bin,
-        &bin_args,
-        root,
-        COMPILE_TIMEOUT,
-        COMPILE_OUTPUT_CAP,
-        cancel.clone(),
-        sink.clone(),
-    )
-    .await
-    {
+    let output = match build.run(&bin, &bin_args).await {
         Ok(out) => out,
         Err(e) => {
             accumulated_log.push_str(&format!("[{bin_name} spawn failed: {}]\n", e));
@@ -248,31 +250,19 @@ struct CompilePass {
 /// constant selected by a fixed match plus the validated positional file/stem —
 /// the argument-injection invariant. `<base>` is the entry file stem (its last
 /// component is already leading-dash-guarded by `validate_project_relative_path`).
-#[allow(clippy::too_many_arguments)]
-fn recipe_passes(
-    recipe: BuildRecipe,
-    root_file: &str,
-    engine: LatexEngine,
-    halt_on_error: bool,
-    synctex: bool,
-    shell_escape: bool,
-    include_only: &Option<Vec<String>>,
-) -> Vec<CompilePass> {
-    let base = Path::new(root_file)
+fn recipe_passes(recipe: BuildRecipe, build: &LatexBuild) -> Vec<CompilePass> {
+    let base = Path::new(&build.root_file)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| root_file.to_string());
+        .unwrap_or_else(|| build.root_file.clone());
     let engine_pass = || {
-        let mut args: Vec<String> = system_tex_flags(None, synctex, halt_on_error, shell_escape)
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let mut args = build.flags();
         // The positional file, or a chapter-draft `-jobname=<stem>` +
         // `\includeonly{...}\input{stem}` code argument (fixed shape;
         // names pre-validated in `validated_include_only`).
-        args.extend(engine_input_args(root_file, include_only));
+        args.extend(engine_input_args(&build.root_file, &build.include_only));
         CompilePass {
-            program: engine_binary(engine).to_string(),
+            program: engine_binary(build.engine).to_string(),
             args,
             is_engine: true,
         }
@@ -308,39 +298,13 @@ fn recipe_passes(
 /// tracks the last engine pass's success (paired with the pdf-exists check in
 /// `compile_latex`). Resolves each program to its absolute path via `which`,
 /// mirroring `run_system_tex`, and spawns that with `current_dir(root)`.
-// Recipe assembly threads the build knobs positionally; a params struct here
-// would just relocate the same fields without improving the call site.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_engine_recipe(
-    root_file: &str,
-    root: &Path,
-    engine: LatexEngine,
-    halt_on_error: bool,
-    synctex: bool,
-    shell_escape: bool,
-    bib: Option<BibTool>,
-    cancel: &Option<watch::Receiver<bool>>,
-    sink: Option<Arc<LogSink>>,
-    include_only: &Option<Vec<String>>,
+    build: &LatexBuild,
+    recipe: BuildRecipe,
 ) -> Result<(String, bool), String> {
-    let recipe = match bib {
-        None => BuildRecipe::EngineOnly,
-        Some(BibTool::Bibtex) => BuildRecipe::EngineBibtex,
-        Some(BibTool::Biber) => BuildRecipe::EngineBiber,
-    };
-    let passes = recipe_passes(
-        recipe,
-        root_file,
-        engine,
-        halt_on_error,
-        synctex,
-        shell_escape,
-        include_only,
-    );
-
     let mut log = String::new();
     let mut last_engine_ok = false;
-    for pass in passes {
+    for pass in recipe_passes(recipe, build) {
         let resolved = match crate::detect::resolve_program(&pass.program) {
             Ok(path) => path,
             Err(_) => {
@@ -360,17 +324,7 @@ pub(super) async fn run_engine_recipe(
             }
         };
         log.push_str(&format!("\n$ {} {}\n", pass.program, pass.args.join(" ")));
-        match run_bounded(
-            &resolved,
-            &pass.args,
-            root,
-            COMPILE_TIMEOUT,
-            COMPILE_OUTPUT_CAP,
-            cancel.clone(),
-            sink.clone(),
-        )
-        .await
-        {
+        match build.run(&resolved, &pass.args).await {
             Ok(output) => {
                 let merged = merge_io(&output.stdout, &output.stderr);
                 log.push_str(&merged);
@@ -430,43 +384,31 @@ pub(super) async fn run_engine_recipe(
 /// per-machine opt-out; everything else compiles untrusted.
 ///
 /// `--only-cached` makes the run strictly offline (no bundle fetches).
-fn tectonic_args(
-    root_file: &str,
-    synctex: bool,
-    shell_escape: bool,
-    strict_offline: bool,
-) -> Vec<&str> {
-    let mut args: Vec<&str> = vec!["-X", "compile", root_file, "--keep-logs"];
+fn tectonic_args(build: &LatexBuild) -> Vec<&str> {
+    let mut args: Vec<&str> = vec!["-X", "compile", &build.root_file, "--keep-logs"];
     // --synctex emits the .synctex.gz alongside the PDF; harmless when the
     // user doesn't have the synctex CLI installed (forward/inverse return None).
-    if synctex {
+    if build.synctex {
         args.push("--synctex");
     }
-    if shell_escape {
+    if build.shell_escape {
         // Tectonic's unstable opt-in; only reachable through a trust grant.
         args.push("-Z");
         args.push("shell-escape");
     } else {
         args.push("--untrusted");
     }
-    if strict_offline {
+    if build.strict_offline {
         args.push("--only-cached");
     }
     args
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_tectonic(
     app: &tauri::AppHandle,
-    root_file: &str,
-    root: &Path,
-    synctex: bool,
-    shell_escape: bool,
-    strict_offline: bool,
-    cancel: &Option<watch::Receiver<bool>>,
-    sink: Option<Arc<LogSink>>,
+    build: &LatexBuild,
 ) -> Result<(String, bool), String> {
-    let tectonic_args = tectonic_args(root_file, synctex, shell_escape, strict_offline);
+    let tectonic_args = tectonic_args(build);
     // Try the bundled sidecar first. The name must be the bare runtime name,
     // NOT the externalBin-configured "binaries/tectonic": the Rust-side
     // `Shell::sidecar()` joins its argument onto the exe directory verbatim
@@ -486,7 +428,7 @@ pub(super) async fn run_tectonic(
         let (no_cwd, on) = crate::detect::NO_CWD_LOOKUP;
         match cmd
             .args(tectonic_args.clone())
-            .current_dir(root)
+            .current_dir(&build.root)
             .env(no_cwd, on)
             .set_process_group(crate::child_guard::OWN_GROUP)
             .spawn()
@@ -498,7 +440,7 @@ pub(super) async fn run_tectonic(
                 let mut stderr = CappedBuffer::new(COMPILE_OUTPUT_CAP, COMPILE_TAIL_CAP);
                 let mut code = None;
                 let mut timed_out = false;
-                let mut cancel_rx = cancel.clone();
+                let mut cancel_rx = build.cancel.clone();
                 loop {
                     // Cancellation mirrors the timeout arm's kill exactly, but
                     // rejects with the stable marker instead of logging.
@@ -518,7 +460,7 @@ pub(super) async fn run_tectonic(
                         Ok(Some(CommandEvent::Stdout(line))) => {
                             stdout.append(&line);
                             stdout.append(b"\n");
-                            if let Some(s) = &sink {
+                            if let Some(s) = &build.sink {
                                 s.push(&line);
                                 s.push(b"\n");
                             }
@@ -526,7 +468,7 @@ pub(super) async fn run_tectonic(
                         Ok(Some(CommandEvent::Stderr(line))) => {
                             stderr.append(&line);
                             stderr.append(b"\n");
-                            if let Some(s) = &sink {
+                            if let Some(s) = &build.sink {
                                 s.push(&line);
                                 s.push(b"\n");
                             }
@@ -550,7 +492,7 @@ pub(super) async fn run_tectonic(
                         }
                     }
                 }
-                if let Some(s) = &sink {
+                if let Some(s) = &build.sink {
                     s.flush();
                 }
                 let mut log = merge_io(&stdout.finalize(), &stderr.finalize());
@@ -585,17 +527,10 @@ pub(super) async fn run_tectonic(
         }
     };
     let owned_args: Vec<String> = tectonic_args.iter().map(|s| s.to_string()).collect();
-    let output = run_bounded(
-        &tectonic,
-        &owned_args,
-        root,
-        COMPILE_TIMEOUT,
-        COMPILE_OUTPUT_CAP,
-        cancel.clone(),
-        sink.clone(),
-    )
-    .await
-    .map_err(|e| format!("failed to spawn tectonic: {}", e))?;
+    let output = build
+        .run(&tectonic, &owned_args)
+        .await
+        .map_err(|e| format!("failed to spawn tectonic: {}", e))?;
     let mut log = merge_io(&output.stdout, &output.stderr);
     if output.cancelled {
         return Err(COMPILE_CANCELLED.into());
@@ -613,9 +548,28 @@ mod tests {
     use crate::compile::latex_log::parse_latex_log;
     use crate::compile::test_dir;
 
+    fn build(root_file: &str) -> LatexBuild {
+        LatexBuild {
+            root: PathBuf::from("."),
+            root_file: root_file.into(),
+            engine: LatexEngine::Pdflatex,
+            synctex: false,
+            halt_on_error: true,
+            shell_escape: false,
+            strict_offline: false,
+            include_only: None,
+            cancel: None,
+            sink: None,
+        }
+    }
+
     #[test]
     fn tectonic_compiles_untrusted_by_default() {
-        let args = tectonic_args("main.tex", true, false, false);
+        let run = LatexBuild {
+            synctex: true,
+            ..build("main.tex")
+        };
+        let args = tectonic_args(&run);
         assert_eq!(
             args,
             [
@@ -631,7 +585,11 @@ mod tests {
 
     #[test]
     fn tectonic_drops_untrusted_only_for_a_trusted_shell_escape_build() {
-        let args = tectonic_args("main.tex", false, true, false);
+        let run = LatexBuild {
+            shell_escape: true,
+            ..build("main.tex")
+        };
+        let args = tectonic_args(&run);
         assert_eq!(
             args,
             [
@@ -649,7 +607,11 @@ mod tests {
 
     #[test]
     fn tectonic_strict_offline_adds_only_cached() {
-        let args = tectonic_args("main.tex", false, false, true);
+        let run = LatexBuild {
+            strict_offline: true,
+            ..build("main.tex")
+        };
+        let args = tectonic_args(&run);
         assert_eq!(
             args,
             [
@@ -661,7 +623,8 @@ mod tests {
                 "--only-cached"
             ]
         );
-        let networked = tectonic_args("main.tex", false, false, false);
+        let run = build("main.tex");
+        let networked = tectonic_args(&run);
         assert!(!networked.contains(&"--only-cached"));
     }
 
@@ -669,12 +632,10 @@ mod tests {
     fn recipe_passes_engine_only_runs_two_engine_passes() {
         let passes = recipe_passes(
             BuildRecipe::EngineOnly,
-            "main.tex",
-            LatexEngine::Pdflatex,
-            true,
-            true,
-            false,
-            &None,
+            &LatexBuild {
+                synctex: true,
+                ..build("main.tex")
+            },
         );
         assert_eq!(passes.len(), 2);
         assert!(
@@ -694,12 +655,11 @@ mod tests {
     fn recipe_passes_bibtex_sequence_is_engine_bib_engine_engine() {
         let passes = recipe_passes(
             BuildRecipe::EngineBibtex,
-            "main.tex",
-            LatexEngine::Lualatex,
-            true,
-            true,
-            false,
-            &None,
+            &LatexBuild {
+                engine: LatexEngine::Lualatex,
+                synctex: true,
+                ..build("main.tex")
+            },
         );
         assert_eq!(passes.len(), 4);
         assert_eq!(passes.iter().filter(|p| p.is_engine).count(), 3);
@@ -719,12 +679,12 @@ mod tests {
     fn recipe_passes_biber_uses_biber_and_file_stem_base() {
         let passes = recipe_passes(
             BuildRecipe::EngineBiber,
-            "sections/main.tex",
-            LatexEngine::Xelatex,
-            false,
-            false,
-            true,
-            &None,
+            &LatexBuild {
+                engine: LatexEngine::Xelatex,
+                halt_on_error: false,
+                shell_escape: true,
+                ..build("sections/main.tex")
+            },
         );
         assert_eq!(passes.len(), 4);
         assert_eq!(passes[1].program, "biber");
@@ -744,12 +704,10 @@ mod tests {
         // latexmk defers to run_system_tex; this path must not synthesize passes.
         let passes = recipe_passes(
             BuildRecipe::LatexmkAuto,
-            "main.tex",
-            LatexEngine::Pdflatex,
-            true,
-            true,
-            false,
-            &None,
+            &LatexBuild {
+                synctex: true,
+                ..build("main.tex")
+            },
         );
         assert!(passes.is_empty());
     }
@@ -785,15 +743,11 @@ mod tests {
     ) -> Option<(String, bool)> {
         Some(
             run_system_tex(
-                root_file,
-                root,
-                LatexEngine::Pdflatex,
-                true,
-                false,
-                false,
+                &LatexBuild {
+                    root: root.to_path_buf(),
+                    ..build(root_file)
+                },
                 rc_args,
-                &None,
-                None,
             )
             .await
             .expect("the build should run"),

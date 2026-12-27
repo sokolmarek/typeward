@@ -6,12 +6,12 @@ use std::time::Instant;
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
 use super::latex::{
-    ignored_rc_diagnostic, refuse_planted_tools, run_engine_recipe, run_system_tex, run_tectonic,
+    LatexBuild, ignored_rc_diagnostic, refuse_planted_tools, run_engine_recipe, run_system_tex,
+    run_tectonic,
 };
 use super::latex_log::parse_latex_log;
 use super::options::{
-    BibTool, BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline,
-    validated_include_only,
+    BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline, validated_include_only,
 };
 use super::process::{LogSink, merge_io, run_bounded};
 use super::typst_log::parse_typst_log;
@@ -159,115 +159,42 @@ async fn compile_latex_inner(
     let pdf_path_pre = root.join(latex_output_rel(&root_file, opts.engine));
     let pdf_sig_before = pdf_signature(&pdf_path_pre);
 
-    let (log, success) = if include_only.is_some() {
-        // Chapter draft: always the direct engine (latexmk's fingerprinting and
-        // the `\includeonly…\input` code-argument form don't compose), two
-        // engine passes, and NO bib pass — the prior full build's `.bbl` is
-        // reused (drafts want speed; the plan's fallback documents the
-        // "citations may renumber" caveat that the UI badge carries).
-        match opts.engine {
-            LatexEngine::Tectonic => {
-                return Err(
-                    "chapter drafts need a latexmk/pdflatex engine (Tectonic has no \\includeonly fast path)"
-                        .into(),
-                );
-            }
-            engine => {
-                run_engine_recipe(
-                    &root_file,
-                    &root,
-                    engine,
-                    opts.halt_on_error,
-                    opts.synctex,
-                    shell_escape,
-                    None,
-                    &cancel,
-                    sink,
-                    &include_only,
-                )
-                .await?
-            }
-        }
-    } else {
-        match opts.engine {
-            // Tectonic runs its own bibliography passes, so the recipe is
-            // ignored (the UI states this) — it always takes its own path.
-            LatexEngine::Tectonic => {
-                run_tectonic(
-                    &app,
-                    &root_file,
-                    &root,
-                    opts.synctex,
-                    shell_escape,
-                    strict_offline(&app, &opts),
-                    &cancel,
-                    sink,
-                )
-                .await?
-            }
-            engine => match opts.recipe {
-                BuildRecipe::LatexmkAuto => {
-                    run_system_tex(
-                        &root_file,
-                        &root,
-                        engine,
-                        opts.halt_on_error,
-                        opts.synctex,
-                        shell_escape,
-                        rc_args,
-                        &cancel,
-                        sink,
-                    )
-                    .await?
-                }
-                BuildRecipe::EngineOnly => {
-                    run_engine_recipe(
-                        &root_file,
-                        &root,
-                        engine,
-                        opts.halt_on_error,
-                        opts.synctex,
-                        shell_escape,
-                        None,
-                        &cancel,
-                        sink,
-                        &None,
-                    )
-                    .await?
-                }
-                BuildRecipe::EngineBibtex => {
-                    run_engine_recipe(
-                        &root_file,
-                        &root,
-                        engine,
-                        opts.halt_on_error,
-                        opts.synctex,
-                        shell_escape,
-                        Some(BibTool::Bibtex),
-                        &cancel,
-                        sink,
-                        &None,
-                    )
-                    .await?
-                }
-                BuildRecipe::EngineBiber => {
-                    run_engine_recipe(
-                        &root_file,
-                        &root,
-                        engine,
-                        opts.halt_on_error,
-                        opts.synctex,
-                        shell_escape,
-                        Some(BibTool::Biber),
-                        &cancel,
-                        sink,
-                        &None,
-                    )
-                    .await?
-                }
-            },
-        }
+    let build = LatexBuild {
+        root,
+        root_file,
+        engine: opts.engine,
+        synctex: opts.synctex,
+        halt_on_error: opts.halt_on_error,
+        shell_escape,
+        // Only Tectonic downloads anything.
+        strict_offline: matches!(opts.engine, LatexEngine::Tectonic) && strict_offline(&app, &opts),
+        include_only,
+        cancel,
+        sink,
     };
+    let (log, success) = match opts.engine {
+        LatexEngine::Tectonic if build.include_only.is_some() => {
+            return Err(
+                "chapter drafts need a latexmk/pdflatex engine (Tectonic has no \\includeonly fast path)"
+                    .into(),
+            );
+        }
+        // Tectonic runs its own bibliography passes, so the recipe is ignored
+        // (the UI states this).
+        LatexEngine::Tectonic => run_tectonic(&app, &build).await?,
+        // Chapter draft: always the direct engine (latexmk's fingerprinting and
+        // the `\includeonly...\input` code argument don't compose), two engine
+        // passes, and no bibliography pass: the last full build's `.bbl` is
+        // reused, because a draft is about speed.
+        _ if build.include_only.is_some() => {
+            run_engine_recipe(&build, BuildRecipe::EngineOnly).await?
+        }
+        _ if opts.recipe == BuildRecipe::LatexmkAuto => run_system_tex(&build, rc_args).await?,
+        _ => run_engine_recipe(&build, opts.recipe).await?,
+    };
+    let LatexBuild {
+        root, root_file, ..
+    } = build;
 
     let pdf_path = root.join(latex_output_rel(&root_file, opts.engine));
     let ok = success && pdf_path.exists();
