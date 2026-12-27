@@ -22,7 +22,14 @@ import {
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
+import {
+  EditorView,
+  drawSelection,
+  highlightActiveLine,
+  keymap,
+  lineNumbers,
+  tooltips,
+} from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
@@ -166,6 +173,10 @@ function stashPut(key: string, entry: StashEntry): void {
   }
 }
 
+/** Unlike `view.hasFocus`, also true while the window is in the background. */
+const isActiveElement = (view: EditorView): boolean =>
+  view.contentDOM.ownerDocument.activeElement === view.contentDOM;
+
 /** An editor that had the keyboard is gone, and the next one is on its way. */
 let focusLeftBehind = false;
 
@@ -306,7 +317,9 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     // Switching tabs or replacing an editor must not take the keyboard away
     // from someone who is typing.
     const previous = getActiveEditorView();
-    if (focusLeftBehind || (previous !== view && previous?.hasFocus)) view.focus();
+    if (focusLeftBehind || (previous && previous !== view && isActiveElement(previous))) {
+      view.focus();
+    }
     focusLeftBehind = false;
     setActiveEditorView(view);
     pushCursor(view.state);
@@ -508,6 +521,14 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         lineEndingsOf(() => props.value),
         definitionOnClick,
         richPaste(),
+        // The panes beside the editor are drawn over it, and over a card that
+        // reaches into them.
+        tooltips({
+          tooltipSpace: (view) => {
+            const { left, right } = view.dom.getBoundingClientRect();
+            return { left, right, top: 0, bottom: window.innerHeight };
+          },
+        }),
         ...(props.extraExtensions ?? []),
     ];
 
@@ -573,7 +594,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
           });
         }
         if (getActiveEditorView() === mine) {
-          if (mine.hasFocus) {
+          if (isActiveElement(mine)) {
             focusLeftBehind = true;
             queueMicrotask(() => (focusLeftBehind = false));
           }
