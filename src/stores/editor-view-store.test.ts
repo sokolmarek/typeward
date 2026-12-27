@@ -68,8 +68,8 @@ describe("inserting after the selection", () => {
     openFile(file("a.tex", "one two three"));
     const view = new EditorView({ doc: "one two three", selection: { anchor: 7, head: 4 } });
     setActiveEditorView(view);
-    expect(insertAfterSelection(" and a half")).toBe(true);
-    expect(view.state.doc.toString()).toBe("one two and a half three");
+    expect(insertAfterSelection((before) => ` (${before})`)).toBe(true);
+    expect(view.state.doc.toString()).toBe("one two (wo) three");
     setActiveEditorView(null);
     view.destroy();
   });

@@ -64,7 +64,7 @@ Ollama needs no key and has no keyring entry.
 
 The chat pane is a conversation with the active provider, shown in place of the PDF. With the assistant on, the preview pane toolbar gains an **AI** toggle (the sparkles icon) that swaps the PDF for the chat and back. While a reply is streaming the toggle carries a small activity dot, so you can switch back to the PDF and still see that the model is answering.
 
-**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated. **Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. A **cut off** badge means that the model reached its length limit, so ask it to continue.
+**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated. **Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. The badge **cut off at the length limit** means that the model could not finish, so ask it to continue.
 
 The header carries the provider label, a conversation switcher, and a model picker. Typeward fetches model lists from the provider each time rather than hardcoding them, so a retired model never lingers in the picker. If the list cannot load, the picker reads **Models unavailable**. With no provider active, the pane shows **No AI provider configured** and points you at **Settings**.
 

@@ -36,6 +36,7 @@ import {
   normalizeImage,
 } from "~/integrations/ai/attachments";
 import { modelSupportsImages } from "~/integrations/ai/capabilities";
+import { continueAfter } from "~/integrations/ai/apply";
 import { extractInsertText } from "~/integrations/ai/chat-text";
 import type { ChatAttachment } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
@@ -686,7 +687,8 @@ const MessageBubble: Component<{
   };
 
   const insertTurn = () => {
-    insertAfterSelection(extractInsertText(props.turn.content));
+    const text = extractInsertText(props.turn.content);
+    insertAfterSelection((before) => continueAfter(before, text));
   };
 
   const applyTurn = () => {
@@ -736,48 +738,47 @@ const MessageBubble: Component<{
         </Show>
 
         <Show when={!isUser()}>
-          <div class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          <div class="flex items-center">
             <Show when={props.turn.interrupted}>
               <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
                 stopped
               </span>
             </Show>
             <Show when={props.turn.cutOff}>
-              <span
-                title="The model reached its length limit. Ask it to continue."
-                class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3"
-              >
-                cut off
+              <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
+                cut off at the length limit
               </span>
             </Show>
-            <BubbleAction
-              label="Copy message"
-              icon={<Copy size={12} />}
-              onClick={() => void copyTurn()}
-            />
-            <BubbleAction
-              label="Insert at cursor"
-              icon={<SquarePen size={12} />}
-              onClick={insertTurn}
-            />
-            <BubbleAction
-              label={
-                props.hasSelection
-                  ? "Apply to selection (diff preview)"
-                  : "Apply to selection (select text in the editor first)"
-              }
-              icon={<Check size={12} />}
-              disabled={!props.hasSelection}
-              onClick={applyTurn}
-            />
-            <Show when={props.isLastAssistant}>
+            <div class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
               <BubbleAction
-                label="Regenerate"
-                icon={<RotateCcw size={12} />}
-                disabled={chatStreaming()}
-                onClick={() => void regenerateLastTurn()}
+                label="Copy message"
+                icon={<Copy size={12} />}
+                onClick={() => void copyTurn()}
               />
-            </Show>
+              <BubbleAction
+                label="Insert at cursor"
+                icon={<SquarePen size={12} />}
+                onClick={insertTurn}
+              />
+              <BubbleAction
+                label={
+                  props.hasSelection
+                    ? "Apply to selection (diff preview)"
+                    : "Apply to selection (select text in the editor first)"
+                }
+                icon={<Check size={12} />}
+                disabled={!props.hasSelection}
+                onClick={applyTurn}
+              />
+              <Show when={props.isLastAssistant}>
+                <BubbleAction
+                  label="Regenerate"
+                  icon={<RotateCcw size={12} />}
+                  disabled={chatStreaming()}
+                  onClick={() => void regenerateLastTurn()}
+                />
+              </Show>
+            </div>
           </div>
         </Show>
       </div>
