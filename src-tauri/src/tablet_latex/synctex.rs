@@ -15,9 +15,12 @@ use serde::{Deserialize, Serialize};
 use crate::integrations::http::blocking;
 use crate::project;
 
-/// A file of this size belongs to no document a tablet can compile. A small
-/// archive in a downloaded project can expand to far more.
-const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
+/// Limits for a file that came with a downloaded project, where a small archive
+/// can expand to anything. A document of 250 pages takes 10 MB, with seven
+/// thousand records on a page and lines of less than a hundred characters.
+const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_LINE_BYTES: u64 = 16 * 1024;
+const MAX_HELD: usize = 500_000;
 /// TeX's scaled points in one PDF point.
 const SCALED_PER_POINT: f64 = 65_781.76;
 /// Where the engine finds the project.
@@ -82,7 +85,8 @@ fn read(
     let mut raw = Vec::new();
     loop {
         raw.clear();
-        if reader.read_until(b'\n', &mut raw)? == 0 {
+        let mut start = reader.by_ref().take(MAX_LINE_BYTES);
+        if start.read_until(b'\n', &mut raw)? == 0 {
             return Ok(());
         }
         let line = String::from_utf8_lossy(&raw);
@@ -98,6 +102,7 @@ fn read(
                     .strip_prefix("Input:")
                     .and_then(|input| input.split_once(':'))
                     && let Ok(tag) = tag.parse()
+                    && inputs.len() < MAX_HELD
                 {
                     inputs.insert(tag, name.to_string());
                 }
@@ -151,7 +156,7 @@ fn read(
                 };
                 let around = boxes.iter().rev().find(|(horizontal, _)| *horizontal);
                 visit(page, around.map(|(_, record)| record), &record);
-                if matches!(kind, '[' | '(') {
+                if matches!(kind, '[' | '(') && boxes.len() < MAX_HELD {
                     boxes.push((kind == '(', record));
                 }
             }
@@ -174,11 +179,11 @@ fn forward(path: &Path, source: &str, line: u32) -> std::io::Result<Option<Forwa
     read(path, &mut inputs, |page, around, record| {
         // The exact line, then the closest one, then words before boxes.
         let rank = (record.line.abs_diff(line), record.size.is_some());
-        if record.line == 0
-            || best
-                .get(&record.tag)
-                .is_some_and(|(distance, is_box, _)| (*distance, *is_box) <= rank)
-        {
+        let better = match best.get(&record.tag) {
+            Some((distance, is_box, _)) => rank < (*distance, *is_box),
+            None => best.len() < MAX_HELD,
+        };
+        if record.line == 0 || !better {
             return;
         }
         let around = around.filter(|_| record.size.is_none()).unwrap_or(record);
@@ -211,10 +216,13 @@ fn inverse(
     let mut inputs = HashMap::new();
     // Every line of text on the page with the points inside it.
     let mut lines: Vec<(Record, Vec<Record>)> = Vec::new();
+    let mut held = 0;
     read(path, &mut inputs, |at, around, record| {
-        let Some(around) = around.filter(|_| at == page && record.line > 0) else {
+        let wanted = at == page && record.line > 0 && held < MAX_HELD;
+        let Some(around) = around.filter(|_| wanted) else {
             return;
         };
+        held += 1;
         let same =
             |other: &Record| (other.x, other.y, other.size) == (around.x, around.y, around.size);
         match lines
@@ -425,7 +433,11 @@ Input:4:/project/./chapters/one.tex
 
     #[test]
     fn a_damaged_file_gives_nothing() {
-        let path = sample("damaged", "{1\n(\n(x,y:z\nx1\n[1,2:\né\n)\n)\n)\n<1\n");
+        let long = "(".repeat(3 * MAX_LINE_BYTES as usize);
+        let path = sample(
+            "damaged",
+            &format!("{{1\n(\n(x,y:z\nx1\n[1,2:\né\n)\n)\n{long}\n)\n<1\n"),
+        );
         assert_eq!(forward(&path, "main.tex", 1).unwrap(), None);
         assert_eq!(inverse(&path, 1, 0.0, 0.0, |_| true).unwrap(), None);
     }
