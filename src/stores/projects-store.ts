@@ -1,8 +1,8 @@
 import { describeIpcError } from "~/lib/errors";
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
 import * as ipc from "~/ipc";
 import type { Project, ProjectFormat } from "~/adapters/types";
-import { projectsRoot } from "~/stores/settings-store";
+import { projectsRoot, settingsLoaded } from "~/stores/settings-store";
 
 const [projects, setProjects] = createSignal<Project[]>([]);
 const [loading, setLoading] = createSignal<boolean>(false);
@@ -14,10 +14,26 @@ export const isTrashed = (p: Project): boolean => p.trashedAt != null;
 export const isShared = (_p: Project): boolean => false;
 export const isYours = (p: Project): boolean => !isShared(p);
 
+/** Resolves once settings.json was read, or could not be. */
+function whenSettingsLoaded(): Promise<void> {
+  return new Promise((resolve) => {
+    createRoot((dispose) => {
+      createEffect(() => {
+        if (!settingsLoaded()) return;
+        dispose();
+        resolve();
+      });
+    });
+  });
+}
+
 async function refresh() {
   setLoading(true);
   setError(null);
   try {
+    // The projects folder is a setting. Until it is known, asking would list the
+    // default one, which Rust refuses once another is configured.
+    if (!settingsLoaded()) await whenSettingsLoaded();
     const root = projectsRoot() || undefined;
     const list = await ipc.listProjects(root);
     setProjects(list);
