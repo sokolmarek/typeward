@@ -25,6 +25,7 @@ import {
 } from "~/commands/format-actions";
 import { isVisualEligibleFile } from "~/adapters/languages";
 import { IconButton } from "~/components/primitives/IconButton";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { activeFile } from "~/stores/editor-store";
 import { editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { VISUAL_PAUSED_TOOLTIP, visualPaused } from "~/stores/visual-store";
@@ -86,17 +87,19 @@ export const FormatToolbar: Component = () => {
     <Show when={activeFormattingLanguage()}>
       {(lang) => (
         <div
-          class="flex flex-shrink-0 items-center gap-0.5 overflow-x-auto border-b border-glass-stroke px-2 scroll"
+          class="format-bar flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-2"
           classList={{ "h-12": touchAffordances(), "h-9": !touchAffordances() }}
         >
-          <ToolGroup buttons={STYLE_GROUP} lang={lang()} />
-          <Divider />
-          <ToolGroup buttons={STRUCTURE_GROUP} lang={lang()} />
-          <Divider />
-          {/* Only true insertions get the "Insert" prefix — style/structure
-              actions wrap or convert the selection, so their bare names are the
-              accurate tooltip copy. */}
-          <ToolGroup buttons={INSERT_GROUP} lang={lang()} labelPrefix="Insert " />
+          <div class="format-tools flex min-w-0 flex-1 items-center gap-0.5">
+            <ToolGroup buttons={STYLE_GROUP} lang={lang()} />
+            <Divider />
+            <ToolGroup buttons={STRUCTURE_GROUP} lang={lang()} />
+            <Divider />
+            {/* Only true insertions get the "Insert" prefix — style/structure
+                actions wrap or convert the selection, so their bare names are the
+                accurate tooltip copy. */}
+            <ToolGroup buttons={INSERT_GROUP} lang={lang()} labelPrefix="Insert " />
+          </div>
           <VisualModeToggle />
         </div>
       )}
@@ -141,7 +144,7 @@ const VisualModeToggle: Component = () => {
   return (
     <Show when={eligible()}>
       <div
-        class={`ml-auto flex flex-shrink-0 items-center gap-0.5 rounded-md p-0.5 ${
+        class={`flex flex-shrink-0 items-center gap-0.5 rounded-md p-0.5 ${
           touchAffordances() ? "h-11" : ""
         }`}
         style={{ background: "var(--color-control-fill)" }}
@@ -165,7 +168,7 @@ const VisualModeToggle: Component = () => {
           title={
             paused()
               ? VISUAL_PAUSED_TOOLTIP
-              : "Edit as a formatted document (Mod+Shift+V)"
+              : `Edit as a formatted document (${formatShortcutForDisplay("Mod+Shift+V")})`
           }
           onClick={() => setMode(true)}
           class={segClass(visualOn())}
