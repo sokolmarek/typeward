@@ -20,9 +20,11 @@
  *
  * Only the last of those needs a conflict rule. Threads and replies are append
  * only and keyed by unique ids, so they simply union. Status and anchor are
- * single-valued, so they resolve last-write-wins against
- * {@link threadClock} — the anchor genuinely has to be cross-author, since it
- * tracks shared document text that anyone editing the file moves.
+ * single-valued, so each resolves last-write-wins against its own clock
+ * ({@link statusClock}, {@link anchorClock}). The anchor genuinely has to be
+ * cross-author, since it tracks shared document text that anyone editing the
+ * file moves, and it needs a clock of its own because that happens all the time
+ * without anybody having an opinion on the thread.
  *
  * Shards arrive off the filesystem, written by another machine, so everything
  * read here is treated as untrusted input: shapes are validated field by field
@@ -30,17 +32,19 @@
  */
 
 import type { Comment, CommentAuthor, CommentThread } from "./types";
-import { threadClock } from "./types";
+import { anchorClock, statusClock } from "./types";
 
 export const SHARD_SCHEMA = 1;
 
 /** One author's edit to a thread they do not own. */
 export interface ThreadPatch {
-  /** ISO timestamp; the value compared against {@link threadClock}. */
+  /** ISO timestamp of the status or the deletion. */
   at: string;
   status?: "open" | "resolved";
   deleted?: true;
   anchor?: {
+    /** When the anchor was set. Older versions stamp the whole patch with `at`. */
+    at?: string;
     fileRelPath: string;
     fromOffset: number;
     toOffset: number;
@@ -142,6 +146,7 @@ function parseThread(raw: unknown, owner: CommentAuthor): CommentThread | null {
     kind: r.kind === "todo" ? "todo" : "comment",
     authorId: str(r.authorId, 64) ?? owner.id,
     updatedAt: isoDate(r.updatedAt) ?? createdAt,
+    ...(isoDate(r.anchorAt) !== null && { anchorAt: r.anchorAt as string }),
   };
 }
 
@@ -160,6 +165,7 @@ function parsePatch(raw: unknown): ThreadPatch | null {
     const toOffset = offset(a.toOffset);
     if (fileRelPath !== null && fromOffset !== null && toOffset !== null && toOffset >= fromOffset) {
       patch.anchor = {
+        at: isoDate(a.at) ?? at,
         fileRelPath,
         fromOffset,
         toOffset,
@@ -275,7 +281,6 @@ export function mergeShards(shards: ReviewShard[]): CommentThread[] {
   }
 
   for (const [threadId, thread] of base) {
-    const clock = threadClock(thread);
     let status: { at: string; by: string; value: "open" | "resolved" } | null = null;
     let anchor: { at: string; by: string; value: NonNullable<ThreadPatch["anchor"]> } | null = null;
     let deleted = false;
@@ -287,13 +292,17 @@ export function mergeShards(shards: ReviewShard[]): CommentThread[] {
       // superseded. An exact tie goes to the patch: it was necessarily recorded
       // after the state it was applied to was read, and sub-millisecond
       // ordering is not recoverable from an ISO timestamp anyway.
-      if (patch.at < clock) continue;
-      if (patch.deleted) deleted = true;
-      if (patch.status && (status === null || newer(patch.at, shard.authorId, status.at, status.by))) {
-        status = { at: patch.at, by: shard.authorId, value: patch.status };
+      if (patch.at >= statusClock(thread)) {
+        if (patch.deleted) deleted = true;
+        if (patch.status && (status === null || newer(patch.at, shard.authorId, status.at, status.by))) {
+          status = { at: patch.at, by: shard.authorId, value: patch.status };
+        }
       }
-      if (patch.anchor && (anchor === null || newer(patch.at, shard.authorId, anchor.at, anchor.by))) {
-        anchor = { at: patch.at, by: shard.authorId, value: patch.anchor };
+      if (patch.anchor === undefined) continue;
+      const movedAt = patch.anchor.at ?? patch.at;
+      if (movedAt < anchorClock(thread)) continue;
+      if (anchor === null || newer(movedAt, shard.authorId, anchor.at, anchor.by)) {
+        anchor = { at: movedAt, by: shard.authorId, value: patch.anchor };
       }
     }
 
@@ -301,17 +310,20 @@ export function mergeShards(shards: ReviewShard[]): CommentThread[] {
       base.delete(threadId);
       continue;
     }
-    if (status !== null) thread.status = status.value;
+    // The anchor goes first: without a clock of its own it borrows the one the
+    // status is about to move. Each clock advances to the change that landed, so
+    // the next merge compares against what this one actually applied.
     if (anchor !== null) {
       thread.fileRelPath = anchor.value.fileRelPath;
       thread.fromOffset = anchor.value.fromOffset;
       thread.toOffset = anchor.value.toOffset;
       thread.anchorText = anchor.value.anchorText;
+      thread.anchorAt = anchor.at;
     }
-    // One clock for the thread, advanced to the newest change that landed on
-    // it, so the next merge compares against what this one actually applied.
-    for (const at of [status?.at, anchor?.at]) {
-      if (at !== undefined && at > threadClock(thread)) thread.updatedAt = at;
+    if (status !== null) {
+      thread.anchorAt = anchorClock(thread);
+      thread.status = status.value;
+      thread.updatedAt = status.at;
     }
   }
 
@@ -367,19 +379,5 @@ export function buildShard(
     threads: own,
     replies,
     patches,
-  };
-}
-
-/** The patch that records what this install did to a thread it does not own. */
-export function patchForThread(thread: CommentThread): ThreadPatch {
-  return {
-    at: threadClock(thread),
-    status: thread.status,
-    anchor: {
-      fileRelPath: thread.fileRelPath,
-      fromOffset: thread.fromOffset,
-      toOffset: thread.toOffset,
-      anchorText: thread.anchorText,
-    },
   };
 }

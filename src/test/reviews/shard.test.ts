@@ -19,6 +19,8 @@ function threadAt(
     ...createThread("main.tex", 0, 5, "anchor", author, "Body"),
     createdAt,
     updatedAt: createdAt,
+    // As older versions wrote them: one clock for the status and the anchor.
+    anchorAt: undefined,
     ...overrides,
   };
 }
@@ -160,6 +162,63 @@ describe("mergeShards", () => {
       shardOf(ALICE, { patches: { [mine.id]: { at: T1, deleted: true } } }),
     ]);
     expect(merged).toHaveLength(1);
+  });
+
+  it("keeps a resolve and a delete when the thread only moved afterwards", () => {
+    // The owner went on typing after the collaborator's change, which moves the
+    // anchor. Moving with the text says nothing about whether it is settled.
+    const moved = threadAt(ALICE, T0, { anchorAt: T2, fromOffset: 40, toOffset: 45 });
+    const resolved = mergeShards([
+      shardOf(ALICE, { threads: [moved] }),
+      shardOf(ME, { patches: { [moved.id]: { at: T1, status: "resolved" } } }),
+    ]);
+    expect(resolved[0]).toMatchObject({ status: "resolved", fromOffset: 40 });
+    const deleted = mergeShards([
+      shardOf(ALICE, { threads: [moved] }),
+      shardOf(ME, { patches: { [moved.id]: { at: T1, deleted: true } } }),
+    ]);
+    expect(deleted).toEqual([]);
+  });
+
+  it("lets the owner reopen a thread without undoing a newer move", () => {
+    const hers = threadAt(ALICE, T0, { status: "open", updatedAt: T2, anchorAt: T0 });
+    const merged = mergeShards([
+      shardOf(ALICE, { threads: [hers] }),
+      shardOf(ME, {
+        patches: {
+          [hers.id]: {
+            at: T0,
+            status: "resolved",
+            anchor: { at: T1, fileRelPath: "main.tex", fromOffset: 9, toOffset: 14, anchorText: "moved" },
+          },
+        },
+      }),
+    ]);
+    expect(merged[0]).toMatchObject({ status: "open", fromOffset: 9, anchorAt: T1, updatedAt: T2 });
+  });
+
+  it("reads shards that carry one clock for both, as older versions write them", () => {
+    const raw = JSON.stringify({
+      schema: 1,
+      authorName: "Alice",
+      threads: [threadAt(ALICE, T0, { updatedAt: T1 })],
+      patches: {},
+    });
+    const hers = parseShard(raw, ALICE.id)!;
+    const anchor = { fileRelPath: "main.tex", fromOffset: 9, toOffset: 14, anchorText: "moved" };
+    const at = (time: string) =>
+      mergeShards([
+        hers,
+        parseShard(
+          JSON.stringify({
+            schema: 1,
+            patches: { [hers.threads[0].id]: { at: time, status: "resolved", anchor } },
+          }),
+          ME.id,
+        )!,
+      ])[0];
+    expect(at(T0)).toMatchObject({ status: "open", fromOffset: 0 });
+    expect(at(T2)).toMatchObject({ status: "resolved", fromOffset: 9 });
   });
 
   it("attributes a pre-identity comment to the shard it was found in", () => {
