@@ -60,6 +60,24 @@ function katexWoff2Only() {
   };
 }
 
+// @replit/codemirror-emacs marks the two calls that fill its key and command
+// tables as free of side effects, so the bundler drops them and the mode binds
+// nothing. Only those two marks go. scripts/check-bundle-shape.mjs looks for
+// the tables in the build.
+function keepEmacsKeys() {
+  return {
+    name: "keep-emacs-keys",
+    transform(code: string, id: string) {
+      if (!id.replace(/\\/g, "/").includes("/@replit/codemirror-emacs/")) return null;
+      const kept = code.replace(
+        /\/\*\s*@__PURE__\s*\*\/(?=\s*EmacsHandler\.(?:bindKey|addCommands)\()/g,
+        "",
+      );
+      return kept === code ? null : { code: kept, map: null };
+    },
+  };
+}
+
 export default defineConfig({
   // hot:false under Vitest — solid-refresh's virtual module ("/@solid-refresh")
   // can't be loaded by the vitest module runner and kills .tsx test suites.
@@ -67,6 +85,7 @@ export default defineConfig({
     solid({ hot: !process.env.VITEST }),
     tailwindcss(),
     katexWoff2Only(),
+    keepEmacsKeys(),
   ],
   resolve: {
     alias: {

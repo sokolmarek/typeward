@@ -13,7 +13,7 @@
 // Robust to content-hash changes: chunks are matched by name pattern, not exact
 // filename. Run after `vite build`.
 
-import { readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, basename } from "node:path";
 
@@ -78,12 +78,28 @@ if (bootBytes > BOOT_JS_CEILING_BYTES) {
   );
 }
 
+// @replit/codemirror-emacs fills its key and command tables in calls it marks
+// as free of side effects. A bundler that believes it drops them, and the mode
+// loads without an error and binds nothing.
+const assets = join(distDir, "assets");
+const bindsEmacsKeys = readdirSync(assets).some((f) => {
+  if (!f.endsWith(".js")) return false;
+  const code = readFileSync(join(assets, f), "utf8");
+  return /\.bindKey\(/.test(code) && /\bkillRingSave\s*:\s*\{/.test(code);
+});
+if (!bindsEmacsKeys) {
+  problems.push(
+    `no chunk fills the Emacs key table, so Emacs bindings do nothing. The ` +
+      `keepEmacsKeys plugin in vite.config.ts no longer matches @replit/codemirror-emacs.`,
+  );
+}
+
 if (problems.length > 0) {
   fail(problems.join("\n  - "));
 }
 
 console.log(
-  `bundle-shape OK: ${bootFiles.length} boot chunks, ${(bootBytes / 1024).toFixed(0)} KB boot JS, heavy vendors lazy.`,
+  `bundle-shape OK: ${bootFiles.length} boot chunks, ${(bootBytes / 1024).toFixed(0)} KB boot JS, heavy vendors lazy, Emacs keys bound.`,
 );
 
 function fail(msg) {
