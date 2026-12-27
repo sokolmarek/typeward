@@ -17,6 +17,7 @@ npm run typecheck            # app, then the benchmark and script tests
 cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its name
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)
+npm run fetch:texlive        # tablet builds only: LaTeX engines into mobile-assets/ (gitignored)
 npm run release -- <x.y.z>   # bump every version source, commit, tag. Add --dry-run to preview
 
 npm --prefix docs run build  # docs site: its own npm project (npm ci there first); astro build + link validation

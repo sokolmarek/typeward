@@ -86,19 +86,33 @@ travel with it.
   desktop release builds. MIT requires its copyright notice and permission
   notice to accompany binary copies; that attribution is not yet captured
   here (see Completeness).
-- **TeX Live tree and wasm engines** (mobile only), fetched by
-  `npx texlive-wasm download-assets` into `src-tauri/resources/texlive-wasm/`
-  and `public/texlive-wasm/`. The `tauri.android.conf.json` and
-  `tauri.ios.conf.json` overlays list `resources/texlive-wasm/**/*` in
-  `bundle.resources`, so the TeX Live TDS tree is bundled into Android and
-  iOS packages; the desktop `tauri.conf.json` deliberately omits it. TeX Live
-  has no single license: it is a collection of independently licensed
-  packages (LaTeX under the LPPL, TeX and Computer Modern under Knuth's own
-  terms, and others besides), all freely redistributable under TeX Live's own
-  copying conditions. Those conditions ship as `LICENSE.TL` in
-  https://github.com/sokolmarek/texlive-wasm, which is the authority for the
-  exact set of packages a given asset download pulls in. The
-  `@typeward/texlive-wasm` wrapper itself is MIT.
+- **LaTeX engines and TeX files** (tablets only), fetched by
+  `npm run fetch:texlive` into `mobile-assets/texlive-wasm/` and copied into
+  Android and iOS packages by `vite.config.ts`. Desktop builds do not contain
+  them. The packages carry:
+  - pdfTeX, BibTeX (`bibtexu`) and makeindex, compiled to WebAssembly from the
+    TeX Live sources. pdfTeX and `bibtexu` are under the GNU GPL, makeindex
+    under its own permissive terms. The binaries are used unmodified as
+    separate programs that read and write files.
+  - Biber (Artistic License 2.0) with the Perl interpreter and modules it needs
+    (Artistic License or GPL, and others named in the modules).
+  - A small TeX tree with LaTeX and common packages, mostly under the LPPL,
+    fonts under the GUST Font License, the SIL Open Font License and Knuth's
+    own terms, and the `IEEEtran` class and bibliography style (LPPL 1.3) from
+    CTAN.
+  - Typeward's own additions to that tree, which are not part of TeX Live:
+    copies of the Latin Modern font metrics under the names of the EC fonts, a
+    font map for them, and a subset of the ICU collation data (Unicode License).
+
+  The rest of the package set is not in the app. The user can download it in
+  Settings, from the same release, under the same conditions. TeX Live has no
+  single license: every part keeps its own, and its copying conditions ship with
+  the app as `LICENSE.TL`. The files come from release `v0.2.3-alpha` of
+  https://github.com/sokolmarek/texlive-wasm, which holds the build scripts and
+  names the exact sources; the corresponding sources of the programs are at
+  https://github.com/TeX-Live/texlive-source and https://github.com/plk/biber,
+  those of the packages at https://ctan.org. The `@typeward/texlive-wasm`
+  wrapper itself is MIT.
 
 ## Tools invoked, not bundled
 
