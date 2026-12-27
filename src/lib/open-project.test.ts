@@ -122,6 +122,7 @@ import { rememberCursor, rememberedCursor } from "~/stores/editor-view-store";
 import { addThread } from "~/stores/review-store";
 import { buildSettings, hydrateSettings, setEditorSettings } from "~/stores/settings-store";
 import { previewMode, setPreviewMode } from "~/stores/ui-store";
+import { markVisualPaused, visualPaused } from "~/stores/visual-store";
 import {
   closeProject,
   flushSavedTabs,
@@ -323,6 +324,15 @@ describe("switching projects", () => {
     setPreviewMode("console");
     await opened("/B");
     expect(previewMode()).toBe("pdf");
+  });
+
+  it("keeps a file paused in visual mode for its own project only", async () => {
+    await opened("/A");
+    markVisualPaused("main.tex");
+    await opened("/B");
+    expect(visualPaused("main.tex")).toBe(false);
+    await opened("/A");
+    expect(visualPaused("main.tex")).toBe(true);
   });
 
   it("ends in A with nothing of B after A, B, A", async () => {

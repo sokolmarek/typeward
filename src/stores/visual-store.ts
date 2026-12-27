@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 
 import { recordError } from "~/lib/telemetry";
 import { notifyInfo } from "~/lib/toast";
+import { project } from "~/stores/editor-store";
 
 /**
  * Session-scoped visual-mode pause state. A file whose parse blows the budget
@@ -19,8 +20,12 @@ const [pausedPaths, setPausedPaths] = createSignal<ReadonlySet<string>>(
 
 let toastShown = false;
 
+// Together with the project, because nearly every one has a main.tex.
+const pauseKey = (relPath: string): string =>
+  `${project()?.rootPath ?? ""}\n${relPath}`;
+
 export const visualPaused = (relPath: string): boolean =>
-  pausedPaths().has(relPath);
+  pausedPaths().has(pauseKey(relPath));
 
 export const VISUAL_PAUSED_TOOLTIP =
   "Visual mode paused for this file: it's too large or unusual to render live";
@@ -50,10 +55,11 @@ export const clearVisualPopover = (): void => {
 };
 
 export function markVisualPaused(relPath: string): void {
-  if (pausedPaths().has(relPath)) return;
+  const key = pauseKey(relPath);
+  if (pausedPaths().has(key)) return;
   setPausedPaths((prev) => {
     const next = new Set(prev);
-    next.add(relPath);
+    next.add(key);
     return next;
   });
   recordError("visual", "visual mode paused (parse budget exceeded)", relPath);
