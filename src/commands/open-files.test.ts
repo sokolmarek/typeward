@@ -237,7 +237,10 @@ describe("saving every file", () => {
     expect(fakeDisk.files.get("b.tex")).toBe("new");
     expect(fakeDisk.files.get("c.tex")).toBe("new");
     expect(openFiles().map((f) => f.dirty)).toEqual([true, false, false]);
-    expect(h.notifyLocalSave).toHaveBeenCalledWith("/A", ["b.tex", "c.tex"]);
+    // The files are written at the same time, so either can be done first.
+    expect(h.notifyLocalSave).toHaveBeenCalledTimes(1);
+    const [root, saved] = h.notifyLocalSave.mock.calls[0] as [string, string[]];
+    expect([root, [...saved].sort()]).toEqual(["/A", ["b.tex", "c.tex"]]);
   });
 
   it("remembers why a file is not saved until it is", async () => {
