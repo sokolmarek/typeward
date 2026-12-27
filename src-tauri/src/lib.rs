@@ -394,7 +394,13 @@ pub fn run() {
         #[cfg(desktop)]
         integrations::vcs::git::git_commit,
         #[cfg(desktop)]
-        integrations::vcs::git::git_log,
+        integrations::vcs::history::git_log,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_commit_detail,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_file_diff,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_restore_file,
         #[cfg(desktop)]
         integrations::vcs::git::git_branch_list,
         #[cfg(desktop)]

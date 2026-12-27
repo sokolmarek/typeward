@@ -33,12 +33,12 @@ use crate::settings;
 pub const CURRENT_HISTORY_SCHEMA: u64 = 1;
 
 /// Per-file size cap. Bigger files are silently skipped on ordinary records
-/// (binaries and generated artifacts, not "your work"); the forced pre-restore
-/// snapshot raises it to `MAX_FORCED_SNAPSHOT_BYTES` so a restore can never
-/// drop the current state.
+/// (binaries and generated artifacts, not "your work"); a forced snapshot raises
+/// it to `MAX_FORCED_SNAPSHOT_BYTES` so that what is about to be overwritten is
+/// kept.
 const MAX_SNAPSHOT_BYTES: u64 = 2 * 1024 * 1024;
 
-/// Ceiling for the forced pre-restore snapshot. The capture reads the whole
+/// Ceiling for a forced snapshot. The capture reads the whole
 /// file into memory (plus its hash and gzip buffers), so "no limit" makes a
 /// restore of a file that has since grown huge — a multi-GB log renamed to a
 /// tracked extension is still valid UTF-8 — a memory spike that can take the
@@ -172,8 +172,8 @@ fn tracked_ext(rel: &str) -> bool {
 /// Stateless record gate: skip when the content matches the newest recorded
 /// version (hash dedupe), otherwise skip when the newest version is younger
 /// than the throttle window. Comparing against the index's newest entry (not
-/// in-memory clock bookkeeping) keeps this a pure function. `forced` — used
-/// exactly once, by restore — bypasses both.
+/// in-memory clock bookkeeping) keeps this a pure function. `forced`, for a file
+/// that is about to be overwritten on request, bypasses both.
 fn should_record(entries: &[VersionEntry], hash: &str, now_ms: i64, forced: bool) -> bool {
     if forced {
         return true;
@@ -304,7 +304,7 @@ fn clamped_max(max_versions: u32) -> usize {
 }
 
 /// Record the file's current on-disk state. Returns `Ok(true)` when a version
-/// was written, `Ok(false)` on the normal skips: untracked extension,
+/// was written, `Ok(false)` on the normal skips: untracked extension or
 /// oversize (unless forced), non-UTF-8 content, hash dedupe, or the throttle
 /// window. Only path-gate violations and real store failures error.
 fn record_in_store(
@@ -317,7 +317,7 @@ fn record_in_store(
     project_name: &str,
 ) -> Result<bool, HistoryError> {
     let rel = checked_rel(rel_path)?;
-    if !tracked_ext(&rel) {
+    if !forced && !tracked_ext(&rel) {
         return Ok(false);
     }
     let mut index = read_index(store)?;
@@ -335,8 +335,8 @@ fn record_in_store(
         return Ok(false);
     }
     let abs = project::resolve_existing_project_path(root, &rel)?;
-    // A forced record (the pre-restore safety snapshot) deliberately bypasses
-    // the normal size gate so a restore is never destructive — but the read
+    // A forced record (the safety snapshot before a restore or a discard) skips
+    // the normal size gate so that neither is destructive — but the read
     // below pulls the whole file into memory, so the bypass still needs a
     // ceiling. Past it, refusing the restore is the safe outcome: the caller
     // turns Ok(false) into SafetySnapshotSkipped rather than overwriting a file
@@ -413,8 +413,8 @@ fn restore_in_store(
     // A missing current file has nothing to capture (the restore recreates
     // it); any other safety-snapshot failure must abort the overwrite. That
     // includes a *skipped* forced record — Ok(false) here means the current
-    // content is unrecordable (non-UTF-8 behind a tracked extension), and
-    // proceeding would make the restore destructive.
+    // content is unrecordable (not UTF-8), and proceeding would make the
+    // restore destructive.
     if root.join(Path::new(&rel)).is_file()
         && !record_in_store(store, root, &rel, max_versions, true, now_ms, project_name)?
     {
@@ -870,6 +870,22 @@ mod tests {
         assert!(list_in_store(&store, "figure.png").unwrap().is_empty());
         assert!(list_in_store(&store, "huge.tex").unwrap().is_empty());
         assert!(blob_names(&store).is_empty());
+    }
+
+    #[test]
+    fn a_forced_record_keeps_any_text_file() {
+        let (store, root) = setup();
+        write_file(&root, "data.csv", "1,2\n");
+        assert!(!record(&store, &root, "data.csv", 1_000));
+        assert!(record_in_store(&store, &root, "data.csv", 50, true, 2_000, "").unwrap());
+        write_file(&root, "data.csv", "3,4\n");
+        let hash = list_in_store(&store, "data.csv").unwrap()[0].hash.clone();
+        restore_in_store(&store, &root, "data.csv", &hash, 50, 3_000, "").unwrap();
+        assert_eq!(fs::read_to_string(root.join("data.csv")).unwrap(), "1,2\n");
+        assert_eq!(list_in_store(&store, "data.csv").unwrap().len(), 2);
+
+        fs::write(root.join("fig.png"), [0x89, 0xff, 0x00]).unwrap();
+        assert!(!record_in_store(&store, &root, "fig.png", 50, true, 4_000, "").unwrap());
     }
 
     #[test]
