@@ -40,11 +40,21 @@ export async function pictureFolder(project: Project): Promise<string> {
 
 const ENDINGS: Record<string, string> = { jpeg: "jpg", "svg+xml": "svg" };
 
+/**
+ * `name` without its ending, and with a "-" for all that `unsafe` matches. None
+ * at the start, where the project refuses it as an option of a compiler.
+ */
+const stemOf = (name: string, unsafe: RegExp): string =>
+  name
+    .replace(/\.[^.]*$/, "")
+    .replace(unsafe, "-")
+    .replace(/^-+|-+$/g, "");
+
 /** Names a picture for the day, since the clipboard has no name for it. */
 export function pictureName(file: File, today = new Date()): string {
   const type = file.type.replace(/^image\//, "");
   const ending = ENDINGS[type] ?? type;
-  const own = file.name.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  const own = stemOf(file.name, /[^\p{L}\p{N}_-]+/gu);
   // What a browser calls every picture it has no name for.
   if (own && own !== "image") return `${own}.${ending}`;
   const two = (n: number): string => String(n).padStart(2, "0");
@@ -52,38 +62,58 @@ export function pictureName(file: File, today = new Date()): string {
   return `pasted-${day}.${ending}`;
 }
 
-/** Writes `file` into the project's picture folder and returns where it went. */
-export async function savePicture(project: Project, file: File): Promise<string> {
-  const folder = await pictureFolder(project);
+let last: Promise<unknown> = Promise.resolve();
+/** A name is only free until the next picture has it, so they go in one by one. */
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const mine = last.then(run);
+  last = mine.catch(() => {});
+  return mine;
+}
+
+/** Where a picture called `name` can go in `folder` without replacing another. */
+async function freePath(project: Project, folder: string, name: string): Promise<string> {
   // Other systems take names that differ only in case for the same file.
   const taken = new Set((await entriesOf(project, folder)).map((e) => e.name.toLowerCase()));
-  const name = pictureName(file);
   const [stem, ending] = [name.slice(0, name.lastIndexOf(".")), name.slice(name.lastIndexOf("."))];
   let free = name;
   for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${stem}-${n}${ending}`;
-  const relPath = join(folder, free);
-  await ipc.writeProjectBinaryFile(
-    project.rootPath,
-    relPath,
-    new Uint8Array(await file.arrayBuffer()),
-  );
-  notifyLocalPathsChanged(project.rootPath, { changed: [relPath] });
-  return relPath;
+  return join(folder, free);
 }
 
+/** Writes `file` into the project's picture folder and returns where it went. */
+export const savePicture = (project: Project, file: File): Promise<string> =>
+  inTurn(async () => {
+    const relPath = await freePath(project, await pictureFolder(project), pictureName(file));
+    await ipc.writeProjectBinaryFile(
+      project.rootPath,
+      relPath,
+      new Uint8Array(await file.arrayBuffer()),
+    );
+    notifyLocalPathsChanged(project.rootPath, { changed: [relPath] });
+    return relPath;
+  });
+
+/** What LaTeX reads as markup even in a file name. */
+const MARKUP_RE = /[%#~{}$&^]/g;
+
 /** Copies pictures dropped on the window into the project's picture folder. */
-export async function importPictures(project: Project, paths: string[]): Promise<string[]> {
-  const folder = await pictureFolder(project);
-  const created: string[] = [];
-  for (const relPath of await ipc.importFilesIntoProject(project.rootPath, folder, paths)) {
-    // LaTeX reads these characters as markup even in a file name.
-    const safe = relPath.replace(/[%#~{}$&^]/g, "-");
-    if (safe !== relPath) await ipc.renameProjectFile(project.rootPath, relPath, safe);
-    created.push(safe);
-  }
-  notifyLocalPathsChanged(project.rootPath, { changed: created });
-  return created;
-}
+export const importPictures = (project: Project, paths: string[]): Promise<string[]> =>
+  inTurn(async () => {
+    const folder = await pictureFolder(project);
+    const created: string[] = [];
+    for (const relPath of await ipc.importFilesIntoProject(project.rootPath, folder, paths)) {
+      const name = relPath.slice(relPath.lastIndexOf("/") + 1);
+      let placed = relPath;
+      if (name.search(MARKUP_RE) >= 0) {
+        const safe = (stemOf(name, MARKUP_RE) || "picture") + name.slice(name.lastIndexOf("."));
+        placed = await freePath(project, folder, safe);
+        await ipc.renameProjectFile(project.rootPath, relPath, placed);
+      }
+      created.push(placed);
+    }
+    notifyLocalPathsChanged(project.rootPath, { changed: created });
+    return created;
+  });
 
 /** `relPath` as seen from the folder `from`. */
 function seenFrom(from: string, relPath: string): string {
@@ -115,7 +145,7 @@ function figureMarkup(
 ): Block {
   if (lang === "markdown") {
     const target = encodeURI(seenFrom(dirOf(file), relPath)).replace(/[()]/g, "\\$&");
-    return blockOf(`![${CAPTION}](${target})`);
+    return { text: `![${CAPTION}](${target})`, select: [2, 2 + CAPTION.length] };
   }
   if (lang === "typst") {
     const path = JSON.stringify(seenFrom(dirOf(file), relPath));
