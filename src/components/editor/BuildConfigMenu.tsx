@@ -11,6 +11,7 @@ import { describeIpcError } from "~/lib/errors";
 import { handleListboxKeydown } from "~/lib/listbox-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { project, updateProject } from "~/stores/editor-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 type OverrideEngine = NonNullable<ProjectBuild["engine"]>;
 
@@ -402,6 +403,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             onClick={() => void doClean()}
             title="Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)"
             class="lift flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
+            classList={{ "min-h-11": touchAffordances() }}
           >
             <Eraser size={11} />
             Clean auxiliary files
@@ -414,6 +416,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             }}
             title="Project settings"
             class="lift flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
+            classList={{ "min-h-11": touchAffordances() }}
           >
             <Settings2 size={11} />
             Project settings…
@@ -424,6 +427,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             type="button"
             onClick={() => void doReset()}
             class="text-xs text-fg-3 hover:text-fg-1"
+            classList={{ "min-h-11": touchAffordances() }}
           >
             Reset to global defaults
           </button>
@@ -439,13 +443,16 @@ const BuildToggle: Component<{
   checked: boolean;
   onChange: (v: boolean) => void;
 }> = (props) => (
-  <div class="flex items-center gap-2 px-3 py-1.5">
+  <div
+    class="flex items-center gap-2 px-3 py-1.5"
+    classList={{ "min-h-11": touchAffordances() }}
+  >
     <div class="min-w-0 flex-1">
       <div class="text-sm text-fg-1">{props.label}</div>
       <Show when={props.hint}>
         <div class="text-[10px] leading-tight text-fg-3">{props.hint}</div>
       </Show>
     </div>
-    <Switch checked={props.checked} onChange={props.onChange} />
+    <Switch aria-label={props.label} checked={props.checked} onChange={props.onChange} />
   </div>
 );

@@ -324,6 +324,6 @@ const DialogToggle: Component<{
         <div class="text-xs leading-tight text-fg-3">{props.hint}</div>
       </Show>
     </div>
-    <Switch checked={props.checked} onChange={props.onChange} />
+    <Switch aria-label={props.label} checked={props.checked} onChange={props.onChange} />
   </div>
 );

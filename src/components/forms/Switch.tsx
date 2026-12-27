@@ -1,5 +1,6 @@
 import { Switch as KSwitch } from "@kobalte/core/switch";
-import type { Component, JSX } from "solid-js";
+import { Show, type Component, type JSX } from "solid-js";
+import { touchAffordances } from "~/stores/viewport-store";
 
 interface SwitchProps {
   checked: boolean;
@@ -8,6 +9,8 @@ interface SwitchProps {
   description?: string;
   disabled?: boolean;
   id?: string;
+  /** Names the switch where the visible text is outside of it. */
+  "aria-label"?: string;
 }
 
 /**
@@ -23,6 +26,10 @@ export const SwitchControl: Component = () => (
         convention). The hairline keeps a light thumb defined on light
         accents once --shadow-raised is zeroed on the basic themes. */}
     <KSwitch.Thumb class="block h-[14px] w-[14px] translate-x-[2px] rounded-full border border-[var(--color-control-thumb-stroke)] bg-[var(--color-control-thumb)] shadow-[var(--shadow-raised)] transition-transform data-[checked]:translate-x-[16px]" />
+    {/* A finger needs 44 px; the track keeps its size. */}
+    <Show when={touchAffordances()}>
+      <span aria-hidden="true" class="absolute -inset-x-[7px] -inset-y-[14px]" />
+    </Show>
   </KSwitch.Control>
 );
 
@@ -38,7 +45,7 @@ export const Switch: Component<SwitchProps> = (props) => {
       disabled={props.disabled}
       class="flex items-center gap-3"
     >
-      <KSwitch.Input class="peer sr-only" />
+      <KSwitch.Input class="peer sr-only" aria-label={props["aria-label"]} />
       <div class="flex flex-1 flex-col">
         {props.label ? (
           <KSwitch.Label class="text-sm font-medium text-fg-1">
