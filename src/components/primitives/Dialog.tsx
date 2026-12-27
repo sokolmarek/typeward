@@ -39,6 +39,19 @@ const focusFirstField = (e: Event) => {
 };
 
 /**
+ * A control that goes away or is switched off loses the focus to the page, and
+ * Tab would then walk through what is behind the dialog.
+ */
+const keepFocusIn = (content: HTMLElement): (() => void) => {
+  const observer = new MutationObserver(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active.matches(":disabled")) content.focus();
+  });
+  observer.observe(content, { childList: true, subtree: true, attributeFilter: ["disabled"] });
+  return () => observer.disconnect();
+};
+
+/**
  * Dialogs here open by state and not through a Kobalte trigger, and a trigger is
  * all that Kobalte gives the focus back to. It was left on the page, where typing
  * and the editor's shortcuts do nothing.
@@ -55,6 +68,7 @@ const giveFocusBack = (opener: Element | null) => {
 
 export const Dialog: Component<DialogProps> = (props) => {
   let opener: Element | null = null;
+  let releaseFocus: (() => void) | undefined;
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
   // dismissal is blocked. Escape and the X button still close (explicit
@@ -86,8 +100,12 @@ export const Dialog: Component<DialogProps> = (props) => {
             onOpenAutoFocus={(e) => {
               opener = document.activeElement;
               focusFirstField(e);
+              releaseFocus = keepFocusIn(e.currentTarget as HTMLElement);
             }}
-            onCloseAutoFocus={() => giveFocusBack(opener)}
+            onCloseAutoFocus={() => {
+              releaseFocus?.();
+              giveFocusBack(opener);
+            }}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}

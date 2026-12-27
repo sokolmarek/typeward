@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { EditorView } from "@codemirror/view";
-import { createSignal, type JSX } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { Dialog } from "./Dialog";
@@ -45,6 +45,32 @@ describe("where the focus goes when a dialog closes", () => {
     await waitFor(() => expect(view.hasFocus).toBe(true));
     setActiveEditorView(null);
     view.destroy();
+  });
+});
+
+describe("a control that takes the focus with it", () => {
+  // Tab would go on in the page behind the dialog.
+  it("leaves the focus in the dialog", async () => {
+    const [stopped, setStopped] = createSignal(false);
+    const [busy, setBusy] = createSignal(false);
+    open(() => (
+      <>
+        <button disabled={busy()} onClick={() => setBusy(true)}>
+          Save
+        </button>
+        <Show when={!stopped()}>
+          <button onClick={() => setStopped(true)}>Stop</button>
+        </Show>
+      </>
+    ));
+    const close = await screen.findByLabelText("Close dialog");
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    for (const name of ["Stop", "Save"]) {
+      const control = await screen.findByText(name);
+      control.focus();
+      fireEvent.click(control);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+    }
   });
 });
 
