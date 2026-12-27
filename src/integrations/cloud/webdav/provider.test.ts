@@ -336,6 +336,24 @@ describe("createWebdavProvider conditional writes", () => {
   });
 });
 
+describe("an answer that does not mention the file it was asked about", () => {
+  // Seen behind proxies that rewrite the paths in a listing. "Removed" would
+  // delete the local file, so it takes a 404 to say so.
+  it("is an error, not a missing file", async () => {
+    propfindFrom({});
+    const provider = createWebdavProvider(ACCOUNT);
+    await expect(provider.statFile("paper", "main.tex")).rejects.toThrow('"main.tex"');
+    await expect(
+      provider.delta("paper", undefined, [{ id: "paper/main.tex", relPath: "main.tex" }]),
+    ).rejects.toThrow('"main.tex"');
+  });
+
+  it("still reads a folder at that path as the file being gone", async () => {
+    propfindFrom({ "paper/main.tex": [dir("paper/main.tex")] });
+    await expect(createWebdavProvider(ACCOUNT).statFile("paper", "main.tex")).resolves.toBeNull();
+  });
+});
+
 describe("provider output at the engine normalization boundary", () => {
   it("a remote file inside .typeward is rejected by normalizeRemoteRelPath", async () => {
     propfindFrom({ "": [dir(".typeward"), file(".typeward/cursor", { etag: "e" })] });

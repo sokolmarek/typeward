@@ -144,14 +144,20 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
 
   const stat = async (rootId: string, relPath: string): Promise<RemoteFile | null> => {
     const id = joinUnderBase(rootId, relPath);
+    let entries;
     try {
-      const { entries } = await webdavPropfind(account, id, 0);
-      const entry = entries.find((e) => !e.isDir);
-      return entry ? toRemoteFile({ ...entry, relPath: id }, rootId) : null;
+      ({ entries } = await webdavPropfind(account, id, 0));
     } catch (err) {
       if (hasStatus(err, 404)) return null;
       throw err;
     }
+    // Null deletes the local file, so an answer about something else, for example
+    // from a proxy that rewrites paths, must not count as "there is no such file".
+    if (entries.length === 0) {
+      throw new Error(`The server's answer does not say whether "${relPath}" exists.`);
+    }
+    const entry = entries.find((e) => !e.isDir);
+    return entry ? toRemoteFile({ ...entry, relPath: id }, rootId) : null;
   };
 
   /**
