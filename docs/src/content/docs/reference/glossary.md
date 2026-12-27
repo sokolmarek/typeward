@@ -13,7 +13,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Content-addressed store**: the way version history is kept in app data. Typeward compresses each recorded version into a blob named for the SHA-256 hash of its contents, so two saves with identical text share one blob. A small index maps each file to its ordered versions. See [Version history](/projects/version-history/).
 
-**Engine**: the program that turns your source into a PDF. Typeward's LaTeX engines are pdfLaTeX, XeLaTeX, LuaLaTeX, and Tectonic, picked globally in **Settings** and per project in the build menu. Typst projects compile with the `typst` command-line tool instead. See [Choosing a compile engine](/getting-started/compile-engines/).
+**Engine**: the program that turns your source into a PDF. Typeward's LaTeX engines are pdfLaTeX, XeLaTeX, LuaLaTeX, and Tectonic, picked globally in **Settings** and per project in the build menu. Typst projects compile with the built-in Typst compiler or your own `typst` command-line tool instead. See [Choosing a compile engine](/getting-started/compile-engines/).
 
 **Fast-forward**: a git pull that moves your branch forward onto commits that already continue from it, with no merge commit. Typeward pulls fast-forward only. A pull stops with an error once the histories have diverged, so resolve those pulls in another git client. See [Git in Typeward](/projects/git/).
 
@@ -53,7 +53,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **`.typeward` folder**: a hidden folder inside every project where Typeward keeps per-project metadata, crash-recovery snapshots, the aggregated bibliography, and staged export artifacts. Its `project.json` is what marks a folder as a Typeward project. The whole folder stays out of git commits, exports, and templates. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
-**Typst**: a newer typesetting language, and the second document format Typeward supports alongside LaTeX. Typst projects compile with the `typst` command-line tool, which Typeward does not bundle. They have their own templates, preview, and language server. See [Typst projects](/getting-started/typst/).
+**Typst**: a newer typesetting language, and the second document format Typeward supports alongside LaTeX. Typst projects compile with the compiler inside Typeward, or with a `typst` command-line tool you installed. They have their own templates, preview, and language server. See [Typst projects](/getting-started/typst/).
 
 **Version history**: Typeward's per-file record of saved states, kept compressed in app data rather than in the project folder. You compare and restore earlier states from the **Project history** panel. See [Version history](/projects/version-history/).
 

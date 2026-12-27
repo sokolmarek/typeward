@@ -37,11 +37,11 @@ The second onboarding step, **Checking your typesetting setup**, runs the same p
 | **LuaLaTeX** | LaTeX with Lua scripting |
 | **latexmk** | Build manager for LaTeX |
 | **Tectonic** | Bundled with Typeward |
-| **Typst** | Only for Typst projects |
+| **Typst** | Used for Typst |
 
 A tool the probe finds carries a green **Ready** badge with the version that tool reports. A tool it does not find shows the line `<name> not on PATH` with the hint "Install it, then Re-scan". The **Re-scan** button runs the probe again, so you can install something in another window and check the result without restarting Typeward.
 
-Typst is the exception. It is optional for LaTeX work, so a missing `typst` command-line tool shows a muted "Get it from typst.app" link instead of the red not-on-PATH state.
+Typst is the exception. Typeward contains a Typst compiler, so without a `typst` command-line tool the row reads "Built in, nothing to install" and carries a muted "Optional, from typst.app" link.
 
 When the probe finds no LaTeX engine at all, the step adds a warning. It reads "No system TeX detected." and then "That's fine: Typeward's bundled Tectonic engine compiles LaTeX with nothing to install." A link to tug.org sits beside the warning for installing a full TeX Live.
 
@@ -103,17 +103,9 @@ Typeward drops the flag only for a project you have granted shell-escape on that
 
 ### Fully offline compiles
 
-One compile setting has no screen in the app: `compile.strictOffline`. When it is on, Tectonic runs with `--only-cached` and cannot reach the network at all.
+Turn on **Compile offline** in **Settings → Editor → Compilation** to keep Tectonic off the network. It then runs with `--only-cached` and uses the packages it already has.
 
-It is off by default, because Tectonic downloads packages on first use and turning it on before the cache is warm breaks compiles. Compile the documents you care about at least once while online, then edit `settings.json` with Typeward closed:
-
-```json
-{
-  "compile": { "strictOffline": true }
-}
-```
-
-Typeward preserves the key across its own settings saves, so changing something in **Settings** does not wipe it. The path to `settings.json` differs per platform. See [Data locations](/reference/data-locations/).
+The setting is off by default, because Tectonic downloads packages on first use. Compile the documents you care about at least once while online, then turn it on. It covers the built-in Typst compiler as well.
 
 ## XeLaTeX and LuaLaTeX
 
@@ -123,11 +115,7 @@ Both run through your TeX distribution, as `latexmk` with `-xelatex` or `-lualat
 
 ## Typst projects
 
-Typst projects use neither LaTeX engine. Typeward runs the `typst` command-line tool resolved from your `PATH`, as `typst compile <main file>`, and the PDF lands beside the main file. Typeward never bundles that tool, and a missing one fails the compile with:
-
-```
-typst is not on PATH; install it from https://typst.app/download or `cargo install typst-cli`
-```
+Typst projects use neither LaTeX engine. Typeward contains a Typst compiler, and it runs the `typst` command-line tool instead when that is on your `PATH`. The PDF lands beside the main file. To choose between the two, see [Typst projects](/getting-started/typst/#choose-the-typst-compiler).
 
 ## Known limitations
 
@@ -136,7 +124,7 @@ typst is not on PATH; install it from https://typst.app/download or `cargo insta
 - On that machine a recompile restores the raw scroll position instead of the source line you were reading.
 - **Draft this chapter** compiles through your TeX distribution. Under **Tectonic** it refuses with `chapter drafts need a latexmk/pdflatex engine (Tectonic has no \includeonly fast path)`.
 - The **Recipe** section of the build menu applies only to the engines from a TeX distribution, because Tectonic manages its own passes.
-- Typst projects produce no SyncTeX data at all, whatever is installed.
+- Typst projects never use SyncTeX. They jump between source and PDF with the built-in Typst compiler only.
 
 ## See also
 

@@ -129,7 +129,7 @@ Typeward bundles none of these tools, and the build needs none of them.
 | Tool | What it adds |
 | --- | --- |
 | A TeX distribution (TeX Live, MiKTeX, or MacTeX) | Compiling through `latexmk` or `pdflatex`. Tectonic covers LaTeX with no TeX distribution at all. See [Choosing a compile engine](/getting-started/compile-engines/). |
-| The `typst` command-line tool, on your `PATH` | Compiling Typst projects. See [Typst projects](/getting-started/typst/). |
+| The `typst` command-line tool, on your `PATH` | Compiling Typst projects with a version of your own instead of the built-in compiler. See [Typst projects](/getting-started/typst/). |
 | `synctex`, which ships with every TeX distribution | Forward and inverse search between the source pane and the preview pane. Without it, compiling still works and sync is quietly unavailable. |
 
 ## Contribute a change

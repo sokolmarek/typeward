@@ -25,7 +25,7 @@ Typeward keeps its own bookkeeping in the project's `.typeward` folder: project 
 
 ## Local compiles
 
-Every compile runs on your machine. LaTeX projects use your TeX distribution or the bundled Tectonic engine, and Typst projects use the `typst` command-line tool. Compiled output lands in the project folder, the same place a command-line compile puts it. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/) and [Typst projects](/getting-started/typst/).
+Every compile runs on your machine. LaTeX projects use your TeX distribution or the bundled Tectonic engine, and Typst projects use the built-in compiler or your own `typst` command-line tool. Compiled output lands in the project folder, the same place a command-line compile puts it. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/) and [Typst projects](/getting-started/typst/).
 
 ## No account and no telemetry
 

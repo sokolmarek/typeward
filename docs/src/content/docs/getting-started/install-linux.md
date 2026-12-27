@@ -12,7 +12,7 @@ This guide installs Typeward on Linux from the AppImage, the `.deb`, or the `.rp
 - **An X11 or a Wayland session.** Both work.
 - **No TeX distribution on x86_64.** Those packages bundle the Tectonic engine, so LaTeX compiles without one. Typeward uses a TeX distribution instead when you have one installed.
 - **A TeX distribution on ARM64.** The ARM64 packages ship without the Tectonic engine that the x86_64 packages carry, because upstream Tectonic has no build for every ARM target. A `tectonic` command you install yourself works too. See [Choosing a compile engine](/getting-started/compile-engines/).
-- **The `typst` command for Typst projects.** No Linux package bundles it. See [Typst projects](/getting-started/typst/).
+- **Nothing for Typst projects.** Every package contains a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Download and install
 

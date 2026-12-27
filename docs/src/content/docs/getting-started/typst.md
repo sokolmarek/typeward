@@ -7,41 +7,40 @@ This page explains what a Typst project needs in Typeward and where it differs f
 
 ## What a Typst project needs
 
-A Typst project compiles through the `typst` command-line tool, which Typeward never bundles. What you get is keyed to what is already on your machine:
+Nothing. Every desktop build of Typeward contains a Typst compiler, so a Typst project compiles on a machine that has nothing else installed. Two tools add to that when they are on your `PATH`:
 
-- With `typst` on your `PATH`, Typst projects compile, preview, and export like LaTeX ones.
-- Without `typst`, every Typst compile fails with one message naming the download page, and LaTeX work is unaffected.
-- With `tinymist` on your `PATH` as well, the source pane adds completion, diagnostics, and **Outline** symbols.
-- Without `tinymist`, the source pane and the **Outline** work on Typeward's own parsing.
-
-That one binary is the only setup a Typst project requires. The tinymist language server is optional.
+- With `typst`, Typeward compiles with that tool instead, unless you choose otherwise. See [Choose the Typst compiler](#choose-the-typst-compiler).
+- With `tinymist`, the source pane adds completion, diagnostics, and **Outline** symbols. Without it, the source pane and the **Outline** work on Typeward's own parsing.
 
 ## Known limitations
 
 These features belong to the LaTeX side of the app, and a Typst project does not get them.
 
-- A Typst project has no engine choice, because Typeward always runs the `typst` command-line tool. **System TeX**, **Tectonic**, the build menu, the **Engine** pills in the sidebar and the status bar, and the **Build** section of **Project settings…** are all LaTeX-only.
-- Typst produces no SyncTeX data. The forward-search command that LaTeX projects bind to `Ctrl+J` (`Cmd+J` on macOS) is never registered, and double-clicking the PDF quietly does nothing.
-- The PDF carries no highlight bands for review threads, because Typeward paints those bands through SyncTeX.
+- **System TeX**, **Tectonic**, the build menu, the **Engine** pills in the sidebar and the status bar, and the **Build** section of **Project settings…** are all LaTeX-only.
+- An installed `typst` records no link between source and PDF. Jumping in either direction, review highlights on the PDF, and the **PDF + annotations** export all need the built-in compiler.
 - Chapter drafts stay LaTeX-only, because **Draft this chapter** is built on LaTeX's `\includeonly`. See [Chapter drafts](/compiling/chapter-drafts/).
 - The visual editor renders `.tex` files only. See [Visual editing for LaTeX](/editor/visual-editing/).
 - The LaTeX label index skips `.typ` files. `\ref` and `\cite` completion with no result cap, `Ctrl+click` (`Cmd+click` on macOS) go-to-definition, **Rename label**, and **Find references** belong to [LaTeX navigation](/editor/latex-navigation/).
 
-Review comments and TODOs themselves work in a Typst project. Threads anchor in the source, so the editor gutter markers and the **Review** and **TODO** sidebar tabs behave as usual. Only the bands painted onto the PDF are missing.
+## Choose the Typst compiler
 
-## The typst command-line tool
+**Settings → Editor → Compilation** holds a **Typst compiler** setting that applies to every Typst project.
 
-The `typst` command-line tool is the program that turns a `.typ` file into a PDF. Typeward resolves it against your `PATH`, never from the project folder, so a `typst` executable sitting inside a project you opened is never the one that runs. When it is missing, the compile fails with this message:
+| Choice | What compiles |
+| --- | --- |
+| **Automatic** (default) | The `typst` tool on your `PATH`, or the built-in compiler when there is none |
+| **Built in** | The compiler inside Typeward |
+| **Installed typst** | The `typst` tool on your `PATH` |
+
+Choose **Built in** to jump between source and PDF. Choose **Installed typst** when a document needs a Typst version other than the one Typeward contains. The first line of a build log names the built-in version.
+
+Both read the same document in the same way. The project folder is the root, so a path that begins with `/` starts there, and a document cannot read a file outside that folder. Both download packages from [Typst Universe](https://typst.app/universe) the first time a document imports them. **Compile offline** in the same section stops the built-in compiler from doing so.
+
+Typeward looks for the installed tool on your `PATH`, never in the project folder. A `typst` executable inside a project you opened is never the one that runs. With **Installed typst** selected and no tool found, the compile fails with this message:
 
 ```
 typst is not on PATH; install it from https://typst.app/download or `cargo install typst-cli`
 ```
-
-Install it from the [Typst download page](https://typst.app/download) or with `cargo install typst-cli`, then compile again.
-
-First-run onboarding checks for the tool as well. Under "Checking your typesetting setup" a **Typst** row, subtitled "Only for Typst projects", carries a "Get it from typst.app" link. The row shows a green **Ready** badge once the tool is found, and **Re-scan** probes again after you install it.
-
-Nothing about Typst blocks the rest of onboarding. A machine with no Typst installed can still create LaTeX projects.
 
 ## New Typst projects
 
@@ -55,19 +54,21 @@ You can change the main file later in **Project settings…**, where the picker 
 
 ## The compile loop
 
-`Ctrl+Enter` (`Cmd+Enter` on macOS) runs **Compile Typst**, the command the palette lists with the subtitle "typst CLI: native PDF, no LaTeX engine needed". The compile button in the preview toolbar does the same thing. `Ctrl+S` (`Cmd+S` on macOS) runs **Save and compile**, which saves every dirty buffer and then compiles once. Every compile saves first, so `typst` always sees what is on screen.
+`Ctrl+Enter` (`Cmd+Enter` on macOS) runs **Compile Typst**, the command the palette lists with the subtitle "Straight to PDF, no LaTeX engine needed". The compile button in the preview toolbar does the same thing. `Ctrl+S` (`Cmd+S` on macOS) runs **Save and compile**, which saves every dirty buffer and then compiles once. Every compile saves first, so the compiler always sees what is on screen.
 
 Typst projects follow the global **Auto-compile on save** setting in **Settings → Editor → Compilation**, which is off by default. Typst has no per-project build settings, so the global value is the only one in play. With it on, an autosave triggers a recompile as well. See [Per-project build configuration](/compiling/build-configuration/) for what a LaTeX project can override.
 
-Typeward runs `typst compile <main file>` from the project root and passes no other flags. The build log opens with the command line it ran, for example:
+The build log opens with the compiler that ran. For the built-in one, that line holds its version and the main file. For an installed `typst`, it is the command line:
 
 ```
-$ typst compile main.typ
+$ typst compile --root . main.typ
 ```
 
-Output streams into the **All logs** tab while the build runs, and the primary toolbar button turns into a red **Stop** that kills the process tree. A runaway build is cut off after ten minutes with the log line `error: typst timed out after 10 minutes; build aborted`.
+Output streams into the **All logs** tab while the build runs, and the primary toolbar button turns into a red **Stop** that kills the process tree. Typeward stops a runaway build after ten minutes and reports it as an error.
 
-The PDF lands beside the entry file as `<main file stem>.pdf`, so `main.typ` produces `main.pdf`. Typst always rewrites that file, so Typeward never takes the unchanged-output shortcut and every compile reloads the [PDF preview](/preview/pdf-preview/). The viewer restores your scroll offset across the reload, but not the source-line anchoring LaTeX gets from SyncTeX.
+The PDF lands beside the entry file as `<main file stem>.pdf`, so `main.typ` produces `main.pdf`. The viewer restores your scroll offset when it reloads the [PDF preview](/preview/pdf-preview/).
+
+With the built-in compiler, `Ctrl+J` (`Cmd+J` on macOS) scrolls the preview pane to the text under the cursor. Double-click a page to go the other way. Both need a compile in the current session, because the compiler keeps the links in memory.
 
 :::caution[The Compile options popover is the LaTeX one]
 The **Compile options** popover next to the compile button belongs to the LaTeX build. Its **Compile on save** switch does apply. **Stop on first error** and the read-only **Engine:** line describe LaTeX compiles and change nothing about a Typst build.
@@ -75,17 +76,17 @@ The **Compile options** popover next to the compile button belongs to the LaTeX 
 
 ## Typst diagnostics
 
-A Typst diagnostic is one `error:`, `warning:`, or `hint:` line, usually followed by a location line. Typeward turns them into cards in the **Errors**, **Warnings**, and **Info** tabs of the logs panel, with hints landing under **Info**.
+Typeward turns every problem the compiler reports into a card in the **Errors** or **Warnings** tab of the logs panel. A hint from the compiler is part of the card it belongs to. For the common errors, Typeward adds one sentence of its own below the message.
 
-The location line under the message decides where selecting the card jumps.
+The place the compiler names decides where selecting the card jumps.
 
-| Location in the diagnostic | Where the card jumps |
+| Place in the diagnostic | Where the card jumps |
 | --- | --- |
-| A path inside the project | That file and line |
-| An absolute path, which a package or an out-of-project include produces | The main file |
-| No location at all | The main file, line 1 |
+| A file of the project | That file and line |
+| A file inside a package | The line of your project that calls the package, when the compiler names it |
+| No place at all | The main file, line 1 |
 
-Typeward parses the human-readable output rather than a structured format, so the message text on a card is the wording `typst` printed. The raw stream is always in **All logs**.
+`F8` and `Shift+F8` move the cursor through the problems of the last build. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/#step-through-the-problems). The output of the compiler is always in **All logs**.
 
 ## Editor support
 
@@ -101,7 +102,7 @@ Typeward starts tinymist, the Typst language server, when a Typst project opens 
 
 Completion in a Typst project comes from tinymist or not at all. If the binary is missing, the source pane continues without it. There is no error, no notification, and no setting to switch it on: presence on `PATH` is the only control.
 
-Typeward sends the server no configuration of its own, so it runs on its defaults. Like `typst`, tinymist is resolved from `PATH` only, never from the project folder.
+Typeward sends the server no configuration of its own, so it runs on its defaults. Typeward resolves tinymist from `PATH` only, never from the project folder.
 
 The **Outline** still fills without tinymist. The built-in parser reads `=` heading lines and nests them by the number of `=` marks. See [Search, replace, and navigation](/editor/search-and-navigation/).
 
