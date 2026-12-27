@@ -95,6 +95,7 @@ A failed export names its cause in one of these messages.
 | `pandoc <version> is too old for Typst input; 3.1.12+ required` | The pandoc on your `PATH` is older than 3.1.12. |
 | `pandoc export timed out after 10 minutes and was aborted` | The conversion ran past the ten-minute bound. |
 | `SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX` | The `synctex` command-line tool is missing from your `PATH`. |
+| `<path> is a link to another place, so nothing was written; remove it and try again` | The project's `.typeward/build` folder, or the export file in it, is a link. An export never writes through one, because it would overwrite a file outside the project. |
 | `PDF is too large to annotate` | The PDF is over 512 MiB, and annotation parses the whole file in memory. |
 
 ## See also

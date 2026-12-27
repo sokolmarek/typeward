@@ -1577,6 +1577,12 @@ mod tests {
         ));
         // A neighbour of the link is unaffected.
         assert!(build_output_path(&root, "annotated.pdf").is_ok());
+
+        // The general write path does not leave the project either.
+        let root = temp_dir();
+        fs::create_dir_all(root.join(".typeward")).unwrap();
+        crate::fs_ops::test_link_dir(&elsewhere, &root.join(".typeward/build"));
+        assert!(resolve_project_write_path(&root, ".typeward/build/main.pdf").is_err());
     }
 
     #[test]
