@@ -109,6 +109,23 @@ describe("a tab that closes or is renamed", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("does so while another window is in front", () => {
+    openFile({ path: "/A/c.tex", relPath: "c.tex", content: "c", dirty: false });
+    show();
+    getActiveEditorView()!.contentDOM.focus();
+    const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      setActiveIndex(0);
+      const view = getActiveEditorView()!;
+      expect(view.state.doc.toString()).toBe(text);
+      expect(document.activeElement).toBe(view.contentDOM);
+      closeFile(0);
+      expect(document.activeElement).toBe(getActiveEditorView()!.contentDOM);
+    } finally {
+      inFront.mockRestore();
+    }
+  });
+
   it("can still undo past the rename", () => {
     show();
     typeAtStart("zero ");
