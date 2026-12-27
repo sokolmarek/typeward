@@ -33,8 +33,9 @@ pnpm-debug.log*
 # Typeward project sidecar (per-project; only ignored if it appears in dev workspace)
 # .typeward/
 
-# Test coverage
+# Test coverage and reporter output
 coverage/
+.vitest/
 
 # Benchmark corpus + results (regenerate with bench/generate.mjs; the
 # generator is committed, its multi-hundred-MB output never is)
