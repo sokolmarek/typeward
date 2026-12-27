@@ -121,6 +121,23 @@ Tabs, search, and jumps each carry a condition:
 - **Go to definition** works on `\ref`-family and `\cite` keys in LaTeX files, and on whatever else a running language server knows. `Ctrl+click` (`Cmd+click` on macOS) does the same thing, and a click that resolves nothing keeps its normal behavior. See [Labels, references, and navigation](/editor/latex-navigation/).
 - In visual editing mode, `Ctrl+F` opens a simplified find panel over the rendered text, because the standard panel searches raw source you can no longer see. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` closes it. A counter shows the position, and visual mode has no replace. Typing `$` in visual mode opens the math popover rather than inserting a dollar sign.
 
+## File tree
+
+These shortcuts apply while the focus is on an entry in the **Files** tab.
+
+| Command | Windows/Linux | macOS |
+| --- | --- | --- |
+| Open a file, or open or close a folder | `Enter` | `Enter` |
+| Open or close a folder | `Right` / `Left` | `Right` / `Left` |
+| Rename | `F2` | `F2` |
+| Delete | `Del` | `Cmd+Backspace` |
+| Select or deselect an entry | `Space` or `Ctrl+click` | `Space` or `Cmd+click` |
+| Extend the selection | `Shift+Up` / `Shift+Down` or `Shift+click` | `Shift+Up` / `Shift+Down` or `Shift+click` |
+| Select all entries | `Ctrl+A` | `Cmd+A` |
+| Back to a single entry | `Esc` | `Esc` |
+
+Typing the first letters of a name moves to the next entry that starts with them. See [Files and folders](/projects/files-and-folders/#rename-move-or-delete-a-file).
+
 ## Compile and preview
 
 These shortcuts write the file, start a compile, and jump into the PDF.

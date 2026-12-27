@@ -103,6 +103,8 @@ import {
   setCustomThemesEnabled,
   setDensity,
   setGlowEffects,
+  setShowHiddenFiles,
+  showHiddenFiles,
 } from "~/stores/ui-store";
 import {
   customThemeWarnings,
@@ -223,7 +225,7 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
   shortcuts: ["keyboard", "keybinding", "hotkey", "binding"],
   "projects-files": [
     "storage", "projects folder", "path", "location", "spaces", "tags",
-    "word count", "notifications panel", "workspace",
+    "word count", "notifications panel", "workspace", "hidden files", "file tree",
   ],
   "int-references": ["zotero", "mendeley", "bibtex", "citations", "bibliography", "doi", "arxiv"],
   "int-cloud": ["webdav", "nextcloud", "owncloud", "sync", "cloud storage"],
@@ -1056,6 +1058,15 @@ const ProjectsFilesPanel: Component = () => {
           </Row>
         </Card>
       </Show>
+
+      <Card title="File tree">
+        <ToggleRow
+          label="Show hidden files"
+          hint="List files whose name starts with a dot, the .typeward folder, and the auxiliary files of a LaTeX compile."
+          checked={showHiddenFiles()}
+          onChange={setShowHiddenFiles}
+        />
+      </Card>
 
       <Card title="Projects screen">
         <ToggleRow

@@ -171,7 +171,7 @@ Shortcut chips render `Ctrl` on Windows and Linux and `⌘` on macOS. See [Keybo
 
 ### Projects & files
 
-**Projects & files** holds two cards: **Storage** and **Projects screen**.
+**Projects & files** holds three cards: **Storage**, **File tree**, and **Projects screen**.
 
 #### Storage
 
@@ -182,6 +182,14 @@ One row sets where Typeward creates new projects.
 | **Projects folder** | `Documents/Typeward` | "New projects are created here. Existing projects stay where they are." **Change…** opens a directory picker titled "Choose the projects folder". The new location must be an absolute path inside your Documents folder, and anything else is refused with "projects root must be an absolute path under Documents". |
 
 See [Data locations](/reference/data-locations/).
+
+#### File tree
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Show hidden files** | Off | "List files whose name starts with a dot, the .typeward folder, and the auxiliary files of a LaTeX compile." |
+
+See [Find a hidden file](/projects/files-and-folders/#find-a-hidden-file).
 
 #### Projects screen
 

@@ -105,6 +105,8 @@ const KEY_DISPLAY: Record<string, string> = {
   enter: "↵",
   escape: "esc",
   tab: "Tab",
+  delete: "Del",
+  backspace: "⌫",
   arrowup: "↑",
   arrowdown: "↓",
   arrowleft: "←",

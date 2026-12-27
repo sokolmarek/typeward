@@ -10,6 +10,7 @@ import {
 } from "~/commands/actions";
 import * as ipc from "~/ipc";
 import { describeIpcError, isNotFoundError, isNotUtf8Error } from "~/lib/errors";
+import { isBinaryFile } from "~/lib/file-kinds";
 import { sha256Hex } from "~/lib/hash";
 import { joinProjectPath } from "~/lib/project-paths";
 import {
@@ -62,7 +63,6 @@ import { startWatching, stopWatching } from "~/stores/watcher-store";
  * and the language server where they were.
  */
 
-const BINARY_EXT = /\.(png|jpe?g|gif|pdf|eps|webp|bmp|ico|woff2?|ttf|otf|zip)$/i;
 
 /** How long a killed compiler may take to end before the switch goes on. */
 const COMPILE_STOP_TIMEOUT_MS = 3_000;
@@ -94,7 +94,7 @@ export async function openProjectFile(relPath: string): Promise<boolean> {
   if (!p) return false;
   // The file tree lists figures and other binaries, which the text read would
   // reject with a raw UTF-8 error.
-  if (BINARY_EXT.test(relPath)) {
+  if (isBinaryFile(relPath)) {
     notifyInfo("Binary file", "This file can't be opened in the text editor.");
     return false;
   }

@@ -23,6 +23,7 @@ import {
 import { commands as registryCommands } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
 import { BrandMark } from "~/components/primitives/BrandMark";
+import { isTextFile } from "~/lib/file-kinds";
 import { scoreFields } from "~/lib/fuzzy";
 import { shortcutTokens } from "~/lib/shortcuts";
 import {
@@ -78,10 +79,6 @@ interface FileHit {
 const FILE_INDEX_CAP = 2000;
 const FILE_INDEX_MAX_DEPTH = 12;
 
-// Quick-open targets are files the editor can actually open as text — the
-// same families the compile walkers and FileTree care about.
-const TEXT_FILE_RE =
-  /\.(tex|typ|md|bib|cls|sty|bst|def|ldf|fd|clo|cnf|txt|csv|json|ya?ml|toml)$/i;
 
 // Mirrors FileTree's shouldHide pruning (dotfiles cover .git/.typeward) plus
 // the junk directories the walker must not descend into.
@@ -114,7 +111,7 @@ async function walkProjectFiles(root: string): Promise<FileHit[]> {
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory) {
         await walk(joinPath(abs, e.name), childRel, depth + 1);
-      } else if (TEXT_FILE_RE.test(e.name)) {
+      } else if (isTextFile(e.name)) {
         out.push({ name: e.name, relPath: childRel });
       }
     }

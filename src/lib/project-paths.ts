@@ -6,6 +6,11 @@ export function joinProjectPath(rootPath: string, relPath: string): string {
 
 const normalize = (p: string): string => p.replace(/\\/g, "/");
 
+/** Whether a file operation on this path is refused: it is in git's or
+ *  Typeward's own folder. Rust decides; this only keeps the menus honest. */
+export const isProtectedPath = (relPath: string): boolean =>
+  /^\.(git|typeward)(\/|$)/i.test(normalize(relPath));
+
 /**
  * The part of `filePath` below `rootPath`, or null when it lies outside.
  *

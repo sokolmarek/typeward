@@ -69,7 +69,7 @@ import { getActiveEditorView } from "~/stores/editor-view-store";
 import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
 
-const show = () => render(() => <TextShell onSelectFile={() => {}} />);
+const show = () => render(() => <TextShell onSelectFile={async () => false} />);
 const failBuild = () => {
   setCompileState("compiling");
   setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 1 });

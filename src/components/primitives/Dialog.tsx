@@ -15,6 +15,8 @@ interface DialogProps {
   widthClass?: string;
   /** Opt out of the dirty guard: allow outside-click dismissal even after typing. */
   dismissableWhenDirty?: boolean;
+  /** Prevent the default to put the focus elsewhere than where it came from. */
+  onCloseAutoFocus?: (e: Event) => void;
 }
 
 const TEXT_FIELD =
@@ -66,6 +68,7 @@ export const Dialog: Component<DialogProps> = (props) => {
               dirty = true;
             }}
             onOpenAutoFocus={focusFirstField}
+            onCloseAutoFocus={(e) => props.onCloseAutoFocus?.(e)}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();
             }}

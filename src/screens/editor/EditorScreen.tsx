@@ -316,7 +316,7 @@ const EditorScreen: Component = () => {
               </div>
             </Show>
             <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
-              <TextShell onSelectFile={(rel) => void openProjectFile(rel)} />
+              <TextShell onSelectFile={openProjectFile} />
             </div>
           </div>
           <RecoveryDialog

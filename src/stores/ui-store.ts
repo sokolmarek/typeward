@@ -72,6 +72,9 @@ const hideConsoleAfterErrors = (): void => {
 const [sidebarPx, setSidebarPx] = createSignal<number | null>(null);
 const [centerSplit, setCenterSplit] = createSignal<number>(0.55);
 
+/** Show dot files and LaTeX auxiliary files in the file tree. Persisted. */
+const [showHiddenFiles, setShowHiddenFiles] = createSignal(false);
+
 /**
  * Whether the PDF preview is showing in a separate OS window (E11). Session-
  * scoped: a restart brings the preview back into the split rather than
@@ -238,9 +241,11 @@ export {
   setGlowEffects,
   setPreviewDetached,
   setPreviewMode,
+  setShowHiddenFiles,
   setSidebarPx,
   setTabActionIntent,
   showConsoleForErrors,
+  showHiddenFiles,
   sidebarPx,
   tabActionIntent,
   toggleFocusMode,

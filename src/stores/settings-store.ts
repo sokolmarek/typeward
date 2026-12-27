@@ -39,7 +39,9 @@ import {
   setDensity,
   setEditorLayout,
   setGlowEffects,
+  setShowHiddenFiles,
   setSidebarPx,
+  showHiddenFiles,
   sidebarPx,
 } from "~/stores/ui-store";
 import {
@@ -637,6 +639,15 @@ const FIELDS: FieldSpec[] = [
       out.workspace.centerSplit = v;
     },
     validate: (raw) => clampNumber(raw, 0.3, 0.8, 0.55),
+  }),
+  field<boolean>({
+    key: "workspace.showHiddenFiles",
+    read: (s) => s.workspace.showHiddenFiles ?? false,
+    value: showHiddenFiles,
+    apply: setShowHiddenFiles,
+    write: (out, v) => {
+      out.workspace.showHiddenFiles = v;
+    },
   }),
   // integrations merges over defaults so a settings.json predating a provider
   // still gets its default block.

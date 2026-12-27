@@ -708,6 +708,8 @@ export interface WorkspaceSettings {
   /** Editor panel's fraction of the editor/preview split. Optional; absent
    *  = 0.55. */
   centerSplit?: number;
+  /** Dot files and LaTeX auxiliary files in the file tree. Absent = off. */
+  showHiddenFiles?: boolean;
 }
 
 /** A library "space" — a named, tinted grouping. `tint` is a palette id. */
