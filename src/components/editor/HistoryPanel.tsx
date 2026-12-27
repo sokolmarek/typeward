@@ -3,9 +3,11 @@ import type { Component } from "solid-js";
 import {
   For,
   Show,
+  createEffect,
   createMemo,
   createResource,
   createSignal,
+  onCleanup,
 } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
@@ -28,11 +30,16 @@ import { DiffView, isSameText } from "./DiffView";
  * per file per five minutes — and restore always snapshots the state it
  * overwrites, so nothing here is destructive.
  */
-export const HistoryPanel: Component = () => {
+export const HistoryPanel: Component<{
+  /** Whether the comparison window is open. */
+  onComparing?: (open: boolean) => void;
+}> = (props) => {
   // Bumped after restore/clear so the resource refetches without a remount.
   const [historyGen, setHistoryGen] = createSignal(0);
   const [selected, setSelected] = createSignal<ipc.ProjectHistoryVersion | null>(null);
   const [busy, setBusy] = createSignal(false);
+  createEffect(() => props.onComparing?.(selected() !== null));
+  onCleanup(() => props.onComparing?.(false));
 
   const [versions] = createResource(
     () => {
