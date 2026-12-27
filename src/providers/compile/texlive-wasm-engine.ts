@@ -37,6 +37,7 @@ const fromMemory = (files: Files): VfsBackend => ({
  * more than a hundred megabytes, so only one exists at a time.
  */
 let live: { handle: EngineHandle; packages: Set<string> } | null = null;
+let running = false;
 let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
 let watchingVisibility = false;
 
@@ -49,9 +50,13 @@ export function dropEngine(): void {
 function dropWhenHidden(): void {
   if (watchingVisibility) return;
   watchingVisibility = true;
+  const dropLater = () => {
+    // A compile that the user left running in the background goes on.
+    hiddenTimer = setTimeout(() => (running ? dropLater() : dropEngine()), HIDDEN_BEFORE_DROP_MS);
+  };
   document.addEventListener("visibilitychange", () => {
     clearTimeout(hiddenTimer);
-    if (document.hidden) hiddenTimer = setTimeout(dropEngine, HIDDEN_BEFORE_DROP_MS);
+    if (document.hidden) dropLater();
   });
 }
 
@@ -121,6 +126,7 @@ export async function runTex(
       );
       live = { handle, packages: new Set(paths) };
     }
+    running = true;
     try {
       return await run(live.handle, args, files, signal);
     } catch (e) {
@@ -131,6 +137,8 @@ export async function runTex(
       if (attempt > 1) {
         throw new Error("This document needs more memory than the app can use on this tablet.");
       }
+    } finally {
+      running = false;
     }
   }
 }

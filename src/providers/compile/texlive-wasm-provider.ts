@@ -8,7 +8,8 @@ import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
 import { explain, missingNames } from "./texlive-wasm-log";
 import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-passes";
 
-const TIME_LIMIT_MINUTES = 5;
+/** The limit the desktop engines have. */
+const TIME_LIMIT_MINUTES = 10;
 /** Each round costs a new engine, and most documents need none. */
 const MAX_SEARCH_ROUNDS = 12;
 
