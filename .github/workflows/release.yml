@@ -13,14 +13,17 @@
 # A draft is invisible to `latest`, which is what keeps half-published releases
 # from ever reaching an installed app.
 #
-# SIGNING IS ENFORCED. A release build FAILS when a signing input its OS needs is
-# absent. Shipping deliberately-unsigned builds (the beta) requires an explicit
-# opt-in, so unsigned is never the accidental default:
-#   - workflow_dispatch input `allow_unsigned: true`, or
-#   - repository variable ALLOW_UNSIGNED_RELEASE = 'true' (covers tag pushes).
-# Either one turns the hard failure into a loud ::warning and stamps the release
-# notes as unsigned. Required inputs per leg:
-#   - all:     TAURI_SIGNING_PRIVATE_KEY (updater signature + .sig artifacts).
+# SIGNING IS ENFORCED, in two separate gates, because the two failures cost very
+# different things.
+#
+# 1. The updater signature (TAURI_SIGNING_PRIVATE_KEY, every leg). Without it the
+#    release has no latest.json, and every installed copy silently stops being
+#    offered updates. Only the workflow_dispatch input `allow_no_updater: true`
+#    lets a build through without it; no repository variable does.
+# 2. OS code signing. A missing input FAILS the leg unless unsigned installers
+#    are opted into, by the workflow_dispatch input `allow_unsigned: true` or the
+#    repository variable ALLOW_UNSIGNED_RELEASE = 'true' (covers tag pushes).
+#    Either turns the failure into a loud ::warning and stamps the notes.
 #   - macOS:   APPLE_* (codesign + notarization).
 #   - Windows: AZURE_* AND a `bundle.windows.signCommand` in tauri.conf.json —
 #              the env passthrough alone signs nothing.
@@ -46,7 +49,12 @@ on:
         required: true
         type: string
       allow_unsigned:
-        description: 'Publish an UNSIGNED build (deliberate beta escape hatch)'
+        description: 'Allow installers without OS code signing (deliberate beta escape hatch)'
+        required: false
+        default: false
+        type: boolean
+      allow_no_updater:
+        description: 'Allow a build with no updater signature: installed copies will NOT be offered it'
         required: false
         default: false
         type: boolean
@@ -60,12 +68,22 @@ permissions:
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  ALLOW_NO_UPDATER: ${{ github.event.inputs.allow_no_updater == 'true' && 'true' || '' }}
   # Set on purpose, never by default. Empty string = enforce signing.
   ALLOW_UNSIGNED: ${{ (github.event.inputs.allow_unsigned == 'true' || vars.ALLOW_UNSIGNED_RELEASE == 'true') && 'true' || '' }}
 
 jobs:
+  # A tag can point at any commit, so the suite runs on the tagged tree rather
+  # than trusting that main was green.
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
+
   build:
     name: Build (${{ matrix.label }})
+    needs: tests
     runs-on: ${{ matrix.runner }}
     # Scopes the signing secrets to this job. The updater private key is
     # root-credential class: whoever holds it can sign an update that every
@@ -151,8 +169,10 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: app/package-lock.json
+          # No npm or cargo cache in this job. Caches are shared with every
+          # other workflow on main, and whatever this job restores ends up
+          # signed with the updater key.
+          package-manager-cache: false
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -161,11 +181,6 @@ jobs:
           # later uses the same compiler instead of the moving stable channel.
           toolchain: '1.100.0'
           targets: ${{ matrix.target }}
-
-      - name: Cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: app/src-tauri -> target
 
       - name: Install Linux system deps
         if: matrix.os == 'linux'
@@ -221,7 +236,8 @@ jobs:
           cd app/src-tauri/binaries
           ln -sf tectonic-x86_64-unknown-linux-musl tectonic-x86_64-unknown-linux-gnu
 
-      # Signing gate. Collect every signing input this leg needs; a missing one
+      # Signing gates. The updater key is checked first and on its own; then
+      # every OS signing input this leg needs is collected, and a missing one
       # FAILS the release unless the unsigned escape hatch was set on purpose.
       # Secrets can't be read in `if:` so route them through env here and expose
       # plain outputs.
@@ -240,7 +256,11 @@ jobs:
           missing=()
 
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            missing+=("TAURI_SIGNING_PRIVATE_KEY (updater signature; no key -> no .sig, no latest.json, and installed apps get no update for this version)")
+            if [ -z "${ALLOW_NO_UPDATER:-}" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is missing from the 'release' environment. Without it there is no latest.json, and installed copies are never offered this or any later version. Restore the secret, or re-run with the workflow_dispatch input allow_no_updater=true if that is really intended."
+              exit 1
+            fi
+            echo "::warning::No updater signature (${{ matrix.os }}): allowed only because allow_no_updater is set. Installed copies will not be offered this release."
             echo "updater=false" >> "$GITHUB_OUTPUT"
           else
             echo "updater=true" >> "$GITHUB_OUTPUT"
@@ -260,14 +280,14 @@ jobs:
           fi
 
           if [ ${#missing[@]} -eq 0 ]; then
-            echo "All signing inputs present for ${{ matrix.os }}."
+            echo "All OS signing inputs present for ${{ matrix.os }}."
             exit 0
           fi
 
-          printf 'Missing signing inputs for %s:\n' "${{ matrix.os }}"
+          printf 'Missing OS signing inputs for %s:\n' "${{ matrix.os }}"
           printf '  - %s\n' "${missing[@]}"
           if [ -n "${ALLOW_UNSIGNED:-}" ]; then
-            echo "::warning::UNSIGNED RELEASE (${{ matrix.os }}) — allowed only because the unsigned escape hatch is set. Users get no OS-level authenticity guarantee; SHA256SUMS + build provenance are the only integrity checks."
+            echo "::warning::UNSIGNED INSTALLERS (${{ matrix.os }}): allowed only because the unsigned escape hatch is set. Users get no OS-level authenticity guarantee; SHA256SUMS + build provenance are the only integrity checks."
             exit 0
           fi
           echo "::error::Refusing to build an unsigned release (${{ matrix.os }}). Add the missing signing inputs above, or set the escape hatch on purpose: re-run with the workflow_dispatch input allow_unsigned=true, or set the repository variable ALLOW_UNSIGNED_RELEASE=true."
@@ -488,6 +508,17 @@ jobs:
             --expect windows-x86_64-nsis,windows-aarch64-nsis,darwin-aarch64-app,darwin-x86_64-app,linux-x86_64-appimage,linux-aarch64-appimage \
             --out dist/latest.json
 
+      # The script exits 0 when it finds no signatures, or none it can map, so
+      # its success alone does not mean a feed exists.
+      - name: Require latest.json
+        if: env.ALLOW_NO_UPDATER == ''
+        shell: bash
+        run: |
+          if [ ! -f dist/latest.json ]; then
+            echo "::error::No latest.json was assembled, so publishing this draft would break the updater feed for every installed copy."
+            exit 1
+          fi
+
       - name: Report updater platform coverage
         if: hashFiles('dist/latest.json') != ''
         shell: bash
@@ -561,27 +592,42 @@ jobs:
       - name: Append verification + signing status to the notes
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
           set -euo pipefail
           touch RELEASE_NOTES.md
-          # Same inputs the per-OS signing gate checks; if any is absent this
-          # release only got through because the unsigned escape hatch was set,
-          # and the notes must say so rather than let users assume otherwise.
+          # Same inputs the per-OS signing gate checks. Name only the platforms
+          # that are really unsigned, so the notes never warn about a signature
+          # the installer has.
           has_sign_command="$(node -p "Boolean(require('./src-tauri/tauri.conf.json').bundle?.windows?.signCommand)")"
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$APPLE_CERTIFICATE" ] \
-            || [ -z "$AZURE_CLIENT_ID" ] || [ "$has_sign_command" != "true" ]; then
+          warnings=()
+          if [ -z "$AZURE_CLIENT_ID" ] || [ "$has_sign_command" != "true" ]; then
+            warnings+=("- **Windows**: the installer has no Authenticode signature, so SmartScreen will warn.")
+          fi
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            warnings+=("- **macOS**: the app is not signed or notarized, so Gatekeeper will refuse to open it at first.")
+          fi
+          if [ ${#warnings[@]} -gt 0 ]; then
             {
               echo
-              echo "### Unsigned build"
+              echo "### Unsigned installers"
               echo
-              echo "These installers are **not fully code-signed** and may carry no updater"
-              echo "signature. Windows SmartScreen and macOS Gatekeeper will warn. Verify the"
-              echo "download against \`SHA256SUMS\` below before running it."
+              printf '%s\n' "${warnings[@]}"
+              echo
+              echo "Check the download against \`SHA256SUMS\` below before running it."
             } >> RELEASE_NOTES.md
           fi
+          {
+            echo
+            echo "### Automatic updates"
+            echo
+            if [ -f dist/latest.json ]; then
+              echo "The in-app updater verifies this release's signature before it installs anything."
+            else
+              echo "This release carries no updater signature, so installed copies will not be offered it. Install it by hand."
+            fi
+          } >> RELEASE_NOTES.md
           {
             echo
             echo "### Verify your download"

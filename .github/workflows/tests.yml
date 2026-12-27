@@ -19,9 +19,16 @@ on:
     paths-ignore:
       - 'docs/**'
       - '.github/workflows/docs-*.yml'
+  # release.yml calls this on the tag it is about to build.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit, branch or tag to test'
+        required: true
+        type: string
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 # Every job only reads this repo. Nothing here writes to the repo, publishes,
@@ -42,6 +49,8 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty for pushes and pull requests, which keeps checkout's default.
+          ref: ${{ inputs.ref }}
           path: app
 
       - name: Set up Node
@@ -100,6 +109,8 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty for pushes and pull requests, which keeps checkout's default.
+          ref: ${{ inputs.ref }}
           path: app
 
       # SHA of the `stable` branch head. That branch's action.yml defaults the
@@ -180,6 +191,8 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty for pushes and pull requests, which keeps checkout's default.
+          ref: ${{ inputs.ref }}
           path: app
 
       - name: Set up Rust
