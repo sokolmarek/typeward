@@ -1,7 +1,7 @@
 import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import { Check, FileText, RotateCcw } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createMemo, createResource, createSignal, onMount } from "solid-js";
 import { Dialog } from "~/components/primitives/Dialog";
 import { Switch } from "~/components/forms/Switch";
 import {
@@ -10,11 +10,23 @@ import {
   latexmkrcHint,
   usePerProjectBuild,
 } from "~/components/editor/BuildConfigMenu";
+import { MissingDictionary } from "~/components/editor/MissingDictionary";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
+import { recheckGrammar } from "~/lib/grammar/issues";
 import { recordError } from "~/lib/telemetry";
+import {
+  dictionaries,
+  hasDictionary,
+  isEnglish,
+  languageName,
+  languageNames,
+  refreshDictionaries,
+} from "~/stores/dictionary-store";
 import { project, updateProject } from "~/stores/editor-store";
+import { grammarReports } from "~/stores/grammar-store";
+import { integrationsSettings } from "~/stores/settings-store";
 import { fsVersion } from "~/stores/watcher-store";
 
 // Module-scope open signal so the sidebar gear, the pill's BuildConfigMenu
@@ -70,10 +82,10 @@ async function collectSourceFiles(
 
 /**
  * Per-project settings dialog. Mounted once in the shell behind the module
- * `projectSettingsOpen` signal. Owns the main-file picker (both formats) and,
- * for LaTeX, the build section (recipe / engine / flags) — the latter shares
- * `usePerProjectBuild` with `BuildConfigMenu` so a change here is reflected in
- * the pill and the status-bar menu instantly.
+ * `projectSettingsOpen` signal. Owns the main-file picker and the languages
+ * (both formats) and, for LaTeX, the build section (recipe / engine / flags).
+ * The latter shares `usePerProjectBuild` with `BuildConfigMenu` so a change here
+ * is reflected in the pill and the status-bar menu instantly.
  */
 export const ProjectSettingsDialog: Component = () => {
   const ext = () => (project()?.format === "typst" ? ".typ" : ".tex");
@@ -169,6 +181,8 @@ export const ProjectSettingsDialog: Component = () => {
           </div>
         </section>
 
+        <LanguagesSection />
+
         <Show when={project()?.format === "latex" && eff()}>
           <section>
             <div class="flex items-center justify-between">
@@ -190,23 +204,11 @@ export const ProjectSettingsDialog: Component = () => {
                   {(en) => {
                     const activeEngine = () => eff()!.engine === en.id;
                     return (
-                      <button
-                        type="button"
+                      <Chip
+                        label={en.label}
+                        pressed={activeEngine()}
                         onClick={() => void patch({ engine: en.id })}
-                        aria-pressed={activeEngine()}
-                        class={`rounded-md px-2.5 py-1 text-sm ${
-                          activeEngine()
-                            ? "bg-[var(--color-control-fill)] font-medium text-fg-1"
-                            : "text-fg-2 hover:bg-[var(--color-control-fill)]"
-                        }`}
-                        style={
-                          activeEngine()
-                            ? { "box-shadow": "inset 0 0 0 1px var(--color-accent-1)" }
-                            : undefined
-                        }
-                      >
-                        {en.label}
-                      </button>
+                      />
                     );
                   }}
                 </For>
@@ -304,6 +306,112 @@ export const ProjectSettingsDialog: Component = () => {
     </Dialog>
   );
 };
+
+const MAX_LANGUAGES = 8;
+
+/** Which languages spelling is checked in: read from the main file, or chosen. */
+const LanguagesSection: Component = () => {
+  onMount(() => void refreshDictionaries());
+
+  const chosen = () => project()?.languages ?? [];
+  const detected = createMemo(() => {
+    // Every report has the languages of the whole project.
+    const [report] = grammarReports().values();
+    return chosen().length === 0 ? (report?.languages ?? []) : [];
+  });
+  const choices = createMemo(() => {
+    const tags = new Set(["en"]);
+    for (const { id } of dictionaries()) if (!isEnglish(id)) tags.add(id);
+    for (const tag of chosen()) tags.add(tag);
+    return [...tags].sort((a, b) => languageName(a).localeCompare(languageName(b)));
+  });
+
+  const choose = async (languages: string[]) => {
+    const p = project();
+    if (!p) return;
+    try {
+      updateProject(await ipc.setProjectLanguages(p.rootPath, languages));
+      recheckGrammar();
+    } catch (e) {
+      notifyError("Couldn't set the languages", describeIpcError(e));
+    }
+  };
+
+  const toggle = (tag: string) =>
+    choose(
+      chosen().includes(tag) ? chosen().filter((t) => t !== tag) : [...chosen(), tag],
+    );
+
+  return (
+    <section>
+      <h3 class="label-xs text-fg-3">Languages</h3>
+      <p class="mt-0.5 text-xs text-fg-3">
+        Spelling is checked in these languages. With several, a word is right if any
+        of them knows it.
+        <Show when={!integrationsSettings().grammar.enabled}>
+          {" "}
+          The check is off now: turn it on in Settings, under Integrations.
+        </Show>
+      </p>
+      <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Languages">
+        <Chip
+          label="Automatic"
+          pressed={chosen().length === 0}
+          onClick={() => void choose([])}
+        />
+        <For each={choices()}>
+          {(tag) => (
+            <Chip
+              label={languageName(tag)}
+              pressed={chosen().includes(tag)}
+              disabled={chosen().length >= MAX_LANGUAGES && !chosen().includes(tag)}
+              onClick={() => void toggle(tag)}
+            />
+          )}
+        </For>
+      </div>
+      <Show when={chosen().length === 0}>
+        <p class="mt-2 text-xs text-fg-3">
+          Automatic reads the language from the main file
+          {detected().length > 0 ? `: ${languageNames(detected())}` : ""}.
+        </p>
+      </Show>
+      <For each={chosen().filter((tag) => !hasDictionary(tag))}>
+        {(tag) => (
+          <div class="mt-2">
+            <MissingDictionary language={tag} />
+          </div>
+        )}
+      </For>
+    </section>
+  );
+};
+
+const Chip: Component<{
+  label: string;
+  pressed: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}> = (props) => (
+  <button
+    type="button"
+    onClick={props.onClick}
+    disabled={props.disabled}
+    aria-pressed={props.pressed}
+    class={`rounded-md px-2.5 py-1 text-sm disabled:opacity-[var(--ui-disabled-opacity)] ${
+      props.pressed
+        ? "bg-[var(--color-control-fill)] font-medium text-fg-1"
+        : "text-fg-2 enabled:hover:bg-[var(--color-control-fill)]"
+    }`}
+    style={
+      props.pressed
+        ? { "box-shadow": "inset 0 0 0 1px var(--color-accent-1)" }
+        : undefined
+    }
+  >
+    {props.label}
+  </button>
+);
 
 const DialogToggle: Component<{
   label: string;

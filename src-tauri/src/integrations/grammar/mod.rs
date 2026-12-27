@@ -1,34 +1,39 @@
-//! Grammar lint via Harper (2.x).
+//! Spelling and grammar.
 //!
-//! Harper is a Rust-native English grammar engine that runs entirely
-//! in-process — no JVM, no language server, no network. We route the source
-//! through a format-aware parser (plain / Markdown / `harper-tex` /
-//! `harper-typst`) so LaTeX commands and Typst code are masked out instead of
-//! being flagged as prose, then surface each lint as a Typeward diagnostic in
-//! the same shape as compile / LSP diagnostics so the existing gutter and Logs
-//! surfaces light up unchanged.
+//! Everything runs in this process, without a server or a network. The prose of
+//! a file is taken out of its markup once (`spell::prose`), its words are looked
+//! up in the languages of the document (`spell::vocabulary`), and Harper's rules
+//! look at the paragraphs that are in English ([`rules`]). Both kinds of findings
+//! have the shape of a compile or LSP diagnostic.
 //!
-//! App-global personal-dictionary words and ignored lints live in
-//! [`GrammarState`] (see `config.rs`) and are folded into every lint pass: the
-//! dictionary as a `MergedDictionary` layer, the ignored set via
-//! `IgnoredLints::remove_ignored`. Harper's own objects are `!Send`, so the
-//! whole lint pass runs inside `spawn_blocking` and only plain data crosses the
-//! managed-state boundary.
+//! App-global personal-dictionary words and ignored issues live in
+//! [`GrammarState`] (see `config.rs`).
 
 mod config;
+mod rules;
 
 pub use config::GrammarState;
 
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use harper_core::linting::{LintGroup, LintKind, Linter, Suggestion};
-use harper_core::parsers::{Markdown, MarkdownOptions, PlainEnglish};
-use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
-use harper_core::{Dialect, DictWordMetadata, Document, IgnoredLints, LintContext};
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use harper_core::Dialect;
+use harper_core::linting::LintKind;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager, State};
 
-#[derive(Debug, Serialize)]
+use self::config::Ignored;
+use self::rules::Rules;
+use super::spell::dictionaries;
+use super::spell::languages;
+use super::spell::prose::{self, Context, Syntax, Word};
+use super::spell::vocabulary::{Sources, Suggester, Vocabulary};
+use crate::project;
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GrammarDiagnostic {
     pub severity: &'static str,
@@ -40,30 +45,396 @@ pub struct GrammarDiagnostic {
     pub end_col: u32,
     pub source: &'static str,
     /// Suggested replacements as plain strings. The CM6 quick-fix surface
-    /// renders each as a one-click apply. An empty one removes the text.
+    /// renders each as a one-click apply. An empty one removes the text. Those
+    /// for a misspelled word take long to find, so they are asked for separately.
     pub replacements: Vec<String>,
-    /// Harper `LintKind` key (e.g. `Spelling`, `WordChoice`) — drives per-kind
-    /// underline styling and the "Add to dictionary" gate on the frontend.
+    /// Harper `LintKind` key (e.g. `Spelling`, `WordChoice`), drives per-kind
+    /// underline styling on the frontend.
     pub kind: String,
-    /// The word that is not in the dictionary, for a spelling issue.
+    /// The word that is in no dictionary, for a spelling issue.
     pub word: Option<String>,
-    /// Stable, position-agnostic hash of this lint's context, as a decimal
+    /// Stable, position-agnostic hash of this issue's context, as a decimal
     /// string. Passed back to `grammar_ignore_lint` to suppress this exact
-    /// lint everywhere it recurs.
+    /// issue everywhere it recurs.
     pub context_hash: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum GrammarSyntax {
-    Plain,
-    Markdown,
-    Latex,
-    Typst,
+/// The findings in one file, and what they can be relied on for.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrammarReport {
+    pub diagnostics: Vec<GrammarDiagnostic>,
+    /// Languages of the document, the main one first.
+    pub languages: Vec<String>,
+    /// Those of them that need a dictionary first.
+    pub missing: Vec<String>,
+    /// Most words are in none of the languages, and nobody said that these are
+    /// the right ones. Nothing is reported then.
+    pub unclear: bool,
+    /// False when time ran out. The next check goes on from there.
+    pub complete: bool,
+}
+
+/// Rules run for at most this long before what is there so far is shown.
+const RULES_BUDGET: Duration = Duration::from_millis(300);
+
+/// The languages to check a document in, the main one first.
+struct Languages {
+    tags: Vec<String>,
+    /// The user picked them, as opposed to the document or nobody at all.
+    chosen: bool,
+}
+
+fn languages_of(project_root: Option<&Path>, file: &str, text: &str) -> Languages {
+    let assumed = |tags: Vec<String>| Languages {
+        tags: if tags.is_empty() {
+            vec!["en".to_string()]
+        } else {
+            tags
+        },
+        chosen: false,
+    };
+    let Some((root, project)) =
+        project_root.and_then(|root| Some((root, project::read_project(root).ok()?)))
+    else {
+        return assumed(Vec::new());
+    };
+    if !project.languages.is_empty() {
+        return Languages {
+            tags: project.languages,
+            chosen: true,
+        };
+    }
+    let main_file = &project.root_file;
+    assumed(if file == main_file {
+        languages::detect(root, project.format, main_file, text)
+    } else {
+        project::resolve_existing_project_path(root, main_file)
+            .ok()
+            .and_then(|path| languages::read_start(&path))
+            .map(|main| languages::detect(root, project.format, main_file, &main))
+            .unwrap_or_default()
+    })
+}
+
+/// The kind of English to check: the one the document names, or else the one in
+/// the settings.
+fn dialect_of(tags: &[String], setting: Option<&str>) -> Option<Dialect> {
+    let mut english = tags
+        .iter()
+        .filter(|t| languages::base(t) == "en")
+        .peekable();
+    english.peek()?;
+    Some(
+        english
+            .find_map(|tag| Dialect::try_from_bcp47(tag))
+            .or_else(|| setting.and_then(Dialect::try_from_bcp47))
+            .unwrap_or(Dialect::American),
+    )
+}
+
+/// Dictionaries and rules in memory, for the document that was checked last.
+#[derive(Default)]
+struct Checker {
+    vocabulary: Option<Vocabulary>,
+    rules: Option<Rules>,
+}
+
+#[derive(Default, Clone)]
+pub struct CheckerState(Arc<Mutex<Checker>>);
+
+impl CheckerState {
+    fn lock(&self) -> MutexGuard<'_, Checker> {
+        // A panic leaves a slot empty at worst, which is filled again.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The dictionaries on disk have changed.
+    pub fn forget_dictionaries(&self) {
+        self.lock().vocabulary = None;
+    }
+
+    pub fn suggester(&self) -> Option<Suggester> {
+        self.lock().vocabulary.as_ref().map(Vocabulary::suggester)
+    }
+}
+
+pub fn dictionaries_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("dictionaries"))
+        .map_err(|_| "could not resolve app data dir".to_string())
+}
+
+struct Request<'a> {
+    text: &'a str,
+    file: &'a str,
+    syntax: Syntax,
+    languages: Languages,
+    /// The setting for documents that are in English of no particular kind.
+    dialect: Option<&'a str>,
+    words: &'a HashSet<String>,
+    ignored: &'a Ignored,
+    budget: Duration,
+}
+
+/// What is known about the words of one paragraph.
+#[derive(Default, Clone, Copy)]
+struct Tally {
+    words: usize,
+    unknown: usize,
+    english: usize,
+}
+
+impl Tally {
+    /// Most words are unknown, so it is in some other language. An abstract or a
+    /// long quote is not one mistake after another.
+    fn is_foreign(self) -> bool {
+        self.words >= 8 && self.unknown * 5 >= self.words * 3
+    }
+
+    fn is_english(self) -> bool {
+        self.words >= 3 && self.english * 3 >= self.words * 2
+    }
+}
+
+impl Checker {
+    fn vocabulary(&mut self, dir: &Path, sources: Sources) -> Result<&mut Vocabulary, String> {
+        let current = self.vocabulary.take();
+        let ready = match current {
+            Some(v) if *v.sources() == sources => v,
+            other => Vocabulary::new(dir, sources, other)?,
+        };
+        Ok(self.vocabulary.insert(ready))
+    }
+
+    fn check(&mut self, dir: &Path, request: &Request) -> Result<GrammarReport, String> {
+        let tags = &request.languages.tags;
+        let dialect = dialect_of(tags, request.dialect);
+        let installed = dictionaries::installed(dir);
+        let mut sources = Sources {
+            dictionaries: Vec::new(),
+            english: dialect,
+        };
+        let mut covered = Vec::new();
+        let mut missing = Vec::new();
+        for tag in tags {
+            // Harper knows English. A dictionary only adds to that.
+            let english = languages::base(tag) == "en";
+            let wanted = match dialect {
+                Some(dialect) if english => dialect_tag(dialect),
+                _ => tag,
+            };
+            let serving = dictionaries::serving(&installed, wanted);
+            if serving.is_empty() && !english {
+                missing.push(tag.clone());
+                continue;
+            }
+            covered.push(tag.clone());
+            for dictionary in serving {
+                if !sources.dictionaries.contains(&dictionary) {
+                    sources.dictionaries.push(dictionary);
+                }
+            }
+        }
+        let mut report = GrammarReport {
+            languages: tags.clone(),
+            complete: true,
+            ..Default::default()
+        };
+        let knows_main = tags.first().is_some_and(|main| !missing.contains(main));
+        report.missing = missing;
+        if covered.is_empty() || request.text.trim().is_empty() {
+            return Ok(report);
+        }
+
+        let source: Vec<char> = request.text.chars().collect();
+        let prose = prose::extract(
+            &source,
+            request.syntax,
+            &Context {
+                languages: &covered,
+            },
+        );
+        let paragraphs = prose.paragraphs();
+        let words = prose.words();
+        let vocabulary = self.vocabulary(dir, sources)?;
+        let mut tallies = vec![Tally::default(); paragraphs.len()];
+        let mut misspelled: Vec<(usize, Word)> = Vec::new();
+        for (index, word) in words.iter().enumerate() {
+            let tally = &mut tallies[word.paragraph as usize];
+            tally.words += 1;
+            tally.english += usize::from(vocabulary.is_english(&word.text));
+            let wrong = vocabulary.misspelled(&prose, word, request.words);
+            tally.unknown += usize::from(!wrong.is_empty());
+            misspelled.extend(wrong.into_iter().map(|w| (index, w)));
+        }
+        let unknown: usize = tallies.iter().map(|t| t.unknown).sum();
+        if knows_main && !request.languages.chosen && words.len() >= 20 {
+            report.unclear = unknown * 2 > words.len();
+        }
+        if report.unclear {
+            return Ok(report);
+        }
+
+        let positions = Positions::new(&source);
+        // By their place, so that a rule about a word that is wrong anyway only
+        // adds its fixes to it.
+        let mut found: BTreeMap<(usize, usize), Vec<GrammarDiagnostic>> = BTreeMap::new();
+        let mut add = |range: (usize, usize),
+                       kind: LintKind,
+                       message: String,
+                       replacements: Vec<String>,
+                       word: Option<String>,
+                       hash: u64| {
+            if request.ignored.contains(hash) {
+                return;
+            }
+            let here = found.entry(range).or_default();
+            if let Some(first) = here.first_mut().filter(|d| d.word.is_some()) {
+                for replacement in replacements {
+                    if !first.replacements.contains(&replacement) {
+                        first.replacements.push(replacement);
+                    }
+                }
+                return;
+            }
+            let (line, col) = positions.locate(range.0);
+            let (end_line, end_col) = positions.locate(range.1);
+            here.push(GrammarDiagnostic {
+                severity: severity_for(kind),
+                message,
+                file: request.file.to_string(),
+                line,
+                col,
+                end_line,
+                end_col,
+                source: "harper",
+                replacements,
+                kind: kind.to_string_key(),
+                word,
+                context_hash: hash.to_string(),
+            });
+        };
+
+        let names = dictionary_names(&covered);
+        for (index, wrong) in misspelled {
+            let tally = tallies[wrong.paragraph as usize];
+            // Without the main dictionary nearly every word would be wrong, except
+            // in an English abstract. A heading like "Reform in Berlin" is none.
+            let is_abstract = tally.is_english() && tally.words >= 8;
+            if tally.is_foreign() || !(knows_main || is_abstract) {
+                continue;
+            }
+            add(
+                (wrong.start as usize, wrong.end as usize),
+                LintKind::Spelling,
+                format!("\"{}\" is not in the {names}.", wrong.text),
+                Vec::new(),
+                Some(wrong.text.clone()),
+                spelling_hash(&words, index, &wrong),
+            );
+        }
+
+        if let Some(dialect) = dialect {
+            let only_english = tags.iter().all(|t| languages::base(t) == "en");
+            let started = Instant::now();
+            for (paragraph, tally) in paragraphs.iter().zip(&tallies) {
+                let english = tally.is_english() || (only_english && !tally.is_foreign());
+                if tally.words == 0 || !english {
+                    continue;
+                }
+                let rules = match &mut self.rules {
+                    Some(rules) if rules.dialect() == dialect => rules,
+                    slot => slot.insert(Rules::new(dialect)),
+                };
+                let findings = match rules.remembered(&paragraph.text) {
+                    Some(findings) => findings,
+                    None if report.complete => {
+                        let findings = rules.check(&paragraph.text);
+                        report.complete = started.elapsed() < request.budget;
+                        findings
+                    }
+                    None => continue,
+                };
+                for finding in findings.iter() {
+                    let (start, end) = (finding.start, finding.end);
+                    let Some(range) = paragraph.locate(start, end) else {
+                        continue;
+                    };
+                    let flagged: String = paragraph.text[start..end].iter().collect();
+                    if request.words.contains(&flagged) {
+                        continue;
+                    }
+                    let replacements = if paragraph.is_verbatim(start, end, &source) {
+                        finding.replacements.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    add(
+                        range,
+                        finding.kind,
+                        finding.message.clone(),
+                        replacements,
+                        None,
+                        finding.context_hash,
+                    );
+                }
+            }
+        }
+        report.diagnostics = found.into_values().flatten().collect();
+        Ok(report)
+    }
+}
+
+fn dialect_tag(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::British => "en-GB",
+        Dialect::Canadian => "en-CA",
+        Dialect::Australian => "en-AU",
+        Dialect::Indian => "en-IN",
+        _ => "en-US",
+    }
+}
+
+/// "Czech dictionary", "Czech or English dictionary".
+fn dictionary_names(tags: &[String]) -> String {
+    match tags {
+        [one] => format!("{} dictionary", languages::name(one)),
+        [one, other] => format!(
+            "{} or {} dictionary",
+            languages::name(one),
+            languages::name(other)
+        ),
+        _ => "dictionaries of this project".to_string(),
+    }
+}
+
+/// Identifies a misspelled word by itself and its neighbors, so ignoring it once
+/// does not hide it everywhere. Kept on disk, so it must not change between
+/// versions.
+fn spelling_hash(words: &[Word], index: usize, wrong: &Word) -> u64 {
+    let neighbor = |at: Option<usize>| {
+        at.and_then(|i| words.get(i))
+            .filter(|w| w.paragraph == wrong.paragraph)
+            .map_or("", |w| w.text.as_str())
+    };
+    let mut hasher = Sha256::new();
+    for part in [
+        "spelling",
+        neighbor(index.checked_sub(1)),
+        &wrong.text,
+        neighbor(Some(index + 1)),
+    ] {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    let digest = hasher.finalize();
+    u64::from_le_bytes(digest[..8].try_into().expect("a digest is longer"))
 }
 
 /// Warning-grade kinds are outright correctness issues (drives the Logs
-/// warning count); everything else — style, readability, redundancy — is
+/// warning count); everything else (style, readability, redundancy) is
 /// advisory and surfaces as info.
 fn severity_for(kind: LintKind) -> &'static str {
     match kind {
@@ -80,170 +451,75 @@ fn severity_for(kind: LintKind) -> &'static str {
     }
 }
 
-fn parse_dialect(raw: Option<&str>) -> Dialect {
-    raw.and_then(Dialect::try_from_bcp47)
-        .unwrap_or(Dialect::American)
+/// Turns `char` offsets into the line and column the editor means. It counts
+/// UTF-16 units, so one emoji shifts everything behind it on the line.
+struct Positions {
+    /// UTF-16 offset of every `char`, and of the end.
+    units: Vec<u32>,
+    /// `char` offset of the first character of every line.
+    line_starts: Vec<usize>,
 }
 
-fn build_document(text: &str, syntax: GrammarSyntax, dict: &MergedDictionary) -> Document {
-    match syntax {
-        GrammarSyntax::Plain => Document::new(text, &PlainEnglish, dict),
-        GrammarSyntax::Markdown => {
-            Document::new(text, &Markdown::new(MarkdownOptions::default()), dict)
-        }
-        GrammarSyntax::Latex => Document::new(text, &harper_tex::TeX::default(), dict),
-        GrammarSyntax::Typst => Document::new(text, &harper_typst::Typst, dict),
-    }
-}
-
-fn build_dictionary(words: &[String]) -> Arc<MergedDictionary> {
-    let mut merged = MergedDictionary::new();
-    merged.add_dictionary(FstDictionary::curated());
-    if !words.is_empty() {
-        let mut mutable = MutableDictionary::new();
-        for word in words {
-            mutable.append_word_str(word, DictWordMetadata::default());
-        }
-        merged.add_dictionary(Arc::new(mutable));
-    }
-    Arc::new(merged)
-}
-
-/// Building the curated `LintGroup` instantiates several hundred lint rules —
-/// far more expensive than the lint pass itself, and it was being redone on
-/// every debounced keystroke. Harper's linters are `!Send`, so the cache is
-/// thread-local (tokio's blocking pool reuses threads, so repeated checks hit
-/// it) rather than process-global.
-///
-/// The key is the dictionary content itself, not a revision counter: a changed
-/// personal-dictionary word list hashes differently and rebuilds, so
-/// `grammar_add_word` is reflected by the very next check with no invalidation
-/// plumbing to forget.
-struct CachedLinter {
-    words_hash: u64,
-    dialect: Dialect,
-    dict: Arc<MergedDictionary>,
-    linter: LintGroup,
-}
-
-thread_local! {
-    static LINTER_CACHE: std::cell::RefCell<Option<CachedLinter>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-fn words_hash(words: &[String]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    words.len().hash(&mut hasher);
-    for word in words {
-        word.hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-/// The whole Harper pass, isolated so it stays inside one thread (Harper's
-/// `Rc`-based types never leave it) and is directly unit-testable.
-fn run_check(
-    text: &str,
-    file: &str,
-    syntax: GrammarSyntax,
-    dialect: Dialect,
-    words: &[String],
-    ignored: &IgnoredLints,
-) -> Vec<GrammarDiagnostic> {
-    LINTER_CACHE.with(|cache| {
-        let mut slot = cache.borrow_mut();
-        let hash = words_hash(words);
-        let stale = slot
-            .as_ref()
-            .is_none_or(|c| c.words_hash != hash || c.dialect != dialect);
-        if stale {
-            let dict = build_dictionary(words);
-            let linter = LintGroup::new_curated(dict.clone(), dialect);
-            *slot = Some(CachedLinter {
-                words_hash: hash,
-                dialect,
-                dict,
-                linter,
-            });
-        }
-        // Out of the slot while it runs, so that a panic inside Harper throws
-        // the half-updated linter away instead of keeping it for the next check.
-        let mut cached = slot.take().expect("just populated above");
-        let found = run_with_linter(
-            text,
-            file,
-            syntax,
-            &cached.dict,
-            &mut cached.linter,
-            ignored,
-        );
-        *slot = Some(cached);
-        found
-    })
-}
-
-fn run_with_linter(
-    text: &str,
-    file: &str,
-    syntax: GrammarSyntax,
-    dict: &Arc<MergedDictionary>,
-    linter: &mut LintGroup,
-    ignored: &IgnoredLints,
-) -> Vec<GrammarDiagnostic> {
-    let document = build_document(text, syntax, dict.as_ref());
-
-    let mut lints = linter.lint(&document);
-    ignored.remove_ignored(&mut lints, &document);
-
-    let positions = Positions::new(document.get_source());
-
-    lints
-        .iter()
-        .map(|lint| {
-            let (start_line, start_col) = positions.locate(lint.span.start);
-            let (end_line, end_col) = positions.locate(lint.span.end);
-            let flagged = document.get_span_content(&lint.span);
-            GrammarDiagnostic {
-                severity: severity_for(lint.lint_kind),
-                message: lint.message.clone(),
-                file: file.to_string(),
-                line: start_line,
-                col: start_col,
-                end_line,
-                end_col,
-                source: "harper",
-                replacements: lint
-                    .suggestions
-                    .iter()
-                    .map(|s| suggestion_text(s, flagged))
-                    .collect(),
-                kind: lint.lint_kind.to_string_key(),
-                word: (lint.lint_kind == LintKind::Spelling).then(|| flagged.iter().collect()),
-                context_hash: LintContext::from_lint(lint, &document)
-                    .default_hash()
-                    .to_string(),
+impl Positions {
+    fn new(source: &[char]) -> Self {
+        let mut units = Vec::with_capacity(source.len() + 1);
+        let mut line_starts = vec![0];
+        let mut unit = 0;
+        for (i, ch) in source.iter().enumerate() {
+            units.push(unit);
+            unit += ch.len_utf16() as u32;
+            if *ch == '\n' {
+                line_starts.push(i + 1);
             }
-        })
-        .collect()
+        }
+        units.push(unit);
+        Self { units, line_starts }
+    }
+
+    /// Line and column, both counted from 1.
+    fn locate(&self, char_offset: usize) -> (u32, u32) {
+        let offset = char_offset.min(self.units.len() - 1);
+        let line = self.line_starts.partition_point(|start| *start <= offset) - 1;
+        let col = self.units[offset] - self.units[self.line_starts[line]];
+        (line as u32 + 1, col + 1)
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn grammar_check(
     app: AppHandle,
     state: State<'_, GrammarState>,
+    checker: State<'_, CheckerState>,
+    project_root: Option<String>,
     text: String,
     file: String,
-    syntax: Option<GrammarSyntax>,
+    syntax: Syntax,
     dialect: Option<String>,
-) -> Result<Vec<GrammarDiagnostic>, String> {
-    let (words, ignored) = state.snapshot(&app)?;
-    let syntax = syntax.unwrap_or(GrammarSyntax::Plain);
-    let dialect = parse_dialect(dialect.as_deref());
-
-    tokio::task::spawn_blocking(move || run_check(&text, &file, syntax, dialect, &words, &ignored))
-        .await
-        .map_err(|e| e.to_string())
+) -> Result<GrammarReport, String> {
+    let state = state.inner().clone();
+    let checker = checker.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let root = project_root.as_deref().map(Path::new);
+        if root.is_some_and(|root| !project::is_registered_root(root)) {
+            return Err("the project is not open".to_string());
+        }
+        let (words, ignored) = state.snapshot(&app)?;
+        let dir = dictionaries_dir(&app)?;
+        let request = Request {
+            text: &text,
+            file: &file,
+            syntax,
+            languages: languages_of(root, &file, &text),
+            dialect: dialect.as_deref(),
+            words: &words,
+            ignored: &ignored,
+            budget: RULES_BUDGET,
+        };
+        checker.lock().check(&dir, &request)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // The dictionary/ignore mutations lazy-load from disk and write through
@@ -314,63 +590,72 @@ pub async fn grammar_clear_ignored(
         .map_err(|e| e.to_string())?
 }
 
-/// What the flagged text becomes. The editor always replaces all of it, so an
-/// insertion has to bring the original text along.
-fn suggestion_text(suggestion: &Suggestion, flagged: &[char]) -> String {
-    match suggestion {
-        Suggestion::ReplaceWith(chars) => chars.iter().collect(),
-        Suggestion::InsertAfter(chars) => flagged.iter().chain(chars).collect(),
-        Suggestion::Remove => String::new(),
-    }
-}
-
-/// Turns Harper's `char` offsets into the line and column the editor means. It
-/// counts UTF-16 units, so one emoji shifts everything behind it on the line.
-struct Positions {
-    /// UTF-16 offset of every `char`, and of the end.
-    units: Vec<u32>,
-    /// `char` offset of the first character of every line.
-    line_starts: Vec<usize>,
-}
-
-impl Positions {
-    fn new(source: &[char]) -> Self {
-        let mut units = Vec::with_capacity(source.len() + 1);
-        let mut line_starts = vec![0];
-        let mut unit = 0;
-        for (i, ch) in source.iter().enumerate() {
-            units.push(unit);
-            unit += ch.len_utf16() as u32;
-            if *ch == '\n' {
-                line_starts.push(i + 1);
-            }
-        }
-        units.push(unit);
-        Self { units, line_starts }
-    }
-
-    /// Line and column, both counted from 1.
-    fn locate(&self, char_offset: usize) -> (u32, u32) {
-        let offset = char_offset.min(self.units.len() - 1);
-        let line = self.line_starts.partition_point(|start| *start <= offset) - 1;
-        let col = self.units[offset] - self.units[self.line_starts[line]];
-        (line as u32 + 1, col + 1)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn run(text: &str, syntax: GrammarSyntax, words: &[String]) -> Vec<GrammarDiagnostic> {
-        run_check(
+    use super::super::spell::dictionaries::tests::{scratch, with_czech};
+
+    /// Check a file whose languages are declared, with a small Czech dictionary
+    /// installed.
+    fn check(
+        checker: &mut Checker,
+        dir: &Path,
+        text: &str,
+        syntax: Syntax,
+        tags: &[&str],
+        words: &[&str],
+        ignored: &Ignored,
+    ) -> GrammarReport {
+        let words = words.iter().map(|w| w.to_string()).collect();
+        let request = Request {
             text,
-            "test.txt",
+            file: "test.txt",
             syntax,
-            Dialect::American,
+            languages: Languages {
+                tags: tags.iter().map(|t| t.to_string()).collect(),
+                chosen: false,
+            },
+            dialect: None,
+            words: &words,
+            ignored,
+            budget: Duration::MAX,
+        };
+        checker.check(dir, &request).unwrap()
+    }
+
+    fn report(text: &str, syntax: Syntax, tags: &[&str]) -> GrammarReport {
+        static NONCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nonce = NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = with_czech(&format!("report-{nonce}"));
+        let report = check(
+            &mut Checker::default(),
+            &dir,
+            text,
+            syntax,
+            tags,
+            &[],
+            &Ignored::default(),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        report
+    }
+
+    fn run(text: &str, syntax: Syntax, words: &[&str]) -> Vec<GrammarDiagnostic> {
+        check(
+            &mut Checker::default(),
+            Path::new("no dictionaries"),
+            text,
+            syntax,
+            &["en"],
             words,
-            &IgnoredLints::new(),
+            &Ignored::default(),
         )
+        .diagnostics
+    }
+
+    fn words_of(diags: &[GrammarDiagnostic]) -> Vec<&str> {
+        diags.iter().filter_map(|d| d.word.as_deref()).collect()
     }
 
     #[test]
@@ -404,7 +689,7 @@ mod tests {
     #[test]
     fn an_inserting_fix_keeps_the_word_it_inserts_after() {
         let text = "I like apples, bananas and pears.";
-        let diags = run(text, GrammarSyntax::Plain, &[]);
+        let diags = run(text, Syntax::Plain, &[]);
         let comma = diags
             .iter()
             .find(|d| d.message.contains("Oxford comma"))
@@ -420,7 +705,7 @@ mod tests {
         // The editor counts UTF-16 units, where an emoji or a mathematical
         // letter takes two.
         let text = "First line.\nA \u{1D4D0} and \u{1F600} then an flarnquix here.";
-        let diags = run(text, GrammarSyntax::Plain, &[]);
+        let diags = run(text, Syntax::Plain, &[]);
         let word = diags
             .iter()
             .find(|d| d.kind == "Spelling")
@@ -432,16 +717,21 @@ mod tests {
     }
 
     #[test]
-    fn dialect_parses_bcp47_tags() {
-        assert!(matches!(parse_dialect(Some("en-GB")), Dialect::British));
-        assert!(matches!(parse_dialect(Some("en-IN")), Dialect::Indian));
-        assert!(matches!(parse_dialect(Some("garbage")), Dialect::American));
-        assert!(matches!(parse_dialect(None), Dialect::American));
+    fn the_document_decides_on_the_kind_of_english_before_the_settings() {
+        let of = |tags: &[&str], setting| {
+            let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+            dialect_of(&tags, setting)
+        };
+        assert_eq!(of(&["cs"], Some("en-GB")), None);
+        assert_eq!(of(&["cs", "en"], Some("en-GB")), Some(Dialect::British));
+        assert_eq!(of(&["en-AU"], Some("en-GB")), Some(Dialect::Australian));
+        assert_eq!(of(&["en"], Some("garbage")), Some(Dialect::American));
+        assert_eq!(of(&["en"], None), Some(Dialect::American));
     }
 
     #[test]
     fn plain_flags_a_misspelling() {
-        let diags = run("I have a flarnquix here.", GrammarSyntax::Plain, &[]);
+        let diags = run("I have a flarnquix here.", Syntax::Plain, &[]);
         assert!(
             diags.iter().any(|d| d.kind == "Spelling"),
             "expected a spelling lint on the nonsense word, got {diags:?}"
@@ -453,7 +743,7 @@ mod tests {
         // A run of masked LaTeX commands has no prose, so nothing to flag.
         let diags = run(
             "\\documentclass{article}\\usepackage{amsmath}\\alpha\\beta",
-            GrammarSyntax::Latex,
+            Syntax::Latex,
             &[],
         );
         assert!(
@@ -465,7 +755,7 @@ mod tests {
     #[test]
     fn latex_math_is_not_flagged_as_prose() {
         // Inline math is masked; a nonsense identifier in math must not spell-check.
-        let diags = run("The value $\\flarnquix$ holds.", GrammarSyntax::Latex, &[]);
+        let diags = run("The value $\\flarnquix$ holds.", Syntax::Latex, &[]);
         assert!(
             !diags.iter().any(|d| d.kind == "Spelling"),
             "math content should not spell-check: {diags:?}"
@@ -475,7 +765,7 @@ mod tests {
     #[test]
     fn typst_code_is_skipped() {
         // Pure Typst code (a `#let` binding) carries no prose to lint.
-        let diags = run("#let flarnquix = 1", GrammarSyntax::Typst, &[]);
+        let diags = run("#let flarnquix = 1", Syntax::Typst, &[]);
         assert!(
             diags.is_empty(),
             "Typst code should be skipped, not linted: {diags:?}"
@@ -485,12 +775,12 @@ mod tests {
     #[test]
     fn personal_dictionary_word_suppresses_its_spelling_lint() {
         let text = "The flarnquix appeared.";
-        let without = run(text, GrammarSyntax::Plain, &[]);
+        let without = run(text, Syntax::Plain, &[]);
         assert!(
             without.iter().any(|d| d.kind == "Spelling"),
             "baseline should flag the nonsense word: {without:?}"
         );
-        let with = run(text, GrammarSyntax::Plain, &["flarnquix".to_string()]);
+        let with = run(text, Syntax::Plain, &["flarnquix"]);
         assert!(
             !with.iter().any(|d| d.kind == "Spelling"),
             "dictionary word should not be flagged: {with:?}"
@@ -508,7 +798,7 @@ mod tests {
     fn latex_cite_ref_label_keys_are_not_flagged() {
         // Citation / cross-reference keys are identifiers, not prose.
         let text = "We build on \\cite{smith_2020} and revisit \\ref{fig:overview} near \\label{sec:intro}.";
-        let diags = run(text, GrammarSyntax::Latex, &[]);
+        let diags = run(text, Syntax::Latex, &[]);
         assert!(
             !diags.iter().any(|d| d.kind == "Spelling"),
             "cite/ref/label keys should be masked, got {diags:?}"
@@ -520,7 +810,7 @@ mod tests {
         // The URL argument (with underscores/dots) must not spell-check; \href's
         // display text is ordinary prose and may lint, but the URL must not.
         let text = "See \\url{https://foo_bar.example.com/baz_qux} and \\href{https://zap_zop.io}{the site}.";
-        let diags = run(text, GrammarSyntax::Latex, &[]);
+        let diags = run(text, Syntax::Latex, &[]);
         assert!(
             !flags_key(&diags, "foo_bar")
                 && !flags_key(&diags, "baz_qux")
@@ -532,7 +822,7 @@ mod tests {
     #[test]
     fn latex_includegraphics_path_is_not_flagged() {
         let text = "Here is the plot:\n\\includegraphics{figures/my_figure_path}\n";
-        let diags = run(text, GrammarSyntax::Latex, &[]);
+        let diags = run(text, Syntax::Latex, &[]);
         assert!(
             !flags_key(&diags, "my_figure_path") && !flags_key(&diags, "figures"),
             "includegraphics path should be masked, got {diags:?}"
@@ -543,7 +833,7 @@ mod tests {
     fn typst_cite_and_raw_blocks_are_masked() {
         // #cite(<key>) label + raw/code content should carry no prose lints.
         let text = "Per @smith_2020 and #cite(<jones_2019>).\n```\nmisspeld_kode_here\n```\n";
-        let diags = run(text, GrammarSyntax::Typst, &[]);
+        let diags = run(text, Syntax::Typst, &[]);
         assert!(
             !flags_key(&diags, "smith_2020")
                 && !flags_key(&diags, "jones_2019")
@@ -555,7 +845,7 @@ mod tests {
     #[test]
     fn markdown_fenced_code_is_not_linted() {
         let text = "A sentence.\n\n```rust\nlet misspeld_var = teh_value;\n```\n";
-        let diags = run(text, GrammarSyntax::Markdown, &[]);
+        let diags = run(text, Syntax::Markdown, &[]);
         assert!(
             !flags_key(&diags, "misspeld_var") && !flags_key(&diags, "teh_value"),
             "Markdown fenced code should be masked, got {diags:?}"
@@ -563,36 +853,157 @@ mod tests {
     }
 
     #[test]
-    fn ignore_round_trip_suppresses_the_lint() {
-        let text = "I have a flarnquix here.";
-        let baseline = run_check(
-            text,
-            "t.txt",
-            GrammarSyntax::Plain,
-            Dialect::American,
-            &[],
-            &IgnoredLints::new(),
-        );
-        let target = baseline
-            .iter()
-            .find(|d| d.kind == "Spelling")
-            .expect("a spelling lint to ignore");
-        let hash: u64 = target.context_hash.parse().expect("decimal context hash");
+    fn an_ignored_word_is_still_reported_elsewhere() {
+        let mut checker = Checker::default();
+        let mut ignored = Ignored::default();
+        let mut run = |text: &str, ignored: &Ignored| {
+            check(
+                &mut checker,
+                Path::new("no dictionaries"),
+                text,
+                Syntax::Plain,
+                &["en"],
+                &[],
+                ignored,
+            )
+            .diagnostics
+        };
+        let first = run("I have a flarnquix here.", &ignored);
+        ignored.add(first[0].context_hash.parse().unwrap());
+        let text = "I have a flarnquix here.\n\nThis flarnquix is another one.";
+        let left = run(text, &ignored);
+        assert_eq!(words_of(&left), ["flarnquix"]);
+        assert_eq!(left[0].line, 3);
+    }
 
-        let mut ignored = IgnoredLints::new();
-        ignored.ignore_hash(hash);
+    #[test]
+    fn a_czech_document_is_checked_in_czech() {
+        let text = "\\section{Česká knniha}\nDobrá \\emph{práce} je slvoo\\footnote{Věta o textu.}, \\cite{Novak}.";
+        let report = report(text, Syntax::Latex, &["cs"]);
+        assert_eq!(words_of(&report.diagnostics), ["knniha", "slvoo"]);
+        let slovo = &report.diagnostics[1];
+        assert_eq!((slovo.line, slovo.col, slovo.end_col), (2, 23, 28));
+        assert_eq!(slovo.message, "\"slvoo\" is not in the Czech dictionary.");
+        assert!(report.missing.is_empty() && report.complete);
+    }
 
-        let after = run_check(
-            text,
-            "t.txt",
-            GrammarSyntax::Plain,
-            Dialect::American,
-            &[],
-            &ignored,
-        );
+    #[test]
+    fn without_a_dictionary_for_the_main_language_only_english_is_checked() {
+        let text = "Reformen in Berlin\n\nEin ganz normaler deutscher Satz.\n\n\
+                    This is the the English sentence with an errror.";
+        let report = report(text, Syntax::Plain, &["de", "en"]);
+        assert_eq!(report.missing, ["de"]);
+        assert_eq!(words_of(&report.diagnostics), ["errror"]);
+        assert!(report.diagnostics.len() > 1, "the rules look at it too");
+        assert!(report.diagnostics.iter().all(|d| d.line == 5));
+    }
+
+    #[test]
+    fn a_czech_text_nobody_declared_is_not_bad_english() {
+        let text = "Dobrá česká kniha je dobrá práce. ".repeat(5);
+        let report = report(&text, Syntax::Plain, &["en"]);
+        assert!(report.unclear);
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn a_paragraph_in_another_language_is_left_alone() {
+        let text = "Dobrá česká kniha je slvoo.\n\n\
+                    The abstract of of this thesis is written in a language that nobody declared.\n\n\
+                    Česká věta je dobrá práce, česká kniha je dobrá práce, dobrá věta je text.";
+        let report = report(text, Syntax::Plain, &["cs"]);
+        assert_eq!(words_of(&report.diagnostics), ["slvoo"]);
+        assert_eq!(report.diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn english_rules_skip_the_czech_paragraphs_of_a_mixed_document() {
+        let text = "Dobrá kniha je a je je text.\n\nThis is a book about the the weather.";
+        let report = report(text, Syntax::Plain, &["cs", "en"]);
+        assert!(!report.diagnostics.is_empty());
         assert!(
-            !after.iter().any(|d| d.context_hash == target.context_hash),
-            "ignored lint should no longer appear: {after:?}"
+            report.diagnostics.iter().all(|d| d.line == 3),
+            "{:?}",
+            report.diagnostics
         );
+    }
+
+    #[test]
+    fn a_word_two_checks_object_to_is_one_problem() {
+        let diags = run("We tried alot of things.", Syntax::Plain, &[]);
+        assert_eq!(words_of(&diags), ["alot"]);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].replacements, ["a lot"]);
+    }
+
+    #[test]
+    fn a_fix_that_would_take_markup_with_it_is_not_offered() {
+        let doubled = |text: &str| {
+            run(text, Syntax::Latex, &[])
+                .into_iter()
+                .find(|d| d.kind == "Repetition")
+                .expect("the doubled word is reported")
+        };
+        assert_eq!(doubled("We saw the the weather.").replacements, ["the"]);
+        assert!(
+            doubled("We saw the \\emph{the} weather.")
+                .replacements
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_check_out_of_time_goes_on_the_next_time() {
+        let text = "We saw the the first.\n\nWe saw the the second.\n\nWe saw the the third.";
+        let mut checker = Checker::default();
+        let words = HashSet::new();
+        let ignored = Ignored::default();
+        let request = || Request {
+            text,
+            file: "test.txt",
+            syntax: Syntax::Plain,
+            languages: languages_of(None, "test.txt", text),
+            dialect: None,
+            words: &words,
+            ignored: &ignored,
+            budget: Duration::ZERO,
+        };
+        let mut lines = Vec::new();
+        let mut passes = 0;
+        let mut complete = false;
+        while !complete {
+            passes += 1;
+            assert!(passes < 5);
+            let report = checker.check(Path::new("none"), &request()).unwrap();
+            complete = report.complete;
+            lines = report.diagnostics.iter().map(|d| d.line).collect();
+            lines.dedup();
+        }
+        assert_eq!(lines, [1, 3, 5]);
+        assert!(passes > 1);
+    }
+
+    #[test]
+    fn the_languages_come_from_the_project_or_from_its_main_file() {
+        let dir = scratch("project");
+        let project =
+            project::create_project(&dir, "Thesis", project::ProjectFormat::Latex).unwrap();
+        let root = Path::new(&project.root_path);
+        let main = "\\usepackage[english,czech]{babel}\n\\begin{document}";
+        std::fs::write(root.join("main.tex"), main).unwrap();
+
+        // A chapter has no preamble of its own.
+        let found = languages_of(Some(root), "chapters/one.tex", "Text");
+        assert_eq!(found.tags, ["cs", "en"]);
+        assert!(!found.chosen);
+        // What is in the editor counts before it is saved.
+        let unsaved = "\\usepackage[polish]{babel}";
+        assert_eq!(languages_of(Some(root), "main.tex", unsaved).tags, ["pl"]);
+
+        project::set_languages(root, vec!["sk".into()]).unwrap();
+        let found = languages_of(Some(root), "main.tex", main);
+        assert_eq!(found.tags, ["sk"]);
+        assert!(found.chosen);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

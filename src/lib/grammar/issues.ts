@@ -35,12 +35,30 @@ export const trackCheckedView = ViewPlugin.define((view) => {
   return { destroy: () => views.delete(view) };
 });
 
+/** Check an open file again, now. */
+export function recheckView(view: EditorView): void {
+  if (!views.has(view)) return;
+  view.dispatch({ effects: recheck.of(null) });
+  forceLinting(view);
+}
+
 /** Check every open file again, now. */
 export function recheckGrammar(): void {
-  for (const view of views) {
-    view.dispatch({ effects: recheck.of(null) });
-    forceLinting(view);
-  }
+  for (const view of views) recheckView(view);
+}
+
+const MAX_SUGGESTIONS = 5;
+
+/**
+ * What the flagged text could become. For a misspelled word that takes a search
+ * through the dictionaries, so only ask once somebody looks at the issue.
+ */
+export async function suggestionsFor(issue: ipc.GrammarDiagnostic): Promise<string[]> {
+  const { word, replacements } = issue;
+  if (!word) return replacements.slice(0, 3);
+  // Nothing to say about a failure: there are no suggestions then.
+  const found = await ipc.spellSuggest(word).catch(() => []);
+  return [...new Set([...replacements, ...found])].slice(0, MAX_SUGGESTIONS);
 }
 
 export interface LiveIssue {

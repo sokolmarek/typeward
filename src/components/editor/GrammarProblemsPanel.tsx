@@ -1,9 +1,11 @@
 /**
- * Grammarly-style Problems panel for Harper grammar diagnostics (per
- * `design_files/design_samples/harper.png`). Shared by both Logs surfaces —
- * the bottom `LogsDrawer` and the in-preview `LogsView` — via the Grammar tab.
+ * Problems panel for spelling and grammar (per
+ * `design_files/design_samples/harper.png`). Shared by both Logs surfaces, the
+ * bottom `LogsDrawer` and the in-preview `LogsView`, via its own tab.
  *
- * Header: total count + per-family dot+count chips that toggle a family filter.
+ * Notice: what keeps the active file from being checked, with the way out.
+ * Header: total count + per-family dot+count chips that toggle a family filter,
+ * and the languages the active file is checked in.
  * Body: one expandable card per issue (family dot + humanized kind + truncated
  * message; chevron reveals the full message, suggestion chips, Ignore, and —
  * for spelling — Add to dictionary). Clicking a card jumps the editor to the
@@ -17,8 +19,11 @@
 import type { EditorView } from "@codemirror/view";
 import { ChevronDown } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 
+import { MissingDictionary } from "~/components/editor/MissingDictionary";
+import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
+import { Button } from "~/components/primitives/Button";
 import type * as ipc from "~/ipc";
 import { lineColToPos } from "~/lib/grammar/cm6";
 import {
@@ -28,6 +33,7 @@ import {
   liveIssues,
   recheckGrammar,
   replacementLabel,
+  suggestionsFor,
   type LiveIssue,
 } from "~/lib/grammar/issues";
 import {
@@ -39,7 +45,12 @@ import {
 } from "~/lib/grammar/kinds";
 import { activeFile, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
-import { grammarDiagnostics } from "~/stores/grammar-store";
+import { languageNames } from "~/stores/dictionary-store";
+import {
+  grammarReports,
+  isUnchecked,
+  type GrammarFileReport,
+} from "~/stores/grammar-store";
 import { integrationsSettings } from "~/stores/settings-store";
 
 interface GrammarIssue {
@@ -51,7 +62,7 @@ interface GrammarIssue {
 
 function collectIssues(): GrammarIssue[] {
   const out: GrammarIssue[] = [];
-  for (const entry of grammarDiagnostics().values()) {
+  for (const entry of grammarReports().values()) {
     entry.items.forEach((diag, i) => {
       out.push({
         id: `${entry.file}:${diag.line}:${diag.col}:${diag.contextHash}:${i}`,
@@ -85,6 +96,18 @@ function findLiveIssue(
 export const GrammarProblemsPanel: Component = () => {
   const grammarEnabled = () => integrationsSettings().grammar.enabled;
   const issues = createMemo(collectIssues);
+  const activeReport = createMemo(() =>
+    grammarReports().get(activeFile()?.relPath ?? ""),
+  );
+
+  const notChecked = () => {
+    const report = activeReport();
+    return !!report && isUnchecked(report);
+  };
+  const checkedLanguages = () => {
+    const report = activeReport();
+    return report?.languages.filter((tag) => !report.missing.includes(tag)) ?? [];
+  };
 
   const [activeFilters, setActiveFilters] = createSignal<Set<GrammarFamily>>(
     new Set(),
@@ -127,20 +150,26 @@ export const GrammarProblemsPanel: Component = () => {
   };
 
   return (
-    <Show
-      when={issues().length > 0}
-      fallback={
-        <div class="flex h-full flex-col items-center justify-center gap-2 px-6 py-8 text-center">
-          <div class="text-base font-semibold text-fg-1">No grammar issues</div>
-          <div class="max-w-[380px] text-xs leading-relaxed text-fg-3">
-            {grammarEnabled()
-              ? "Diagnostics appear for files you've opened with grammar on."
-              : "Grammar lint is off. Enable it in Settings → Integrations → Grammar."}
-          </div>
-        </div>
-      }
-    >
-      <div class="flex h-full flex-col">
+    <div class="flex h-full flex-col">
+      <Show when={activeReport()}>{(report) => <LanguageNotice report={report()} />}</Show>
+      <Show
+        when={issues().length > 0}
+        fallback={
+          // The notice has said it all.
+          <Show when={!notChecked()}>
+            <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-8 text-center">
+              <div class="text-base font-semibold text-fg-1">
+                {grammarEnabled() ? "No problems found" : "Spelling and grammar are not checked"}
+              </div>
+              <div class="max-w-[380px] text-xs leading-relaxed text-fg-3">
+                {grammarEnabled()
+                  ? "Files are checked once you open them."
+                  : "Turn the check on in Settings, under Integrations, Spelling and grammar."}
+              </div>
+            </div>
+          </Show>
+        }
+      >
         {/* Header — total + per-family filter chips */}
         <div class="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-b border-glass-stroke px-3 py-2">
           <span class="mr-1 text-sm font-semibold text-fg-1">
@@ -181,6 +210,16 @@ export const GrammarProblemsPanel: Component = () => {
               );
             }}
           </For>
+          <Show when={checkedLanguages().length > 0}>
+            <button
+              type="button"
+              onClick={openProjectSettings}
+              title="Choose the languages of this project"
+              class="lift ml-auto rounded-md px-2 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill-hover)] hover:text-fg-1"
+            >
+              Checked in {languageNames(checkedLanguages())}
+            </button>
+          </Show>
         </div>
 
         {/* Body — one card per issue */}
@@ -195,10 +234,36 @@ export const GrammarProblemsPanel: Component = () => {
             )}
           </For>
         </div>
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 };
+
+/** What keeps a file from being checked, or nothing. */
+const LanguageNotice: Component<{ report: GrammarFileReport }> = (props) => (
+  <Show when={props.report.unclear || props.report.missing.length > 0}>
+    <div
+      role="status"
+      class="flex flex-shrink-0 flex-col gap-2 border-b border-glass-stroke px-3 py-2.5"
+      style={{ background: "color-mix(in srgb, var(--color-info) 10%, transparent)" }}
+    >
+      <For each={props.report.missing}>
+        {(language) => <MissingDictionary language={language} />}
+      </For>
+      <Show when={props.report.unclear}>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-fg-2">
+          <span>
+            Most of {props.report.file} does not look like{" "}
+            {languageNames(props.report.languages)}, so it was not checked.
+          </span>
+          <Button size="sm" onClick={openProjectSettings}>
+            Choose the language
+          </Button>
+        </div>
+      </Show>
+    </div>
+  </Show>
+);
 
 const IssueRow: Component<{
   issue: GrammarIssue;
@@ -208,7 +273,7 @@ const IssueRow: Component<{
   const meta = () => GRAMMAR_FAMILY_META[props.issue.family];
   const diag = () => props.issue.diag;
   const isActiveFile = () => activeFile()?.relPath === props.issue.file;
-  const suggestions = () => diag().replacements.slice(0, 3);
+  const [suggestions] = createResource(() => props.open && diag(), suggestionsFor);
 
   const jump = () =>
     requestGotoSource(props.issue.file, diag().line);
@@ -268,6 +333,12 @@ const IssueRow: Component<{
         <div class="space-y-2 border-t border-glass-stroke px-3 py-2">
           <div class="text-sm text-fg-2">{diag().message}</div>
           <div class="flex flex-wrap items-center gap-1.5">
+            <Show when={diag().word && suggestions.loading}>
+              <span class="text-xs text-fg-3">Looking for suggestions…</span>
+            </Show>
+            <Show when={diag().word && suggestions()?.length === 0}>
+              <span class="text-xs text-fg-3">No suggestions</span>
+            </Show>
             <For each={suggestions()}>
               {(s) => (
                 <button

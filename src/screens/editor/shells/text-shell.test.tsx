@@ -35,7 +35,7 @@ import {
   setProject,
 } from "~/stores/editor-store";
 import type { GrammarDiagnostic } from "~/ipc";
-import { setGrammarFileDiagnostics } from "~/stores/grammar-store";
+import { setGrammarFileReport } from "~/stores/grammar-store";
 import { setIntegrationsSettings } from "~/stores/settings-store";
 import {
   previewMode,
@@ -122,7 +122,13 @@ describe("the problem count in the status bar", () => {
   ])("shows the list of problems when %s", async (_case, arrange) => {
     arrange();
     const { getByTitle, findByText } = show();
-    setGrammarFileDiagnostics("main.tex", [issue]);
+    setGrammarFileReport({
+      file: "main.tex",
+      items: [issue],
+      languages: ["en"],
+      missing: [],
+      unclear: false,
+    });
 
     getByTitle("Show spelling and grammar problems").click();
 

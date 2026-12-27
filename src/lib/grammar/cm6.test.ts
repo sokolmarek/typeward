@@ -3,12 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GrammarDiagnostic } from "~/ipc";
 
-// A checker that knows no word starting with "x", like the real one apart from
-// its dictionary: it remembers what it was told, and tells apart nothing else.
+// A checker that knows no word starting with "x" and wants every word starting
+// with "y" gone. Like the real one, it remembers what it was told, and stops
+// where its time runs out to go on the next time.
 const backend = vi.hoisted(() => ({
   dictionary: new Set<string>(),
   ignored: new Set<string>(),
   checks: 0,
+  linesPerCheck: Infinity,
   diskFull: false,
 }));
 
@@ -20,13 +22,16 @@ vi.mock("~/ipc", async () => {
   return ipcMock({
     loadSettings: vi.fn(async () => Promise.reject(new Error("no IPC"))),
     saveSettings: vi.fn(async () => undefined),
-    grammarCheck: vi.fn(async (text: string, file: string) => {
+    grammarCheck: vi.fn(async (_root: string | null, text: string, file: string) => {
       backend.checks += 1;
-      return text.split("\n").flatMap((line, row) =>
-        [...line.matchAll(/\bx\w*/g)]
+      const lines = text.split("\n");
+      const done = backend.checks * backend.linesPerCheck;
+      const diagnostics = lines.slice(0, done).flatMap((line, row) =>
+        [...line.matchAll(/\b[xy]\w*/g)]
           .filter(([word]) => !backend.dictionary.has(word) && !backend.ignored.has(`h-${word}`))
+          .map((match) => ({ match, unknown: match[0].startsWith("x") }))
           .map(
-            (match): GrammarDiagnostic => ({
+            ({ match, unknown }): GrammarDiagnostic => ({
               severity: "warning",
               message: `Unknown word: ${match[0]}`,
               file,
@@ -35,14 +40,22 @@ vi.mock("~/ipc", async () => {
               endLine: row + 1,
               endCol: match.index + 1 + match[0].length,
               source: "harper",
-              replacements: ["fixed", ""],
+              replacements: unknown ? ["fixed"] : [""],
               kind: "Spelling",
-              word: match[0],
+              word: unknown ? match[0] : null,
               contextHash: `h-${match[0]}`,
             }),
           ),
       );
+      return {
+        diagnostics,
+        languages: ["en"],
+        missing: [],
+        unclear: false,
+        complete: done >= lines.length,
+      };
     }),
+    spellSuggest: vi.fn(async (word: string) => [`${word.slice(1)}s`, "fixed"]),
     grammarAddWord: vi.fn(async (word: string) => {
       write();
       backend.dictionary.add(word);
@@ -54,16 +67,17 @@ vi.mock("~/ipc", async () => {
   });
 });
 
+const ipc = await import("~/ipc");
 const { harperLinter } = await import("./cm6");
 const { pendingToasts } = await import("~/lib/toast");
-const { clearGrammarDiagnostics, grammarTotalCount } = await import("~/stores/grammar-store");
+const { clearGrammarReports, grammarTotalCount } = await import("~/stores/grammar-store");
 
 const views: EditorView[] = [];
 
 async function open(doc: string, file = "main.tex"): Promise<EditorView> {
   const view = new EditorView({
     doc,
-    extensions: [harperLinter({ syntax: "latex", file })],
+    extensions: [harperLinter({ projectRoot: null, syntax: "latex", file })],
     parent: document.body,
   });
   views.push(view);
@@ -96,7 +110,8 @@ beforeEach(() => {
   backend.ignored.clear();
   backend.checks = 0;
   backend.diskFull = false;
-  clearGrammarDiagnostics();
+  backend.linesPerCheck = Infinity;
+  clearGrammarReports();
 });
 
 afterEach(() => {
@@ -144,8 +159,34 @@ describe("grammar underlines in the editor", () => {
   });
 
   it("offers to remove text when that is the fix", async () => {
-    const view = await open("an xylo");
+    const view = await open("an yes");
     choose(view, "Remove");
     expect(view.state.doc.toString()).toBe("an ");
+  });
+
+  it("goes on until a long file is done", async () => {
+    backend.linesPerCheck = 1;
+    const view = await open("xa\nxb\nxc");
+    expect(underlined(view)).toEqual(["xa", "xb", "xc"]);
+
+    const { checks } = backend;
+    await settle();
+    expect(backend.checks).toBe(checks);
+  });
+
+  it("looks for corrections once the tooltip opens", async () => {
+    const view = await open("an xylo and more");
+    expect(ipc.spellSuggest).not.toHaveBeenCalled();
+
+    const tooltip = document.createElement("div");
+    forEachDiagnostic(view.state, (d) => tooltip.append(d.renderMessage!(view)));
+    await settle();
+    const buttons = [...tooltip.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["fixed", "ylos"]);
+
+    // The text has moved since.
+    view.dispatch({ changes: { from: 0, insert: "Now " } });
+    buttons[1].click();
+    expect(view.state.doc.toString()).toBe("Now an ylos and more");
   });
 });

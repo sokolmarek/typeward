@@ -29,6 +29,8 @@ export interface EditorMenuContext {
   selectionText: string;
   from: number;
   to: number;
+  /** Where in the document the menu was opened. */
+  at: number;
 }
 
 /**
@@ -120,6 +122,7 @@ export function buildEditorMenuContext(
   view: EditorView,
   path: string,
   relPath: string,
+  at: number = view.state.selection.main.head,
 ): EditorMenuContext {
   const sel = view.state.selection.main;
   return {
@@ -132,6 +135,7 @@ export function buildEditorMenuContext(
       sel.from === sel.to ? "" : view.state.doc.sliceString(sel.from, sel.to),
     from: sel.from,
     to: sel.to,
+    at,
   };
 }
 

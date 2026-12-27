@@ -52,7 +52,12 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 - **SyncTeX shells out to the system `synctex` CLI**, not a binding. It returns `Ok(None)` when absent, so Tectonic-only users get "no sync" rather than an error.
 - **The compile fallback chain is deliberate**: the `system-tex` engine tries `latexmk` and falls back to `pdflatex` on spawn or exit failure (MiKTeX sometimes ships latexmk without a usable Perl); the `tectonic` engine tries the bundled sidecar first, then `tectonic` on PATH. A `run_bounded` timeout triggers neither fallback, since that would double the wait.
 - **Backend-owned settings survive a renderer roundtrip.** `settings::merge_backend_owned` carries fields the frontend must not clear (the profile's `avatarPath` and `localId`, `compile.strictOffline`) forward from disk, because a renderer `buildSettings()` roundtrip would otherwise drop them. The profile picture is *copied* into `<app_data>/profile/` by `set_profile_avatar` alone, with an extension allowlist, symlink rejection and an 8 MiB cap re-checked after the read, so it survives the user moving the original and no read scope has to widen to wherever the picker landed.
-- **Grammar (`integrations/grammar/`) runs in-process and is OFF by default.** When `integrations.grammar.enabled` is false there is zero IPC. Diagnostics come back in the same shape as compile and LSP diagnostics so the existing gutter renders them unchanged.
+- **Spelling and grammar (`integrations/grammar/`, `integrations/spell/`) run in-process and are OFF by default.** When `integrations.grammar.enabled` is false there is zero IPC. Diagnostics come back in the same shape as compile and LSP diagnostics so the existing gutter renders them unchanged.
+  - `spell/prose` alone decides what is prose, for the Hunspell dictionaries and Harper's rules alike. Harper's own tokenizer and markup parsers know English only.
+  - A document whose main language has no dictionary reports it in `missing` and gets no spelling outside its English paragraphs. Flagging every word of it would be worse than nothing.
+  - Harper needs seconds for a long document, so `grammar_check` stops after `RULES_BUDGET` with `complete: false`, and the frontend has to ask again at once.
+  - `spelling_hash` is what `grammar/ignored.json` stores. Computing it differently brings back every problem the user has ignored.
+  - The dictionaries on offer are pinned to one commit, with a size and a SHA-256 per file. They are fetched on a click only, through `outbound_client_builder` without redirects.
 
 ## Config
 

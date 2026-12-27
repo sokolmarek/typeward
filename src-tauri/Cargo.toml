@@ -61,12 +61,20 @@ flate2 = "1"
 # aren't used for load → append-annotation → save.
 lopdf = { version = "0.48", default-features = false }
 
-# Grammar. Rust-native, runs in-process, zero network. `harper-tex` /
-# `harper-typst` are Harper's first-party format parsers so LaTeX/Typst markup
-# is skipped, not linted.
+# Grammar rules and the English dictionary. Rust-native, runs in-process, zero
+# network. What is prose in a file is decided by integrations/spell/prose, for
+# every language alike.
 harper-core = "3.2"
-harper-tex = "3.2"
-harper-typst = "3.2"
+
+# Spelling in every other language: a Hunspell-compatible checker, and the legacy
+# encodings its dictionaries come in.
+spellbook = "0.4"
+encoding_rs = "0.8"
+unicode-normalization = "0.1"
+# Find the prose in Typst and Markdown files. The Typst parser is the one the
+# built-in compiler brings along on desktop, so the two versions move together.
+typst-syntax = "=0.15.1"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 # WebDAV cloud provider. quick-xml is non-validating (immune to XXE /
 # entity-expansion by construction) so it can parse attacker-controlled

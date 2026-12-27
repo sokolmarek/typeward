@@ -177,7 +177,7 @@ const NAV: NavGroup[] = [
       { id: "int-references", label: "References", icon: BookMarked },
       { id: "int-cloud", label: "Cloud storage", icon: Cloud },
       { id: "int-ai", label: "AI providers", icon: Sparkles },
-      { id: "int-grammar", label: "Grammar", icon: SpellCheck },
+      { id: "int-grammar", label: "Spelling and grammar", icon: SpellCheck },
     ],
   },
 ];
@@ -225,7 +225,7 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
   "int-references": ["zotero", "mendeley", "bibtex", "citations", "bibliography", "doi", "arxiv"],
   "int-cloud": ["webdav", "nextcloud", "owncloud", "sync", "cloud storage"],
   "int-ai": ["ai", "claude", "anthropic", "openai", "chatgpt", "gemini", "ollama", "chat", "models"],
-  "int-grammar": ["harper", "grammar", "spelling", "spell check", "dictionary"],
+  "int-grammar": ["harper", "hunspell", "spell check", "dictionary", "dictionaries", "language"],
 };
 
 /** The active section's content — the same panel chain feeds the desktop
@@ -1736,8 +1736,8 @@ const EditorPanel: Component = () => {
           onChange={(v) => update("visualModeLatex", v)}
         />
         <ToggleRow
-          label="Spell & grammar check"
-          hint="Powered by Harper. Configure it under Settings → Integrations → Grammar."
+          label="Spelling and grammar"
+          hint="Dictionaries and languages are under Integrations, Spelling and grammar."
           checked={integrationsSettings().grammar.enabled}
           onChange={(v) =>
             setIntegrationsSettings((prev) => ({

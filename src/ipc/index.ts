@@ -413,6 +413,15 @@ export const setProjectBuild = (
 ): Promise<Project> => invoke("set_project_build", { projectRoot, build });
 
 /**
+ * Set the languages a project is checked in, as BCP-47 tags with the main one
+ * first. An empty list goes back to reading them from the main file.
+ */
+export const setProjectLanguages = (
+  projectRoot: string,
+  languages: string[],
+): Promise<Project> => invoke("set_project_languages", { projectRoot, languages });
+
+/**
  * The two ways a project can run programs of its own choosing during a compile,
  * each approved separately: `\write18` in the document, and the Perl in a
  * `latexmkrc`. Mirrors `TrustKind` in trust.rs.
@@ -1007,7 +1016,7 @@ export const overleafImportZip = (
   name: string,
 ): Promise<Project> => invoke("overleaf_import_zip", { zipPath, parentDir, name });
 
-// ----- Grammar -----------------------------------------------------------
+// ----- Spelling and grammar ----------------------------------------------
 
 export type GrammarSyntax = "plain" | "markdown" | "latex" | "typst";
 
@@ -1050,13 +1059,28 @@ export interface GrammarDiagnostic {
   contextHash: string;
 }
 
+/** The findings in one file, and what they can be relied on for. */
+export interface GrammarReport {
+  diagnostics: GrammarDiagnostic[];
+  /** Languages of the document as BCP-47 tags, the main one first. */
+  languages: string[];
+  /** Those of them that need a dictionary first. */
+  missing: string[];
+  /** Most words are in none of the languages, so nothing is reported. */
+  unclear: boolean;
+  /** False when time ran out. The next check goes on from there. */
+  complete: boolean;
+}
+
+/** `file` is relative to the project, whose languages decide what is right. */
 export const grammarCheck = (
+  projectRoot: string | null,
   text: string,
   file: string,
-  syntax: GrammarSyntax = "plain",
+  syntax: GrammarSyntax,
   dialect?: GrammarDialect,
-): Promise<GrammarDiagnostic[]> =>
-  invoke("grammar_check", { text, file, syntax, dialect: dialect ?? null });
+): Promise<GrammarReport> =>
+  invoke("grammar_check", { projectRoot, text, file, syntax, dialect: dialect ?? null });
 
 /** Add a word to the app-global personal dictionary (Harper stops flagging it). */
 export const grammarAddWord = (word: string): Promise<void> =>
@@ -1074,6 +1098,36 @@ export const grammarIgnoreLint = (contextHash: string): Promise<void> =>
 
 export const grammarClearIgnored = (): Promise<void> =>
   invoke("grammar_clear_ignored");
+
+/** A dictionary on this device, or one of those on offer. */
+export interface SpellDictionary {
+  /** BCP-47 tag of its language. */
+  id: string;
+  name: string;
+  license: string | null;
+  source: string;
+  /** Bytes on disk, or to download. */
+  size: number;
+  installed: boolean;
+}
+
+export const spellDictionaries = (): Promise<SpellDictionary[]> =>
+  invoke("spell_dictionaries");
+
+export const spellDownloadDictionary = (id: string): Promise<void> =>
+  invoke("spell_download_dictionary", { id });
+
+/** Import by the path of either file, as the file dialog gave it. Resolves to
+ *  the tag of the language it is for. */
+export const spellImportDictionary = (path: string): Promise<string> =>
+  invoke("spell_import_dictionary", { path });
+
+export const spellRemoveDictionary = (id: string): Promise<void> =>
+  invoke("spell_remove_dictionary", { id });
+
+/** Corrections for a word the last check flagged, the best one first. */
+export const spellSuggest = (word: string): Promise<string[]> =>
+  invoke("spell_suggest", { word });
 
 // ----- Templates --------------------------------------------------------
 

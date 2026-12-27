@@ -1,20 +1,17 @@
 /**
- * CodeMirror 6 linter extension backed by Harper (Rust, in-process).
+ * CodeMirror 6 linter extension for spelling and grammar (Rust, in-process).
  *
- * Built on `@codemirror/lint` — the same primitive the LSP diagnostics use. We
+ * Built on `@codemirror/lint`, the same primitive the LSP diagnostics use. We
  * debounce 400ms after typing pauses so the IPC isn't hammered mid-thought.
- * Each Harper diagnostic becomes a CM6 `Diagnostic` carrying:
+ * Each issue becomes a CM6 `Diagnostic` carrying:
  *  - a per-kind `markClass` (`cm-lint-<kind>`) so spelling / grammar / style
  *    underlines can be styled differently (see the theme CSS);
  *  - a kind chip prepended to the tooltip message;
- *  - up to three one-click replacement actions, plus "Add to dictionary"
- *    (spelling only) and "Ignore this lint".
+ *  - up to three one-click replacements, plus "Add to dictionary" (spelling
+ *    only) and "Ignore".
  *
- * Every pass also mirrors its raw results into `grammar-store` so the Logs
- * panel's Grammar tab can show a cross-file view.
- *
- * Adapter wiring: LatexAdapter / TypstAdapter include this linter in
- * `cmExtensions()` only when `settings.integrations.grammar.enabled` is true.
+ * Every pass also mirrors its report into `grammar-store`, for the Spelling and
+ * grammar tab of the Logs panel and the status bar.
  */
 
 import { linter, type Action } from "@codemirror/lint";
@@ -22,13 +19,17 @@ import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
-import { setGrammarFileDiagnostics } from "~/stores/grammar-store";
+import { recordError } from "~/lib/telemetry";
+import { removeGrammarFileReport, setGrammarFileReport } from "~/stores/grammar-store";
 import {
   addToDictionary,
   applyReplacement,
   asksForRecheck,
   ignoreIssue,
+  liveIssues,
+  recheckView,
   replacementLabel,
+  suggestionsFor,
   trackCheckedView,
   type GrammarCmDiagnostic,
 } from "./issues";
@@ -37,11 +38,13 @@ import { familyForKind, familyMetaForKind, humanizeKind } from "./kinds";
 const DEBOUNCE_MS = 400;
 
 export interface GrammarLinterOptions {
-  /** Which Harper parser masks the markup (plain / markdown / latex / typst). */
+  /** Decides the languages. Without a project the text is taken for English. */
+  projectRoot: string | null;
+  /** How the prose is told from the markup. */
   syntax: ipc.GrammarSyntax;
-  /** Forwarded to the Rust side; populates Diagnostic.file. */
+  /** Path relative to the project. */
   file: string;
-  /** English dialect (BCP-47); defaults to American on the Rust side. */
+  /** For documents that are in English of no particular kind. */
   dialect?: ipc.GrammarDialect;
 }
 
@@ -50,13 +53,20 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
     async (view) => {
       const text = view.state.doc.toString();
       if (!text.trim()) {
-        setGrammarFileDiagnostics(opts.file, []);
+        removeGrammarFileReport(opts.file);
         return [];
       }
-      let raw: ipc.GrammarDiagnostic[];
+      let report: ipc.GrammarReport;
       try {
-        raw = await ipc.grammarCheck(text, opts.file, opts.syntax, opts.dialect);
-      } catch {
+        report = await ipc.grammarCheck(
+          opts.projectRoot,
+          text,
+          opts.file,
+          opts.syntax,
+          opts.dialect,
+        );
+      } catch (e) {
+        recordError("grammar", `checking ${opts.file} failed`, e);
         return [];
       }
       // The editor remounts (destroying this view) on project/file switch. If
@@ -65,8 +75,11 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
       // project's diagnostics under a colliding relPath. Skip the write on a
       // detached view.
       if (!view.dom.isConnected) return [];
-      setGrammarFileDiagnostics(opts.file, raw);
-      return raw.map((d): GrammarCmDiagnostic => {
+      const { diagnostics: items, languages, missing, unclear } = report;
+      setGrammarFileReport({ file: opts.file, items, languages, missing, unclear });
+      // Shows what there is so far first.
+      if (!report.complete) setTimeout(() => recheckView(view));
+      return items.map((d): GrammarCmDiagnostic => {
         const from = lineColToPos(view, d.line, d.col);
         const to = lineColToPos(view, d.endLine, d.endCol);
         return {
@@ -77,7 +90,7 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
           source: d.source,
           markClass: `cm-lint-${d.kind.toLowerCase()}`,
           issue: d,
-          renderMessage: () => renderMessage(d),
+          renderMessage: (v) => renderMessage(v, d),
           actions: buildActions(d),
         };
       });
@@ -88,11 +101,13 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
 }
 
 function buildActions(d: ipc.GrammarDiagnostic): Action[] {
-  const actions: Action[] = d.replacements.slice(0, 3).map((replacement) => ({
+  const { word } = d;
+  // Those for a misspelled word come with the message.
+  const replacements = word ? [] : d.replacements.slice(0, 3);
+  const actions: Action[] = replacements.map((replacement) => ({
     name: replacementLabel(replacement),
     apply: (v, from, to) => applyReplacement(v, from, to, replacement),
   }));
-  const { word } = d;
   if (word) {
     actions.push({ name: "Add to dictionary", apply: () => void addToDictionary(word) });
   }
@@ -100,7 +115,7 @@ function buildActions(d: ipc.GrammarDiagnostic): Action[] {
   return actions;
 }
 
-function renderMessage(d: ipc.GrammarDiagnostic): Node {
+function renderMessage(view: EditorView, d: ipc.GrammarDiagnostic): Node {
   const wrap = document.createElement("div");
   wrap.className = "cm-lint-message";
   const family = familyForKind(d.kind);
@@ -110,7 +125,35 @@ function renderMessage(d: ipc.GrammarDiagnostic): Node {
   chip.textContent = humanizeKind(d.kind);
   wrap.appendChild(chip);
   wrap.appendChild(document.createTextNode(d.message));
+  if (d.word) wrap.appendChild(renderSuggestions(view, d));
   return wrap;
+}
+
+/** Filled in once they are there, as they are only looked for now. */
+function renderSuggestions(view: EditorView, d: ipc.GrammarDiagnostic): Node {
+  const row = document.createElement("div");
+  row.textContent = "Looking for suggestions…";
+  void suggestionsFor(d).then((suggestions) => {
+    if (suggestions.length === 0) {
+      row.textContent = "No suggestions";
+      return;
+    }
+    row.replaceChildren(
+      ...suggestions.map((suggestion) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cm-diagnosticAction";
+        button.textContent = suggestion;
+        button.onclick = () => {
+          const live = liveIssues(view).find(({ issue }) => issue === d);
+          if (live) applyReplacement(view, live.from, live.to, suggestion);
+          view.focus();
+        };
+        return button;
+      }),
+    );
+  });
+  return row;
 }
 
 export function lineColToPos(view: EditorView, line: number, col: number): number {
