@@ -918,7 +918,7 @@ pub fn is_protected_name(name: &str) -> bool {
 
 /// True for a name that Windows does not store as an ordinary file: a device
 /// (`nul.tex` is one too) or a `:` stream.
-#[cfg(desktop)]
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn is_special_on_windows(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default();
     let stem = stem.trim_end().to_ascii_uppercase();

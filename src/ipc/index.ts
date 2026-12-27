@@ -537,7 +537,6 @@ export const typstForward = (
   sourceFile: string,
   line: number,
 ): Promise<{ page: number; x: number; y: number } | null> => {
-  assertDesktopCommand("typst_forward");
   return invoke("typst_forward", { projectRoot, sourceFile, line });
 };
 
@@ -548,7 +547,6 @@ export const typstInverse = (
   x: number,
   y: number,
 ): Promise<{ file: string; line: number } | null> => {
-  assertDesktopCommand("typst_inverse");
   return invoke("typst_inverse", { projectRoot, page, x, y });
 };
 

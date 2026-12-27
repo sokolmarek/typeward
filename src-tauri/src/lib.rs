@@ -37,9 +37,8 @@ mod synctex;
 mod themes;
 mod todo_scan;
 mod trust;
-// The compiler crates build for mobile too, but the engine runs as a child
-// process, which tablets do not allow, so it is wired up on desktop only.
-#[cfg(desktop)]
+// The engine runs as a process of its own, which iOS does not allow.
+#[cfg(not(target_os = "ios"))]
 mod typst_engine;
 mod watcher;
 
@@ -51,8 +50,13 @@ pub fn run_typst_worker_if_requested() {
         .nth(1)
         .is_some_and(|a| a == typst_engine::WORKER_ARG)
     {
-        typst_engine::run_worker();
+        run_typst_worker();
     }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn run_typst_worker() {
+    typst_engine::run_worker();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -323,9 +327,9 @@ pub fn run() {
         compile::probe_last_build_output,
         compile::compile_latex,
         compile::compile_typst,
-        #[cfg(desktop)]
+        #[cfg(not(target_os = "ios"))]
         typst_engine::typst_forward,
-        #[cfg(desktop)]
+        #[cfg(not(target_os = "ios"))]
         typst_engine::typst_inverse,
         compile::compile_cancel,
         #[cfg(desktop)]

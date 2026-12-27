@@ -2097,7 +2097,7 @@ async fn compile_typst_inner(
     let (root, root_file) = checked_project_root_and_file(&project)?;
     let (cancel, _cancel_registration) = register_compile(compile_id)?;
 
-    #[cfg(desktop)]
+    #[cfg(not(target_os = "ios"))]
     {
         let builtin = match engine.unwrap_or_default() {
             TypstEngine::Builtin => true,
@@ -2123,7 +2123,7 @@ async fn compile_typst_inner(
             .await;
         }
     }
-    #[cfg(not(desktop))]
+    #[cfg(target_os = "ios")]
     let _ = engine;
 
     // Resolve the absolute path on PATH and spawn THAT, not the bare name.

@@ -71,12 +71,45 @@ enum Failure {
     Crashed,
 }
 
+/// The program to start, and a folder it can start in.
+#[cfg(not(target_os = "android"))]
+fn program() -> std::io::Result<(PathBuf, PathBuf)> {
+    Ok((std::env::current_exe()?, std::env::temp_dir()))
+}
+
+/// The app is a library that Android loads into a process of its own, so the
+/// worker is a second program, packed as if it were a library too. That folder
+/// is the only one an app may run programs from, and only the system can write
+/// to it.
+#[cfg(target_os = "android")]
+fn program() -> std::io::Result<(PathBuf, PathBuf)> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
+    // SAFETY: the address is a function of this library, and `info` is valid
+    // for writes. The name is only read after dladdr reports success, and
+    // belongs to the loader for as long as the library stays loaded.
+    let library = unsafe {
+        if libc::dladdr(program as *const libc::c_void, info.as_mut_ptr()) == 0 {
+            return Err(std::io::Error::other("the app library was not found"));
+        }
+        std::ffi::CStr::from_ptr(info.assume_init().dli_fname)
+    };
+    let folder = Path::new(std::ffi::OsStr::from_bytes(library.to_bytes()))
+        .parent()
+        .filter(|folder| folder.is_absolute())
+        .ok_or_else(|| std::io::Error::other("the app library has no folder"))?
+        .to_path_buf();
+    Ok((folder.join("libtypst_worker.so"), folder))
+}
+
 fn spawn() -> std::io::Result<Worker> {
-    // Always this very executable by absolute path, and never from the project
+    // Always our own program by absolute path, and never from the project
     // folder, so nothing a project contains can be started in its place.
-    let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
+    let (program, folder) = program()?;
+    let mut cmd = tokio::process::Command::new(program);
     cmd.arg(WORKER_ARG)
-        .current_dir(std::env::temp_dir())
+        .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
