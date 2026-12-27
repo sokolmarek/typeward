@@ -409,13 +409,35 @@ fn host_of(url: &Url) -> Result<String, WebdavError> {
         .ok_or_else(|| WebdavError::InvalidUrl(url.as_str().to_string()))
 }
 
-/// Normalize a user-supplied base URL: require https, force a single trailing
-/// slash on the path. Returns the parsed URL plus its decoded path prefix.
+/// Refuse an address like `https://me:secret@host/` at enrollment, before any of
+/// it is persisted: the base URL goes to settings.json in clear text, where no
+/// secret may land. The message must not repeat the address.
+fn reject_embedded_credentials(url: &str) -> Result<(), WebdavError> {
+    match Url::parse(url) {
+        Ok(u) if !u.username().is_empty() || u.password().is_some() => {
+            Err(WebdavError::InvalidUrl(
+                "enter the username and password in their own fields, not in the address".into(),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Normalize a user-supplied base URL: require https, drop query and fragment,
+/// force a single trailing slash on the path. Returns the parsed URL plus its
+/// decoded path prefix.
 fn normalize_base(base_url: &str) -> Result<(Url, String), WebdavError> {
     let mut url = Url::parse(base_url).map_err(|e| WebdavError::InvalidUrl(e.to_string()))?;
     if url.scheme() != "https" {
         return Err(WebdavError::InsecureScheme(url.scheme().to_string()));
     }
+    // An account saved before enrollment refused embedded credentials still has
+    // them here. reqwest would turn them into a second Authorization header,
+    // which some servers answer with 400.
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
     if !url.path().ends_with('/') {
         let p = format!("{}/", url.path());
         url.set_path(&p);
@@ -925,6 +947,7 @@ async fn webdav_validate_host_inner(
     url: String,
     allow_private: bool,
 ) -> Result<HostVerdict, WebdavError> {
+    reject_embedded_credentials(&url)?;
     let (base, base_path) = normalize_base(&url)?;
     let host = host_of(&base)?;
     let port = base
@@ -1012,6 +1035,7 @@ pub async fn webdav_enroll_probe(account: WebdavAccount) -> Result<bool, String>
 }
 
 async fn webdav_enroll_probe_body(requested: WebdavAccount) -> Result<bool, WebdavError> {
+    reject_embedded_credentials(&requested.base_url)?;
     let (base, _) = normalize_base(&requested.base_url)?;
     let host = host_of(&base)?;
     let expected_id = derive_account_id(&host, &requested.username);
@@ -1849,6 +1873,54 @@ mod tests {
             normalize_base("http://h.example/dav/"),
             Err(WebdavError::InsecureScheme(_))
         ));
+    }
+
+    #[test]
+    fn enrollment_refuses_credentials_in_the_address_without_repeating_them() {
+        for url in [
+            "https://me:app-password@dav.example.com/files/me/",
+            "https://me@dav.example.com/files/me/",
+            "https://:app-password@dav.example.com/files/me/",
+        ] {
+            let message = reject_embedded_credentials(url).unwrap_err().to_string();
+            assert!(message.contains("in their own fields"), "{message}");
+            assert!(!message.contains("app-password"), "{message}");
+            assert!(!message.contains("dav.example.com"), "{message}");
+        }
+        assert!(reject_embedded_credentials("https://dav.example.com/files/me/").is_ok());
+        // An `@` in the path is not a credential.
+        assert!(reject_embedded_credentials("https://dav.example.com/files/me@x.org/").is_ok());
+    }
+
+    #[tokio::test]
+    async fn both_enrollment_commands_refuse_credentials_in_the_address() {
+        let url = "https://alice:app-password@dav.example.com/dav/";
+        assert!(matches!(
+            webdav_validate_host_inner(url.into(), false).await,
+            Err(WebdavError::InvalidUrl(_))
+        ));
+        let account = WebdavAccount {
+            account_id: "alice@dav.example.com".into(),
+            base_url: url.into(),
+            username: "alice".into(),
+            allow_private_host: false,
+        };
+        assert!(matches!(
+            webdav_enroll_probe_body(account).await,
+            Err(WebdavError::InvalidUrl(_))
+        ));
+    }
+
+    #[test]
+    fn requests_never_carry_credentials_query_or_fragment_from_a_stored_address() {
+        let account = WebdavAccount {
+            base_url: "https://alice:app-password@dav.example.com/dav/?a=1#top".into(),
+            ..enrolled_account()
+        };
+        assert_eq!(
+            request_url(&account, "main.tex", false).unwrap().as_str(),
+            "https://dav.example.com/dav/main.tex"
+        );
     }
 
     #[test]
