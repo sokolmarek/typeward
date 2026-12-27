@@ -244,10 +244,16 @@ mod device {
         }
         tokio::task::spawn_blocking(move || {
             let source = outgoing(&project_root, &rel_path)?;
+            let name = received_name(&name);
+            // Android numbers a second copy before the extension only when it
+            // knows the type. Otherwise the user gets a "thesis.pdf (1)".
+            let extension = Path::new(&name).extension().unwrap_or_default();
+            let extension = extension.to_string_lossy();
             let dest = app
                 .dialog()
                 .file()
-                .set_file_name(received_name(&name))
+                .add_filter(&*extension, &[&*extension])
+                .set_file_name(&name)
                 .blocking_save_file();
             let Some(FilePath::Url(uri)) = dest else {
                 return Ok(false);
