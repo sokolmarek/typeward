@@ -13,6 +13,8 @@ mod latex;
 mod markdown;
 mod typst;
 
+pub(super) use typst::parse as parse_typst;
+
 use serde::Deserialize;
 use unicode_normalization::char::{compose, is_combining_mark};
 

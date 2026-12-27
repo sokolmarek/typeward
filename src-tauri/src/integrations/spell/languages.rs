@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use super::prose::parse_typst;
 use crate::project::{self, ProjectFormat};
 
 /// Tag, English name, and the names babel and polyglossia use.
@@ -310,8 +311,11 @@ pub fn typst_language(args: &SyntaxNode) -> Option<String> {
     parse_tag(&tag)
 }
 
-fn typst_languages(source: &str) -> Vec<String> {
+pub(super) fn typst_languages(source: &str) -> Vec<String> {
     fn walk(node: &SyntaxNode, found: &mut Found) {
+        if is_about_code(node) {
+            return;
+        }
         if node.kind() == SyntaxKind::Args
             && let Some(tag) = typst_language(node)
             && is_known(&tag)
@@ -325,8 +329,25 @@ fn typst_languages(source: &str) -> Vec<String> {
         }
     }
     let mut found = Found::default();
-    walk(&typst_syntax::parse(source), &mut found);
+    if let Some(root) = parse_typst(source) {
+        walk(&root, &mut found);
+    }
     found.into_tags()
+}
+
+/// Whether a call or a rule is one of `raw`, whose `lang` is that of a program:
+/// `#raw(code, lang: "cs")`, `#show raw.where(lang: "pl")`.
+fn is_about_code(node: &SyntaxNode) -> bool {
+    if !matches!(node.kind(), SyntaxKind::FuncCall | SyntaxKind::SetRule) {
+        return false;
+    }
+    let mut target = node
+        .children()
+        .find(|n| matches!(n.kind(), SyntaxKind::Ident | SyntaxKind::FieldAccess));
+    while let Some(first) = target.and_then(|n| n.children().next()) {
+        target = Some(first);
+    }
+    target.is_some_and(|name| name.leaf_text() == "raw")
 }
 
 fn typst_files(source: &str) -> Vec<String> {
@@ -347,7 +368,9 @@ fn typst_files(source: &str) -> Vec<String> {
         }
     }
     let mut files = Vec::new();
-    walk(&typst_syntax::parse(source), &mut files);
+    if let Some(root) = parse_typst(source) {
+        walk(&root, &mut files);
+    }
     files
 }
 
@@ -495,6 +518,15 @@ mod tests {
         assert_eq!(
             typst_languages("#show: thesis.with(title: [Práce], lang: \"sk\")"),
             ["sk"]
+        );
+        // Here `cs` is C#, and `pl` is Perl.
+        assert!(
+            typst_languages("#raw(read(\"a.cs\"), lang: \"cs\")\n#set raw(lang: \"pl\")")
+                .is_empty()
+        );
+        assert_eq!(
+            typst_languages("#show raw.where(lang: \"pl\"): it => it\n#set text(lang: \"hu\")"),
+            ["hu"]
         );
         // A default in a template's signature is not a choice.
         assert!(typst_languages("#let thesis(lang: \"en\", body) = body").is_empty());

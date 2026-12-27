@@ -16,7 +16,9 @@ struct Walker<'a> {
 
 pub(super) fn scan(source: &[char], context: &Context) -> Vec<Glyph> {
     let text: String = source.iter().collect();
-    let root = typst_syntax::parse(&text);
+    let Some(root) = parse(&text) else {
+        return Vec::new();
+    };
     let mut walker = Walker {
         source,
         context,
@@ -31,6 +33,36 @@ pub(super) fn scan(source: &[char], context: &Context) -> Vec<Glyph> {
         out.extend(aside);
     }
     out
+}
+
+/// Levels of a tree that can be walked without running out of stack. The parser
+/// itself goes no deeper than 256 into brackets.
+const MAX_DEPTH: usize = 1000;
+
+/// The syntax tree of `source`, or nothing when it is too deep to walk. A sum of
+/// ten thousand numbers nests as deep, and a stack overflow ends the whole app.
+pub fn parse(source: &str) -> Option<SyntaxNode> {
+    let root = typst_syntax::parse(source);
+    let mut deepest = 0;
+    let mut ahead = vec![(&root, 1)];
+    while let Some((node, depth)) = ahead.pop() {
+        deepest = deepest.max(depth);
+        ahead.extend(node.children().map(|child| (child, depth + 1)));
+    }
+    if deepest <= MAX_DEPTH {
+        return Some(root);
+    }
+    // Dropping it recurses just the same. Holding on to every node until its
+    // parent is gone leaves each of them nothing to drop but itself.
+    let mut nodes = vec![root];
+    let mut at = 0;
+    while at < nodes.len() {
+        let children: Vec<SyntaxNode> = nodes[at].children().cloned().collect();
+        nodes.extend(children);
+        at += 1;
+    }
+    nodes.into_iter().for_each(drop);
+    None
 }
 
 /// Characters of source under `node`.
@@ -352,6 +384,19 @@ Text $x + \"nic\"$ `kod tady` @novak2020 <znacka> // komentář sem\n
             words_in(source, Syntax::Typst, &["cs", "de"]),
             ["slovo", "Deutscher", "Satz", "konec"]
         );
+    }
+
+    #[test]
+    fn a_tree_too_deep_to_walk_is_left_alone() {
+        // The parser stops at nested brackets, but not at these: every `+` and
+        // every call wraps all of the expression before it.
+        for code in ["+1".repeat(50_000), ".a()".repeat(50_000)] {
+            let source = format!("#(1{code}) slovo");
+            assert_eq!(words(&source), Vec::<String>::new());
+            assert!(super::super::super::languages::typst_languages(&source).is_empty());
+        }
+        let short = format!("#(1{}) slovo", "+1".repeat(100));
+        assert_eq!(words(&short), ["slovo"]);
     }
 
     #[test]
