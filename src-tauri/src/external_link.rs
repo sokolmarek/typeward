@@ -39,10 +39,30 @@ fn checked(raw: &str) -> Option<Url> {
                 .collect();
             let kept = kept.join("&");
             url.set_query((!kept.is_empty()).then_some(kept.as_str()));
+            // The parser leaves these alone here, unlike in a web address. A quote
+            // would end the argument Windows starts the mail program with.
+            let path = url.path().replace('"', "%22").replace(' ', "%20");
+            url.set_path(&path.replace('\\', "%5C"));
         }
         _ => return None,
     }
     (url.as_str().len() <= MAX_LEN).then_some(url)
+}
+
+/// Characters per line in the question. Windows shortens a longer unbroken piece
+/// of text with dots, and even the widest letters fit up to here.
+const LINE: usize = 44;
+
+/// The address broken into lines, so that the question shows all of it.
+fn in_lines(address: &str) -> String {
+    let mut out = String::with_capacity(address.len() + address.len() / LINE);
+    for (i, c) in address.chars().enumerate() {
+        if i > 0 && i % LINE == 0 {
+            out.push('\n');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// True while the question is on screen. One at a time, so a document or a
@@ -91,7 +111,10 @@ fn confirm(app: &tauri::AppHandle, url: &Url) -> bool {
     let (title, message, open) = if url.scheme() == "mailto" {
         (
             "Write an email?",
-            format!("This link starts a message in your mail program:\n\n{url}"),
+            format!(
+                "This link starts a message in your mail program:\n\n{}",
+                in_lines(url.as_str())
+            ),
             "Open mail program",
         )
     } else {
@@ -100,8 +123,9 @@ fn confirm(app: &tauri::AppHandle, url: &Url) -> bool {
             // The site by itself first: in the address, a name before an "@" or a
             // long path can pass for it.
             format!(
-                "This link opens {} in your web browser:\n\n{url}",
-                url.host_str().unwrap_or_default()
+                "This link opens {} in your web browser:\n\n{}",
+                in_lines(url.host_str().unwrap_or_default()),
+                in_lines(url.as_str())
             ),
             "Open link",
         )
@@ -190,6 +214,39 @@ mod tests {
         assert_eq!(
             opened("mailto:a@b.org?attachment=C:\\secret.txt").as_deref(),
             Some("mailto:a@b.org")
+        );
+    }
+
+    #[test]
+    fn a_mail_link_cannot_break_out_of_the_command_line() {
+        // Windows pastes the address between quotes into the command line of the
+        // mail program, so a quote in it would start arguments of its own.
+        let url = opened("mailto:a@b.org\" /attach \"C:\\secret.txt?subject=\"hi\"").unwrap();
+        assert_eq!(
+            url,
+            "mailto:a@b.org%22%20/attach%20%22C:%5Csecret.txt?subject=%22hi%22"
+        );
+        assert_eq!(
+            opened("mailto:Ada%20L@example.org,b+c@example.org").as_deref(),
+            Some("mailto:Ada%20L@example.org,b+c@example.org")
+        );
+    }
+
+    #[test]
+    fn a_web_address_has_no_raw_quotes_or_spaces() {
+        let url = opened("https://u\"s:p\"w@example.org/a\" b?q=\" x#\" y").unwrap();
+        assert!(!url.contains(['"', ' ']), "{url}");
+    }
+
+    #[test]
+    fn the_question_shows_every_character_of_a_long_address() {
+        let long = format!("https://example.org/collect?q={}END", "W".repeat(300));
+        let shown = in_lines(&long);
+        assert!(shown.lines().all(|l| l.chars().count() <= LINE), "{shown}");
+        assert_eq!(shown.replace('\n', ""), long);
+        assert_eq!(
+            in_lines("https://doi.org/10.1000/182"),
+            "https://doi.org/10.1000/182"
         );
     }
 
