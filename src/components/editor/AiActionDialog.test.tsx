@@ -6,7 +6,7 @@ import { openFile, resetTabs } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { AiActionDialog } from "./AiActionDialog";
 
-vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({}));
+vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({ saveSettings: async () => undefined }));
 
 // jsdom has no layout, and scrolling to the cursor asks for some.
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;

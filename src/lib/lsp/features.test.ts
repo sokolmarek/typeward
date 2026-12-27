@@ -9,7 +9,7 @@ import { clearGotoSource, gotoSourceIntent, setProject } from "~/stores/editor-s
 import type { JsonRpcClient } from "./client";
 import { initSession } from "./cm6";
 
-vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({}));
+vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({ saveSettings: async () => undefined }));
 
 // jsdom has no layout, and measuring the text asks for some.
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
