@@ -1699,13 +1699,13 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Bracket matching"
-          hint="Highlight the matching bracket at the cursor."
+          hint="Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX."
           checked={editorSettings().bracketMatching}
           onChange={(v) => update("bracketMatching", v)}
         />
         <ToggleRow
           label="Auto-close brackets"
-          hint="Insert the closing bracket/quote automatically."
+          hint="Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other."
           checked={editorSettings().autoCloseBrackets}
           onChange={(v) => update("autoCloseBrackets", v)}
         />

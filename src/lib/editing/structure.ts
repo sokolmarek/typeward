@@ -135,7 +135,14 @@ export const latexStructure = defineStructure(scanLatex);
 export const typstStructure = defineStructure(scanTypst);
 
 /** Environments whose content is text and never markup. */
-const VERBATIM_RE = /^(?:verbatim\*?|Verbatim|lstlisting|minted|comment)$/;
+export const VERBATIM_RE = /^(?:verbatim\*?|Verbatim|lstlisting|minted|comment)$/;
+
+/** Whether `mark` is only text, given the environment it stands in. */
+function ignoredIn(environment: string | undefined, mark: Mark): boolean {
+  return environment !== undefined && VERBATIM_RE.test(environment)
+    ? mark.kind !== "close" || mark.name !== environment
+    : mark.commented;
+}
 
 interface FoldRange {
   from: number;
@@ -154,12 +161,7 @@ export function foldRange(doc: Text, marks: Marks, from: number, to: number): Fo
 
   for (c.next(); c.value; c.next()) {
     const mark: Mark = c.value;
-    const inside = open.at(-1);
-    const ignored =
-      inside !== undefined && VERBATIM_RE.test(inside)
-        ? mark.kind !== "close" || mark.name !== inside
-        : mark.commented;
-    if (ignored) continue;
+    if (ignoredIn(open.at(-1), mark)) continue;
     // Headings stand in content, where these two are prose.
     if (start.kind === "heading" && (mark.name === "(" || mark.name === "{")) continue;
     if (mark.kind === "heading") {
@@ -189,4 +191,64 @@ function linesBetween(doc: Text, from: number, before: number): FoldRange | null
   if (before <= doc.length) line = doc.line(line.number - 1);
   while (line.from > from && line.text.trim() === "") line = doc.line(line.number - 1);
   return line.to > from ? { from, to: line.to } : null;
+}
+
+/** An environment's `\\begin{name}` or `\\end{name}`. */
+export interface EnvironmentEnd {
+  from: number;
+  to: number;
+  name: string;
+}
+
+interface EnvironmentPairs {
+  /** The other end, by the position of each one that has it. */
+  partner: Map<number, EnvironmentEnd>;
+  /** How many `\\begin{name}` have no `\\end{name}`. */
+  unclosed: Map<string, number>;
+  /** Names with an end that nothing begins. */
+  unopened: Set<string>;
+}
+
+const pairsOf = new WeakMap<Marks, EnvironmentPairs>();
+
+/**
+ * Which `\\begin` and `\\end` belong together. This reads the marks of the whole
+ * document, so ask only when the cursor is on one of them.
+ */
+export function environmentPairs(marks: Marks): EnvironmentPairs {
+  const known = pairsOf.get(marks);
+  if (known) return known;
+
+  const partner = new Map<number, EnvironmentEnd>();
+  const unclosed = new Map<string, number>();
+  const unopened = new Set<string>();
+  const open: EnvironmentEnd[] = [];
+  const close = (from: number) => {
+    for (const { name } of open.splice(from)) {
+      unclosed.set(name, (unclosed.get(name) ?? 0) + 1);
+    }
+  };
+  for (const c = marks.iter(); c.value; c.next()) {
+    const mark = c.value;
+    if (mark.kind === "heading" || ignoredIn(open.at(-1)?.name, mark)) continue;
+    const here = { from: c.from, to: c.to, name: mark.name };
+    if (mark.kind === "open") {
+      open.push(here);
+      continue;
+    }
+    const match = open.map((o) => o.name).lastIndexOf(mark.name);
+    if (match < 0) {
+      unopened.add(mark.name);
+      continue;
+    }
+    close(match + 1);
+    const begin = open.pop()!;
+    partner.set(begin.from, here);
+    partner.set(here.from, begin);
+  }
+  close(0);
+
+  const pairs = { partner, unclosed, unopened };
+  pairsOf.set(marks, pairs);
+  return pairs;
 }

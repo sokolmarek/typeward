@@ -35,6 +35,7 @@ import {
   readLineEndings,
   setLineEndings,
 } from "~/lib/editing/line-endings";
+import { environments } from "~/lib/editing/environments";
 import { folding, unfoldAll } from "~/lib/editing/folding";
 import { severalCursors } from "~/lib/editing/several-cursors";
 import { toLF } from "~/lib/reviews/lines";
@@ -399,11 +400,21 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   ];
 
   // What only makes sense on the source: visual editing draws environments and
-  // headings itself, and its edit guards follow one cursor.
+  // headings itself, and its edit guards follow one cursor. In front of the
+  // bracket closing, which would take the brace that ends a \begin.
   const sourceExtension = (visual: boolean): Extension =>
     visual
       ? []
-      : [folding(props.language ?? "latex"), severalCursors()];
+      : [
+          folding(props.language ?? "latex"),
+          severalCursors(),
+          (props.language ?? "latex") === "latex"
+            ? environments({
+                close: props.autoCloseBrackets ?? true,
+                highlight: props.bracketMatching ?? true,
+              })
+            : [],
+        ];
 
   const toggle = (on: boolean, ext: () => Extension): Extension =>
     on ? ext() : [];
