@@ -1055,7 +1055,8 @@ const GrammarCard: Component = () => {
   const [words, { refetch: refetchWords }] = createResource(async () => {
     try {
       return await ipc.grammarListWords();
-    } catch {
+    } catch (e) {
+      notifyError("Couldn't read your personal dictionary", describeIpcError(e));
       return [] as string[];
     }
   });
@@ -1210,7 +1211,8 @@ const Dictionaries: Component = () => {
         <div class="min-w-0">
           <div class="text-sm font-medium text-fg-1">Dictionaries</div>
           <div class="text-xs text-fg-3">
-            Every language except English needs one. English gets more words from one.
+            Every language except English needs one. For English it is optional and adds
+            more words.
           </div>
         </div>
         <div class="flex flex-shrink-0 gap-2">

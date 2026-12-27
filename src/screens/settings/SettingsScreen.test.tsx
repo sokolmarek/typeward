@@ -46,6 +46,8 @@ vi.mock("~/ipc", async () => {
     historyRecord: vi.fn(async () => true),
     indexProject: vi.fn(async () => ({ labels: [], citations: [], truncated: false })),
     unindexProject: vi.fn(async () => undefined),
+    spellDictionaries: vi.fn(async () => []),
+    grammarListWords: vi.fn(async () => Promise.reject("dictionary.txt is not in UTF-8.")),
   });
 });
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -163,5 +165,22 @@ describe("resetting the app while a project is open", () => {
     unsavedPrompt()!.answer("save");
     await until(() => expect(h.atReset).toEqual({ text: "typed", servers: 0 }));
     expect(project()).toBeNull();
+  });
+});
+
+describe("a personal dictionary that cannot be read", () => {
+  it("is not shown as an empty one without a word", async () => {
+    const integrations = store.integrationsSettings();
+    store.setIntegrationsSettings({
+      ...integrations,
+      grammar: { ...integrations.grammar, enabled: true },
+    });
+    show("int-grammar");
+    await until(() =>
+      expect(pendingToasts().at(-1)).toMatchObject({
+        title: "Couldn't read your personal dictionary",
+        description: "dictionary.txt is not in UTF-8.",
+      }),
+    );
   });
 });
