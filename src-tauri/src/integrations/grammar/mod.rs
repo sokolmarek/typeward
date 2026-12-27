@@ -25,7 +25,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State};
 
-use self::config::Ignored;
+use self::config::{Ignored, grammar_dir};
 use self::rules::Rules;
 use super::spell::dictionaries;
 use super::spell::languages;
@@ -535,7 +535,7 @@ pub async fn grammar_check(
         if root.is_some_and(|root| !project::is_registered_root(root)) {
             return Err("the project is not open".to_string());
         }
-        let (words, ignored) = state.snapshot(&app)?;
+        let (words, ignored) = state.snapshot(&grammar_dir(&app)?);
         let dir = dictionaries_dir(&app)?;
         let request = Request {
             text: &text,
@@ -567,7 +567,7 @@ pub async fn grammar_add_word(
     word: String,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    tokio::task::spawn_blocking(move || state.add_word(&app, word))
+    tokio::task::spawn_blocking(move || state.add_word(&grammar_dir(&app)?, word))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -579,7 +579,7 @@ pub async fn grammar_remove_word(
     word: String,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    tokio::task::spawn_blocking(move || state.remove_word(&app, word))
+    tokio::task::spawn_blocking(move || state.remove_word(&grammar_dir(&app)?, word))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -590,7 +590,7 @@ pub async fn grammar_list_words(
     state: State<'_, GrammarState>,
 ) -> Result<Vec<String>, String> {
     let state = state.inner().clone();
-    tokio::task::spawn_blocking(move || state.list_words(&app))
+    tokio::task::spawn_blocking(move || state.list_words(&grammar_dir(&app)?))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -605,7 +605,7 @@ pub async fn grammar_ignore_lint(
         .parse()
         .map_err(|_| "invalid context hash".to_string())?;
     let state = state.inner().clone();
-    tokio::task::spawn_blocking(move || state.ignore_hash(&app, hash))
+    tokio::task::spawn_blocking(move || state.ignore_hash(&grammar_dir(&app)?, hash))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -616,7 +616,7 @@ pub async fn grammar_clear_ignored(
     state: State<'_, GrammarState>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    tokio::task::spawn_blocking(move || state.clear_ignored(&app))
+    tokio::task::spawn_blocking(move || state.clear_ignored(&grammar_dir(&app)?))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -8,7 +8,7 @@
 //! mutation via `fs_ops::atomic_write`.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,8 @@ struct GrammarData {
     ignored: Ignored,
 }
 
-fn grammar_dir(app: &AppHandle) -> Result<PathBuf, String> {
+/// Where this state is kept.
+pub fn grammar_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -55,45 +56,39 @@ fn grammar_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("grammar"))
 }
 
-/// Populate `data` from disk once. A missing file leaves the default empty
-/// state; a corrupt `ignored.json` is discarded rather than wedging grammar.
-fn ensure_loaded(app: &AppHandle, data: &mut GrammarData) -> Result<(), String> {
+/// The bytes of a file, none when there is no such file.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    match std::fs::read(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            Err(format!("could not read {name}: {e}"))
+        }
+        found => Ok(found.unwrap_or_default()),
+    }
+}
+
+/// Populate `data` from disk once. A missing file leaves the default empty state
+/// and a corrupt `ignored.json` is discarded. Any other file that cannot be read
+/// is an error, because the next change would write an empty state over it.
+fn ensure_loaded(dir: &Path, data: &mut GrammarData) -> Result<(), String> {
     if data.loaded {
         return Ok(());
     }
-    let dir = grammar_dir(app)?;
-
-    if let Ok(text) = std::fs::read_to_string(dir.join("dictionary.txt")) {
-        let mut words: Vec<String> = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect();
-        words.sort();
-        words.dedup();
-        data.words = words;
-    }
-
-    if let Ok(bytes) = std::fs::read(dir.join("ignored.json"))
-        && let Ok(ignored) = serde_json::from_slice::<Ignored>(&bytes)
-    {
-        data.ignored = ignored;
-    }
-
+    let text = String::from_utf8(read(&dir.join("dictionary.txt"))?)
+        .map_err(|_| "dictionary.txt is not in UTF-8. Save it in that encoding.".to_string())?;
+    let mut words: Vec<String> = text
+        .trim_start_matches('\u{FEFF}')
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    words.sort();
+    words.dedup();
+    data.ignored = serde_json::from_slice(&read(&dir.join("ignored.json"))?).unwrap_or_default();
+    data.words = words;
     data.loaded = true;
     Ok(())
-}
-
-fn write_words(app: &AppHandle, words: &[String]) -> Result<(), String> {
-    let path = grammar_dir(app)?.join("dictionary.txt");
-    fs_ops::atomic_write(&path, words.join("\n").as_bytes()).map_err(|e| e.to_string())
-}
-
-fn write_ignored(app: &AppHandle, ignored: &Ignored) -> Result<(), String> {
-    let path = grammar_dir(app)?.join("ignored.json");
-    let bytes = serde_json::to_vec(ignored).map_err(|e| e.to_string())?;
-    fs_ops::atomic_write(&path, &bytes).map_err(|e| e.to_string())
 }
 
 /// A personal-dictionary word must be a single non-empty token of at most 64
@@ -119,66 +114,124 @@ impl GrammarState {
     }
 
     /// What one check needs. Cloned out, so that the lock is not held while it
-    /// runs.
-    pub fn snapshot(&self, app: &AppHandle) -> Result<(HashSet<String>, Ignored), String> {
+    /// runs. A file that cannot be read is no reason not to check at all.
+    pub fn snapshot(&self, dir: &Path) -> (HashSet<String>, Ignored) {
         let mut data = self.write();
-        ensure_loaded(app, &mut data)?;
-        Ok((data.words.iter().cloned().collect(), data.ignored.clone()))
+        let _ = ensure_loaded(dir, &mut data);
+        (data.words.iter().cloned().collect(), data.ignored.clone())
     }
 
-    pub fn list_words(&self, app: &AppHandle) -> Result<Vec<String>, String> {
+    pub fn list_words(&self, dir: &Path) -> Result<Vec<String>, String> {
         let mut data = self.write();
-        ensure_loaded(app, &mut data)?;
+        ensure_loaded(dir, &mut data)?;
         Ok(data.words.clone())
     }
 
-    pub fn add_word(&self, app: &AppHandle, word: String) -> Result<(), String> {
+    /// What is on disk is what counts. A word that could not be saved would be
+    /// right until the next start only, after the user was told that it failed.
+    fn change_words(
+        &self,
+        dir: &Path,
+        change: impl FnOnce(&mut Vec<String>),
+    ) -> Result<(), String> {
+        let mut data = self.write();
+        ensure_loaded(dir, &mut data)?;
+        let mut words = data.words.clone();
+        change(&mut words);
+        if words != data.words {
+            fs_ops::atomic_write(&dir.join("dictionary.txt"), words.join("\n").as_bytes())
+                .map_err(|e| e.to_string())?;
+            data.words = words;
+        }
+        Ok(())
+    }
+
+    pub fn add_word(&self, dir: &Path, word: String) -> Result<(), String> {
         let word = validate_word(&word)?;
+        self.change_words(dir, |words| {
+            if !words.contains(&word) {
+                words.push(word);
+                words.sort();
+            }
+        })
+    }
+
+    pub fn remove_word(&self, dir: &Path, word: String) -> Result<(), String> {
+        self.change_words(dir, |words| words.retain(|w| *w != word))
+    }
+
+    fn change_ignored(&self, dir: &Path, change: impl FnOnce(&mut Ignored)) -> Result<(), String> {
         let mut data = self.write();
-        ensure_loaded(app, &mut data)?;
-        if !data.words.iter().any(|w| w == &word) {
-            data.words.push(word);
-            data.words.sort();
-            write_words(app, &data.words)?;
-        }
+        ensure_loaded(dir, &mut data)?;
+        let mut ignored = data.ignored.clone();
+        change(&mut ignored);
+        let bytes = serde_json::to_vec(&ignored).map_err(|e| e.to_string())?;
+        fs_ops::atomic_write(&dir.join("ignored.json"), &bytes).map_err(|e| e.to_string())?;
+        data.ignored = ignored;
         Ok(())
     }
 
-    pub fn remove_word(&self, app: &AppHandle, word: String) -> Result<(), String> {
-        let mut data = self.write();
-        ensure_loaded(app, &mut data)?;
-        let before = data.words.len();
-        data.words.retain(|w| w != &word);
-        if data.words.len() != before {
-            write_words(app, &data.words)?;
-        }
-        Ok(())
+    pub fn ignore_hash(&self, dir: &Path, hash: u64) -> Result<(), String> {
+        self.change_ignored(dir, |ignored| ignored.add(hash))
     }
 
-    pub fn ignore_hash(&self, app: &AppHandle, hash: u64) -> Result<(), String> {
-        let mut data = self.write();
-        ensure_loaded(app, &mut data)?;
-        data.ignored.add(hash);
-        write_ignored(app, &data.ignored)?;
-        Ok(())
-    }
-
-    pub fn clear_ignored(&self, app: &AppHandle) -> Result<(), String> {
-        let mut data = self.write();
-        // Load first. Setting `loaded = true` without reading disk would make
-        // every later `ensure_loaded` a no-op over an empty `words`, and the
-        // next `add_word` would then persist a one-word file over the user's
-        // whole personal dictionary.
-        ensure_loaded(app, &mut data)?;
-        data.ignored = Ignored::default();
-        write_ignored(app, &data.ignored)?;
-        Ok(())
+    pub fn clear_ignored(&self, dir: &Path) -> Result<(), String> {
+        self.change_ignored(dir, |ignored| *ignored = Ignored::default())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Ignored, validate_word};
+    use super::super::super::spell::dictionaries::tests::scratch;
+    use super::{GrammarState, Ignored, validate_word};
+
+    #[test]
+    fn a_word_that_could_not_be_saved_is_not_learned() {
+        let folder = scratch("words");
+        let dir = folder.join("grammar");
+        let state = GrammarState::default();
+        state.add_word(&dir, "xylo".into()).unwrap();
+        state.ignore_hash(&dir, 1).unwrap();
+
+        // A file where the folder should be, so nothing can be written there.
+        std::fs::rename(&dir, folder.join("away")).unwrap();
+        std::fs::write(&dir, "").unwrap();
+        assert!(state.add_word(&dir, "xeno".into()).is_err());
+        assert!(state.remove_word(&dir, "xylo".into()).is_err());
+        assert!(state.ignore_hash(&dir, 2).is_err());
+        assert!(state.clear_ignored(&dir).is_err());
+        assert_eq!(state.list_words(&dir).unwrap(), ["xylo"]);
+        let (_, ignored) = state.snapshot(&dir);
+        assert!(ignored.contains(1) && !ignored.contains(2));
+
+        // Trying again works once the disk does.
+        std::fs::remove_file(&dir).unwrap();
+        state.add_word(&dir, "xeno".into()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("dictionary.txt")).unwrap(),
+            "xeno\nxylo"
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_dictionary_that_cannot_be_read_is_not_overwritten() {
+        let dir = scratch("unreadable-words");
+        let path = dir.join("dictionary.txt");
+        // "háček" saved by an old editor in Windows-1250.
+        let legacy = b"h\xE1\xE8ek\nxylo";
+        std::fs::write(&path, legacy).unwrap();
+        let state = GrammarState::default();
+        assert!(state.add_word(&dir, "xeno".into()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), legacy);
+        // The check itself goes on without it.
+        assert!(state.snapshot(&dir).0.is_empty());
+
+        // Notepad starts a file with a byte order mark.
+        std::fs::write(&path, "\u{FEFF}háček\r\nxylo\r\n").unwrap();
+        assert_eq!(state.list_words(&dir).unwrap(), ["háček", "xylo"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn issues_ignored_by_earlier_versions_stay_ignored() {
