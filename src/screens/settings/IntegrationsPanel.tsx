@@ -25,7 +25,7 @@ import {
   setCredential,
 } from "~/integrations/auth/credentials";
 import { httpRequest } from "~/integrations/http";
-import { createOllamaProvider } from "~/integrations/ai/ollama";
+import { createOllamaProvider, parseOllamaUrl } from "~/integrations/ai/ollama";
 import { type AiProviderId, getProvider } from "~/integrations/ai/registry";
 import {
   connectMendeley,
@@ -50,7 +50,11 @@ import {
   refreshDictionaries,
   removeDictionary,
 } from "~/stores/dictionary-store";
-import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
+import {
+  flushSettings,
+  integrationsSettings,
+  setIntegrationsSettings,
+} from "~/stores/settings-store";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isMobilePlatform } from "~/lib/platform";
 import { notifySuccess } from "~/lib/toast";
@@ -715,7 +719,7 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
   ollama: {
     id: "ollama",
     name: "Ollama (local)",
-    hint: "Local models via the Ollama app. Auto-detected, nothing to configure: install from ollama.com, pull a model, and it shows up here.",
+    hint: "Models that run through the Ollama app on this computer. No account and no key.",
   },
 };
 
@@ -756,14 +760,29 @@ const AiCard: Component = () => {
       />
       <Show when={ai().enabled}>
         <For each={AI_PROVIDER_LIST}>
-          {(p) => <AiProviderRow provider={p} onActivate={setActive} />}
+          {(p) => (
+            <AiProviderRow
+              provider={p}
+              onActivate={setActive}
+              onSetUp={() => {
+                settingUp = true;
+              }}
+              onReady={() => {
+                if (settingUp && ai().enabled && !ai().activeProvider) setActive(p.id);
+              }}
+            />
+          )}
         </For>
       </Show>
     </Card>
   );
 };
+  // Set by a user who is setting the assistant up right now. Opening this page
+  // is no such moment, or it would undo a click on "Active".
+  let settingUp = false;
 
 const AiProviderRow: Component<{
+    settingUp = false;
   provider: AiKnownProvider;
   onActivate: (id: string | undefined) => void;
 }> = (props) => {
@@ -771,6 +790,7 @@ const AiProviderRow: Component<{
   const [apiKeyInput, setApiKeyInput] = createSignal("");
   const [baseUrlInput, setBaseUrlInput] = createSignal(ai().ollamaBaseUrl ?? "");
   const [busy, setBusy] = createSignal(false);
+    settingUp = enabled;
   const [error, setError] = createSignal<string | null>(null);
 
   const [hasKey, { refetch: refetchKey }] = createResource(
@@ -800,10 +820,15 @@ const AiProviderRow: Component<{
       } catch {
         return { ok: false as const, models: [] as string[] };
       }
+  /** The user asked to look for the provider again. */
+  onSetUp: () => void;
+  /** The provider answered and has a model to talk to. */
+  onReady: () => void;
     },
   );
 
   const isActive = () => ai().activeProvider === props.provider.id;
+  const [baseUrlError, setBaseUrlError] = createSignal<string>();
 
   const status = (): ProviderStatus => {
     if (props.provider.id === "ollama") {
@@ -829,7 +854,12 @@ const AiProviderRow: Component<{
       // through Rust so the bearer never crosses the IPC the wrong way.
       const { setCredential, deleteCredential } = await import(
         "~/integrations/auth/credentials"
+        // Rust lets a request through to a new port once the setting is saved.
+        // The effect that notices the change runs after this function starts.
+        await Promise.resolve();
+        await flushSettings();
       );
+        if (models.length > 0) props.onReady();
       await setCredential({ service, account: "default" }, value);
       const probe = await probeProvider(props.provider.id);
       if (!probe.ok) {
@@ -861,10 +891,16 @@ const AiProviderRow: Component<{
     await refetchKey();
   };
 
-  const persistOllamaBaseUrl = () => {
+  const persistOllamaBaseUrl = (typed: string) => {
+    const { url, error } = parseOllamaUrl(typed);
+    setBaseUrlError(error);
+    if (error) return;
+    setBaseUrlInput(url ?? "");
+    if (url === ai().ollamaBaseUrl) return;
+    props.onSetUp();
     setIntegrationsSettings({
       ...integrationsSettings(),
-      ai: { ...ai(), ollamaBaseUrl: baseUrlInput().trim() || undefined },
+      ai: { ...ai(), ollamaBaseUrl: url },
     });
   };
 
@@ -934,74 +970,94 @@ const AiProviderRow: Component<{
           </button>
         </div>
       </Show>
-      <Show when={props.provider.id === "ollama"}>
-        <Show
-          when={ollamaProbe()?.ok}
-          fallback={
-            <div class="mt-3 flex flex-col gap-2 text-sm text-fg-2">
-              <Show when={ollamaProbe() && !ollamaProbe()!.ok}>
-                <div class="text-fg-3">
-                  Ollama isn't running. Install it from{" "}
-                  <span class="mono text-fg-2">ollama.com</span>, pull a model
-                  (e.g. <span class="mono text-fg-2">ollama pull gemma3</span>),
-                  and it's detected automatically; no setup needed.
-                </div>
-                {/* Only useful when the daemon runs somewhere non-default. */}
-                <div class="flex items-end gap-2">
-                  <div class="min-w-0 flex-1">
-                    <TextField
-                      label="Custom URL (optional)"
-                      size="sm"
-                      mono
-                      type="text"
-                      value={baseUrlInput()}
-                      onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
-                      onBlur={persistOllamaBaseUrl}
-                      placeholder="e.g. http://localhost:11434"
-                    />
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void refetchOllama()}
+      <Show when={props.provider.id === "ollama" && ollamaProbe()}>
+        {(probe) => (
+          <div class="mt-3 flex flex-col gap-3 text-sm text-fg-3">
+            <div class="flex items-center gap-2">
+              <div role="status" class="min-w-0 flex-1">
+                <Show
+                  when={probe().ok}
+                  fallback={
+                    <Show
+                      when={ai().ollamaBaseUrl}
+                      fallback={
+                        <>
+                          Ollama is not running. Install it from{" "}
+                          <span class="mono text-fg-2">ollama.com</span> and start it, then
+                          check again.
+                        </>
+                      }
+                    >
+                      Nothing answers at{" "}
+                      <span class="mono text-fg-2">{ai().ollamaBaseUrl}</span>. Start Ollama
+                      there or change the address.
+                    </Show>
+                  }
+                >
+                  <Show
+                    when={probe().models.length > 0}
+                    fallback={
+                      <>
+                        Ollama is running but has no models. Get one with a command such as{" "}
+                        <span class="mono select-text text-fg-2">ollama pull gemma3</span>, then
+                        check again.
+                      </>
+                    }
                   >
-                    Re-check
-                  </Button>
-                </div>
+                    <span class="text-fg-2">
+                      {probe().models.length} model{probe().models.length === 1 ? "" : "s"}
+                    </span>{" "}
+                    <span class="mono">
+                      ({probe().models.slice(0, 3).join(", ")}
+                      {probe().models.length > 3 ? ", …" : ""})
+                    </span>
+                    <Show when={!ai().activeProvider}>
+                      {" "}Choose <strong>Use this</strong> to answer with Ollama.
+                    </Show>
+                  </Show>
+                </Show>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 flex-shrink-0"
+                disabled={ollamaProbe.loading}
+                onClick={() => {
+                  if (probe().models.length === 0) props.onSetUp();
+                  void refetchOllama();
+                }}
+              >
+                {ollamaProbe.loading ? "Checking…" : "Check again"}
+              </Button>
+            </div>
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <TextField
+                  label="Address"
+                  size="sm"
+                  mono
+                  type="text"
+                  value={baseUrlInput()}
+                  error={baseUrlError()}
+                  description="Leave this empty unless you start Ollama on another port."
+                  onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
+                  onChange={(e) => persistOllamaBaseUrl(e.currentTarget.value)}
+                  placeholder="http://localhost:11434"
+                />
+              </div>
+              <Show when={baseUrlInput()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="mt-6 h-8 flex-shrink-0"
+                  onClick={() => persistOllamaBaseUrl("")}
+                >
+                  Use default
+                </Button>
               </Show>
             </div>
-          }
-        >
-          <div class="mt-3 flex items-center gap-2 text-sm text-fg-3">
-            <span>
-              Detected
-              <Show when={ai().ollamaBaseUrl}>
-                {" "}at <span class="mono">{ai().ollamaBaseUrl}</span>
-              </Show>
-              {" "}·{" "}
-              <span class="text-fg-2">
-                {ollamaProbe()!.models.length} model
-                {ollamaProbe()!.models.length === 1 ? "" : "s"}
-              </span>
-              <Show when={ollamaProbe()!.models.length > 0}>
-                {" "}
-                <span class="mono">
-                  ({ollamaProbe()!.models.slice(0, 3).join(", ")}
-                  {ollamaProbe()!.models.length > 3 ? ", …" : ""})
-                </span>
-              </Show>
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="ml-auto"
-              aria-label="Refresh models"
-              onClick={() => void refetchOllama()}
-            >
-              <RefreshCw class="ui-icon-sm" />
-            </Button>
           </div>
-        </Show>
+        )}
       </Show>
       <Show when={error()}>
         <div class="mt-3 select-text text-xs text-[var(--color-err)]">{error()}</div>

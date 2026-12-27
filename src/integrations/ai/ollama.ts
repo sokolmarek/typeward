@@ -31,6 +31,31 @@ interface OllamaTagList {
   }>;
 }
 
+/**
+ * The address the user typed for Ollama, completed. Empty means the default.
+ * The Rust side sends requests to this computer only, and only to a named port.
+ */
+export function parseOllamaUrl(raw: string): { url?: string; error?: string } {
+  const text = raw.trim();
+  if (!text) return {};
+  let url: URL;
+  try {
+    url = new URL(/^\w+:\/\//.test(text) ? text : `http://${text}`);
+  } catch {
+    return { error: `This is not a valid address. Example: ${DEFAULT_BASE}` };
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    return {
+      error: "Typeward connects to Ollama on this computer only. Use localhost or 127.0.0.1.",
+    };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { error: "The address has to start with http:// or https://." };
+  }
+  if (!url.port) url.port = new URL(DEFAULT_BASE).port;
+  return url.origin === DEFAULT_BASE ? {} : { url: url.origin };
+}
+
 export function createOllamaProvider(baseUrl?: string): AiProvider {
   const base = (baseUrl?.trim() || DEFAULT_BASE).replace(/\/+$/, "");
 
