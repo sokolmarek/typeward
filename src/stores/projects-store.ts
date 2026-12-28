@@ -9,10 +9,6 @@ const [loading, setLoading] = createSignal<boolean>(false);
 const [error, setError] = createSignal<string | null>(null);
 
 export const isTrashed = (p: Project): boolean => p.trashedAt != null;
-/** Future sharing signal. Today nothing is shared; when cloud sharing lands,
- *  this is the ONE place that learns to recognize it. */
-export const isShared = (_p: Project): boolean => false;
-export const isYours = (p: Project): boolean => !isShared(p);
 
 /**
  * The projects used last, newest first, for menus with room for a few. Those

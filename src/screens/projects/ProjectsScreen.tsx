@@ -28,9 +28,7 @@ import { openNotifications, toggleNotifications, unreadCount } from "~/stores/no
 import {
   duplicate,
   error as projectsError,
-  isShared,
   isTrashed,
-  isYours,
   loading,
   projects,
   refresh,
@@ -48,7 +46,7 @@ import {
 } from "~/stores/workspace-store";
 import { DeadlinePopover } from "./DeadlinePopover";
 import { DeleteConfirmDialog, NameDialog, RestorePromptDialog } from "./dialogs";
-import { EmptyFilterState, SharedComingSoonState, TrashEmptyState } from "./EmptyStates";
+import { EmptyFilterState, TrashEmptyState } from "./EmptyStates";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { ProjectGrid, ProjectList } from "./ProjectCollection";
 
@@ -248,9 +246,7 @@ const ProjectsScreen: Component = () => {
       list = list.filter((p) => !!p.archived === (sel.kind === "archive"));
 
     // 2. Selection filter.
-    if (sel.kind === "yours") list = list.filter(isYours);
-    else if (sel.kind === "shared") list = list.filter(isShared);
-    else if (sel.kind === "space") list = list.filter((p) => p.space === sel.id);
+    if (sel.kind === "space") list = list.filter((p) => p.space === sel.id);
     else if (sel.kind === "tag")
       list = list.filter((p) => p.tags?.includes(sel.tag));
 
@@ -300,12 +296,11 @@ const ProjectsScreen: Component = () => {
   const filtersActive = () =>
     selection().kind !== "all" || search().trim() !== "";
 
-  // Which empty state (if any) to render in place of the grid/list. Shared is
-  // always empty today (dedicated coming-soon state); trash falls back to the
-  // filter state when a search is active so "Clear filters" stays reachable.
-  const emptyMode = (): "none" | "filter" | "shared" | "trash" => {
+  // Which empty state (if any) to render in place of the grid/list. Trash falls
+  // back to the filter state when a search is active so "Clear filters" stays
+  // reachable.
+  const emptyMode = (): "none" | "filter" | "trash" => {
     const sel = selection();
-    if (sel.kind === "shared") return "shared";
     if (visibleProjects().length > 0) return "none";
     if (sel.kind === "trash") return search().trim() !== "" ? "filter" : "trash";
     return filtersActive() ? "filter" : "none";
@@ -453,9 +448,6 @@ const ProjectsScreen: Component = () => {
                     </>
                   }
                 >
-                  <Match when={emptyMode() === "shared"}>
-                    <SharedComingSoonState />
-                  </Match>
                   <Match when={emptyMode() === "trash"}>
                     <TrashEmptyState />
                   </Match>

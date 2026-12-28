@@ -31,17 +31,15 @@ When a filter or a search leaves nothing to show, the library reads **No project
 
 ## Library sidebar
 
-The sidebar on the projects screen filters the library. It opens with the **New project** and **Import folder** buttons, and it ends with a **Settings** button. Under **Library**, five rows carry live counts.
+The sidebar on the projects screen filters the library. It opens with the **New project** and **Import folder** buttons, and it ends with a **Settings** button. Under **Library**, three rows carry live counts.
 
 | Row | What it lists |
 | --- | --- |
 | **All projects** | Every project that is neither archived nor trashed. |
-| **Your projects** | The same projects as **All projects**. |
-| **Shared with you** | Nothing. Its count stays 0. |
 | **Archived projects** | Only archived projects, which are hidden from every other view. |
 | **Trashed projects** | Only trashed projects, likewise hidden from every other view. |
 
-Typeward has no sharing and no collaboration, so every project is yours and **Shared with you** stays empty. Its view reads "Nothing shared with you yet", followed by "Sharing and collaboration are coming soon." A project reaches another machine through a WebDAV server or a git remote instead.
+Typeward has no sharing and no collaboration. A project reaches another machine through a WebDAV server or a git remote instead.
 
 Two more sections sit under those rows:
 
