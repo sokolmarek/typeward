@@ -265,7 +265,7 @@ export const NewProjectDialog: Component<{
                     />
                     <div class="flex min-w-0 flex-1 flex-col">
                       <span class="text-sm font-medium text-fg-1">{opt.label}</span>
-                      <span class="text-xs text-fg-3">{opt.sub}</span>
+                      <span class="text-xs text-fg-2">{opt.sub}</span>
                     </div>
                   </label>
                 )}
@@ -420,7 +420,7 @@ export const NewProjectDialog: Component<{
                     />
                     <div class="flex min-w-0 flex-1 flex-col">
                       <span class="text-sm font-medium text-fg-1">{f.label}</span>
-                      <span class="text-xs text-fg-3">{f.sub}</span>
+                      <span class="text-xs text-fg-2">{f.sub}</span>
                     </div>
                   </label>
                 )}
