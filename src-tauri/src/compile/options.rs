@@ -160,14 +160,14 @@ pub(super) fn engine_input_args(
 ) -> Vec<String> {
     match include_only {
         Some(names) if !names.is_empty() => {
-            let stem = Path::new(root_file)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| root_file.to_string());
-            let list = names.join(",");
             // The engine runs in the project folder, which is not where a main
             // file in a subfolder is.
             let path = root_file.replace('\\', "/");
+            let stem = Path::new(&path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            let list = names.join(",");
             vec![
                 format!("-jobname={stem}"),
                 format!("\\includeonly{{{list}}}\\input{{{path}}}"),

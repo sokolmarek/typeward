@@ -82,6 +82,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "macOS makes menus on the main thread only"
+    )]
     fn the_menu_keeps_its_items_and_their_order() {
         use tauri::menu::{PredefinedMenuItem, Submenu};
 

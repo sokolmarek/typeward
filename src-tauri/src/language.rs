@@ -372,6 +372,10 @@ mod tests {
 
     #[cfg(desktop)]
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "macOS makes menus on the main thread only"
+    )]
     fn the_menu_changes_its_language_and_back() {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
         let app = tauri::test::mock_app();

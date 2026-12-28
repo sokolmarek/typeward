@@ -39,13 +39,19 @@ function readAll(): Entry[] {
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((e: unknown): Entry[] => {
       if (!isObject(e) || typeof e.root !== "string" || !Array.isArray(e.tabs)) return [];
-      const tabs = e.tabs.flatMap((t: unknown): SavedTab[] =>
-        isObject(t) && typeof t.file === "string" && t.file !== ""
-          ? [{ file: t.file, line: position(t.line), col: position(t.col) }]
-          : [],
-      );
+      // A main file in a subfolder used to be saved as `text\main.tex` on Windows.
+      const onWindows = e.root.includes("\\");
+      const spelled = (file: string) => (onWindows ? file.replaceAll("\\", "/") : file);
+      const seen = new Set<string>();
+      const tabs = e.tabs.flatMap((t: unknown): SavedTab[] => {
+        if (!isObject(t) || typeof t.file !== "string" || t.file === "") return [];
+        const file = spelled(t.file);
+        if (seen.has(file)) return [];
+        seen.add(file);
+        return [{ file, line: position(t.line), col: position(t.col) }];
+      });
       return [
-        { root: e.root, tabs, active: typeof e.active === "string" ? e.active : null },
+        { root: e.root, tabs, active: typeof e.active === "string" ? spelled(e.active) : null },
       ];
     });
   } catch {

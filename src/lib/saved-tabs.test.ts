@@ -30,6 +30,19 @@ describe("saved tabs", () => {
     expect(readSavedTabs("/P71")).toBeNull();
   });
 
+  it("knows a tab again that Windows saved with its own separator", () => {
+    writeSavedTabs("C:\\A", {
+      tabs: [tab("text\\main.tex"), tab("text/main.tex"), tab("refs.bib")],
+      active: "text\\main.tex",
+    });
+    expect(readSavedTabs("C:\\A")).toEqual({
+      tabs: [tab("text/main.tex"), tab("refs.bib")],
+      active: "text/main.tex",
+    });
+    writeSavedTabs("/A", { tabs: [tab("a\\b.tex")], active: null });
+    expect(readSavedTabs("/A")?.tabs).toEqual([tab("a\\b.tex")]);
+  });
+
   it("ignores damaged data", () => {
     for (const raw of ["not json", "null", "{}", '[null, 3, {"root": "/A"}]']) {
       localStorage.setItem("typeward.open-tabs", raw);

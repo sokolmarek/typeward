@@ -371,6 +371,9 @@ pub fn read_project(root: &Path) -> Result<Project, ProjectError> {
         .and_then(|v| v.as_u64())
         .unwrap_or(CURRENT_PROJECT_SCHEMA);
     let mut project: Project = serde_json::from_value(value)?;
+    // Windows used to save its own separator, which is part of a name elsewhere.
+    // Before the check, which has to see the path that is used.
+    project.root_file = project.root_file.replace('\\', "/");
     validate_project_relative_path(&project.root_file)?;
     // Heal a stale rootPath if the project folder was moved.
     project.root_path = root.to_string_lossy().to_string();
@@ -713,6 +716,7 @@ pub fn set_languages(root: &Path, languages: Vec<String>) -> Result<Project, Pro
 /// (`tex` for LaTeX, `typ` for Typst) so the picker can't retarget compile at an
 /// unrelated file. `write_project` re-validates `rootFile` (leading-dash guard).
 pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectError> {
+    let rel_path = &rel_path.replace('\\', "/");
     let rel = validate_project_relative_path(rel_path)?;
     let resolved = resolve_existing_project_path(root, rel_path)?;
     if !resolved.is_file() {
@@ -731,7 +735,7 @@ pub fn set_root_file(root: &Path, rel_path: &str) -> Result<Project, ProjectErro
         if !ext_ok {
             return Err(ProjectError::InvalidRootFileExtension(rel_path.to_string()));
         }
-        project.root_file = rel.to_string_lossy().into_owned();
+        project.root_file = rel.to_string_lossy().replace('\\', "/");
         Ok(())
     })
 }
@@ -952,6 +956,8 @@ pub(crate) fn discover_root_file(root: &Path) -> Result<(String, ProjectFormat),
         let entry = entry?;
         if entry.path().is_file()
             && let Ok(name) = entry.file_name().into_string()
+            // project.json would name another file: see `read_project`.
+            && !name.contains('\\')
         {
             names.push(name);
         }
@@ -1090,7 +1096,8 @@ pub fn create_project_from_file(parent: &Path, source: &Path) -> Result<Project,
     let file_name = source
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|n| is_importable_name(n))
+        // The second one is about project.json: see `read_project`.
+        .filter(|n| is_importable_name(n) && !n.contains('\\'))
         .ok_or_else(|| ProjectError::InvalidRelativePath(source.to_string_lossy().into()))?;
     let extension = source.extension().unwrap_or_default().to_ascii_lowercase();
     let format = match extension.to_str() {
@@ -1982,6 +1989,19 @@ mod tests {
 
         // Traversal / dash-flag names are rejected by the shared validator.
         assert!(set_root_file(root, "../outside.tex").is_err());
+
+        fs::create_dir(root.join("text")).unwrap();
+        fs::write(root.join("text/main.tex"), "text").unwrap();
+        let updated = set_root_file(root, "text/main.tex").unwrap();
+        assert_eq!(
+            updated.root_file, "text/main.tex",
+            "the same on every system"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            set_root_file(root, "text\\main.tex").unwrap().root_file,
+            "text/main.tex"
+        );
     }
 
     #[test]
@@ -2061,6 +2081,40 @@ mod tests {
 
         let err = read_project(&dir).expect_err("unsafe rootFile should be rejected");
         assert!(err.to_string().contains("invalid project-relative path"));
+    }
+
+    #[test]
+    fn read_project_understands_a_main_file_saved_on_windows() {
+        let dir = temp_dir();
+        fs::create_dir_all(dir.join(SIDECAR_DIR)).unwrap();
+        let write = |root_file: &str| {
+            let json = serde_json::json!({
+                "rootPath": "ignored", "rootFile": root_file, "format": "latex", "name": "Moved"
+            });
+            fs::write(project_json_path(&dir), json.to_string()).unwrap();
+        };
+        write("text\\main.tex");
+        assert_eq!(read_project(&dir).unwrap().root_file, "text/main.tex");
+        for outside in [
+            "..\\outside.tex",
+            "text\\..\\..\\outside.tex",
+            "text\\-shell-escape.tex",
+        ] {
+            write(outside);
+            assert!(read_project(&dir).is_err(), "{outside}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_with_a_backslash_is_never_the_main_file() {
+        let dir = temp_dir();
+        fs::write(dir.join("..\\x.tex"), "\\documentclass{article}").unwrap();
+        assert!(discover_root_file(&dir).is_err());
+        assert!(set_root_file(&dir, "..\\x.tex").is_err());
+        assert!(create_project_from_file(&dir, &dir.join("..\\x.tex")).is_err());
+        fs::write(dir.join("paper.tex"), "\\documentclass{article}").unwrap();
+        assert_eq!(discover_root_file(&dir).unwrap().0, "paper.tex");
     }
 
     #[test]
