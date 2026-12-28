@@ -31,5 +31,7 @@ describe("stepZoom", () => {
     expect([stepZoom(99.8, 1), stepZoom(100.2, -1)]).toEqual([125, 75]);
     expect([stepZoom(200, 1), stepZoom(400, 1)]).toEqual([250, 400]);
     expect([stepZoom(50, -1), stepZoom(25, -1)]).toEqual([40, 25]);
+    // Back the way it came, also beyond the list.
+    expect([stepZoom(400, -1), stepZoom(300, -1), stepZoom(240, -1)]).toEqual([350, 250, 200]);
   });
 });

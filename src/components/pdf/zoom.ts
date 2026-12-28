@@ -10,6 +10,8 @@ export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
 
 /** The next zoom on the list, in percent, and even steps beyond its ends. */
 export function stepZoom(percent: number, direction: 1 | -1): number {
+  const largest = ZOOM_PRESETS[ZOOM_PRESETS.length - 1];
+  if (direction < 0 && percent > largest) return Math.max(largest, percent - 50);
   if (direction > 0) {
     return ZOOM_PRESETS.find((z) => z > percent + 0.5) ?? Math.min(400, percent + 50);
   }
