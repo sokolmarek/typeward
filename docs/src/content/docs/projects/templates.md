@@ -1,6 +1,6 @@
 ---
 title: Project templates
-description: Start a project from one of the four built-in templates, fill in its variables, and save a project of your own as a reusable custom template.
+description: Start a project from one of the six built-in templates, fill in its variables, and save a project of your own as a reusable custom template.
 ---
 
 This guide shows you how to start a project from a template and how to save a project of your own as a template you can reuse.
@@ -9,18 +9,20 @@ A template gives a new project real structure from the first compile (a document
 
 ## Choose a built-in template
 
-Four templates ship with the app: three LaTeX and one Typst.
+Six templates ship with the app: four LaTeX and two Typst.
 
 | Template | Format | What you get |
 | --- | --- | --- |
 | **Basic article** | LaTeX | A single-file `article` with title, author, abstract, and a starter body. |
 | **Beamer slides** | LaTeX | A Beamer presentation with a title slide and a few example frames. |
 | **IEEE conference paper** | LaTeX | The two-column IEEEtran layout: `main.tex` plus a starter `references.bib`. |
+| **LaTeX sample** | LaTeX | One finished page with a figure, an equation, a citation, and a cross-reference. |
 | **Typst article** | Typst | A single-file Typst article with title, author, and a starter body in `main.typ`. |
+| **Typst sample** | Typst | The same finished page as **LaTeX sample**, written in Typst. |
 
 **IEEE conference paper** needs the `IEEEtran` class in your TeX distribution. See [Choosing a compile engine](/getting-started/compile-engines/).
 
-**Typst article** needs nothing else, because Typeward contains a Typst compiler. See [Typst projects](/getting-started/typst/).
+The two Typst templates need nothing else, because Typeward contains a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Create a project from a template
 
@@ -45,6 +47,8 @@ The second step is titled **New project from** plus the template you picked. Its
 | **IEEE conference paper** | **Paper title**, **Authors (comma-separated)**, **Abstract**, **Index terms** |
 | **Typst article** | **Title**, **Author** |
 
+The two samples have no fields apart from **Project name**.
+
 Abstract fields are text areas. Every other field is a single line, and pressing `Enter` in any of them submits the form. **Back** returns to the grid.
 
 Four rules govern what those fields do:
@@ -54,7 +58,7 @@ Four rules govern what those fields do:
 - **Blank fields are fine.** An empty field substitutes as empty text. Creation never fails because you skipped the abstract, and you can fill it in later in the source.
 - **Substitution happens once, at creation.** Files the template marks as templated carry `{{variable}}` placeholders that Typeward replaces with what you typed. Everything else in the template folder is copied byte for byte, which is why the IEEE template's `references.bib` arrives untouched.
 
-In all four built-in templates the root file (`main.tex` or `main.typ`) is the templated one. Prefilled or not, every field stays editable. Once the project exists it is ordinary LaTeX or Typst, with no link back to the template.
+In the four templates with fields, the root file (`main.tex` or `main.typ`) is the templated one. Prefilled or not, every field stays editable. Once the project exists it is ordinary LaTeX or Typst, with no link back to the template.
 
 ## Save a project as a template
 
