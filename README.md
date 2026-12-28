@@ -231,9 +231,9 @@ npm run tauri build -- --config src-tauri/tauri.no-tectonic.conf.json
 
 Issues and pull requests are welcome. `CLAUDE.md` is the guide to the codebase.
 Read "Architectural seams" in `src/CLAUDE.md` before adding a format or an
-integration, and "Security invariants" in `src-tauri/CLAUDE.md` before touching
-compilation, IPC, the outbound HTTP allowlist, or anything that handles a path
-from a project. Report security problems privately, see `SECURITY.md`.
+integration, and `src-tauri/CLAUDE.md` before touching compilation, IPC, the
+outbound HTTP allowlist, or anything that handles a path from a project. The
+folders below have notes of their own. Report security problems privately, see `SECURITY.md`.
 
 These must pass before a change lands, and CI runs all of them:
 

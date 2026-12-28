@@ -11,7 +11,7 @@ You verify that Typeward's docs are still true. The agent docs are the only reco
 
 ## Scope
 
-`CLAUDE.md` at the repo root and in `src/`, `src-tauri/`, `src/integrations/cloud/`, `src/integrations/references/` and `src/lib/visual/`. The root file loads every session; the nested ones load on demand when files in those directories are read.
+`CLAUDE.md` at the repo root and in `src/`, `src-tauri/` and folders below it (`git ls-files '*CLAUDE.md'` lists all of them), `src/integrations/cloud/`, `src/integrations/references/` and `src/lib/visual/`. The root file loads every session; the nested ones load on demand when files in those directories are read.
 
 Then `README.md`, `SECURITY.md`, and the user docs in `docs/src/content/docs/`. This is where most real drift has been found, so do not stop after the agent docs. When asked about one change, check only the pages that mention what changed.
 

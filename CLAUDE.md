@@ -56,7 +56,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | `scripts/` | Build, release, and test-harness scripts |
 | `docs/` | User documentation site (Astro Starlight, its own npm project), deployed to typeward.com by `.github/workflows/docs-deploy.yml`. `docs/STYLE.md` is its writing guide |
 
-Deeper notes load automatically when you work in these directories: `src/CLAUDE.md`, `src-tauri/CLAUDE.md`, `src/integrations/cloud/`, `src/integrations/references/`, `src/lib/visual/`. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
+Deeper notes load automatically when you work in these directories: `src/`, `src/integrations/cloud/`, `src/integrations/references/` and `src/lib/visual/` for the frontend, and `src-tauri/`, with one more per area in `src-tauri/src/` (`compile`, `synctex`, `typst_engine`, `tablet_latex`, `integrations`, `integrations/vcs`), for the backend. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
 
 Maintainer-only skills (machine-local, absent from a fresh clone): `release` for cutting a version, `updater` for the update feed and what installing does on each OS, `icons` for regenerating the icon kit, `project-history` for when and why something shipped or was removed.
 
@@ -65,7 +65,7 @@ Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-loc
 | Agent | Use it for |
 | --- | --- |
 | `release-verify` | Driving a built release bundle over CDP. Release-only breakage (CSP nonce injection, minification, chunk splitting) cannot reproduce under `tauri dev`, so this is the only check that catches it. Wraps `npm run verify:release`. |
-| `rust-security-audit` | Auditing a diff under `src-tauri/` against the invariants in `src-tauri/CLAUDE.md`. |
+| `rust-security-audit` | Auditing a diff under `src-tauri/` against the rules in the `CLAUDE.md` files there. |
 | `doc-drift` | Checking whether the claims in the `CLAUDE.md` files still match the code. |
 
 ## Local trees
