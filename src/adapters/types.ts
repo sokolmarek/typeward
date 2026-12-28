@@ -187,12 +187,4 @@ export interface EditorAdapter {
    */
   compile(project: Project, opts?: { includeOnly?: string[] }): Promise<CompileResult>;
   commands: EditorCommand[];
-  /**
-   * Vestigial seam members. Preview kind is decided per-file
-   * (`languages.ts#previewKindForFile`) and CodeMirror extensions per-file in
-   * CodeMirror.tsx, so neither is a per-project adapter fact. Kept optional so
-   * older adapter shapes still typecheck; do not add new consumers.
-   */
-  previewKind?: "pdf";
-  cmExtensions?(): unknown[];
 }

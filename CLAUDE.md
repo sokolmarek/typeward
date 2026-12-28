@@ -57,7 +57,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | `scripts/` | Build, release, and test-harness scripts |
 | `docs/` | User documentation site (Astro Starlight, its own npm project), deployed to typeward.com by `.github/workflows/docs-deploy.yml`. `docs/STYLE.md` is its writing guide |
 
-Deeper notes load automatically when you work in these directories: `src/`, `src/integrations/cloud/`, `src/integrations/references/` and `src/lib/visual/` for the frontend, and `src-tauri/`, with one more per area in `src-tauri/src/` (`compile`, `synctex`, `typst_engine`, `tablet_latex`, `integrations`, `integrations/vcs`), for the backend. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
+`src/`, `src-tauri/` and `docs/` have a `CLAUDE.md` of their own, and so do most areas inside `src/` and `src-tauri/src/` (`git ls-files '*CLAUDE.md'` lists them). They load by themselves when you read a file next to them. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
 
 Maintainer-only skills (machine-local, absent from a fresh clone): `release` for cutting a version, `updater` for the update feed and what installing does on each OS, `icons` for regenerating the icon kit, `project-history` for when and why something shipped or was removed.
 

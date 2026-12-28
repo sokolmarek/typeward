@@ -116,8 +116,6 @@ describe("adapter command (un)registration", () => {
   const fakeAdapter: EditorAdapter = {
     languageId: "fake",
     format: "latex",
-    previewKind: "pdf",
-    cmExtensions: () => [],
     compile: async () => ({
       ok: true,
       diagnostics: [],
