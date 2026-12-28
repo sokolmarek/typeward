@@ -68,7 +68,7 @@ No. Typeward is a single-user desktop editor with no live collaboration. Two peo
 
 ## Does Typeward run on iPad or Android tablets?
 
-No. Typeward ships desktop builds for Windows, macOS, and Linux, and no tablet or phone build exists.
+Not as a download. The releases hold desktop builds for Windows, macOS, and Linux only. The source code contains an Android app for tablets, which you can [build yourself](/getting-started/build-from-source/#build-for-an-android-tablet). There is no iPad build and no phone build.
 
 ## How do I update Typeward?
 

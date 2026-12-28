@@ -126,8 +126,10 @@ roadmap.
 - [ ] **Stable 1.0 release.** Usable for real writing today, but rough edges
       are expected.
 - [ ] **Merge-conflict UI for git.** Pulls are fast-forward only for now.
-- [ ] **Mobile builds.** Tablet layouts and a WebAssembly TeX engine for
-      iPadOS and Android exist in the tree, but only desktop builds ship.
+- [ ] **Android tablets.** The app runs on a tablet and compiles LaTeX and
+      Typst there without a connection. It is not published yet:
+      [build it from source](https://typeward.com/getting-started/build-from-source/#build-for-an-android-tablet)
+      to try it. iPadOS shares the code and has not been built.
 - [ ] **Real-time collaboration.** Typeward is a single-user editor today.
 
 ## Supported systems

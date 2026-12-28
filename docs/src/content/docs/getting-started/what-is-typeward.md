@@ -92,7 +92,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 
 Every feature these docs describe ships in the build you downloaded. These are the limits of that build.
 
-- Typeward is desktop only. Tablet layouts and a WebAssembly TeX engine for iPadOS and Android exist in the source tree, and only desktop builds ship.
+- The releases are desktop builds only. An Android app for tablets is part of the source code, and you can [build it yourself](/getting-started/build-from-source/#build-for-an-android-tablet).
 - Typeward pulls fast-forward only and has no merge-conflict UI. Resolve a diverged history with an outside git client. See [Git in Typeward](/projects/git/).
 - Typeward is a single-user editor with no real-time collaboration. Git and cloud sync cover asynchronous co-authoring.
 - The AI assistant offers one provider in **Settings**, a local Ollama. **Settings** lists no cloud provider row, so it takes no cloud API key.
