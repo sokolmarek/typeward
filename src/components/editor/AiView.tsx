@@ -42,6 +42,7 @@ import type { ChatAttachment } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
+import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
 import {
@@ -312,7 +313,7 @@ export const AiView: Component = () => {
                   when={activeProviderId()}
                   fallback={
                     <span>
-                      Pick a provider in Settings → Integrations → AI and mark
+                      Pick a provider in Settings → AI providers and mark
                       it active. A local Ollama daemon works fully offline.
                     </span>
                   }
@@ -419,6 +420,7 @@ export const AiView: Component = () => {
           </Show>
           <textarea
             ref={composer}
+            aria-label="Message"
             value={chatDraft()}
             onInput={(e) => setChatDraft(e.currentTarget.value)}
             onPaste={onPaste}
@@ -547,6 +549,7 @@ const ConversationSwitcher: Component = () => {
   const [open, setOpen] = createSignal(false);
   let menuRef: HTMLDivElement | undefined;
   installDismiss(() => menuRef, open, () => setOpen(false));
+  useMenuOpenFocus(open, () => menuRef);
 
   const title = () => activeConversation()?.title ?? "New conversation";
 
@@ -589,12 +592,16 @@ const ConversationSwitcher: Component = () => {
       <Show when={open()}>
         <div
           role="menu"
+          aria-label="Conversations"
+          tabindex={-1}
+          onKeyDown={(e) => handleMenuKeydown(e, menuRef, () => setOpen(false))}
           class="glass absolute left-0 top-full z-40 mt-1 max-h-[320px] w-[260px] overflow-auto scroll rounded-lg"
           style={{ padding: "4px", background: "var(--color-popover-bg)" }}
         >
           <button
             type="button"
             role="menuitem"
+            tabindex={-1}
             onClick={startNew}
             class="lift flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-fg-1 hover:bg-[var(--color-control-fill)]"
           >
@@ -618,6 +625,8 @@ const ConversationSwitcher: Component = () => {
                   <button
                     type="button"
                     role="menuitem"
+                    tabindex={-1}
+                    aria-current={active() ? "true" : undefined}
                     onClick={() => {
                       selectConversation(conv.id);
                       setOpen(false);
@@ -632,6 +641,8 @@ const ConversationSwitcher: Component = () => {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
+                    tabindex={-1}
                     title="Delete conversation"
                     aria-label={`Delete conversation "${conv.title}"`}
                     onClick={() => void confirmAndDeleteConversation(conv)}

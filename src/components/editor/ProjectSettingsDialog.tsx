@@ -35,7 +35,6 @@ import { fsVersion } from "~/stores/watcher-store";
 // without prop-drilling (mirrors the requestNewProject / requestSaveTemplate
 // intent-signal pattern).
 const [open, setOpen] = createSignal(false);
-export const projectSettingsOpen = open;
 export const openProjectSettings = () => setOpen(true);
 
 const SKIP_DIRS = new Set(["build", "out", "dist", "node_modules"]);
@@ -83,7 +82,7 @@ async function collectSourceFiles(
 
 /**
  * Per-project settings dialog. Mounted once in the shell behind the module
- * `projectSettingsOpen` signal. Owns the main-file picker and the languages
+ * open signal. Owns the main-file picker and the languages
  * (both formats) and, for LaTeX, the build section (recipe / engine / flags).
  * The latter shares `usePerProjectBuild` with `BuildConfigMenu` so a change here
  * is reflected in the pill and the status-bar menu instantly.
@@ -301,7 +300,7 @@ export const ProjectSettingsDialog: Component = () => {
                 onChange={(v) => void patch({ stopOnFirstError: v })}
               />
               <DialogToggle
-                label="Auto-compile on save"
+                label="Compile after autosave"
                 checked={eff()!.autoCompile}
                 onChange={(v) => void patch({ autoCompile: v })}
               />
@@ -356,7 +355,7 @@ const LanguagesSection: Component = () => {
         of them knows it.
         <Show when={!integrationsSettings().grammar.enabled}>
           {" "}
-          The check is off now: turn it on in Settings, under Integrations.
+          The check is off now: turn it on in Settings, under Spelling and grammar.
         </Show>
       </p>
       <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Languages">

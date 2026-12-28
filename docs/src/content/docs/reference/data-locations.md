@@ -151,7 +151,7 @@ To confirm nothing is left, search for `typeward` in the credential store for yo
 
 ## Reset local app data
 
-In **Settings → Security → Danger zone**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. An open project is closed first, so Typeward asks about unsaved edits when **Autosave** is off. The app reloads afterwards.
+In **Settings → Reset app data**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. An open project is closed first, so Typeward asks about unsaved edits when **Autosave** is off. The app reloads afterwards.
 
 A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage. It never touches your project files, your version history, your custom themes, your saved templates, your dictionaries, your shell-escape approvals, or your keyring entries. To clear anything in that list, remove it by hand.
 

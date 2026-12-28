@@ -328,7 +328,7 @@ export const ReferencesPanel: Component = () => {
             <BookMarked class="mx-auto mb-2 ui-icon-menu text-fg-3/60" />
             <div class="text-fg-2">No reference providers configured.</div>
             <div class="mt-1">
-              Connect Zotero or Mendeley in Settings → Integrations to start.
+              Connect Zotero or Mendeley in Settings → References to start.
             </div>
           </div>
         }
@@ -385,6 +385,7 @@ export const ReferencesPanel: Component = () => {
               <input
                 type="search"
                 placeholder="Search references…"
+                aria-label="Search references"
                 value={query()}
                 onInput={(e) => updateQuery(e.currentTarget.value)}
                 class="h-full min-w-0 flex-1 bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none"
@@ -412,7 +413,7 @@ export const ReferencesPanel: Component = () => {
                           <>
                             <div class="text-fg-2">No reference managers are reachable.</div>
                             <div class="mt-1">
-                              Make sure Zotero is running, or check Settings → Integrations.
+                              Make sure Zotero is running, or check Settings → References.
                             </div>
                           </>
                         }
@@ -526,7 +527,7 @@ const FlatSelect: Component<{
   const label = () => {
     const sel = props.items.find((p) => p.id === props.selectedId)?.name ?? props.selectedName;
     if (sel) return sel;
-    if (props.items.length === 0) return props.loading ? "Loading…" : "Nothing available";
+    if (props.items.length === 0) return props.loading ? "Looking for managers…" : "Nothing available";
     return props.placeholder ?? "Select…";
   };
 

@@ -164,7 +164,7 @@ export const GrammarProblemsPanel: Component = () => {
               <div class="max-w-[380px] text-xs leading-relaxed text-fg-3">
                 {grammarEnabled()
                   ? "Files are checked once you open them."
-                  : "Turn the check on in Settings, under Integrations, Spelling and grammar."}
+                  : "Turn the check on in Settings, under Spelling and grammar."}
               </div>
             </div>
           </Show>

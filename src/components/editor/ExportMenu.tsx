@@ -288,7 +288,9 @@ export const ExportMenu: Component<{
       type="button"
       role="menuitem"
       tabindex={-1}
-      disabled={o.disabled}
+      // The row that runs keeps the focus. Pressing it again does nothing.
+      disabled={o.disabled && !o.spinning}
+      aria-busy={o.spinning || undefined}
       onClick={o.onSelect}
       class="flex w-full items-center gap-2.5 rounded-md p-2 text-left enabled:hover:bg-[var(--color-control-fill)] disabled:cursor-not-allowed disabled:opacity-60"
     >
@@ -302,7 +304,7 @@ export const ExportMenu: Component<{
       </span>
       <div class="min-w-0 flex-1">
         <div class="text-sm font-medium text-fg-1">{o.label}</div>
-        <div class="mono mt-0.5 text-[10px] text-fg-3">{o.hint}</div>
+        <div class="mono mt-0.5 text-[10px] text-fg-3">{o.spinning ? "Exporting…" : o.hint}</div>
       </div>
     </button>
   );

@@ -9,9 +9,9 @@
   --color-bg-base: #f8f4ea;
 
   --color-fg-1: #22211e;
-  --color-fg-2: #5b564d; /* was #6e685f — deepened to ~6.3:1 so it separates from fg-3 (4.6:1) */
-  --color-fg-3: #756e62; /* was #8e8678 — darkened to 4.6:1 on ivory (AA body) */
-  --color-fg-4: #938a7e; /* was #aba193 — darkened to 3.1:1 on ivory (AA UI floor) */
+  --color-fg-2: #504b43;
+  --color-fg-3: #696358;
+  --color-fg-4: #938a7e;
 
   /* Cards are paper-white sheets with soft paper-gray hairlines (#D8D0C2). */
   --color-glass-fill: rgb(251 248 239 / 0.78);
@@ -35,7 +35,6 @@
   --color-doc-surface: rgb(253 251 244);
   --color-card-bg-soft: rgb(251 248 239 / 0.72);
 
-  --color-control-track-off: rgb(34 33 30 / 0.13);
   --color-control-thumb: #fdfbf4;
   --color-control-thumb-stroke: rgb(34 33 30 / 0.16);
 
@@ -55,11 +54,11 @@
   --accent-text-1: #8a6d3b;
   --accent-text-2: #9a7b3f; /* was #b79a5c — 3:1+ large-text floor on ivory for the gradient's light stop */
 
-  --color-ok: #3d7a4a;
-  --color-warn: #866b37; /* was #9a7b3f — darkened to 4.6:1 on ivory (AA text) */
-  --color-err: #a84935;
+  --color-ok: #376e43;
+  --color-warn: #775f31; /* a darker brass, to stay readable on its own tint */
+  --color-err: #994230;
   --color-info: #3a5c9a; /* ink-blue, ~5:1 on ivory paper */
-  --color-danger-fill: var(--color-err); /* #a84935 seal-red is dark enough for white labels */
+  --color-danger-fill: var(--color-err); /* the seal-red is dark enough for white labels */
 
   /* Soft paper drops + crisp white inset highlight. */
   --shadow-glass-inset: inset 0 1px 0 rgb(255 255 255 / 0.6);
@@ -74,11 +73,11 @@
 
   /* Editor syntax — subtle, not neon; blue is allowed here per identity. */
   --syntax-cmd: #2456a6;
-  --syntax-env: #3d7a4a;
+  --syntax-env: #3a7547;
   --syntax-math: #a84935;
-  --syntax-comment: rgb(34 33 30 / 0.63); /* was 0.40 — 4.6:1 on ivory (AA) */
+  --syntax-comment: rgb(34 33 30 / 0.65);
   --syntax-bracket: var(--color-fg-3); /* was ink/0.45 (2.7:1) — brackets are body-size code text */
-  --syntax-attr: #2f7d62;
+  --syntax-attr: #2c765c;
 
   /* Ambient: faint parchment pools — daylight has no lamp glow. */
   --blob-1: #ecdfc2;

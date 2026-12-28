@@ -126,6 +126,7 @@ const ViewToggleButton: Component<{
     type="button"
     onClick={() => setDefaultView(props.view)}
     aria-label={props.label}
+    aria-pressed={props.active}
     title={props.label}
     class={`flex h-7 w-7 items-center justify-center rounded ${
       props.active

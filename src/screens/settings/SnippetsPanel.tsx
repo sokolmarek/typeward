@@ -71,7 +71,7 @@ export const SnippetsPanel: Component = () => {
   return (
     <div class="space-y-3">
       <Card
-        title="Your snippets"
+        setting="own-snippets"
         subtitle="Text you use often. Type its trigger and press Tab, or pick it in the command palette. Give one a shortcut under Keyboard."
         action={
           <div class="flex flex-shrink-0 gap-2">
@@ -147,7 +147,7 @@ export const SnippetsPanel: Component = () => {
         </For>
       </Card>
       <Card
-        title="Built-in snippets"
+        setting="builtin-snippets"
         subtitle="Copy one to change it. With the same trigger, yours is used instead."
       >
         <For
@@ -326,7 +326,7 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
           <div class="flex gap-1 self-start rounded-md bg-[var(--color-control-fill)] p-0.5">
             <For each={FORMATS}>
               {(option) => (
-                <RadioGroup.Item value={option.id}>
+                <RadioGroup.Item value={option.id} class="relative">
                   <RadioGroup.ItemInput class="peer sr-only" />
                   <RadioGroup.ItemLabel class="flex h-7 cursor-pointer items-center rounded border border-transparent px-2.5 text-sm text-fg-2 hover:text-fg-1 data-[checked]:border-[var(--color-control-stroke)] data-[checked]:bg-[var(--color-control-fill-hover)] data-[checked]:font-medium data-[checked]:text-fg-1 peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--color-focus-ring)]">
                     {option.label}

@@ -52,6 +52,7 @@ import {
   type OpenFile,
 } from "~/stores/editor-store";
 import { currentCursorLine } from "~/stores/editor-view-store";
+import type { SectionId, SettingId } from "~/screens/settings/settings-index";
 import { setPreviousRoute, setSettingsSectionIntent } from "~/stores/nav-store";
 import { editorSettings } from "~/stores/settings-store";
 import {
@@ -810,13 +811,13 @@ export const openNewProjectDialog = (): void => {
 };
 
 /**
- * Open Settings, optionally on one section, and remember the way back. The
+ * Open Settings, optionally at a section or a setting, and remember the way back. The
  * route is read from the location, not from project(): that one stays set after
  * leaving the editor for the library. The query names the project, so it is
  * part of the route.
  */
-export const openSettings = (section?: string): void => {
-  if (section) setSettingsSectionIntent(section);
+export const openSettings = (target?: SectionId | SettingId): void => {
+  if (target) setSettingsSectionIntent(target);
   const { pathname, search } = window.location;
   if (pathname === "/settings") return;
   setPreviousRoute(pathname + search);

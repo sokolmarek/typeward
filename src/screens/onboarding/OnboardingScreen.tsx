@@ -412,8 +412,8 @@ const EnginesPane: Component<{
         </div>
         <button
           type="button"
-          onClick={() => props.onProbe()}
-          disabled={props.probing}
+          onClick={() => !props.probing && props.onProbe()}
+          aria-busy={props.probing}
           class="flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
           style={{
             background: "var(--color-control-fill)",
@@ -421,14 +421,14 @@ const EnginesPane: Component<{
           }}
         >
           <RefreshCw size={10} class={props.probing ? "animate-spin" : ""} />
-          Re-scan
+          {props.probing ? "Scanning…" : "Re-scan"}
         </button>
       </div>
 
       <Show when={props.probing && !props.probe}>
         <div class="flex h-32 items-center justify-center gap-2 text-sm text-fg-2">
           <Loader2 size={14} class="animate-spin" />
-          Scanning…
+          Looking for LaTeX and Typst on this computer…
         </div>
       </Show>
 
@@ -573,7 +573,7 @@ const EnginesPane: Component<{
                       tug.org
                     </button>
                     , or install the tectonic CLI yourself. The engine can be
-                    changed later in Settings → Editor.
+                    changed later in Settings → Compile & preview.
                   </>
                 }
               >
@@ -587,7 +587,7 @@ const EnginesPane: Component<{
                 >
                   tug.org
                 </button>
-                . Either choice can be changed later in Settings → Editor.
+                . Either choice can be changed later in Settings → Compile & preview.
               </Show>
             </div>
           </div>

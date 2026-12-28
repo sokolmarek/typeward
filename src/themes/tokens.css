@@ -14,11 +14,13 @@
   /* Surfaces */
   --color-bg-base: #0a0b0f;
 
-  /* Foreground levels */
+  /* Foreground levels. All but the last are for text, 4.5:1 on every surface
+   * it sits on, ambient light included; fg-4 is for marks, 3:1.
+   * contrast.test.ts checks this for every theme and accent. */
   --color-fg-1: #e6e8ec;
-  --color-fg-2: #9ca3af;
-  --color-fg-3: #7d8593; /* 4.5:1+ on the glass/popover composites the text actually sits on — bg-only tuning regressed there */
-  --color-fg-4: #5d6673; /* 3:1+ on the same composites (AA UI floor) */
+  --color-fg-2: #b4bac4;
+  --color-fg-3: #989faa;
+  --color-fg-4: #6d7581;
 
   /* Glass surfaces (used by .glass, .glass-soft, .glass-inset utilities) */
   --color-glass-fill: rgb(255 255 255 / 0.035);
@@ -103,7 +105,7 @@
   --color-text-selection: color-mix(in srgb, var(--color-accent-1) 32%, transparent);
 
   /* Accent (overridden by data-accent="...") */
-  --color-accent-1: #8e61f6; /* violet — nudged lighter (was #8b5cf6) so dark accent-fg clears 4.6:1 on the button gradient */
+  --color-accent-1: #a07af8; /* violet, light enough for links on a panel in the ambient light */
   --color-accent-2: #22d3ee; /* cyan */
 
   /*
@@ -115,7 +117,7 @@
   --color-accent-fg: #111314; /* dark ink — Aurora's accents are light (was #ffffff) */
 
   /* Keyboard focus ring — one token so custom themes can retune the ring. */
-  --color-focus-ring: color-mix(in srgb, var(--color-accent-1) 90%, transparent);
+  --color-focus-ring: var(--color-accent-1);
 
   /* Today glass-stroke doubles as card edge AND list divider — the alias
    * lets them diverge without a sweep. Forward-only for now: new dividers
@@ -127,20 +129,20 @@
   --color-glass-soft-fill: rgb(255 255 255 / 0.02);
 
   /*
-   * Form-control tokens (Switch/Slider). The thumb is CONSTANT per theme and
-   * the TRACK carries state (platform convention: iOS/macOS/Material) — the
-   * off-track is a visible gray pill, the on-track is .accent-grad. The thumb
-   * hairline keeps a light thumb defined against light accents once
-   * --shadow-raised is zeroed on the basic themes.
+   * Form-control tokens (Switch/Slider). The track carries the state: a gray
+   * pill for off, .accent-grad for on. The gray is as strong as a mark, so it
+   * can be told from the surface and from the light thumb on it.
    */
-  --color-control-track-off: rgb(255 255 255 / 0.14);
+  --color-control-track-off: var(--color-fg-4);
+  /* A scrollbar says where in the text you are, so it has to be seen. */
+  --color-scroll-thumb: var(--color-fg-4);
   --color-control-thumb: #e6e8ec;
   --color-control-thumb-stroke: rgb(0 0 0 / 0.30);
 
   /* Status */
   --color-ok: #10b981;
   --color-warn: #f59e0b;
-  --color-err: #f43f5e;
+  --color-err: #f88599;
   /* Informational status (grammar "misc"-family lints, blue underline). */
   --color-info: #3b82f6;
   /*
@@ -217,7 +219,7 @@
   --blob-3: #1e3a8a;
   --blob-4: #6d28d9;
   --blob-1-op: 0.55;
-  --blob-2-op: 0.42;
+  --blob-2-op: 0.34;
   --blob-3-op: 0.40;
   --blob-4-op: 0.22;
 }
@@ -231,7 +233,7 @@
   --syntax-cmd: #c4b5fd;
   --syntax-env: #34d399;
   --syntax-math: #67e8f9;
-  --syntax-comment: #7d8593; /* 4.5:1+ on the editor's glass composite, not bare bg */
+  --syntax-comment: #989faa;
   --syntax-bracket: var(--color-fg-3);
   --syntax-attr: #a7f3d0;
 }
@@ -294,6 +296,6 @@ html[data-platform="macos"] body {
  * accent above.
  */
 [data-theme="aurora"] {
-  --color-accent-1: #8e61f6;
+  --color-accent-1: #a07af8;
   --color-accent-2: #22d3ee;
 }

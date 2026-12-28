@@ -163,6 +163,7 @@ const click = async (name: string | RegExp, role = "button"): Promise<void> => {
   const el = await waitFor(() => {
     const found = screen.getByRole(role, { name });
     expect((found as HTMLButtonElement).disabled).not.toBe(true);
+    expect(found.getAttribute("aria-disabled")).not.toBe("true");
     return found;
   });
   fireEvent.click(el);

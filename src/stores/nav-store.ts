@@ -13,9 +13,9 @@ const [previousRoute, setPreviousRoute] = createSignal<string | null>(null);
 export { previousRoute, setPreviousRoute };
 
 /**
- * One-shot deep-link target for the Settings screen (a SectionId string,
- * e.g. "account"). Set before navigating to /settings; SettingsScreen
- * consumes and clears it on mount, ignoring unknown ids.
+ * What the Settings screen should open at: a section or a setting of
+ * `settings-index.ts`. Set before navigating to /settings; the screen takes it
+ * once and ignores an id it does not know.
  */
 const [settingsSectionIntent, setSettingsSectionIntent] = createSignal<
   string | null

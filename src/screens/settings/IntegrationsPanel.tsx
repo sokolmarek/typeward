@@ -1,8 +1,7 @@
 /**
- * Integrations settings panel: References / Cloud / AI / Spelling and grammar cards.
- * (Git has no card — it rides the user's own git setup and auto-enables on
- * repo detection.) One scrollable panel rather than sub-routing, so users
- * can see what's wired up in one place.
+ * The Integrations sections of Settings: references, cloud storage and AI.
+ * Git has no card: it rides the user's own git setup and turns itself on when
+ * a project is a repository.
  */
 
 import { describeIpcError } from "~/lib/errors";
@@ -13,7 +12,7 @@ import {
   X,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { Show, createMemo, createResource, createSignal, For, onMount } from "solid-js";
+import { Show, createResource, createSignal, For } from "solid-js";
 
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
@@ -43,57 +42,21 @@ import { refreshAvailability } from "~/integrations/references/availability";
 import { citationProviders } from "~/integrations/references/registry";
 import { connectWebdav, disconnectWebdav } from "~/integrations/cloud/webdav";
 import {
-  describeDictionary,
-  dictionaries,
-  downloadDictionary,
-  importDictionary,
-  isDownloading,
-  refreshDictionaries,
-  removeDictionary,
-} from "~/stores/dictionary-store";
-import {
   flushSettings,
   integrationsSettings,
   setIntegrationsSettings,
 } from "~/stores/settings-store";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { isMobilePlatform, isTauriAndroid } from "~/lib/platform";
-import { notifySuccess } from "~/lib/toast";
+import { isTauriAndroid } from "~/lib/platform";
 import * as ipc from "~/ipc";
-
-export type IntegrationsSection = "references" | "cloud" | "ai" | "grammar";
-
-/**
- * One card per integration category. The Settings nav exposes each as its
- * own subcategory under "Integrations"; without `section` (legacy/all)
- * every card stacks like the original single panel.
- */
-export const IntegrationsPanel: Component<{ section?: IntegrationsSection }> = (
-  props,
-) => {
-  return (
-    <div class="flex flex-col gap-3">
-      <Show when={!props.section || props.section === "references"}>
-        <ReferencesCard />
-      </Show>
-      <Show when={!props.section || props.section === "cloud"}>
-        <CloudStorageCard />
-      </Show>
-      <Show when={!props.section || props.section === "ai"}>
-        <AiCard />
-      </Show>
-      <Show when={!props.section || props.section === "grammar"}>
-        <GrammarCard />
-      </Show>
-    </div>
-  );
-};
+import { Card } from "./panel-parts";
+import { SETTINGS, type SettingId } from "./settings-index";
 
 // =================================================================
 // References card
 // =================================================================
 
-const ReferencesCard: Component = () => {
+export const ReferencesCard: Component = () => {
   return (
     <Card
       title="References"
@@ -152,7 +115,7 @@ const BetterBibTexRow: Component = () => {
 
   return (
     <ProviderRow
-      name="Zotero (local)"
+      setting="zotero-local"
       hint="Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically."
       status={
         probe() === undefined
@@ -168,14 +131,14 @@ const BetterBibTexRow: Component = () => {
               variant="ghost"
               size="sm"
               class="h-8"
-              disabled={probe.loading}
+              loading={probe.loading}
               onClick={() => void recheck()}
             >
               {probe.loading ? "Checking…" : "Re-check"}
             </Button>
           </Show>
           <Switch
-            aria-label="Zotero (local)"
+            aria-label={SETTINGS["zotero-local"].label}
             checked={settings().enabled}
             onChange={(checked) => toggle(checked)}
             disabled={!settings().enabled && !probe()?.reachable}
@@ -266,7 +229,7 @@ const ZoteroWebRow: Component = () => {
 
   return (
     <ProviderRow
-      name="Zotero Web API"
+      setting="zotero-web"
       hint={
         isConnected()
           ? `Connected as user ${settings().userId}.`
@@ -323,7 +286,7 @@ const ZoteroWebRow: Component = () => {
                 onInput={(e) => setApiKeyInput(e.currentTarget.value)}
               />
             </div>
-            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} disabled={busy()}>
+            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} loading={busy()}>
               {busy() ? "Testing…" : "Connect"}
             </Button>
           </div>
@@ -420,7 +383,7 @@ const MendeleyRow: Component = () => {
 
   return (
     <ProviderRow
-      name="Mendeley"
+      setting="mendeley"
       hint={
         isConnected()
           ? `Connected as ${settings().displayName}.`
@@ -437,7 +400,7 @@ const MendeleyRow: Component = () => {
                 size="sm"
                 class="h-8"
                 onClick={handleConnect}
-                disabled={busy()}
+                loading={busy()}
               >
                 {busy() ? "Connecting…" : "Sign in"}
               </Button>
@@ -538,7 +501,7 @@ const MendeleyRow: Component = () => {
 // Cloud storage card
 // =================================================================
 
-const CloudStorageCard: Component = () => {
+export const CloudStorageCard: Component = () => {
   return (
     <Card
       title="Cloud storage"
@@ -633,7 +596,7 @@ const WebdavRow: Component = () => {
 
   return (
     <ProviderRow
-      name="WebDAV"
+      setting="webdav"
       hint="Self-hosted or hosted WebDAV: Nextcloud, ownCloud, Fastmail, mailbox.org, a NAS. Use an app password (not your account password); it's required when 2FA is on. Files sync through a local cache, so edits work offline and conflicts surface as `.conflict-*` files."
       status={accounts().length > 0 ? "ready" : "unconfigured"}
       controls={
@@ -706,7 +669,7 @@ const WebdavRow: Component = () => {
                 cloud-metadata addresses stay blocked.
               </label>
               <div>
-                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} disabled={busy()}>
+                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} loading={busy()}>
                   {busy() ? "Connecting…" : "Connect"}
                 </Button>
               </div>
@@ -762,7 +725,7 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
   },
   ollama: {
     id: "ollama",
-    name: "Ollama (local)",
+    name: SETTINGS.ollama.label,
     hint: "Models that run through the Ollama app on this computer. No account and no key.",
   },
 };
@@ -774,7 +737,7 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
 // provider keeps working, it just can't be (re)configured from Settings.
 const AI_PROVIDER_LIST: AiKnownProvider[] = [AI_PROVIDERS.ollama];
 
-const AiCard: Component = () => {
+export const AiCard: Component = () => {
   const ai = () => integrationsSettings().ai;
   // Set by a user who is setting the assistant up right now. Opening this page
   // is no such moment, or it would undo a click on "Active".
@@ -802,11 +765,11 @@ const AiCard: Component = () => {
       subtitle="Optional assistant chat in the editor, routed through the provider you pick. Turn it off to hide every AI surface: no provider runs, nothing leaves the machine."
     >
       <ProviderRow
-        name="AI assistant"
+        setting="ai-assistant"
         hint="Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below."
         status={ai().enabled ? "ready" : "unconfigured"}
         controls={
-          <Switch aria-label="AI assistant" checked={ai().enabled} onChange={setEnabled} />
+          <Switch aria-label={SETTINGS["ai-assistant"].label} checked={ai().enabled} onChange={setEnabled} />
         }
       />
       <Show when={ai().enabled}>
@@ -953,6 +916,7 @@ const AiProviderRow: Component<{
   return (
     <ProviderRow
       name={props.provider.name}
+      setting={props.provider.id === "ollama" ? "ollama" : undefined}
       hint={props.provider.hint}
       status={status()}
       controls={
@@ -999,7 +963,7 @@ const AiProviderRow: Component<{
               onInput={(e) => setApiKeyInput(e.currentTarget.value)}
             />
           </div>
-          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} disabled={busy()}>
+          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} loading={busy()}>
             {busy() ? "Testing…" : "Save"}
           </Button>
         </div>
@@ -1067,7 +1031,7 @@ const AiProviderRow: Component<{
                 variant="ghost"
                 size="sm"
                 class="h-8 flex-shrink-0"
-                disabled={ollamaProbe.loading}
+                loading={ollamaProbe.loading}
                 onClick={() => {
                   if (probe().models.length === 0) props.onSetUp();
                   void refetchOllama();
@@ -1129,276 +1093,6 @@ async function probeProvider(
 }
 
 // =================================================================
-// Spelling and grammar card
-// =================================================================
-
-const DIALECT_LABELS: Record<ipc.GrammarDialect, string> = {
-  "en-US": "American",
-  "en-GB": "British",
-  "en-CA": "Canadian",
-  "en-AU": "Australian",
-  "en-IN": "Indian",
-};
-
-const GrammarCard: Component = () => {
-  const grammar = () => integrationsSettings().grammar;
-
-  const toggle = (enabled: boolean) => {
-    setIntegrationsSettings({
-      ...integrationsSettings(),
-      grammar: { ...grammar(), enabled },
-    });
-  };
-
-  const setDialect = (language: string) => {
-    setIntegrationsSettings({
-      ...integrationsSettings(),
-      grammar: { ...grammar(), language },
-    });
-  };
-
-  const [words, { refetch: refetchWords }] = createResource(async () => {
-    try {
-      return await ipc.grammarListWords();
-    } catch (e) {
-      notifyError("Couldn't read your personal dictionary", describeIpcError(e));
-      return [] as string[];
-    }
-  });
-  const [managing, setManaging] = createSignal(false);
-  const [clearing, setClearing] = createSignal(false);
-
-  const removeWord = async (word: string) => {
-    try {
-      await ipc.grammarRemoveWord(word);
-      await refetchWords();
-    } catch (e) {
-      notifyError("Couldn't remove word", errorText(e));
-    }
-  };
-
-  const resetIgnored = async () => {
-    setClearing(true);
-    try {
-      await ipc.grammarClearIgnored();
-      notifySuccess("Ignored problems restored", "They show again the next time a file is checked.");
-    } catch (e) {
-      notifyError("Couldn't restore the ignored problems", errorText(e));
-    } finally {
-      setClearing(false);
-    }
-  };
-
-  return (
-    <Card
-      title="Spelling and grammar"
-      subtitle="Underlines misspelled words in the language of your document, and grammar and style problems in English. Everything is checked on this device. Commands, math and code are left out."
-    >
-      <div class="px-5 py-4">
-        <Switch
-          label="Check spelling and grammar"
-          description="The language comes from the main file of each project. To choose it yourself, open Project settings in the editor."
-          checked={grammar().enabled}
-          onChange={toggle}
-        />
-        <Show when={grammar().enabled}>
-          <div class="mt-4 flex flex-col gap-3">
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">English variety</div>
-                <div class="text-xs text-fg-3">
-                  For documents that do not name one themselves.
-                </div>
-              </div>
-              <select
-                aria-label="English variety"
-                value={grammar().language ?? "en-US"}
-                onChange={(e) => setDialect(e.currentTarget.value)}
-                class="glass-inset h-8 rounded-md px-2.5 text-sm text-fg-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
-              >
-                <For each={ipc.GRAMMAR_DIALECTS}>
-                  {(d) => (
-                    <option value={d}>
-                      {DIALECT_LABELS[d]} ({d})
-                    </option>
-                  )}
-                </For>
-              </select>
-            </div>
-
-            <Dictionaries />
-
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">
-                  Personal dictionary: {words()?.length ?? 0}{" "}
-                  {(words()?.length ?? 0) === 1 ? "word" : "words"}
-                </div>
-                <div class="text-xs text-fg-3">
-                  Words you added with "Add to dictionary". They are right in every language.
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                class="h-8"
-                onClick={() => setManaging((v) => !v)}
-              >
-                {managing() ? "Done" : "Manage"}
-              </Button>
-            </div>
-
-            <Show when={managing()}>
-              <div class="glass-inset rounded-md p-1">
-                <Show
-                  when={(words()?.length ?? 0) > 0}
-                  fallback={
-                    <div class="px-2 py-3 text-center text-xs text-fg-3">
-                      No custom words yet.
-                    </div>
-                  }
-                >
-                  <div class="max-h-48 overflow-y-auto">
-                    <For each={words()}>
-                      {(word) => (
-                        <div class="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-[var(--color-control-fill)]">
-                          <span class="mono truncate text-sm text-fg-1">{word}</span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${word}`}
-                            class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
-                            onClick={() => void removeWord(word)}
-                          >
-                            <X class="ui-icon-sm" />
-                          </button>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </Show>
-
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">Ignored problems</div>
-                <div class="text-xs text-fg-3">
-                  Show every problem again that you dismissed with "Ignore".
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-8"
-                onClick={() => void resetIgnored()}
-                disabled={clearing()}
-              >
-                Restore
-              </Button>
-            </div>
-          </div>
-        </Show>
-      </div>
-    </Card>
-  );
-};
-
-/** Hunspell dictionaries: English is built in, every other language needs one. */
-const Dictionaries: Component = () => {
-  onMount(() => void refreshDictionaries());
-  const [adding, setAdding] = createSignal(false);
-  const installed = createMemo(() => dictionaries().filter((d) => d.installed));
-  const offers = createMemo(() => dictionaries().filter((d) => !d.installed));
-
-  return (
-    <div>
-      <div class="flex items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm font-medium text-fg-1">Dictionaries</div>
-          <div class="text-xs text-fg-3">
-            Every language except English needs one. For English it is optional and adds
-            more words.
-          </div>
-        </div>
-        <div class="flex flex-shrink-0 gap-2">
-          {/* Mobile file dialogs return handles, not paths next to each other. */}
-          <Show when={!isMobilePlatform()}>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8"
-              onClick={() => void importDictionary()}
-            >
-              Import from disk
-            </Button>
-          </Show>
-          <Button
-            variant="secondary"
-            size="sm"
-            class="h-8"
-            aria-expanded={adding()}
-            onClick={() => setAdding((v) => !v)}
-          >
-            {adding() ? "Done" : "Add"}
-          </Button>
-        </div>
-      </div>
-      <Show when={installed().length > 0 || adding()}>
-        <ul class="glass-inset scroll mt-2 max-h-72 overflow-y-auto rounded-md p-1">
-          <For each={installed()}>
-            {(d) => (
-              <DictionaryRow dictionary={d}>
-                <button
-                  type="button"
-                  aria-label={`Remove ${d.name}`}
-                  title="Remove"
-                  class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
-                  onClick={() => void removeDictionary(d)}
-                >
-                  <X class="ui-icon-sm" />
-                </button>
-              </DictionaryRow>
-            )}
-          </For>
-          <Show when={adding()}>
-            <For each={offers()}>
-              {(d) => (
-                <DictionaryRow dictionary={d}>
-                  <Button
-                    size="sm"
-                    aria-label={`Download ${d.name}`}
-                    loading={isDownloading(d.id)}
-                    onClick={() => void downloadDictionary(d)}
-                  >
-                    Download
-                  </Button>
-                </DictionaryRow>
-              )}
-            </For>
-            <li class="px-2 py-1.5 text-xs text-fg-3">
-              Downloads come from the LibreOffice dictionary collection on GitHub.
-            </li>
-          </Show>
-        </ul>
-      </Show>
-    </div>
-  );
-};
-
-const DictionaryRow: Component<{
-  dictionary: ipc.SpellDictionary;
-  children: JSX.Element;
-}> = (props) => (
-  <li class="flex items-center justify-between gap-3 rounded px-2 py-1.5 hover:bg-[var(--color-control-fill)]">
-    <div class="min-w-0">
-      <div class="truncate text-sm text-fg-1">{props.dictionary.name}</div>
-      <div class="text-xs text-fg-3">{describeDictionary(props.dictionary)}</div>
-    </div>
-    {props.children}
-  </li>
-);
-
-// =================================================================
 // Shared layout
 // =================================================================
 
@@ -1429,17 +1123,24 @@ const STATUS_FG: Record<ProviderStatus, string> = {
 };
 
 const ProviderRow: Component<{
-  name: string;
+  setting?: SettingId;
+  /** For a provider that is not a setting of its own. */
+  name?: string;
   hint: string;
   status: ProviderStatus;
   controls: JSX.Element;
   children?: JSX.Element;
 }> = (props) => (
-  <div class="border-t border-glass-stroke px-5 py-4 first:border-t-0">
+  <div
+    class="border-t border-glass-stroke px-5 py-4 first:border-t-0"
+    data-setting={props.setting}
+  >
     <div class="flex items-start gap-4">
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
-          <span class="text-base font-medium text-fg-1">{props.name}</span>
+          <span class="text-base font-medium text-fg-1">
+            {props.name ?? SETTINGS[props.setting!].label}
+          </span>
           <span
             class="mono inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider"
             style={{ background: STATUS_BG[props.status], color: STATUS_FG[props.status] }}
@@ -1461,24 +1162,5 @@ const ProviderRow: Component<{
       <div class="flex-shrink-0">{props.controls}</div>
     </div>
     {props.children}
-  </div>
-);
-
-// Local Card kept inline so this panel doesn't depend on
-// SettingsScreen's internal primitives (those aren't exported).
-
-const Card: Component<{
-  title: string;
-  subtitle?: string;
-  children: JSX.Element;
-}> = (props) => (
-  <div class="glass overflow-hidden rounded-xl">
-    <div class="border-b border-glass-stroke px-5 py-4">
-      <div class="text-base font-semibold tracking-tight text-fg-1">{props.title}</div>
-      <Show when={props.subtitle}>
-        <div class="mt-0.5 text-sm leading-relaxed text-fg-2">{props.subtitle}</div>
-      </Show>
-    </div>
-    <div>{props.children}</div>
   </div>
 );

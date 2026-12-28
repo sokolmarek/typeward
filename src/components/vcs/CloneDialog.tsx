@@ -102,7 +102,12 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
           <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy() || !url().trim()} onClick={handleClone}>
+          <Button
+            variant="primary"
+            loading={busy()}
+            disabled={!url().trim()}
+            onClick={handleClone}
+          >
             {busy() ? "Cloning…" : "Clone"}
           </Button>
         </>

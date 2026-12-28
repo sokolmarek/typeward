@@ -120,7 +120,8 @@ export const DoiLookupDialog: Component = () => {
           <Button
             variant="primary"
             leadingIcon={<Plus class="ui-icon-sm" />}
-            disabled={busy() || !input().trim()}
+            loading={busy()}
+            disabled={!input().trim()}
             onClick={handleAdd}
           >
             {busy() ? "Fetching…" : "Add"}

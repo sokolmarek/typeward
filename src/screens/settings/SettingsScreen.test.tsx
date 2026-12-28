@@ -48,6 +48,7 @@ vi.mock("~/ipc", async () => {
     unindexProject: vi.fn(async () => undefined),
     spellDictionaries: vi.fn(async () => []),
     grammarListWords: vi.fn(async () => Promise.reject("dictionary.txt is not in UTF-8.")),
+    GRAMMAR_DIALECTS: ["en-US", "en-GB"],
   });
 });
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -137,7 +138,7 @@ describe("choosing another projects folder", () => {
 // with it, but not the processes that Rust runs for the page.
 describe("resetting the app while a project is open", () => {
   const press = async () => {
-    show("security");
+    show("reset");
     fireEvent.click(await screen.findByText("Reset"));
   };
 

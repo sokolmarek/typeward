@@ -184,6 +184,31 @@ describe("unsaved edits", () => {
   });
 });
 
+describe("a commit that a hook refuses", () => {
+  it("leaves the focus on the button, to try again", async () => {
+    setStatus([fileStatus("main.tex", { staged: "modified" })]);
+    let refuse!: (reason: string) => void;
+    h.gitCommit.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    render(() => <CommitPanel />);
+    fireEvent.input(await screen.findByPlaceholderText("Commit message"), {
+      target: { value: "first" },
+    });
+    const commit = await screen.findByRole<HTMLButtonElement>("button", { name: "Commit" });
+    commit.focus();
+    fireEvent.click(commit);
+    await waitFor(() => expect(h.gitCommit).toHaveBeenCalled());
+    // A disabled button would drop the focus in a browser.
+    expect(commit.disabled).toBe(false);
+    expect(commit.textContent).toBe("Committing…");
+    fireEvent.click(commit);
+
+    refuse("The pre-commit hook failed.");
+    await screen.findByText("The pre-commit hook failed.");
+    expect(document.activeElement).toBe(commit);
+    expect(h.gitCommit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("pull, push and fetch", () => {
   it("puts pulled text into open tabs and says how much came in", async () => {
     await openEdited("main.tex", "mine");

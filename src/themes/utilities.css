@@ -163,18 +163,18 @@ html[data-platform="macos"] .glass {
     box-shadow 200ms ease-out;
 }
 
-.lift:hover:not(:disabled) {
+.lift:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.18);
 }
 
 /* Pressed feedback — after the hover rule so the active dim wins mid-press. */
-.lift:active:not(:disabled) {
+.lift:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.94);
 }
 
 /* Brightness alone is imperceptible on Daylight's near-black accent fill —
  * layer an accent-fg wash over the gradient so primaries always respond. */
-.lift.accent-grad:hover:not(:disabled) {
+.lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
@@ -185,7 +185,7 @@ html[data-platform="macos"] .glass {
 
 /* Pressed needs the same wash treatment, stronger, after hover so it wins
  * mid-press — brightness(0.94) alone is invisible on the near-black fill. */
-.lift.accent-grad:active:not(:disabled) {
+.lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
@@ -284,15 +284,15 @@ body {
 .scroll::-webkit-scrollbar-thumb,
 .md-preview pre::-webkit-scrollbar-thumb,
 .md-preview .katex-display::-webkit-scrollbar-thumb {
-  background: var(--color-control-fill);
+  background: var(--color-scroll-thumb);
   border-radius: 8px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background-clip: padding-box;
 }
 .scroll::-webkit-scrollbar-thumb:hover,
 .md-preview pre::-webkit-scrollbar-thumb:hover,
 .md-preview .katex-display::-webkit-scrollbar-thumb:hover {
-  background: var(--color-control-fill-hover);
+  background: var(--color-fg-3);
 }
 
 /* The buttons above the editor. In a narrow pane they move together, and what
@@ -312,6 +312,18 @@ body {
     .format-tools { gap: 0; }
     .format-tools button { width: 24px; }
   }
+}
+
+/* The button that clears a search field. The one of the browser is blue and
+ * hard to see on a dark theme. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--color-fg-2);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* Animations ----------------------------------------------------------- */
@@ -430,14 +442,14 @@ body {
 :root[data-accent-gradient="off"] .side-active::before {
   background: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent)
   );
   background-color: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent)
@@ -650,6 +662,20 @@ body {
     var(--color-accent-1),
     var(--color-accent-2)
   );
+}
+
+/* The setting a search or a link led to. It is a state, not an animation, so
+   it shows for as long with motion reduced. */
+[data-setting],
+[data-command] {
+  transition: background-color 300ms ease;
+}
+[data-found] {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+[data-found]:not(section) {
+  background-color: var(--color-selection-bg);
 }
 
 .no-emoji {

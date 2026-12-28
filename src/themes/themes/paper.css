@@ -7,8 +7,8 @@
   --color-bg-base: #faf9f6;
 
   --color-fg-1: #0b0e14;
-  --color-fg-2: #475569;
-  --color-fg-3: #64748b;
+  --color-fg-2: #3d4a5e;
+  --color-fg-3: #58667b;
   --color-fg-4: #828fa2; /* was #94a3b8 — darkened to 3.1:1 on bg (AA UI floor) */
 
   /* Glass — solid-leaning white over cream bg for visible separation. */
@@ -36,7 +36,6 @@
   --color-doc-surface: rgb(255 255 255);
   --color-card-bg-soft: rgb(255 255 255 / 0.65);
 
-  --color-control-track-off: rgb(15 23 42 / 0.14);
   --color-control-thumb: #ffffff;
   --color-control-thumb-stroke: rgb(15 23 42 / 0.14);
 
@@ -59,14 +58,14 @@
   --syntax-cmd: #7c3aed;
   --syntax-env: #047857;
   --syntax-math: #0e7490; /* was #0891b2 — 4.5:1+ for body-size code text */
-  --syntax-comment: #687281; /* was #94a3b8 — darkened to 4.6:1 on bg (AA) */
+  --syntax-comment: #626b7a;
   --syntax-attr: #0f766e;
 
-  --color-warn: #b45309;
-  --color-err: #be123c;
-  --color-ok: #047857;
+  --color-warn: #a64c08;
+  --color-err: #ba123b;
+  --color-ok: #047454;
   --color-info: #2a5a8f; /* muted steel-blue, AA on paper */
-  --color-danger-fill: var(--color-err); /* #be123c crimson is dark enough for white labels */
+  --color-danger-fill: var(--color-err); /* the crimson is dark enough for white labels */
 
   /* Two-layer drop + crisp white inset highlight per design HTML. */
   --shadow-glass-inset: inset 0 1px 0 rgb(255 255 255 / 0.6);

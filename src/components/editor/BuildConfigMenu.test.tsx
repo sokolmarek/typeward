@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 
@@ -9,6 +9,9 @@ const backend = vi.hoisted(() => ({
   decisions: new Map<string, string>(),
   dialogAnswer: true,
   dialogs: 0,
+  /** What project.json holds, and how to let a write that waits go on. */
+  build: null as unknown,
+  writes: [] as (() => void)[],
 }));
 
 vi.mock("~/ipc", async () => {
@@ -16,6 +19,11 @@ vi.mock("~/ipc", async () => {
   return ipcMock({
     saveSettings: async () => {},
     listProjectLatexmkrc: async () => backend.rcFiles,
+    setProjectBuild: async (_root, build) => {
+      await new Promise<void>((done) => backend.writes.push(done));
+      backend.build = build;
+      return latexProject(build ?? undefined);
+    },
     trustGet: async (_root, kind) =>
       (backend.decisions.get(kind) as "granted" | "denied" | undefined) ?? null,
     trustClearDenial: async (_root, kind) => {
@@ -35,7 +43,7 @@ vi.mock("~/ipc", async () => {
 });
 
 import { BuildConfigMenu } from "./BuildConfigMenu";
-import { setProject } from "~/stores/editor-store";
+import { project, setProject } from "~/stores/editor-store";
 
 const latexProject = (build: Project["build"] = {}): Project => ({
   rootPath: "/A",
@@ -60,6 +68,8 @@ beforeEach(() => {
   backend.decisions.clear();
   backend.dialogAnswer = true;
   backend.dialogs = 0;
+  backend.build = null;
+  backend.writes = [];
   setProject(latexProject());
 });
 
@@ -117,5 +127,73 @@ describe("Project latexmkrc approval", () => {
     const { queryByText } = mount();
     await new Promise((r) => setTimeout(r, 0));
     expect(queryByText("Project latexmkrc")).toBeNull();
+  });
+});
+
+describe("the switches of the build menu", () => {
+  const write = async (): Promise<void> => {
+    await waitFor(() => expect(backend.writes).not.toHaveLength(0));
+    backend.writes.shift()!();
+  };
+
+  it("say what they switch", async () => {
+    backend.rcFiles = ["latexmkrc"];
+    mount();
+    await screen.findByText("Project latexmkrc");
+    const names = screen.getAllByRole("switch").map((el) => el.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Shell-escape",
+      "Project latexmkrc",
+      "SyncTeX",
+      "Stop on first error",
+      "Compile after autosave",
+    ]);
+  });
+
+  it("keep both of two changes made one right after the other", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "SyncTeX" }));
+    const stop = screen.getByRole<HTMLInputElement>("switch", { name: "Stop on first error" });
+    const stops = stop.checked;
+    fireEvent.click(stop);
+    await write();
+    await write();
+    const both = { synctex: false, stopOnFirstError: !stops };
+    await waitFor(() => expect(project()?.build).toMatchObject(both));
+    expect(backend.build).toMatchObject({ engine: "pdflatex", ...both });
+  });
+
+  it("keep both when another project opens before they are written", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "SyncTeX" }));
+    const stop = screen.getByRole<HTMLInputElement>("switch", { name: "Stop on first error" });
+    const stops = stop.checked;
+    fireEvent.click(stop);
+    await waitFor(() => expect(backend.writes).toHaveLength(1));
+    setProject({ ...latexProject(), rootPath: "/B", name: "B" });
+    await write();
+    await write();
+    await waitFor(() => expect(backend.build).toMatchObject({ stopOnFirstError: !stops }));
+    expect(backend.build).toMatchObject({ synctex: false });
+  });
+
+  it("ask about shell-escape only in the project they were pressed in", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "Shell-escape" }));
+    setProject({ ...latexProject(), rootPath: "/B", name: "B" });
+    await write();
+    await waitFor(() => expect(backend.build).toMatchObject({ shellEscape: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.dialogs).toBe(0);
+  });
+
+  it("write to the project they were pressed in", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "SyncTeX" }));
+    const other = { ...latexProject({ engine: "xelatex" }), rootPath: "/B", name: "B" };
+    setProject(other);
+    await write();
+    await waitFor(() => expect(backend.build).toMatchObject({ engine: "pdflatex", synctex: false }));
+    expect(project()).toEqual(other);
   });
 });

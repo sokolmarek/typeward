@@ -12,19 +12,23 @@ interface ButtonProps extends JSX.ButtonHTMLAttributes<HTMLButtonElement> {
   size?: ButtonSize;
   leadingIcon?: JSX.Element;
   trailingIcon?: JSX.Element;
-  /** Busy state: spinner in the leading slot, disabled, label kept visible. */
+  /**
+   * Busy: a spinner in the leading slot, the label stays, and clicks do nothing.
+   * It keeps the focus, which a disabled button would drop, so it wins over
+   * `disabled` while it lasts.
+   */
   loading?: boolean;
 }
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary:
-    "accent-grad shadow-[var(--shadow-accent-btn)] enabled:hover:brightness-110 enabled:active:brightness-95",
+    "accent-grad shadow-[var(--shadow-accent-btn)] enabled:not-aria-disabled:hover:brightness-110 enabled:not-aria-disabled:active:brightness-95",
   secondary:
-    "glass-soft text-fg-1 enabled:hover:bg-[var(--color-control-fill-hover)] enabled:active:brightness-95",
+    "glass-soft text-fg-1 enabled:not-aria-disabled:hover:bg-[var(--color-control-fill-hover)] enabled:not-aria-disabled:active:brightness-95",
   ghost:
-    "text-fg-2 enabled:hover:bg-[var(--color-control-fill)] enabled:hover:text-fg-1 enabled:active:brightness-95",
+    "text-fg-2 enabled:not-aria-disabled:hover:bg-[var(--color-control-fill)] enabled:not-aria-disabled:hover:text-fg-1 enabled:not-aria-disabled:active:brightness-95",
   danger:
-    "bg-[var(--color-danger-fill)] text-white enabled:hover:brightness-110 enabled:active:brightness-95",
+    "bg-[var(--color-danger-fill)] text-white enabled:not-aria-disabled:hover:brightness-110 enabled:not-aria-disabled:active:brightness-95",
 };
 
 const SIZE: Record<ButtonSize, string> = {
@@ -42,17 +46,31 @@ export const Button: Component<ButtonProps> = (props) => {
     "trailingIcon",
     "loading",
     "disabled",
+    "onClick",
     "class",
     "children",
   ]);
+  const onClick: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (e) => {
+    if (local.loading) {
+      // As from a disabled button: no submit, and nothing for a parent to see.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const handler = local.onClick;
+    if (typeof handler === "function") handler(e);
+    else handler?.[0](handler[1], e);
+  };
   return (
     <button
       type="button"
       {...rest}
-      disabled={local.disabled || local.loading}
-      aria-busy={local.loading ? true : undefined}
+      disabled={local.disabled && !local.loading}
+      aria-disabled={local.loading || undefined}
+      aria-busy={local.loading || undefined}
+      onClick={onClick}
       class={[
-        "lift inline-flex items-center justify-center font-medium transition disabled:opacity-[var(--ui-disabled-opacity)] disabled:cursor-not-allowed",
+        "lift inline-flex items-center justify-center font-medium transition disabled:opacity-[var(--ui-disabled-opacity)] disabled:cursor-not-allowed aria-disabled:opacity-[var(--ui-disabled-opacity)] aria-disabled:cursor-progress",
         VARIANT[local.variant ?? "secondary"],
         SIZE[local.size ?? "md"],
         local.class ?? "",

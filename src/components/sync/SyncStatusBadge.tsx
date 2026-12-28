@@ -114,8 +114,8 @@ export const SyncStatusBadge: Component = () => {
                   : `color-mix(in srgb, ${TONE_COLOR[toneOf(s())]} 14%, transparent)`,
             }}
           >
-            {/* Only the icon has the colour of the state: as text on its own
-                tint, the warning colour is hard to read in the light themes. */}
+            {/* Only the icon has the colour of the state, so the words read as
+                easily as the rest of the bar. */}
             <span class="flex" style={{ color: TONE_COLOR[toneOf(s())] }}>
               <StatusIcon status={s()} />
             </span>

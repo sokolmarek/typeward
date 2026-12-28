@@ -7,7 +7,7 @@
 
   --color-fg-1: #1a1d21;
   --color-fg-2: #4b5158;
-  --color-fg-3: #697077;
+  --color-fg-3: #626970;
   --color-fg-4: #8a9095;
 
   /* Glass — near-opaque white with hairline gray strokes. */
@@ -32,7 +32,6 @@
   --color-doc-surface: rgb(255 255 255);
   --color-card-bg-soft: rgb(255 255 255 / 0.75);
 
-  --color-control-track-off: rgb(0 0 0 / 0.14);
   --color-control-thumb: #ffffff;
   --color-control-thumb-stroke: rgb(0 0 0 / 0.14);
 
@@ -50,13 +49,13 @@
   --syntax-cmd: #0550ae;
   --syntax-env: #116329;
   --syntax-math: #953800;
-  --syntax-comment: #6e7781;
+  --syntax-comment: #67707a;
   --syntax-bracket: var(--color-fg-3);
   --syntax-attr: #0e7490;
 
-  --color-ok: #1a7f37;
-  --color-warn: #9a6700;
-  --color-err: #cf222e;
+  --color-ok: #197934;
+  --color-warn: #8f6000;
+  --color-err: #be1f2a;
   --color-info: #0969da;
   --color-danger-fill: var(--color-err);
 

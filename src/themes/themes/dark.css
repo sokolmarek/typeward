@@ -6,8 +6,8 @@
   --color-bg-base: #1e1e1e;
 
   --color-fg-1: #d4d4d4;
-  --color-fg-2: #9da3a8;
-  --color-fg-3: #8b9196;
+  --color-fg-2: #b2b7bb;
+  --color-fg-3: #9ba0a4;
   --color-fg-4: #6e7479;
 
   /* Glass — faint white films on the neutral bg. */
@@ -19,7 +19,7 @@
   --color-glass-soft-fill: rgb(255 255 255 / 0.02);
 
   --color-control-fill: rgb(255 255 255 / 0.05);
-  --color-control-fill-hover: rgb(255 255 255 / 0.1);
+  --color-control-fill-hover: rgb(255 255 255 / 0.08);
   --color-control-stroke: rgb(255 255 255 / 0.12);
   --color-overlay-dim: rgb(0 0 0 / 0.2);
   --color-overlay-scrim: rgb(0 0 0 / 0.55);
@@ -31,7 +31,6 @@
   --color-doc-surface: rgb(37 37 38);
   --color-card-bg-soft: rgb(37 37 38 / 0.6);
 
-  --color-control-track-off: rgb(255 255 255 / 0.16);
   --color-control-thumb: #ffffff;
   --color-control-thumb-stroke: rgb(0 0 0 / 0.30);
 
@@ -49,15 +48,15 @@
   --syntax-cmd: #569cd6;
   --syntax-env: #4ec9b0;
   --syntax-math: #ce9178;
-  --syntax-comment: #6a9955;
+  --syntax-comment: #79a466;
   --syntax-bracket: var(--color-fg-3);
   --syntax-attr: #9cdcfe;
 
   --color-ok: #3fb950;
   --color-warn: #d29922;
-  --color-err: #f85149;
+  --color-err: #fb7f79;
   --color-info: #58a6ff;
-  /* --color-danger-fill stays Aurora's #d73753 — err #f85149 is tuned to read
+  /* --color-danger-fill stays Aurora's #d73753: err is tuned to read
    * as TEXT on the dark bg and is too light to carry a white button label (3.4:1). */
 
   /* Flat basic theme — override Aurora's inherited dark drops with the no-op

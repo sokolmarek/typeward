@@ -1431,7 +1431,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     </Show>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" />
+                  <span class="flex items-center gap-2" role="status">
+                    <Loader2 size={14} class="animate-spin" />
+                    Loading the PDF…
+                  </span>
                 </Show>
               </div>
             }
@@ -1687,7 +1690,7 @@ const FromLastBuildRibbon: Component = () => {
         shown() ? "opacity-100" : "opacity-0"
       }`}
       style={{
-        background: "color-mix(in srgb, var(--color-accent) 10%, transparent)",
+        background: "color-mix(in srgb, var(--color-accent-1) 10%, transparent)",
       }}
     >
       <span class="min-w-0 flex-1 truncate">From last build. Nothing compiled yet this session</span>

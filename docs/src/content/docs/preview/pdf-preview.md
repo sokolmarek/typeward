@@ -37,7 +37,7 @@ The button reads **Compile** until a PDF exists and **Recompile** afterwards. Wh
 
 ## Compile options
 
-The caret opens a popover with **Compile on save** and **Stop on first error** switches, which edit the global settings. The popover also carries a read-only line naming the global engine, reading **Engine: System TeX** or **Engine: Tectonic**. That line can also read **TeX Live (WASM)**, the engine only mobile builds use, and Typeward ships no mobile build.
+The caret opens a popover with **Compile after autosave** and **Stop on first error** switches, which edit the global settings. The popover also carries a read-only line naming the global engine, reading **Engine: System TeX** or **Engine: Tectonic**. That line can also read **TeX Live (WASM)**, the engine only mobile builds use, and Typeward ships no mobile build.
 
 The engine a project actually compiles with is the one named in the status bar, where a per-project override wins. See [Per-project build configuration](/compiling/build-configuration/).
 
@@ -82,7 +82,7 @@ Three controls set the zoom level.
 | --- | --- |
 | The **Zoom** dropdown | Offers **Fit width** and **Fit page**, then the presets 50, 75, 100, 125, 150, and 200% |
 | `Ctrl` and the mouse wheel (`Cmd` and the wheel on macOS), or a pinch on a trackpad or a touch screen | Zooms between 25 and 400% around the pointer or your fingers |
-| **Settings → Editor → PDF preview** | The **Default zoom** row sets the zoom for a project you have not zoomed yet: **Fit width** (the default), **Fit page**, or 80, 90, 100, 125, or 150% |
+| **Settings → Compile & preview** | The **Default zoom** row sets the zoom for a project you have not zoomed yet: **Fit width** (the default), **Fit page**, or 80, 90, 100, 125, or 150% |
 
 Typeward recomputes **Fit width** and **Fit page** whenever you resize the pane. It remembers the zoom of each project on this computer and uses it the next time you open the project.
 
@@ -102,7 +102,7 @@ A preview restored from disk carries no build duration, and the **Errors** tab r
 
 Pages render as you scroll them into view, and each one carries a `p. 3` margin label. A footer marks the end of the preview with the total page count.
 
-**Settings → Editor → PDF preview** also holds **Invert on dark themes**, off by default, which flips the white page to dark for night reading. It takes effect only while a dark theme is active, and under a light theme the pages render normally. Highlights and search marks keep their own colors.
+**Settings → Compile & preview** also holds **Invert on dark themes**, off by default, which flips the white page to dark for night reading. It takes effect only while a dark theme is active, and under a light theme the pages render normally. Highlights and search marks keep their own colors.
 
 ## Comments and TODOs
 

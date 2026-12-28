@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSettings } from "~/ipc";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
-import { IntegrationsPanel } from "./IntegrationsPanel";
+import { AiCard, ReferencesCard } from "./IntegrationsPanel";
 
 const h = vi.hoisted(() => ({
   /** Models of the daemon that answers at each address. */
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("the assistant card", () => {
-  const show = () => render(() => <IntegrationsPanel section="ai" />);
+  const show = () => render(() => <AiCard />);
 
   it("uses Ollama as soon as the assistant is switched on", async () => {
     h.daemons[DEFAULT] = ["gemma3"];
@@ -134,7 +134,7 @@ describe("the assistant card", () => {
 });
 
 describe("the Mendeley row", () => {
-  const show = () => render(() => <IntegrationsPanel section="references" />);
+  const show = () => render(() => <ReferencesCard />);
   const mendeley = () => integrationsSettings().references.mendeley;
 
   it("offers the sign-in only when it can work, and says what is missing", async () => {

@@ -148,14 +148,14 @@ export const AiActionDialog: Component = () => {
       const prov = activeProvider(integrationsSettings().ai.ollamaBaseUrl);
       if (!prov) {
         throw new Error(
-          "No AI provider active. Pick one in Settings → Integrations → AI.",
+          "No AI provider active. Pick one in Settings → AI providers.",
         );
       }
       const model = await untilAborted(resolveSelectedModel(prov), controller.signal);
       if (model === undefined) return;
       if (!model) {
         throw new Error(
-          "No model available; the provider may be unreachable. Check Settings → Integrations → AI.",
+          "No model available; the provider may be unreachable. Check Settings → AI providers.",
         );
       }
       // Only model + messages — no temperature/maxTokens (the o-series

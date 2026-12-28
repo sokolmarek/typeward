@@ -19,24 +19,22 @@ export const Slider: Component<SliderProps> = (props) => {
       minValue={props.min ?? 0}
       maxValue={props.max ?? 100}
       step={props.step ?? 1}
+      getValueLabel={({ values }) => `${values[0]}${props.unit ?? ""}`}
       class="flex flex-col gap-1.5"
     >
       <div class="flex items-center justify-between">
         {props.label ? (
-          <KSlider.Label class="text-sm font-medium text-fg-1">
+          <KSlider.Label class="text-base font-medium text-fg-1">
             {props.label}
           </KSlider.Label>
         ) : (
           <span />
         )}
-        <KSlider.ValueLabel class="text-xs text-fg-2 mono">
-          {props.value}
-          {props.unit ?? ""}
-        </KSlider.ValueLabel>
+        <KSlider.ValueLabel class="text-xs text-fg-2 mono" />
       </div>
-      <KSlider.Track class="relative h-[6px] rounded-full bg-glass-fill">
+      <KSlider.Track class="relative h-[6px] rounded-full bg-control-track-off">
         <KSlider.Fill class="absolute inset-y-0 left-0 rounded-full accent-grad" />
-        <KSlider.Thumb class="block h-[14px] w-[14px] -mt-1 rounded-full border border-[var(--color-control-thumb-stroke)] bg-[var(--color-control-thumb)] shadow-[var(--shadow-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]">
+        <KSlider.Thumb class="block h-[14px] w-[14px] -mt-1 rounded-full border-2 border-[var(--color-popover-bg)] bg-accent-1 shadow-[var(--shadow-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]">
           <KSlider.Input />
         </KSlider.Thumb>
       </KSlider.Track>

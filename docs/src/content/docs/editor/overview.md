@@ -18,7 +18,7 @@ The rest of the top bar holds these controls:
 - **Project history** opens the local version history popover. See [Version history](/projects/version-history/).
 - **Layout** sets the pane arrangement and the position of the logs panel.
 - **Notifications** opens a drawer that keeps what you may have missed: available updates, project deadlines, sync conflicts, and new review comments from co-authors. Compile messages arrive as toasts only.
-- **Settings**, or `Ctrl+,` (`Cmd+,` on macOS) from anywhere, opens **Settings**. **Settings → Editor** holds font size, line numbers, autosave, the **Keybindings** setting, and the compile defaults. See [Settings reference](/reference/settings/).
+- **Settings**, or `Ctrl+,` (`Cmd+,` on macOS) from anywhere, opens **Settings**. **Settings → Editor** holds font size, line numbers, autosave, and the **Keybindings** setting. The compile defaults are under **Settings → Compile & preview**. See [Settings reference](/reference/settings/).
 
 ## Sidebar
 

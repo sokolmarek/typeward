@@ -28,6 +28,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
+import { usePopoverFocus } from "~/lib/popover-focus";
 import { chatStreaming } from "~/stores/ai-chat-store";
 import { compileEngine, editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { consolePosition, previewMode, setPreviewMode } from "~/stores/ui-store";
@@ -191,6 +192,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
   let compileMenuRef: HTMLDivElement | undefined;
   const [compileMenuOpen, setCompileMenuOpen] = createSignal(false);
   installDismiss(() => compileMenuRef, compileMenuOpen, () => setCompileMenuOpen(false));
+  usePopoverFocus(compileMenuOpen, () => compileMenuRef, (menu) => menu.querySelector("input"));
 
   let zoomRef: HTMLDivElement | undefined;
   const [zoomOpen, setZoomOpen] = createSignal(false);
@@ -286,7 +288,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             >
               <div class="flex flex-col gap-2.5">
                 <Switch
-                  label="Compile on save"
+                  label="Compile after autosave"
                   checked={editorSettings().autoCompile}
                   onChange={setAutoCompile}
                 />
@@ -342,9 +344,11 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       </Show>
 
       <Show when={props.loading && pdfMode()}>
-        <Loader2 size={12} class="ml-1 flex-shrink-0 animate-spin text-fg-3" />
+        <span class="ml-1 flex flex-shrink-0 text-fg-3" role="img" aria-label="Loading the PDF" title="Loading the PDF">
+          <Loader2 size={12} class="animate-spin" />
+        </span>
       </Show>
-      <Show when={fileName() && !props.loading && pdfMode()}>
+      <Show when={fileName() && pdfMode()}>
         <span
           class="mono ml-1 min-w-16 truncate text-xs text-fg-3"
           style={hiddenFrom(STEP.hints)}
@@ -614,7 +618,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                     <DropdownMenu.Separator class="my-1 h-px border-0 bg-glass-stroke" />
                   </Show>
                   <MoreItem
-                    label="Compile on save"
+                    label="Compile after autosave"
                     checked={editorSettings().autoCompile}
                     onSelect={() => setAutoCompile(!editorSettings().autoCompile)}
                   />

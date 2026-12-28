@@ -127,7 +127,7 @@ export const RenameLabelDialog: Component = () => {
           <Button
             variant="primary"
             size="sm"
-            disabled={busy()}
+            loading={busy()}
             onClick={() => void submit()}
           >
             Rename
@@ -151,7 +151,8 @@ export const RenameLabelDialog: Component = () => {
               void submit();
             }
           }}
-          placeholder="new label key"
+          placeholder="New label"
+          aria-label="New label"
           aria-invalid={error() !== null}
           class="glass-inset w-full rounded-md px-2.5 py-2 text-sm text-fg-1 placeholder:text-fg-2 focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-1)]"
         />

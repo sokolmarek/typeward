@@ -1,7 +1,7 @@
 import { Check, Eraser, Settings2 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createResource } from "solid-js";
-import type { ProjectBuild } from "~/adapters/types";
+import type { Project, ProjectBuild } from "~/adapters/types";
 import type { BuildRecipe } from "~/adapters/latex/build-config";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { ensureShellEscapeTrust } from "~/adapters/latex/LatexAdapter";
@@ -53,6 +53,34 @@ export const RECIPES: { id: BuildRecipe; label: string; hint: string }[] = [
   },
 ];
 
+// A write replaces the whole build block, so the next change has to start from
+// what the one before it left. The menu and the dialog share the line. It hands
+// that on, because the store no longer has it once another project is open.
+let writes: Promise<Project | null> = Promise.resolve(null);
+
+async function writeBuild(
+  next: (build: ProjectBuild) => ProjectBuild | null,
+  failed: string,
+): Promise<void> {
+  const asked = project();
+  if (!asked) return;
+  const write = writes.then(async (left) => {
+    const p = [project(), left].find((q) => q?.rootPath === asked.rootPath) ?? asked;
+    try {
+      const written = await ipc.setProjectBuild(p.rootPath, next(p.build ?? {}));
+      updateProject(written);
+      return written;
+    } catch (e) {
+      notifyError(failed, describeIpcError(e));
+      return left;
+    }
+  });
+  writes = write;
+  await write;
+  // With nobody waiting, the next change starts from the store.
+  if (writes === write) writes = Promise.resolve(null);
+}
+
 /**
  * Per-project build patch + trust logic, shared by the popover menu and the
  * project-settings dialog so both write project.json identically (mirroring
@@ -91,35 +119,19 @@ export function usePerProjectBuild(active: () => boolean) {
     },
   );
 
-  const patch = async (change: Partial<ProjectBuild>) => {
-    const p = project();
-    if (!p) return;
-    const next: ProjectBuild = { ...(p.build ?? {}), ...change };
-    try {
-      const updated = await ipc.setProjectBuild(p.rootPath, next);
-      updateProject(updated);
-    } catch (e) {
-      notifyError("Couldn't update build settings", describeIpcError(e));
-    }
-  };
+  const patch = (change: Partial<ProjectBuild>) =>
+    writeBuild((build) => ({ ...build, ...change }), "Couldn't update build settings");
 
-  const reset = async () => {
-    const p = project();
-    if (!p) return;
-    try {
-      const updated = await ipc.setProjectBuild(p.rootPath, null);
-      updateProject(updated);
-    } catch (e) {
-      notifyError("Couldn't reset build settings", describeIpcError(e));
-    }
-  };
+  const reset = () => writeBuild(() => null, "Couldn't reset build settings");
 
   const onToggleShellEscape = async (on: boolean) => {
+    const asked = project()?.rootPath;
     await patch({ shellEscape: on });
     const p = project();
     // Prompt for the machine-level grant the moment it's turned on, so the
-    // first compile isn't surprising. Toggling off just clears the flag.
-    if (on && p) {
+    // first compile isn't surprising. Toggling off just clears the flag. A
+    // project that was opened in the meantime is not the one to ask about.
+    if (on && p && p.rootPath === asked) {
       await ensureShellEscapeTrust(p);
       void refetchTrust();
     }
@@ -271,7 +283,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
       aria-label="Build configuration"
       tabindex={-1}
       onKeyDown={(e) => handleListboxKeydown(e, panelRef, props.onClose)}
-      class={`glass absolute z-50 rounded-lg py-1.5 ${
+      class={`glass absolute z-50 rounded-lg py-1.5 font-sans ${
         props.matchTriggerWidth ? "left-0 right-0" : "left-0 w-[248px]"
       } ${props.direction === "up" ? "bottom-full mb-1" : "top-full mt-1"}`}
       style={{ background: "var(--color-popover-bg)" }}
@@ -392,12 +404,12 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           onChange={(v) => void patch({ stopOnFirstError: v })}
         />
         <BuildToggle
-          label="Auto-compile on save"
+          label="Compile after autosave"
           checked={eff()!.autoCompile}
           onChange={(v) => void patch({ autoCompile: v })}
         />
 
-        <div class="mt-1 flex items-center justify-between border-t border-glass-stroke px-3 pt-1.5">
+        <div class="mt-1 flex flex-wrap items-center justify-between whitespace-nowrap border-t border-glass-stroke px-3 pt-1.5">
           <button
             type="button"
             onClick={() => void doClean()}

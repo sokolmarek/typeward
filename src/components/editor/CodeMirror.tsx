@@ -168,11 +168,11 @@ const baseTheme = EditorView.theme({
   ".cm-gutters": {
     background: "transparent",
     border: "none",
-    color: "var(--color-fg-4)",
+    color: "var(--color-fg-3)",
     fontFamily: "var(--font-mono)",
   },
   ".cm-activeLine": { background: "var(--color-control-fill)" },
-  ".cm-activeLineGutter": { background: "transparent", color: "var(--color-fg-2)" },
+  ".cm-activeLineGutter": { background: "transparent", color: "var(--color-fg-1)" },
   ".cm-cursor": {
     borderLeftColor: "var(--color-accent-1)",
     borderLeftWidth: "2px",

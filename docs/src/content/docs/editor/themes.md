@@ -24,7 +24,7 @@ The **Theme** card holds six built-in themes in two groups, and the default is *
 
 Select a tile to switch to that theme.
 
-The **Styled** group also holds a **System** tile that follows your operating system's appearance. A light operating system resolves to **Daylight**, and a dark one to **Lamplight**. Typeward re-tints the moment the operating system switches, with no restart.
+The first tile of the **Basic** group, **System**, follows your operating system's appearance. A light operating system resolves to **Daylight**, and a dark one to **Lamplight**. Typeward re-tints the moment the operating system switches, with no restart.
 
 ## Set the accent color
 
@@ -65,7 +65,7 @@ A custom theme is one JSON file in the `themes/` folder of Typeward's app data f
 The **Custom themes** card carries a master toggle, **Enable custom themes**, which is off by default.
 
 1. On the **Custom themes** card, turn on **Enable custom themes**.
-2. Select **Create sample** to write `harbor.json`, a complete dark theme on the **Lamplight** base that uses every available token.
+2. Select **Create sample** to write `harbor.json`, a complete dark theme on the **Lamplight** base with tokens from every group.
 3. Select **Open folder** to open the `themes/` folder in your file manager.
 4. Copy `harbor.json` under a new file name and edit the copy.
 5. Back in Typeward, select **Reload**.
@@ -98,6 +98,10 @@ Token values are capped at 256 characters and may not contain `;`, `{`, `}`, `<`
 ### Reload after an edit
 
 **Reload** re-scans the `themes/` folder. If the theme you are editing is active, Typeward re-skins live with no restart. Reloading is manual, since Typeward never watches the folder for changes. If the active theme's file disappears from the folder, Typeward warns you and falls back to the theme's base.
+
+### Check the contrast
+
+Typeward measures the active custom theme. When a text color or a control is too close to its background, the **Custom themes** card says "Some of this theme is hard to see" and lists what is too low, such as **Secondary text**. The theme still applies. The limits are 4.5:1 for text and 3:1 for controls, the same ones the built-in themes keep.
 
 ### Switch back to a built-in theme
 

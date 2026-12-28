@@ -65,7 +65,7 @@ function clientId(): string {
     integrationsSettings().references.mendeley.clientId?.trim() || builtInMendeleyClientId();
   if (!id) {
     throw new Error(
-      "The Mendeley client ID is missing. Enter it in Settings → Integrations → References (Mendeley) first.",
+      "The Mendeley client ID is missing. Enter it in Settings → References (Mendeley) first.",
     );
   }
   return id;
@@ -74,7 +74,7 @@ function clientId(): string {
 async function assertClientSecretConfigured(): Promise<void> {
   if (!(await hasMendeleyClientSecret())) {
     throw new Error(
-      "Mendeley client secret is not set. Paste it in Settings → Integrations → References (Mendeley) first.",
+      "Mendeley client secret is not set. Paste it in Settings → References (Mendeley) first.",
     );
   }
 }
