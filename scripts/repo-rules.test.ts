@@ -24,7 +24,7 @@ const STRINGS: Piece[] = [
   ...APP_FILES.flatMap((f) => typeScriptPieces(f, read(f))),
   ...filesIn("src-tauri/src", [".rs"]).flatMap((f) => rustPieces(f, read(f))),
   ...filesIn("src-tauri/gen/android/app/src/main", [".kt"]).flatMap((f) => rustPieces(f, read(f))),
-  ...typeScriptPieces("docs/astro.config.mjs", read("docs/astro.config.mjs")),
+  ...["docs/astro.config.mjs", "docs/scripts/og.mjs"].flatMap((f) => typeScriptPieces(f, read(f))),
 ];
 
 const TEMPLATES = filesIn("src-tauri/resources/templates", [".tex", ".typ", ".bib", ".json"]);
@@ -39,9 +39,12 @@ const REST: Piece[] = [
   ...["src-tauri/Cargo.toml", "cliff.toml", ...filesIn(".github", [".yml"])].flatMap((f) =>
     hashPieces(f, read(f)),
   ),
-  ...["index.html", ...filesIn("src-tauri/gen/android/app/src/main/res", [".xml"])].flatMap((f) =>
-    plainPieces(f, cssWithoutComments(withoutHtmlComments(read(f)))),
-  ),
+  ...[
+    "index.html",
+    "docs/public/site.webmanifest",
+    ...filesIn("docs/src/components", [".astro"]),
+    ...filesIn("src-tauri/gen/android/app/src/main/res", [".xml"]),
+  ].flatMap((f) => plainPieces(f, cssWithoutComments(withoutHtmlComments(read(f))))),
   // The characters of the symbol palette are data; their names are text.
   ...plainPieces(
     "src/lib/symbols/symbols.json",
