@@ -49,6 +49,10 @@ export const handleKeydown = (
   event: KeyboardEvent,
   cmds: readonly EditorCommand[],
 ): void => {
+  // A field that used the key is done with it: Mod+Enter in the chat sends the
+  // message and must not compile as well.
+  if (event.defaultPrevented && isTypingInNonEditorInput(event.target)) return;
+
   // Tracks "a registered Mod-shortcut matched the key but its when()/scope
   // gate failed". Without preventDefault in that case the webview's native
   // default (e.g. Ctrl+S save dialog) falls through on a key the app owns.

@@ -62,10 +62,23 @@ describe("assembleContext", () => {
     expect(ctx.diagnostic).toBeNull();
   });
 
-  it("caps the selection at 16 KB", () => {
+  it("never shortens the selection", () => {
     const big = "x".repeat(SELECTION_CAP + 500);
     const ctx = assembleContext({ doc: big, from: 0, to: big.length, language: "plain" });
-    expect(ctx.selection.length).toBe(SELECTION_CAP);
+    expect(ctx.selection).toBe(big);
+  });
+
+  it("includes the rest of the line the selection or the cursor is in", () => {
+    const doc = "Above.\nWe measured it twice. The results show\nBelow.";
+    const cursor = doc.indexOf("\nBelow");
+    const ctx = assembleContext({ doc, from: cursor, to: cursor, language: "plain" });
+    expect(ctx.before).toBe("Above.\nWe measured it twice. The results show");
+    expect(ctx.after).toBe("Below.");
+
+    const { from, to } = offsetsOf(doc, "twice");
+    const mid = assembleContext({ doc, from, to, language: "plain" });
+    expect(mid.before).toBe("Above.\nWe measured it ");
+    expect(mid.after).toBe(". The results show\nBelow.");
   });
 
   it("caps the surround at ±40 lines and 3 KB per side", () => {

@@ -7,6 +7,11 @@ Loads when you work under `src/integrations/references/`. Covers the Zotero (loc
 - **An inserted `\cite{key}` must resolve in `library.bib`.** Search and browse therefore read BibTeX exports and insert the citekeys found there, never a provider's own item id. Inserting Mendeley `doc.id` or a Zotero item key produced citations that never matched.
 - **Browsing never narrows `library.bib`.** The aggregate always carries every provider's full catalog (`refresh()` through `exportAllAsBibTex`). The panel's selection only decides what is listed.
 
+## DOI and arXiv lookups
+
+- **An entry from a DOI lookup is rewritten before it is saved, because Typst fails on it otherwise.** DataCite (arXiv, Zenodo) uses a URL as the key, Crossref writes the months June, July and Sept as bare words, and Crossref keys repeat for one author and year. `lookup.ts`, `bibtex.ts` and `appendLocalAddition` fix one each; compare papers by DOI, never by key alone.
+- **Only a missing `library.bib` or `local.bib` counts as empty.** Any other read error must stop the write, or a locked file loses its entries.
+
 ## Zotero
 
 - **Better BibTeX is optional.** The local provider tries BBT first (`localhost:23119/better-bibtex/...`), then Zotero 7's built-in API (`127.0.0.1:23119/api/users/0/items?format=bibtex`, paginated by the `Total-Results` header). Plain Zotero 7 with "Allow other applications" on is enough, so never make a BBT endpoint a hard requirement.

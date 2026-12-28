@@ -235,6 +235,15 @@ export const insertAtCursor = (text: string): boolean =>
     replaceAndFocus(view, from, to, text);
   });
 
+/** Like {@link insertAtCursor}, but what is selected stays and the text follows it.
+ *  `fit` gets the characters on both sides of that place and returns what to insert. */
+export const insertAfterSelection = (fit: (before: string, after: string) => string): boolean =>
+  editOpenFile((view) => {
+    const { to } = view.state.selection.main;
+    const around = (from: number, end: number) => view.state.sliceDoc(Math.max(0, from), end);
+    replaceAndFocus(view, to, to, fit(around(to - 2, to), around(to, to + 2)));
+  });
+
 const replaceAndFocus = (view: EditorView, from: number, to: number, text: string): void => {
   const insert = toLF(text);
   view.focus();

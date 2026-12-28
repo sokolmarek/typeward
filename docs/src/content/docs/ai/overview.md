@@ -42,11 +42,13 @@ The three cloud providers answer under an API key that you supply. **Ollama (loc
 
 Ollama is a daemon that serves models from your own machine. Both setup steps happen outside Typeward: installation from [ollama.com](https://ollama.com), and a pulled model such as `gemma3` (`ollama pull gemma3`).
 
-Typeward probes the daemon live rather than trusting a saved value. The **Ollama (local)** row reads **Checking…** while it probes, then **Detected · N models** with the first few model ids once the daemon answers. Select **Use this** to make Ollama the active provider, and the button then reads **Active**.
+Typeward probes the daemon live rather than trusting a saved value. The **Ollama (local)** row reads **Checking…** while it probes, then **Ready** with the number of models and the first few model ids once the daemon answers.
 
-If the daemon is not running, the row reads **Not reachable**. Its explanation reads **Ollama isn't running. Install it from ollama.com, pull a model (e.g. `ollama pull gemma3`), and it's detected automatically; no setup needed.** Once the daemon is running, **Re-check** picks it up.
+Turning on **AI assistant** while the daemon runs makes Ollama the active provider, and its button reads **Active**. Select the button to stop using Ollama. It then reads **Use this**, and opening the page again leaves it that way.
 
-Typeward looks for the daemon at `http://localhost:11434`. If yours listens on another port on the same machine, type the address into **Custom URL (optional)**. The address must be a loopback address. The backend permits plaintext HTTP only to loopback hosts, and only on paths under `/api/`, so it refuses a LAN or remote Ollama URL.
+If the daemon is not running, the row reads **Not reachable** and says that Ollama is not running. Start the daemon, then select **Re-check**. A daemon without a model gets its own message, with the command that pulls one.
+
+Typeward looks for the daemon at `http://localhost:11434`. If yours listens on another port on the same machine, type that into **Address**, for example `localhost:9999`. The change applies to the next message, and **Use default** clears the field. The backend permits plaintext HTTP only to loopback hosts, and only on paths under `/api/`, so **Address** refuses a LAN or remote Ollama.
 
 Model names come from the daemon itself and include the parameter size, for example `llama3 (8B)`. Whatever you have pulled is what the model picker offers.
 
@@ -62,13 +64,13 @@ Ollama needs no key and has no keyring entry.
 
 The chat pane is a conversation with the active provider, shown in place of the PDF. With the assistant on, the preview pane toolbar gains an **AI** toggle (the sparkles icon) that swaps the PDF for the chat and back. While a reply is streaming the toggle carries a small activity dot, so you can switch back to the PDF and still see that the model is answering.
 
-**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated. **Stop** ends a stream and keeps whatever text arrived, marked with a **stopped** badge.
+**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated. **Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. The badge **cut off at the length limit** means that the model could not finish, so ask it to continue.
 
 The header carries the provider label, a conversation switcher, and a model picker. Typeward fetches model lists from the provider each time rather than hardcoding them, so a retired model never lingers in the picker. If the list cannot load, the picker reads **Models unavailable**. With no provider active, the pane shows **No AI provider configured** and points you at **Settings**.
 
 Hovering a reply reveals **Copy message**, plus three actions that reach the editor:
 
-- **Insert at cursor** inserts the whole reply, or only the block body when the reply is exactly one fenced code block.
+- **Insert at cursor** inserts the whole reply, or only the block body when the reply is exactly one fenced code block. Selected text stays, and the reply goes after it.
 - **Apply to selection (diff preview)** opens the same diff dialog the editor actions use, with the reply as the result and no request sent. Without a selection the button reads **Apply to selection (select text in the editor first)** and is disabled.
 - **Regenerate**, on the last reply only, drops that reply and streams again with the selected provider and model.
 
@@ -115,22 +117,24 @@ An editor action runs the assistant over your selection without leaving the sour
 | **Explain this** | Explains the selection in the chat pane, with overlapping compile diagnostics included, so it doubles as an explain-this-error action |
 | **Ask about selection** | Opens the chat with the selection quoted, ready for your question |
 
-Every action except **Continue writing** needs a selection. In the command palette the titles name their target, for example **Rewrite selection** and **Continue writing from cursor**.
+Every action except **Continue writing** needs a selection, up to 16,000 characters. Typeward refuses a longer one with **The selection is too long**, because a shortened passage would give a wrong answer without telling you. In the command palette the titles name their target, for example **Rewrite selection** and **Continue writing from cursor**.
 
 ### The diff dialog
 
 The diff dialog is where a transform action lands before it touches your file. The four transform actions (**Rewrite**, **Fix grammar & style**, **Make concise**, **Expand**) never change the document on their own. They stream into a dialog that shows a read-only unified diff of the selection against the result. The dialog's line reads **Review the change, then replace the selection or insert below it.** It offers four buttons:
 
 - **Replace** swaps the selection for the result.
-- **Insert below** keeps the selection and adds the result after it.
+- **Insert below** keeps the selection and adds the result on a new line under it.
 - **Copy** puts the result on the clipboard.
 - **Stop** ends the stream early, and what has arrived stays on screen.
 
-If the selection changed while the action ran, **Replace** disables itself and says why: **The selection changed since this action started. Use Insert or Copy.** Insert and Copy remain available. An empty response shows **Nothing came back from the provider.**
+**Replace** needs a complete reply. It stays disabled when you stopped the reply, when the model reached its length limit, and when the provider reported an error, because the missing end would delete part of your text. The dialog says which of these happened.
 
-**Continue writing** uses the same dialog with a plain-text preview instead of a diff, and its line reads **Review the draft, then insert it at the cursor.** It drops **Replace**, and offers **Copy** and **Insert at cursor** in place of **Insert below**, with **Stop** available while the stream runs.
+You can keep editing while the action runs. Typeward finds the passage again when you apply the reply, even if it moved. If the passage itself changed, or you switched to another file, only **Copy** remains available. An empty response shows **Nothing came back from the provider.**
 
-**Explain this** and **Ask about selection** route into the chat pane instead, opening it. **Explain this** sends one visible message immediately, so what you see in the transcript is what was sent. **Ask about selection** quotes the selection into the composer, one `> ` prefix per line, and sends nothing until you add your question.
+**Continue writing** uses the same dialog with a plain-text preview instead of a diff, and its line reads **Review the draft, then insert it at the cursor.** It drops **Replace**, and offers **Copy** and **Insert at cursor** in place of **Insert below**, with **Stop** available while the stream runs. The text goes to where the cursor was when you started the action, or after the selection if you had one.
+
+**Explain this** and **Ask about selection** route into the chat pane instead, opening it. **Explain this** sends one visible message immediately, so what you see in the transcript is what was sent. **Ask about selection** quotes the selection into the composer, one `> ` prefix per line, below anything you already typed there. It sends nothing until you do.
 
 ### Comparison with the spelling and grammar check
 
@@ -153,8 +157,8 @@ An editor action sends a bounded context, assembled in one place and capped piec
 
 | Sent | Cap |
 | --- | --- |
-| The selected text | 16 KB |
-| Up to 40 lines before and 40 lines after the selection | 3 KB per side |
+| The selected text, never shortened | 16,000 characters, over which the action is refused |
+| Up to 40 lines before and 40 lines after the selection or the cursor, with the rest of the current line | 3 KB per side |
 | The file preamble: up to `\begin{document}` in LaTeX, the leading `#import` / `#set` / comment block in Typst, nothing in Markdown or plain text | 4 KB |
 | The language label, for example `LaTeX` | none |
 | For **Explain this** only: compile diagnostics overlapping the selection in the active file, plus a short raw-log excerpt | 4 KB together |
@@ -163,11 +167,13 @@ Typeward never includes file paths, the project name, or other files in the proj
 
 Transform and continue actions add a fixed system prompt that pins the reply to raw replacement text. Beyond the model id, Typeward sends no generation parameters, so the provider's own defaults apply. Claude is the one exception: its API requires a reply limit, so Typeward sends `max_tokens` 4096 on every request.
 
+A local model also has a context length, which limits how much it can read at once. Ollama normally drops the middle of a prompt that does not fit and answers anyway. Typeward asks it to refuse such a prompt instead, and tells you to send a shorter passage or to raise the context length of the model.
+
 ## Privacy and network
 
 - The assistant is off until you turn it on, and every AI surface in the app derives from that one switch.
 - Requests go from your machine straight to the provider you configured. No Typeward server sits in the path, and there is no Typeward account.
-- With Ollama, requests never leave the machine, because the backend allows plaintext HTTP only to loopback hosts and only under `/api/`.
+- With Ollama, Typeward sends requests only to the daemon on your machine, because the backend allows plaintext HTTP only to loopback hosts and only under `/api/`. A model that Ollama itself runs in its cloud is the exception to keeping your text local, and such models have `cloud` in their name.
 - The backend enforces an allowlist of outbound hosts and re-checks it on every redirect hop. For AI that list is `api.anthropic.com`, `api.openai.com`, and `generativelanguage.googleapis.com`.
 - API keys live in the OS keyring, and Typeward attaches each one to the request inside Rust, so they never reach the web layer.
 - **Stop** aborts the HTTP request in the backend rather than letting it run to completion.

@@ -20,8 +20,10 @@ import {
 import { setRequestAiAction } from "~/commands/palette-store";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import {
+  chatStreaming,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
 } from "~/stores/ai-chat-store";
 import { activeFile, lastResult } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -163,20 +165,27 @@ export function runAiAction(id: AiActionId): void {
   if (!view || !file) return;
   const sel = view.state.selection.main;
   if (def.needsSelection && sel.from === sel.to) return;
-  // The model would see the start of it, and Replace would delete the rest.
-  if (def.kind !== "answer" && sel.to - sel.from > SELECTION_CAP) {
+  // The model would see the start of it only, and Replace would delete the rest.
+  if (def.needsSelection && sel.to - sel.from > SELECTION_CAP) {
     notifyInfo(
       "The selection is too long",
-      "AI edits take up to 16,000 characters at a time, about 2,500 words. Select a shorter passage.",
+      "The assistant takes up to 16,000 characters at a time, about 2,500 words. Select a shorter passage.",
     );
     return;
   }
-
   const isExplain = def.id === "ai.explain";
+  if (isExplain && chatStreaming()) {
+    notifyInfo("The assistant is still answering", "Stop the reply or wait for it to finish.");
+    return;
+  }
+
+  const doc = view.state.doc.toString();
+  // A continuation follows the selection and does not replace it.
+  const from = def.kind === "continue" ? sel.to : sel.from;
   const compile = isExplain ? lastResult() : null;
   const ctx = assembleContext({
-    doc: view.state.doc.toString(),
-    from: sel.from,
+    doc,
+    from,
     to: sel.to,
     language: languageForFile(file.relPath),
     diagnostics: isExplain
@@ -188,7 +197,10 @@ export function runAiAction(id: AiActionId): void {
   if (def.kind === "answer") {
     openChatPane();
     if (def.id === "ai.askSelection") {
-      setChatDraft(quoteForDraft(ctx.selection));
+      setChatDraft((draft) =>
+        [draft.trimEnd(), quoteForDraft(ctx.selection)].filter(Boolean).join("\n\n"),
+      );
+      setChatFocusRequested(true);
       return;
     }
     const [user] = buildActionMessages(def, ctx);
@@ -203,11 +215,7 @@ export function runAiAction(id: AiActionId): void {
     kind: def.kind,
     label: def.label,
     messages: buildActionMessages(def, ctx),
-    snapshot: {
-      from: sel.from,
-      to: sel.to,
-      text: view.state.doc.sliceString(sel.from, sel.to),
-    },
+    snapshot: { path: file.path, doc, from, to: sel.to, text: ctx.selection },
     generation: ++requestGen,
   });
 }
@@ -219,19 +227,17 @@ export function runAiAction(id: AiActionId): void {
  */
 export function applyChatTextToSelection(text: string): boolean {
   const view = getActiveEditorView();
-  if (!view) return false;
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return false;
+  const file = activeFile();
+  if (!view || !file) return false;
+  const { from, to } = view.state.selection.main;
+  if (from === to) return false;
+  const doc = view.state.doc.toString();
   setRequestAiAction({
     actionId: "ai.applyFromChat",
     kind: "transform",
     label: "Apply to selection",
     messages: [],
-    snapshot: {
-      from: sel.from,
-      to: sel.to,
-      text: view.state.doc.sliceString(sel.from, sel.to),
-    },
+    snapshot: { path: file.path, doc, from, to, text: doc.slice(from, to) },
     presetResult: text,
     generation: ++requestGen,
   });

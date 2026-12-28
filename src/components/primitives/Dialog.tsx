@@ -3,6 +3,9 @@ import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { createEffect } from "solid-js";
 
+import { isTauriMobile } from "~/lib/platform";
+import { getActiveEditorView } from "~/stores/editor-view-store";
+
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,20 +39,45 @@ const focusFirstField = (e: Event) => {
   field.focus();
 };
 
+/**
+ * A control that goes away or is switched off loses the focus to the page, and
+ * Tab would then walk through what is behind the dialog.
+ */
+const keepFocusIn = (content: HTMLElement): (() => void) => {
+  const observer = new MutationObserver(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active.matches(":disabled")) content.focus();
+  });
+  observer.observe(content, { childList: true, subtree: true, attributeFilter: ["disabled"] });
+  return () => observer.disconnect();
+};
+
+/**
+ * Dialogs here open by state and not through a Kobalte trigger, and a trigger is
+ * all that Kobalte gives the focus back to. It was left on the page, where typing
+ * and the editor's shortcuts do nothing.
+ */
+const giveFocusBack = (opener: Element | null) => {
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+    opener.focus({ preventScroll: true });
+  } else if (!isTauriMobile()) {
+    // On a tablet that would bring up the keyboard unasked.
+    getActiveEditorView()?.focus();
+  }
+};
+
 export const Dialog: Component<DialogProps> = (props) => {
+  let opener: Element | null = null;
+  let releaseFocus: (() => void) | undefined;
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
   // dismissal is blocked. Escape and the X button still close (explicit
   // intent), and the flag resets on every open cycle.
   let dirty = false;
-  // Kobalte gives the focus back to its own trigger, and these dialogs have
-  // none: a list row or a menu entry opened them. Without this the keyboard
-  // starts over at the top of the window.
-  let openedFrom: Element | null = null;
   createEffect(() => {
-    if (!props.open) return;
-    dirty = false;
-    openedFrom = document.activeElement;
+    if (props.open) dirty = false;
   });
   return (
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -71,11 +99,14 @@ export const Dialog: Component<DialogProps> = (props) => {
             onChange={() => {
               dirty = true;
             }}
-            onOpenAutoFocus={focusFirstField}
-            onCloseAutoFocus={(e) => {
-              if (!(openedFrom instanceof HTMLElement) || !openedFrom.isConnected) return;
-              e.preventDefault();
-              openedFrom.focus({ preventScroll: true });
+            onOpenAutoFocus={(e) => {
+              opener = document.activeElement;
+              focusFirstField(e);
+              releaseFocus = keepFocusIn(e.currentTarget as HTMLElement);
+            }}
+            onCloseAutoFocus={() => {
+              releaseFocus?.();
+              giveFocusBack(opener);
             }}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();

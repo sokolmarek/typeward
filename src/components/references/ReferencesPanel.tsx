@@ -20,9 +20,10 @@ import {
 import { Dynamic } from "solid-js/web";
 
 import { citationSnippet } from "~/adapters/format-tables";
+import { setRequestDoiLookup } from "~/commands/palette-store";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import {
   readyProviders,
   refreshAvailability,
@@ -34,8 +35,6 @@ import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { insertAtCursor } from "~/stores/editor-view-store";
 import { project } from "~/stores/editor-store";
-
-import { DoiLookupDialog } from "./DoiLookupDialog";
 
 /**
  * Sidebar tab listing references. Two selectors: the reference **manager**
@@ -138,7 +137,6 @@ export const ReferencesPanel: Component = () => {
     queryTimer = setTimeout(() => setDebouncedQuery(value), QUERY_DEBOUNCE_MS);
   };
   onCleanup(() => clearTimeout(queryTimer));
-  const [doiOpen, setDoiOpen] = createSignal(false);
   const [refreshTick, setRefreshTick] = createSignal(0);
   const [searchError, setSearchError] = createSignal(false);
 
@@ -308,12 +306,8 @@ export const ReferencesPanel: Component = () => {
     refreshAvailability();
     try {
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
-      }
+      const problem = refreshProblem(result);
+      if (problem) notifyError(problem.title, problem.detail);
     } catch (e) {
       notifyError("Couldn't refresh references", errorText(e));
       return;
@@ -503,18 +497,12 @@ export const ReferencesPanel: Component = () => {
             size="sm"
             class="w-full"
             leadingIcon={<Plus class="ui-icon-sm" />}
-            onClick={() => setDoiOpen(true)}
+            onClick={() => setRequestDoiLookup(true)}
           >
             Add from DOI
           </Button>
         </div>
       </Show>
-
-      <DoiLookupDialog
-        open={doiOpen()}
-        onOpenChange={setDoiOpen}
-        onAdded={() => setRefreshTick((t) => t + 1)}
-      />
     </div>
   );
 };

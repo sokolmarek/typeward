@@ -25,9 +25,10 @@ import {
   setCredential,
 } from "~/integrations/auth/credentials";
 import { httpRequest } from "~/integrations/http";
-import { createOllamaProvider } from "~/integrations/ai/ollama";
+import { createOllamaProvider, parseOllamaUrl } from "~/integrations/ai/ollama";
 import { type AiProviderId, getProvider } from "~/integrations/ai/registry";
 import {
+  builtInMendeleyClientId,
   connectMendeley,
   disconnectMendeley,
   hasMendeleyClientSecret,
@@ -50,7 +51,11 @@ import {
   refreshDictionaries,
   removeDictionary,
 } from "~/stores/dictionary-store";
-import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
+import {
+  flushSettings,
+  integrationsSettings,
+  setIntegrationsSettings,
+} from "~/stores/settings-store";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isMobilePlatform } from "~/lib/platform";
 import { notifySuccess } from "~/lib/toast";
@@ -92,7 +97,9 @@ const ReferencesCard: Component = () => {
   return (
     <Card
       title="References"
-      subtitle="Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
+      subtitle={
+        "Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
+      }
     >
       {/* It asks the Zotero program on the same machine. */}
       <Show when={ipc.isDesktop()}>
@@ -168,6 +175,7 @@ const BetterBibTexRow: Component = () => {
             </Button>
           </Show>
           <Switch
+            aria-label="Zotero (local)"
             checked={settings().enabled}
             onChange={(checked) => toggle(checked)}
             disabled={!settings().enabled && !probe()?.reachable}
@@ -332,6 +340,7 @@ const MendeleyRow: Component = () => {
   const settings = () => integrationsSettings().references.mendeley;
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [clientIdInput, setClientIdInput] = createSignal(settings().clientId ?? "");
   const [secretInput, setSecretInput] = createSignal("");
   const [secretSaved, { refetch: refetchSecret }] = createResource(
     // Read unguarded in JSX below, so a keyring failure must not reject — an
@@ -343,6 +352,13 @@ const MendeleyRow: Component = () => {
     settings().redirectUri ?? "http://localhost:5000/callback",
   );
   const isConnected = () => Boolean(settings().profileId);
+  const missing = () => {
+    const parts = [
+      ...(clientIdInput().trim() || builtInMendeleyClientId() ? [] : ["enter the client ID"]),
+      ...(secretSaved() ? [] : ["save the client secret"]),
+    ];
+    return parts.join(" and ");
+  };
 
   const persistMendeley = (
     extra: { profileId?: string; displayName?: string } = {},
@@ -351,7 +367,11 @@ const MendeleyRow: Component = () => {
       ...integrationsSettings(),
       references: {
         ...integrationsSettings().references,
-        mendeley: { ...extra, redirectUri: redirectInput().trim() },
+        mendeley: {
+          ...extra,
+          redirectUri: redirectInput().trim(),
+          clientId: clientIdInput().trim() || undefined,
+        },
       },
     });
   };
@@ -373,7 +393,7 @@ const MendeleyRow: Component = () => {
     setError(null);
     setBusy(true);
     try {
-      persistMendeley(); // keep the redirect URL even if sign-in fails
+      persistMendeley(); // keep the app's details even if sign-in fails
       const account = await connectMendeley(redirectInput().trim());
       persistMendeley({
         profileId: account.profileId,
@@ -395,7 +415,7 @@ const MendeleyRow: Component = () => {
       notifyError("Couldn't disconnect Mendeley", errorText(e));
       return;
     }
-    persistMendeley(); // drop the account but keep the redirect URL for reconnect
+    persistMendeley(); // drop the account but keep the app's details for reconnect
   };
 
   return (
@@ -411,15 +431,17 @@ const MendeleyRow: Component = () => {
         <Show
           when={isConnected()}
           fallback={
-            <Button
-              variant="primary"
-              size="sm"
-              class="h-8"
-              onClick={handleConnect}
-              disabled={busy() || !secretSaved()}
-            >
-              {busy() ? "Connecting…" : "Sign in"}
-            </Button>
+            <Show when={!missing()}>
+              <Button
+                variant="primary"
+                size="sm"
+                class="h-8"
+                onClick={handleConnect}
+                disabled={busy()}
+              >
+                {busy() ? "Connecting…" : "Sign in"}
+              </Button>
+            </Show>
           }
         >
           <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
@@ -431,13 +453,32 @@ const MendeleyRow: Component = () => {
       <Show when={!isConnected()}>
         <div class="mt-3 flex flex-col gap-2">
           <div class="text-xs text-fg-3">
-            Mendeley is a confidential OAuth client. The Redirect URL below must match the
-            one registered in your app at dev.mendeley.com{" "}
-            <strong>character-for-character</strong> (host, port, path, and any trailing
-            slash). Set both to the same value (e.g.{" "}
-            <span class="mono">http://localhost:5000/callback</span>), then paste the app
-            secret (stored in your OS keyring).
+            Mendeley lets a program in only through an app that is registered with it.
+            Register your own at dev.mendeley.com, then enter its ID and secret here. The
+            redirect URL must match the one in your app{" "}
+            <strong>character for character</strong> (host, port, path, and any trailing
+            slash). The secret goes to your system keyring.
           </div>
+          <Show when={missing()}>
+            <div role="status" class="text-sm text-fg-2">
+              To sign in, {missing()}.
+            </div>
+          </Show>
+          <TextField
+            label="Client ID"
+            size="sm"
+            mono
+            type="text"
+            placeholder={builtInMendeleyClientId() ? "Built in" : ""}
+            description={
+              builtInMendeleyClientId()
+                ? "The built-in ID works only with the secret of the same app. Enter the ID of your own app to use its secret."
+                : undefined
+            }
+            value={clientIdInput()}
+            onInput={(e) => setClientIdInput(e.currentTarget.value)}
+            onChange={() => persistMendeley()}
+          />
           <TextField
             label="Redirect URL"
             size="sm"
@@ -715,7 +756,7 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
   ollama: {
     id: "ollama",
     name: "Ollama (local)",
-    hint: "Local models via the Ollama app. Auto-detected, nothing to configure: install from ollama.com, pull a model, and it shows up here.",
+    hint: "Models that run through the Ollama app on this computer. No account and no key.",
   },
 };
 
@@ -728,8 +769,12 @@ const AI_PROVIDER_LIST: AiKnownProvider[] = [AI_PROVIDERS.ollama];
 
 const AiCard: Component = () => {
   const ai = () => integrationsSettings().ai;
+  // Set by a user who is setting the assistant up right now. Opening this page
+  // is no such moment, or it would undo a click on "Active".
+  let settingUp = false;
 
   const setActive = (id: string | undefined) => {
+    settingUp = false;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), activeProvider: id },
@@ -737,6 +782,7 @@ const AiCard: Component = () => {
   };
 
   const setEnabled = (enabled: boolean) => {
+    settingUp = enabled;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), enabled },
@@ -752,11 +798,24 @@ const AiCard: Component = () => {
         name="AI assistant"
         hint="Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below."
         status={ai().enabled ? "ready" : "unconfigured"}
-        controls={<Switch checked={ai().enabled} onChange={setEnabled} />}
+        controls={
+          <Switch aria-label="AI assistant" checked={ai().enabled} onChange={setEnabled} />
+        }
       />
       <Show when={ai().enabled}>
         <For each={AI_PROVIDER_LIST}>
-          {(p) => <AiProviderRow provider={p} onActivate={setActive} />}
+          {(p) => (
+            <AiProviderRow
+              provider={p}
+              onActivate={setActive}
+              onSetUp={() => {
+                settingUp = true;
+              }}
+              onReady={() => {
+                if (settingUp && ai().enabled && !ai().activeProvider) setActive(p.id);
+              }}
+            />
+          )}
         </For>
       </Show>
     </Card>
@@ -766,10 +825,15 @@ const AiCard: Component = () => {
 const AiProviderRow: Component<{
   provider: AiKnownProvider;
   onActivate: (id: string | undefined) => void;
+  /** The user asked to look for the provider again. */
+  onSetUp: () => void;
+  /** The provider answered and has a model to talk to. */
+  onReady: () => void;
 }> = (props) => {
   const ai = () => integrationsSettings().ai;
   const [apiKeyInput, setApiKeyInput] = createSignal("");
   const [baseUrlInput, setBaseUrlInput] = createSignal(ai().ollamaBaseUrl ?? "");
+  const [baseUrlError, setBaseUrlError] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -795,7 +859,12 @@ const AiProviderRow: Component<{
       if (base === null) return null;
       const provider = createOllamaProvider(base || undefined);
       try {
+        // Rust lets a request through to a new port once the setting is saved.
+        // The effect that notices the change runs after this function starts.
+        await Promise.resolve();
+        await flushSettings();
         const models = await provider.models();
+        if (models.length > 0) props.onReady();
         return { ok: true as const, models: models.map((m) => m.id) };
       } catch {
         return { ok: false as const, models: [] as string[] };
@@ -861,10 +930,16 @@ const AiProviderRow: Component<{
     await refetchKey();
   };
 
-  const persistOllamaBaseUrl = () => {
+  const persistOllamaBaseUrl = (typed: string) => {
+    const { url, error } = parseOllamaUrl(typed);
+    setBaseUrlError(error);
+    if (error) return;
+    setBaseUrlInput(url ?? "");
+    if (url === ai().ollamaBaseUrl) return;
+    props.onSetUp();
     setIntegrationsSettings({
       ...integrationsSettings(),
-      ai: { ...ai(), ollamaBaseUrl: baseUrlInput().trim() || undefined },
+      ai: { ...ai(), ollamaBaseUrl: url },
     });
   };
 
@@ -934,74 +1009,94 @@ const AiProviderRow: Component<{
           </button>
         </div>
       </Show>
-      <Show when={props.provider.id === "ollama"}>
-        <Show
-          when={ollamaProbe()?.ok}
-          fallback={
-            <div class="mt-3 flex flex-col gap-2 text-sm text-fg-2">
-              <Show when={ollamaProbe() && !ollamaProbe()!.ok}>
-                <div class="text-fg-3">
-                  Ollama isn't running. Install it from{" "}
-                  <span class="mono text-fg-2">ollama.com</span>, pull a model
-                  (e.g. <span class="mono text-fg-2">ollama pull gemma3</span>),
-                  and it's detected automatically; no setup needed.
-                </div>
-                {/* Only useful when the daemon runs somewhere non-default. */}
-                <div class="flex items-end gap-2">
-                  <div class="min-w-0 flex-1">
-                    <TextField
-                      label="Custom URL (optional)"
-                      size="sm"
-                      mono
-                      type="text"
-                      value={baseUrlInput()}
-                      onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
-                      onBlur={persistOllamaBaseUrl}
-                      placeholder="e.g. http://localhost:11434"
-                    />
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void refetchOllama()}
+      <Show when={props.provider.id === "ollama" && ollamaProbe()}>
+        {(probe) => (
+          <div class="mt-3 flex flex-col gap-3 text-sm text-fg-3">
+            <div class="flex items-center gap-2">
+              <div role="status" class="min-w-0 flex-1">
+                <Show
+                  when={probe().ok}
+                  fallback={
+                    <Show
+                      when={ai().ollamaBaseUrl}
+                      fallback={
+                        <>
+                          Ollama is not running. Install it from{" "}
+                          <span class="mono text-fg-2">ollama.com</span> and start it, then
+                          check again.
+                        </>
+                      }
+                    >
+                      Nothing answers at{" "}
+                      <span class="mono text-fg-2">{ai().ollamaBaseUrl}</span>. Start Ollama
+                      there or change the address.
+                    </Show>
+                  }
+                >
+                  <Show
+                    when={probe().models.length > 0}
+                    fallback={
+                      <>
+                        Ollama is running but has no models. Get one with a command such as{" "}
+                        <span class="mono select-text text-fg-2">ollama pull gemma3</span>, then
+                        check again.
+                      </>
+                    }
                   >
-                    Re-check
-                  </Button>
-                </div>
+                    <span class="text-fg-2">
+                      {probe().models.length} model{probe().models.length === 1 ? "" : "s"}
+                    </span>{" "}
+                    <span class="mono">
+                      ({probe().models.slice(0, 3).join(", ")}
+                      {probe().models.length > 3 ? ", …" : ""})
+                    </span>
+                    <Show when={!ai().activeProvider}>
+                      {" "}Choose <strong>Use this</strong> to answer with Ollama.
+                    </Show>
+                  </Show>
+                </Show>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 flex-shrink-0"
+                disabled={ollamaProbe.loading}
+                onClick={() => {
+                  if (probe().models.length === 0) props.onSetUp();
+                  void refetchOllama();
+                }}
+              >
+                {ollamaProbe.loading ? "Checking…" : "Re-check"}
+              </Button>
+            </div>
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <TextField
+                  label="Address"
+                  size="sm"
+                  mono
+                  type="text"
+                  value={baseUrlInput()}
+                  error={baseUrlError()}
+                  description="Leave this empty unless you start Ollama on another port."
+                  onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
+                  onChange={(e) => persistOllamaBaseUrl(e.currentTarget.value)}
+                  placeholder="e.g. http://localhost:9999"
+                />
+              </div>
+              <Show when={baseUrlInput()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="mt-6 h-8 flex-shrink-0"
+                  onClick={() => persistOllamaBaseUrl("")}
+                >
+                  Use default
+                </Button>
               </Show>
             </div>
-          }
-        >
-          <div class="mt-3 flex items-center gap-2 text-sm text-fg-3">
-            <span>
-              Detected
-              <Show when={ai().ollamaBaseUrl}>
-                {" "}at <span class="mono">{ai().ollamaBaseUrl}</span>
-              </Show>
-              {" "}·{" "}
-              <span class="text-fg-2">
-                {ollamaProbe()!.models.length} model
-                {ollamaProbe()!.models.length === 1 ? "" : "s"}
-              </span>
-              <Show when={ollamaProbe()!.models.length > 0}>
-                {" "}
-                <span class="mono">
-                  ({ollamaProbe()!.models.slice(0, 3).join(", ")}
-                  {ollamaProbe()!.models.length > 3 ? ", …" : ""})
-                </span>
-              </Show>
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="ml-auto"
-              aria-label="Refresh models"
-              onClick={() => void refetchOllama()}
-            >
-              <RefreshCw class="ui-icon-sm" />
-            </Button>
           </div>
-        </Show>
+        )}
       </Show>
       <Show when={error()}>
         <div class="mt-3 select-text text-xs text-[var(--color-err)]">{error()}</div>

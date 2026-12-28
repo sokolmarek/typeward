@@ -36,6 +36,7 @@ import {
   normalizeImage,
 } from "~/integrations/ai/attachments";
 import { modelSupportsImages } from "~/integrations/ai/capabilities";
+import { continueAfter } from "~/integrations/ai/apply";
 import { extractInsertText } from "~/integrations/ai/chat-text";
 import type { ChatAttachment } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
@@ -53,6 +54,7 @@ import {
   activeConversation,
   activeConversationId,
   chatDraft,
+  chatFocusRequested,
   chatError,
   chatStreaming,
   chatStreamingText,
@@ -65,11 +67,12 @@ import {
   selectConversation,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
   setPendingAttachments,
   stopChatStream,
   streamingConversationId,
 } from "~/stores/ai-chat-store";
-import { cursorCol, cursorLine, getActiveEditorView, insertAtCursor } from "~/stores/editor-view-store";
+import { cursorCol, cursorLine, getActiveEditorView, insertAfterSelection } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 
 /**
@@ -84,6 +87,21 @@ export const AiView: Component = () => {
   const [modelsError, setModelsError] = createSignal(false);
   let scrollEl: HTMLDivElement | undefined;
   let fileInput: HTMLInputElement | undefined;
+  let composer: HTMLTextAreaElement | undefined;
+
+  // The question goes here. With the focus still in the editor, typing it would
+  // replace the selected text. Delayed because the menu or the palette that
+  // started the action gives the focus back to the editor as it closes.
+  createEffect(() => {
+    if (!chatFocusRequested()) return;
+    setChatFocusRequested(false);
+    setTimeout(() => {
+      if (!composer) return;
+      composer.focus();
+      composer.setSelectionRange(composer.value.length, composer.value.length);
+      composer.scrollTop = composer.scrollHeight;
+    });
+  });
 
   // Load this project's conversations on mount AND whenever the project changes
   // under a still-mounted pane (a project switch leaves TextShell/AiView
@@ -214,6 +232,13 @@ export const AiView: Component = () => {
     }));
     input.value = "";
     void addImages(files);
+  };
+
+  // Send and Stop take each other's place, and the focus would go with the one
+  // that leaves.
+  const pressed = (action: () => void) => () => {
+    action();
+    composer?.focus();
   };
 
   const send = () => {
@@ -393,6 +418,7 @@ export const AiView: Component = () => {
             </button>
           </Show>
           <textarea
+            ref={composer}
             value={chatDraft()}
             onInput={(e) => setChatDraft(e.currentTarget.value)}
             onPaste={onPaste}
@@ -405,7 +431,7 @@ export const AiView: Component = () => {
             placeholder={activeProviderId() ? "Ask the assistant…" : "Configure a provider first"}
             rows={2}
             disabled={!activeProviderId()}
-            class="min-h-[40px] flex-1 resize-none rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-50"
+            class="max-h-40 min-h-[40px] flex-1 resize-none [field-sizing:content] rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-50"
           />
           <Show
             when={chatStreaming()}
@@ -413,7 +439,7 @@ export const AiView: Component = () => {
               <button
                 type="button"
                 disabled={!activeProviderId() || !chatDraft().trim()}
-                onClick={send}
+                onClick={pressed(send)}
                 class="lift flex h-8 items-center gap-1.5 rounded-lg accent-grad px-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Send size={12} stroke-width={2.2} />
@@ -423,7 +449,7 @@ export const AiView: Component = () => {
           >
             <button
               type="button"
-              onClick={stopChatStream}
+              onClick={pressed(stopChatStream)}
               class="lift flex h-8 items-center gap-1.5 rounded-lg bg-[var(--color-danger-fill)] px-2.5 text-sm font-semibold text-white"
             >
               <Square size={12} stroke-width={2.2} />
@@ -668,7 +694,8 @@ const MessageBubble: Component<{
   };
 
   const insertTurn = () => {
-    insertAtCursor(extractInsertText(props.turn.content));
+    const text = extractInsertText(props.turn.content);
+    insertAfterSelection((before, after) => continueAfter(before, text, after));
   };
 
   const applyTurn = () => {
@@ -718,40 +745,47 @@ const MessageBubble: Component<{
         </Show>
 
         <Show when={!isUser()}>
-          <div class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          <div class="flex items-center">
             <Show when={props.turn.interrupted}>
               <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
                 stopped
               </span>
             </Show>
-            <BubbleAction
-              label="Copy message"
-              icon={<Copy size={12} />}
-              onClick={() => void copyTurn()}
-            />
-            <BubbleAction
-              label="Insert at cursor"
-              icon={<SquarePen size={12} />}
-              onClick={insertTurn}
-            />
-            <BubbleAction
-              label={
-                props.hasSelection
-                  ? "Apply to selection (diff preview)"
-                  : "Apply to selection (select text in the editor first)"
-              }
-              icon={<Check size={12} />}
-              disabled={!props.hasSelection}
-              onClick={applyTurn}
-            />
-            <Show when={props.isLastAssistant}>
-              <BubbleAction
-                label="Regenerate"
-                icon={<RotateCcw size={12} />}
-                disabled={chatStreaming()}
-                onClick={() => void regenerateLastTurn()}
-              />
+            <Show when={props.turn.cutOff}>
+              <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
+                cut off at the length limit
+              </span>
             </Show>
+            <div class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+              <BubbleAction
+                label="Copy message"
+                icon={<Copy size={12} />}
+                onClick={() => void copyTurn()}
+              />
+              <BubbleAction
+                label="Insert at cursor"
+                icon={<SquarePen size={12} />}
+                onClick={insertTurn}
+              />
+              <BubbleAction
+                label={
+                  props.hasSelection
+                    ? "Apply to selection (diff preview)"
+                    : "Apply to selection (select text in the editor first)"
+                }
+                icon={<Check size={12} />}
+                disabled={!props.hasSelection}
+                onClick={applyTurn}
+              />
+              <Show when={props.isLastAssistant}>
+                <BubbleAction
+                  label="Regenerate"
+                  icon={<RotateCcw size={12} />}
+                  disabled={chatStreaming()}
+                  onClick={() => void regenerateLastTurn()}
+                />
+              </Show>
+            </div>
           </div>
         </Show>
       </div>

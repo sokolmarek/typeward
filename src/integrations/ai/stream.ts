@@ -35,6 +35,8 @@ export interface AiStreamRequest {
 
 export interface AiStreamChunk {
   delta: string;
+  /** Last chunk only: the provider hit a length limit, so text is missing. */
+  cutOff?: boolean;
 }
 
 interface ChunkEvent {
@@ -42,6 +44,34 @@ interface ChunkEvent {
   kind: "delta" | "done" | "error";
   delta?: string;
   error?: string;
+  cutOff?: boolean;
+}
+
+/**
+ * The result of `work`, or undefined as soon as the signal aborts. `work` runs
+ * on by itself then, so this is for waits that have nothing to cancel.
+ */
+export async function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T | undefined> {
+  if (!signal) return work;
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    return undefined;
+  }
+  let onAbort: () => void = () => undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<undefined>((resolve) => {
+        onAbort = () => resolve(undefined);
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /**
@@ -74,6 +104,7 @@ export async function* aiStream(
       buffer.push({ delta: payload.delta });
       pump();
     } else if (payload.kind === "done") {
+      if (payload.cutOff) buffer.push({ delta: "", cutOff: true });
       done = true;
       pump();
     } else if (payload.kind === "error") {
@@ -83,8 +114,10 @@ export async function* aiStream(
     }
   });
 
-  const abortHandler = () => {
+  const abortRequest = () =>
     void invoke("ai_stream_abort", { streamId }).catch(() => undefined);
+  const abortHandler = () => {
+    abortRequest();
     // The Rust side stays silent on abort (StreamEnd::Aborted emits no
     // terminal event by design), so the iterator must resolve itself —
     // without this local pump the consumer dead-awaits forever and the
@@ -99,7 +132,7 @@ export async function* aiStream(
   signal?.addEventListener("abort", abortHandler, { once: true });
 
   try {
-    await invoke<void>("ai_stream_start", {
+    const started = invoke<void>("ai_stream_start", {
       req: {
         streamId,
         method: req.method,
@@ -110,6 +143,13 @@ export async function* aiStream(
         authRef: req.authRef,
       },
     });
+    // Rust knows the stream only once this call returns. An abort that came
+    // earlier found nothing to stop, and the request would run to its end.
+    void started.then(
+      () => signal?.aborted && abortRequest(),
+      () => undefined,
+    );
+    await untilAborted(started, signal);
 
     while (true) {
       if (buffer.length > 0) {
@@ -128,6 +168,8 @@ export async function* aiStream(
   } finally {
     unlisten();
     signal?.removeEventListener("abort", abortHandler);
+    // The consumer left the loop early.
+    if (!done) abortRequest();
   }
 }
 

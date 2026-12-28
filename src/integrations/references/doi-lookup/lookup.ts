@@ -14,6 +14,8 @@
 
 import { httpRequest } from "~/integrations/http";
 
+import { extractFields, withKey } from "../bibtex";
+
 const DOI_URL_RE = /^(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,}\/[^\s]+)$/i;
 const ARXIV_URL_RE = /^(?:https?:\/\/arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+(?:[.\-][a-z]+)*\/\d{7}(?:v\d+)?)$/i;
 
@@ -26,7 +28,8 @@ export interface ClassifiedInput {
 }
 
 export function classifyLookupInput(raw: string): ClassifiedInput {
-  const trimmed = raw.trim();
+  // arXiv and many publishers print the id with its name in front.
+  const trimmed = raw.trim().replace(/^(?:doi|arxiv):\s*/i, "");
   const doi = trimmed.match(DOI_URL_RE);
   if (doi) return { kind: "doi", id: doi[1] };
   const arxiv = trimmed.match(ARXIV_URL_RE);
@@ -76,8 +79,28 @@ async function lookupViaDoi(doi: string): Promise<LookupResult> {
       `DOI lookup returned non-BibTeX content for ${doi}. Check that the DOI is registered with the DOI Foundation.`,
     );
   }
-  return { bibtex, key: extractKey(bibtex) ?? doi };
+  const key = extractKey(bibtex) ?? doi;
+  return key.includes("/") ? withShortKey(bibtex, doi) : { bibtex, key };
 }
+
+/**
+ * DataCite, which answers for arXiv and Zenodo, uses the whole address of a work
+ * as its key. Nobody can type that, and a Typst reference ends at its first slash.
+ * The form that Crossref uses instead: the first author and the year.
+ */
+function withShortKey(bibtex: string, doi: string): LookupResult {
+  const { authors, year } = extractFields(bibtex);
+  const author = plainWords(authors[0]?.split(",")[0] ?? "");
+  const key = author ? [author, year].filter(Boolean).join("_") : plainWords(doi);
+  return { bibtex: withKey(bibtex, key), key };
+}
+
+const plainWords = (text: string): string =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
 
 async function lookupArxiv(arxivId: string): Promise<LookupResult> {
   // arXiv papers since 2022 carry an auto-minted DOI; try the DOI path

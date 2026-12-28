@@ -30,9 +30,9 @@ export interface ActionContextInput {
 
 export interface AssembledContext {
   language: EditorLanguage;
-  /** Selection text, capped to {@link SELECTION_CAP}. */
+  /** The whole selection. `runAiAction` refuses one over {@link SELECTION_CAP}. */
   selection: string;
-  /** Lines above/below the selection: ±{@link SURROUND_LINES}, capped each side. */
+  /** Lines around the selection: ±{@link SURROUND_LINES}, capped each side. */
   before: string;
   after: string;
   /** File preamble — LaTeX: up to \begin{document}; Typst: the leading
@@ -59,19 +59,20 @@ function lineNumberAt(doc: string, offset: number): number {
 }
 
 function surroundingBefore(doc: string, from: number): string {
-  const head = doc.slice(0, from);
-  const lines = head.split("\n");
-  // The line the selection starts on is part of the selection context, not
-  // the surround — take complete lines above it.
-  const above = lines.slice(0, -1).slice(-SURROUND_LINES).join("\n");
-  return above.length > SURROUND_CAP ? above.slice(above.length - SURROUND_CAP) : above;
+  const lines = doc.slice(0, from).split("\n");
+  // A paragraph is often one long line, so the start of the line counts too:
+  // it is all the context there is for a sentence in the middle of it.
+  const start = lines.pop();
+  const above = lines.slice(-SURROUND_LINES);
+  if (start) above.push(start);
+  return above.join("\n").slice(-SURROUND_CAP);
 }
 
 function surroundingAfter(doc: string, to: number): string {
-  const tail = doc.slice(to);
-  const lines = tail.split("\n");
-  const below = lines.slice(1, 1 + SURROUND_LINES).join("\n");
-  return below.length > SURROUND_CAP ? below.slice(0, SURROUND_CAP) : below;
+  const [end, ...lines] = doc.slice(to).split("\n");
+  const below = lines.slice(0, SURROUND_LINES);
+  if (end) below.unshift(end);
+  return below.join("\n").slice(0, SURROUND_CAP);
 }
 
 function extractPreamble(doc: string, language: EditorLanguage): string {
@@ -133,16 +134,11 @@ function overlappingDiagnostics(
 export function assembleContext(input: ActionContextInput): AssembledContext {
   const from = Math.max(0, Math.min(input.doc.length, input.from));
   const to = Math.max(from, Math.min(input.doc.length, input.to));
-  const rawSelection = input.doc.slice(from, to);
-  const selection =
-    rawSelection.length > SELECTION_CAP
-      ? rawSelection.slice(0, SELECTION_CAP)
-      : rawSelection;
   const startLine = lineNumberAt(input.doc, from);
   const endLine = lineNumberAt(input.doc, to);
   return {
     language: input.language,
-    selection,
+    selection: input.doc.slice(from, to),
     before: surroundingBefore(input.doc, from),
     after: surroundingAfter(input.doc, to),
     preamble: extractPreamble(input.doc, input.language),
@@ -187,8 +183,9 @@ export function buildActionMessages(
   const parts: string[] = [spec.buildPrompt(ctx)];
   parts.push(`Language: ${languageLabel(ctx.language)}`);
   if (ctx.preamble) parts.push(section("Document preamble (context only)", ctx.preamble));
-  if (ctx.before) parts.push(section("Text before the selection (context only)", ctx.before));
-  if (ctx.after) parts.push(section("Text after the selection (context only)", ctx.after));
+  const place = ctx.hasSelection ? "selection" : "cursor";
+  if (ctx.before) parts.push(section(`Text before the ${place} (context only)`, ctx.before));
+  if (ctx.after) parts.push(section(`Text after the ${place} (context only)`, ctx.after));
   if (ctx.hasSelection) parts.push(section("Selection", ctx.selection));
   if (ctx.diagnostic) {
     parts.push(section("Compiler diagnostics overlapping the selection", ctx.diagnostic));

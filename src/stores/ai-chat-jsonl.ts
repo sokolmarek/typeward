@@ -25,6 +25,8 @@ export interface ChatTurn {
   providerId?: string;
   /** Stop pressed mid-stream — the partial text was kept. */
   interrupted?: boolean;
+  /** The provider hit its length limit, so the text ends early. */
+  cutOff?: boolean;
 }
 
 export interface Conversation {
@@ -127,6 +129,7 @@ function parseTurn(raw: unknown): ChatTurn | null {
     model: typeof r.model === "string" ? r.model : undefined,
     providerId: typeof r.providerId === "string" ? r.providerId : undefined,
     interrupted: r.interrupted === true ? true : undefined,
+    cutOff: r.cutOff === true ? true : undefined,
   };
 }
 

@@ -21,10 +21,11 @@ import { notifyError, notifySuccess } from "~/lib/toast";
 import { syncProjectNow } from "~/integrations/cloud/commands";
 import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
 import { runningEngine } from "~/integrations/cloud/init";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
 import {
   paletteOpen_,
+  setRequestDoiLookup,
   setRequestHistoryPanel,
   setRequestSaveTemplate,
 } from "./palette-store";
@@ -186,6 +187,15 @@ const CORE_COMMANDS: EditorCommand[] = [
     },
   },
   {
+    id: "references.addFromDoi",
+    title: "Add citation from DOI or arXiv",
+    subtitle: "Look up a paper and add it to the bibliography of this project",
+    group: "References",
+    scope: "global",
+    when: () => project() !== null,
+    run: () => setRequestDoiLookup(true),
+  },
+  {
     id: "references.refreshLibrary",
     title: "Refresh reference library",
     subtitle: "Re-pull every reference provider and rewrite .typeward/citations/library.bib",
@@ -196,11 +206,9 @@ const CORE_COMMANDS: EditorCommand[] = [
       const proj = project();
       if (!proj) return;
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
+      const problem = refreshProblem(result);
+      if (problem) {
+        notifyError(problem.title, problem.detail);
       } else {
         notifySuccess("Reference library refreshed", `${result.totalKeys} citations`);
       }

@@ -128,7 +128,7 @@ async function* chatStream(
   );
 
   for await (const chunk of stream as AsyncIterable<AiStreamChunk>) {
-    yield { delta: chunk.delta };
+    yield chunk;
   }
   yield { delta: "", done: true };
 }

@@ -146,7 +146,7 @@ async function* mapChunks(
   stream: AsyncIterable<AiStreamChunk>,
 ): AsyncIterable<ChatChunk> {
   for await (const chunk of stream) {
-    yield { delta: chunk.delta };
+    yield chunk;
   }
   yield { delta: "", done: true };
 }

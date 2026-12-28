@@ -8,6 +8,7 @@ import {
   totalAttachmentBase64Bytes,
 } from "~/integrations/ai/attachments";
 import { activeProvider, type AiProviderId } from "~/integrations/ai/registry";
+import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
 import * as ipc from "~/ipc";
@@ -49,6 +50,8 @@ const [streamingConversationId, setStreamingConversationId] = createSignal<strin
 const [chatError, setChatError] = createSignal<string | null>(null);
 /** Composer draft — in the store so "Ask about selection" can prefill it. */
 const [chatDraft, setChatDraft] = createSignal("");
+/** One-shot: the composer takes the focus and clears it. */
+const [chatFocusRequested, setChatFocusRequested] = createSignal(false);
 /** Composer attachments (full payloads; stubbed at persistence time). */
 const [pendingAttachments, setPendingAttachments] = createSignal<ChatAttachment[]>([]);
 
@@ -308,8 +311,9 @@ async function runStream(conversationId: string): Promise<void> {
   let model = "";
   let acc = "";
   let failed = false;
+  let cutOff = false;
   try {
-    model = await resolveSelectedModel(prov);
+    model = (await untilAborted(resolveSelectedModel(prov), controller.signal)) ?? "";
     if (controller.signal.aborted) return;
     if (!model) {
       setChatError(
@@ -333,6 +337,7 @@ async function runStream(conversationId: string): Promise<void> {
         acc += chunk.delta;
         setChatStreamingText(acc);
       }
+      if (chunk.cutOff) cutOff = true;
       if (chunk.done) break;
     }
   } catch (err) {
@@ -352,6 +357,7 @@ async function runStream(conversationId: string): Promise<void> {
         model,
         providerId: prov.id,
         ...(interrupted ? { interrupted: true } : {}),
+        ...(cutOff ? { cutOff: true } : {}),
       });
     }
     setChatStreaming(false);
@@ -448,6 +454,7 @@ export {
   activeConversationId,
   abortActiveAiStream,
   chatDraft,
+  chatFocusRequested,
   chatError,
   chatStreaming,
   chatStreamingText,
@@ -461,6 +468,7 @@ export {
   selectConversation,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
   setPendingAttachments,
   stopChatStream,
   streamingConversationId,

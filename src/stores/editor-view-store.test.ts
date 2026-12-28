@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pendingToasts } from "~/lib/toast";
 import { openFile, resetTabs } from "~/stores/editor-store";
 import {
+  insertAfterSelection,
   insertAtCursor,
   replaceRange,
   setActiveEditorView,
@@ -59,6 +60,18 @@ describe("inserting while the editor is hidden", () => {
     expect(pendingToasts().slice(before).map((t) => t.title)).toEqual([
       "Open a file first",
     ]);
+  });
+});
+
+describe("inserting after the selection", () => {
+  it("keeps what is selected", () => {
+    openFile(file("a.tex", "one two three"));
+    const view = new EditorView({ doc: "one two three", selection: { anchor: 7, head: 4 } });
+    setActiveEditorView(view);
+    expect(insertAfterSelection((before, after) => ` (${before}|${after})`)).toBe(true);
+    expect(view.state.doc.toString()).toBe("one two (wo| t) three");
+    setActiveEditorView(null);
+    view.destroy();
   });
 });
 

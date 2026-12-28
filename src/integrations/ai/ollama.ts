@@ -31,6 +31,31 @@ interface OllamaTagList {
   }>;
 }
 
+/**
+ * The address the user typed for Ollama, completed. Empty means the default.
+ * The Rust side sends requests to this computer only, and only to a named port.
+ */
+export function parseOllamaUrl(raw: string): { url?: string; error?: string } {
+  const text = raw.trim();
+  if (!text) return {};
+  let url: URL;
+  try {
+    url = new URL(/^\w+:\/\//.test(text) ? text : `http://${text}`);
+  } catch {
+    return { error: `This is not a valid address. Example: ${DEFAULT_BASE}` };
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    return {
+      error: "Typeward connects to Ollama on this computer only. Use localhost or 127.0.0.1.",
+    };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { error: "The address has to start with http:// or https://." };
+  }
+  if (!url.port) url.port = new URL(DEFAULT_BASE).port;
+  return url.origin === DEFAULT_BASE ? {} : { url: url.origin };
+}
+
 export function createOllamaProvider(baseUrl?: string): AiProvider {
   const base = (baseUrl?.trim() || DEFAULT_BASE).replace(/\/+$/, "");
 
@@ -78,7 +103,7 @@ export function createOllamaProvider(baseUrl?: string): AiProvider {
       );
 
       for await (const chunk of stream as AsyncIterable<AiStreamChunk>) {
-        yield { delta: chunk.delta };
+        yield chunk;
       }
       yield { delta: "", done: true };
     },
@@ -110,5 +135,12 @@ export function buildOllamaChatBody(
       num_predict: opts.maxTokens,
     },
     stream: true,
+    // A daemon with a small context drops the middle of a long message and
+    // answers as if it had read all of it. With this it reports an error, and a
+    // reply that fills the context ends with the reason "length".
+    shift: false,
+    // Before 0.30 Ollama goes by this one instead. It also decides whether the
+    // oldest turns of a chat may go, so it is off only when there are none.
+    truncate: messages.some((m) => m.role === "assistant") ? undefined : false,
   });
 }
