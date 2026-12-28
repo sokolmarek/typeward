@@ -1,6 +1,5 @@
-import { Check } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
@@ -11,10 +10,15 @@ import {
   setActiveCustomTheme,
   setCustomThemesEnabled,
 } from "~/stores/ui-store";
-import { customThemeWarnings, customThemes, reloadCustomThemes } from "~/themes/custom-themes";
-import { THEMES, type Theme } from "~/themes/theme-store";
+import {
+  customThemeWarnings,
+  customThemes,
+  measurePage,
+  reloadCustomThemes,
+} from "~/themes/custom-themes";
+import { THEMES, type Theme, accent } from "~/themes/theme-store";
 import { Card, Row, ToggleRow } from "./panel-parts";
-import { THEME_META } from "./theme-tiles";
+import { THEME_META, ThemeChoice } from "./theme-tiles";
 
 /**
  * User-authored JSON themes from `<app_data>/themes/`. The card is the whole
@@ -49,6 +53,24 @@ export const CustomThemesCard: Component = () => {
     customThemesEnabled() &&
     Boolean(activeCustomTheme()) &&
     !customThemes().some((t) => t.id === activeCustomTheme());
+
+  // Said, never enforced: it is the user's own theme.
+  const [hardToRead, setHardToRead] = createSignal<string[]>([]);
+  createEffect(() => {
+    const current = customThemesEnabled()
+      ? customThemes().find((t) => t.id === activeCustomTheme())
+      : undefined;
+    accent();
+    if (!current) return setHardToRead([]);
+    // The colors reach the page in an effect of their own.
+    queueMicrotask(() => {
+      const worst = new Map<string, number>();
+      for (const { what, ratio } of measurePage()) {
+        worst.set(what, Math.min(ratio, worst.get(what) ?? Infinity));
+      }
+      setHardToRead([...worst].map(([what, ratio]) => `${what} (${ratio.toFixed(1)}:1)`));
+    });
+  });
 
   // Unlike the other appearance radiogroups this one can have nothing checked
   // (custom themes are toggleable off) — the roving tabindex then falls back
@@ -92,39 +114,19 @@ export const CustomThemesCard: Component = () => {
                   const swatchBg = () => t.tokens["--color-bg-base"] ?? THEME_META[t.base as Theme]?.vibe ?? "#222";
                   const swatchAccent = () => t.tokens["--color-accent-1"] ?? "#888";
                   return (
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active()}
-                      tabindex={
-                        active() || (!anyTileChecked() && i() === 0) ? 0 : -1
-                      }
+                    <ThemeChoice
+                      name={t.name}
+                      detail={THEME_META[t.base as Theme]?.name ?? t.base}
+                      active={active()}
+                      tabindex={active() || (!anyTileChecked() && i() === 0) ? 0 : -1}
                       onClick={() => setActiveCustomTheme(active() ? null : t.id)}
-                      class="lift relative overflow-hidden rounded-xl text-left"
-                      style={{
-                        height: "72px",
-                        border: active() ? "none" : "1px solid var(--color-glass-stroke)",
-                        "box-shadow": active()
-                          ? "0 0 0 1.5px var(--color-accent-1)"
-                          : undefined,
-                        background: swatchBg(),
-                      }}
                     >
-                      <div class="absolute inset-x-2 bottom-2 flex items-center gap-1.5 rounded-md px-2 py-1"
-                        style={{
-                          background: "rgba(0,0,0,0.35)",
-                          "backdrop-filter": "blur(4px)",
-                          "-webkit-backdrop-filter": "blur(4px)",
-                        }}
-                      >
-                        <span class="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ background: swatchAccent() }} />
-                        <span class="truncate text-xs font-medium text-white">{t.name}</span>
-                        <span class="mono ml-auto text-[10px] uppercase text-white/60">{t.base}</span>
-                        <Show when={active()}>
-                          <Check size={10} stroke-width={3} class="text-white" />
-                        </Show>
-                      </div>
-                    </button>
+                      <div class="absolute inset-0" style={{ background: swatchBg() }} />
+                      <span
+                        class="absolute bottom-2 left-2.5 h-3 w-3 rounded-full"
+                        style={{ background: swatchAccent() }}
+                      />
+                    </ThemeChoice>
                   );
                 }}
               </For>
@@ -135,6 +137,12 @@ export const CustomThemesCard: Component = () => {
               The previously active theme "{activeCustomTheme()}" wasn't found.
               Its file may have been renamed or removed. The base theme is shown
               until you pick another.
+            </div>
+          </Show>
+          <Show when={hardToRead().length > 0}>
+            <div role="status" class="mt-3 select-text text-xs leading-relaxed text-fg-2">
+              Some of this theme is hard to see. Text needs a contrast of 4.5:1, and
+              marks and switches 3:1. Too low: {hardToRead().join(", ")}.
             </div>
           </Show>
           <Show when={customThemeWarnings().length > 0}>

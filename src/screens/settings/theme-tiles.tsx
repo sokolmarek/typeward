@@ -1,5 +1,5 @@
 import { Check } from "lucide-solid";
-import type { Component } from "solid-js";
+import type { Component, JSX } from "solid-js";
 import { Show } from "solid-js";
 import { THEMES, THEME_ROSTER, type Theme } from "~/themes/theme-store";
 
@@ -36,31 +36,54 @@ export const THEME_META: Record<Theme, ThemeMeta> = Object.fromEntries(
   ]),
 ) as Record<Theme, ThemeMeta>;
 
-/** The "follow the OS" option — a diagonal split previewing both themes it
- * resolves to (Daylight when the OS is light, Lamplight when dark). Same
- * chrome as ThemeTile; the label styling uses the dark half's treatment
- * because the bottom edge sits mostly on the Lamplight triangle. */
-export const SystemThemeTile: Component<{
+/**
+ * One theme to pick: a picture of it with the name below. The name stands on the
+ * card, because no single text color can be read on every picture.
+ */
+export const ThemeChoice: Component<{
+  name: string;
+  /** Small text after the name. */
+  detail?: string;
   active: boolean;
+  tabindex?: number;
   disabled?: boolean;
   onClick: () => void;
+  children: JSX.Element;
 }> = (props) => (
   <button
     type="button"
     role="radio"
     aria-checked={props.active}
-    tabindex={props.active ? 0 : -1}
+    tabindex={props.tabindex ?? (props.active ? 0 : -1)}
     disabled={props.disabled}
     onClick={props.onClick}
-    class={"lift relative overflow-hidden rounded-xl"}
+    class="lift flex flex-col overflow-hidden rounded-xl bg-[var(--color-control-fill)] text-left"
     style={{
       height: "104px",
-      border: props.active ? "none" : "1px solid var(--color-glass-stroke)",
+      // Outside the box, so choosing a theme moves nothing.
       "box-shadow": props.active
-        ? "0 0 0 1.5px var(--color-accent-1), 0 6px 18px color-mix(in srgb, var(--color-accent-1) 22%, transparent)"
-        : undefined,
+        ? "0 0 0 2px var(--color-accent-1)"
+        : "0 0 0 1px var(--color-glass-stroke-strong)",
     }}
   >
+    <div class="relative w-full flex-1 overflow-hidden">{props.children}</div>
+    <div class="flex w-full items-center gap-1.5 px-2.5 py-1.5">
+      <span class="min-w-0 truncate text-sm font-medium text-fg-1">{props.name}</span>
+      <Show when={props.detail}>
+        <span class="min-w-0 truncate text-xs text-fg-3">{props.detail}</span>
+      </Show>
+      <Show when={props.active}>
+        <span class="ml-auto flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full accent-grad">
+          <Check size={10} stroke-width={3} />
+        </span>
+      </Show>
+    </div>
+  </button>
+);
+
+/** The two themes that System switches between, one half each. */
+export const SystemArtwork: Component = () => (
+  <>
     <div
       class="absolute inset-0"
       style={{
@@ -75,90 +98,25 @@ export const SystemThemeTile: Component<{
         "clip-path": "polygon(100% 0, 100% 100%, 0 100%)",
       }}
     />
-    <div class="absolute bottom-1.5 left-2 right-2 flex items-center justify-between">
-      <span
-        class="text-xs font-semibold"
-        style={{ color: "#E6E8EC", "text-shadow": "0 1px 2px rgba(0,0,0,0.6)" }}
-      >
-        System
-      </span>
-      <Show when={props.active}>
-        <div class="flex h-4 w-4 items-center justify-center rounded-full accent-grad">
-          <Check size={10} stroke-width={3} />
-        </div>
-      </Show>
-    </div>
-  </button>
+  </>
 );
 
-export const ThemeTile: Component<{
-  meta: ThemeMeta;
-  active: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}> = (props) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={props.active}
-    tabindex={props.active ? 0 : -1}
-    disabled={props.disabled}
-    onClick={props.onClick}
-    class={"lift relative overflow-hidden rounded-xl"}
-    style={{
-      height: "104px",
-      border: props.active ? "none" : "1px solid var(--color-glass-stroke)",
-      "box-shadow": props.active
-        ? "0 0 0 1.5px var(--color-accent-1), 0 6px 18px color-mix(in srgb, var(--color-accent-1) 22%, transparent)"
-        : undefined,
-    }}
-  >
-    <div class="absolute inset-0" style={{ background: props.meta.vibe }} />
-    <div
-      class="absolute inset-2 flex flex-col gap-1 rounded-md p-2"
-      style={{
-        background: props.meta.dark ? "rgba(10,11,15,0.55)" : "rgba(255,255,255,0.92)",
-        "backdrop-filter": "blur(6px)",
-        "-webkit-backdrop-filter": "blur(6px)",
-      }}
-    >
+/** A page with three lines on the background of the theme. */
+export const ThemeArtwork: Component<{ meta: ThemeMeta }> = (props) => {
+  const line = (alpha: number) => `rgb(${props.meta.dark ? "255 255 255" : "0 0 0"} / ${alpha})`;
+  return (
+    <>
+      <div class="absolute inset-0" style={{ background: props.meta.vibe }} />
       <div
-        class="h-1 rounded-full"
+        class="absolute inset-2 flex flex-col gap-1 rounded-md p-2"
         style={{
-          width: "33%",
-          background: props.meta.dark ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.4)",
-        }}
-      />
-      <div
-        class="h-1 rounded-full"
-        style={{
-          width: "66%",
-          background: props.meta.dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.2)",
-        }}
-      />
-      <div
-        class="h-1 rounded-full"
-        style={{
-          width: "50%",
-          background: props.meta.dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.2)",
-        }}
-      />
-    </div>
-    <div class="absolute bottom-1.5 left-2 right-2 flex items-center justify-between">
-      <span
-        class="text-xs font-semibold"
-        style={{
-          color: props.meta.dark ? "#E6E8EC" : "#1F2937",
-          "text-shadow": props.meta.dark ? "0 1px 2px rgba(0,0,0,0.6)" : "none",
+          background: props.meta.dark ? "rgba(10,11,15,0.55)" : "rgba(255,255,255,0.92)",
         }}
       >
-        {props.meta.name}
-      </span>
-      <Show when={props.active}>
-        <div class="flex h-4 w-4 items-center justify-center rounded-full accent-grad">
-          <Check size={10} stroke-width={3} />
-        </div>
-      </Show>
-    </div>
-  </button>
-);
+        <div class="h-1 rounded-full" style={{ width: "33%", background: line(0.45) }} />
+        <div class="h-1 rounded-full" style={{ width: "66%", background: line(0.22) }} />
+        <div class="h-1 rounded-full" style={{ width: "50%", background: line(0.22) }} />
+      </div>
+    </>
+  );
+};

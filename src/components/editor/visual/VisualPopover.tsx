@@ -209,7 +209,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
         <span class="text-xs font-medium" style={{ color: "var(--color-fg-3)" }}>
           {HEADER[props.intent.kind] ?? "Edit LaTeX"}
         </span>
-        <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
+        <span class="text-[10px]" style={{ color: "var(--color-fg-3)" }}>
           {formatShortcutForDisplay("Mod+Enter")} to apply
         </span>
       </div>

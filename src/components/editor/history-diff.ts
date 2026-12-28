@@ -31,7 +31,7 @@ export async function mountHistoryDiff(
     ".cm-gutters": {
       background: "transparent",
       border: "none",
-      color: "var(--color-fg-4)",
+      color: "var(--color-fg-3)",
     },
     ".cm-line, .cm-deletedLine": {
       position: "relative",

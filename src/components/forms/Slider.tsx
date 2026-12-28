@@ -34,9 +34,9 @@ export const Slider: Component<SliderProps> = (props) => {
           {props.unit ?? ""}
         </KSlider.ValueLabel>
       </div>
-      <KSlider.Track class="relative h-[6px] rounded-full bg-glass-fill">
+      <KSlider.Track class="relative h-[6px] rounded-full bg-control-track-off">
         <KSlider.Fill class="absolute inset-y-0 left-0 rounded-full accent-grad" />
-        <KSlider.Thumb class="block h-[14px] w-[14px] -mt-1 rounded-full border border-[var(--color-control-thumb-stroke)] bg-[var(--color-control-thumb)] shadow-[var(--shadow-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]">
+        <KSlider.Thumb class="block h-[14px] w-[14px] -mt-1 rounded-full border-2 border-[var(--color-popover-bg)] bg-accent-1 shadow-[var(--shadow-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]">
           <KSlider.Input />
         </KSlider.Thumb>
       </KSlider.Track>

@@ -284,15 +284,15 @@ body {
 .scroll::-webkit-scrollbar-thumb,
 .md-preview pre::-webkit-scrollbar-thumb,
 .md-preview .katex-display::-webkit-scrollbar-thumb {
-  background: var(--color-control-fill);
+  background: var(--color-scroll-thumb);
   border-radius: 8px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background-clip: padding-box;
 }
 .scroll::-webkit-scrollbar-thumb:hover,
 .md-preview pre::-webkit-scrollbar-thumb:hover,
 .md-preview .katex-display::-webkit-scrollbar-thumb:hover {
-  background: var(--color-control-fill-hover);
+  background: var(--color-fg-3);
 }
 
 /* The buttons above the editor. In a narrow pane they move together, and what

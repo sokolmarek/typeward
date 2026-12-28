@@ -36,7 +36,7 @@ import {
 } from "~/themes/theme-store";
 import { CustomThemesCard } from "./CustomThemesCard";
 import { Card, Row, SliderRow, ToggleRow } from "./panel-parts";
-import { SystemThemeTile, THEME_META, ThemeTile } from "./theme-tiles";
+import { SystemArtwork, THEME_META, ThemeArtwork, ThemeChoice } from "./theme-tiles";
 
 // OS-level Reduce Motion forces data-motion="reduced" via motion.css
 // regardless of the in-app toggle — surface that so the Animations switch
@@ -52,7 +52,8 @@ prefersReducedMotionQuery?.addEventListener("change", (e) => {
   setOsPrefersReducedMotion(e.matches);
 });
 
-// Picker sections: plain "Basic" (Light/Dark) then the stylized "Styled" set.
+// Picker sections: plain "Basic" (System/Light/Dark) then the stylized "Styled"
+// set. System is not a look of its own, so it stands first, with the plain ones.
 const THEME_GROUPS: { label: string; themes: Theme[] }[] = [
   { label: "Basic", themes: THEMES.filter((t) => THEME_ROSTER[t].category === "basic") },
   { label: "Styled", themes: THEMES.filter((t) => THEME_ROSTER[t].category === "styled") },
@@ -127,7 +128,7 @@ export const AppearancePanel: Component = () => {
     <div class="space-y-3">
       <Card
         setting="theme"
-        subtitle="Built-in themes. Disabled while a custom theme is active."
+        subtitle="System matches your computer: Daylight when it is light, Lamplight when it is dark."
       >
         <Show when={customThemeActive()}>
           <CustomThemeOverrideNote />
@@ -148,21 +149,26 @@ export const AppearancePanel: Component = () => {
               <div class="space-y-2">
                 <div class="label-xs text-fg-3">{group.label}</div>
                 <div class="grid grid-cols-4 gap-3">
-                  <Show when={group.label === "Styled"}>
-                    <SystemThemeTile
+                  <Show when={group.label === "Basic"}>
+                    <ThemeChoice
+                      name="System"
                       active={themeSetting() === "system"}
                       disabled={customThemeActive()}
                       onClick={() => setTheme("system")}
-                    />
+                    >
+                      <SystemArtwork />
+                    </ThemeChoice>
                   </Show>
                   <For each={group.themes}>
                     {(t) => (
-                      <ThemeTile
-                        meta={THEME_META[t]}
+                      <ThemeChoice
+                        name={THEME_META[t].name}
                         active={themeSetting() === t}
                         disabled={customThemeActive()}
                         onClick={() => setTheme(t)}
-                      />
+                      >
+                        <ThemeArtwork meta={THEME_META[t]} />
+                      </ThemeChoice>
                     )}
                   </For>
                 </div>
@@ -204,39 +210,29 @@ export const AppearancePanel: Component = () => {
                   tabindex={active() ? 0 : -1}
                   disabled={customThemeActive()}
                   onClick={() => setAccent(a)}
-                  class="lift relative rounded-lg"
+                  class="lift flex items-center gap-2.5 rounded-lg bg-[var(--color-control-fill)] px-3 py-2"
                   style={{
-                    padding: "2px",
-                    background: active()
-                      ? "linear-gradient(135deg,var(--color-accent-1),var(--color-accent-2))"
-                      : "transparent",
+                    "box-shadow": active()
+                      ? "0 0 0 2px var(--color-accent-1)"
+                      : "0 0 0 1px var(--color-glass-stroke-strong)",
                   }}
                 >
                   <div
-                    class="flex items-center gap-2.5 rounded-md px-3 py-2"
+                    class="h-6 w-6 rounded-full"
                     style={{
-                      background: "var(--color-glass-fill)",
-                      border: active() ? "none" : "1px solid var(--color-glass-stroke)",
+                      background: `linear-gradient(135deg, ${stops()[0]}, ${stops()[1]})`,
                     }}
-                  >
-                    <div
-                      class="h-6 w-6 rounded-full"
-                      style={{
-                        background: `linear-gradient(135deg, ${stops()[0]}, ${stops()[1]})`,
-                        "box-shadow": "inset 0 1px 0 rgba(255,255,255,0.2)",
-                      }}
+                  />
+                  <span class="text-sm font-medium text-fg-1">
+                    {meta.label}
+                  </span>
+                  <Show when={active()}>
+                    <Check
+                      size={10}
+                      stroke-width={3}
+                      style={{ color: "var(--color-accent-1)" }}
                     />
-                    <span class="text-sm font-medium text-fg-1">
-                      {meta.label}
-                    </span>
-                    <Show when={active()}>
-                      <Check
-                        size={10}
-                        stroke-width={3}
-                        style={{ color: "var(--color-accent-1)" }}
-                      />
-                    </Show>
-                  </div>
+                  </Show>
                 </button>
               );
             }}

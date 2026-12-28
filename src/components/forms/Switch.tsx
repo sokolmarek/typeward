@@ -21,10 +21,9 @@ interface SwitchProps {
  */
 export const SwitchControl: Component = () => (
   <KSwitch.Control class="relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border border-glass-stroke-strong bg-control-track-off transition switch-track data-[checked]:border-transparent data-[disabled]:opacity-[var(--ui-disabled-opacity)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-focus-ring)]">
-    {/* Thumb is constant per theme; the track carries state (platform
-        convention). The hairline keeps a light thumb defined on light
-        accents once --shadow-raised is zeroed on the basic themes. */}
-    <KSwitch.Thumb class="block h-[14px] w-[14px] translate-x-[2px] rounded-full border border-[var(--color-control-thumb-stroke)] bg-[var(--color-control-thumb)] shadow-[var(--shadow-raised)] transition-transform data-[checked]:translate-x-[16px]" />
+    {/* On the accent the thumb takes the color of a label on it: a light
+        thumb is lost on the bright accents of the dark themes. */}
+    <KSwitch.Thumb class="block h-[14px] w-[14px] translate-x-[2px] rounded-full border border-[var(--color-control-thumb-stroke)] bg-[var(--color-control-thumb)] shadow-[var(--shadow-raised)] transition-transform data-[checked]:translate-x-[16px] data-[checked]:border-transparent data-[checked]:bg-[var(--color-accent-fg)]" />
   </KSwitch.Control>
 );
 

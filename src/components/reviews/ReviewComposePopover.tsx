@@ -113,7 +113,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
           <span class="text-xs font-medium" style={{ color: "var(--color-fg-3)" }}>
             {isTodo ? "New TODO" : "New comment"}
           </span>
-          <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
+          <span class="text-[10px]" style={{ color: "var(--color-fg-3)" }}>
             {formatShortcutForDisplay("Mod+Enter")} to add
           </span>
         </div>
