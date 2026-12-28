@@ -14,6 +14,7 @@ import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { fileUrlFromPath } from "~/lib/file-url";
+import { pickFiles } from "~/lib/pick-files";
 import { notifyError } from "~/lib/toast";
 import {
   type ProfileFields,
@@ -97,15 +98,14 @@ export const ProfileSection: Component = () => {
   };
 
   const changePicture = async () => {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({
-      multiple: false,
-      filters: [{ name: "Image", extensions: PICTURE_EXTENSIONS }],
-      title: "Choose a profile picture",
-    });
-    if (typeof picked !== "string" || picked.length === 0) return;
     setBusy(true);
     try {
+      const [picked] = await pickFiles("image", {
+        multiple: false,
+        filters: [{ name: "Image", extensions: PICTURE_EXTENSIONS }],
+        title: "Choose a profile picture",
+      });
+      if (!picked) return;
       noteProfileAvatar(await ipc.setProfileAvatar(picked));
       setPictureVersion((v) => v + 1);
     } catch (e) {

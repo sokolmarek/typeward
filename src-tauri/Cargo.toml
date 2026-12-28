@@ -40,7 +40,6 @@ dirs = "7"
 # loopback redirect server. Kept behind project-scoped IPC commands so the
 # capability surface stays minimal.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "stream", "gzip", "brotli"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
 base64 = "0.23"
 rand = "0.10"
@@ -132,10 +131,19 @@ tar = { version = "0.4", default-features = false }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The OS keyring. Version 3 has no backend for Android and would keep a secret in
+# memory there, so it is not even compiled for that target.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
 # Mozilla's root certificates (see `outbound_client_builder`). Already in the
 # transitive graph.
-[target.'cfg(target_os = "android")'.dependencies]
 webpki-root-certs = "1"
+# Secrets on Android: AES-GCM with a key that never leaves the Android Keystore,
+# and the ciphertext in the app's private preferences (credentials.rs).
+keyring-core = "1"
+android-native-keyring-store = "2"
 
 # Job object that ends running compilers with the app (child_guard.rs), and
 # short (8.3) path lookup for tools that cannot open a non-ASCII path. Already in

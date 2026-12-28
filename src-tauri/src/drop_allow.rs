@@ -57,6 +57,12 @@ fn record_at(paths: &[PathBuf], now: Instant) {
 }
 
 pub fn is_allowed(path: &Path) -> bool {
+    // Android has no paths to drop or pick. What the user chose there was copied
+    // to a folder that only the backend writes to.
+    #[cfg(target_os = "android")]
+    if crate::android::is_received(path) {
+        return true;
+    }
     is_allowed_at(path, Instant::now())
 }
 

@@ -35,6 +35,8 @@ import {
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
+import { exportText } from "~/ipc";
+import { isTauriAndroid } from "~/lib/platform";
 import { currentProblem } from "~/lib/problem-nav";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
@@ -331,11 +333,16 @@ async function copyLog(): Promise<void> {
 
 async function saveLog(): Promise<void> {
   const text = lastResult()?.log ?? "";
+  const name = `${project()?.name ?? "project"}-build.log`;
   try {
+    if (isTauriAndroid()) {
+      if (await exportText(text, name)) notifySuccess(`Saved ${name}`);
+      return;
+    }
     const { save } = await import("@tauri-apps/plugin-dialog");
     const { writeFile } = await import("@tauri-apps/plugin-fs");
     const dest = await save({
-      defaultPath: `${project()?.name ?? "project"}-build.log`,
+      defaultPath: name,
       filters: [{ name: "Log file", extensions: ["log", "txt"] }],
     });
     if (dest) await writeFile(dest, new TextEncoder().encode(text));

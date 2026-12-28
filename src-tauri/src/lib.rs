@@ -1,7 +1,11 @@
+#[cfg(any(target_os = "android", test))]
+mod android;
 mod autosave;
 mod child_guard;
 mod commands;
 mod compile;
+#[cfg(any(mobile, test))]
+mod fs_guard;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
 // system TeX / language-server / synctex binaries on a PATH to spawn, and the
 // frontend never reaches their IPC there (compile routes through texlive-wasm,
@@ -159,10 +163,18 @@ pub fn run() {
 
     let builder = builder
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin({
+            let fs = tauri_plugin_fs::init();
+            #[cfg(mobile)]
+            let fs = fs_guard::Guarded(fs);
+            fs
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init());
+
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
 
     // Learn which absolute paths the OS actually handed us, independently of
     // anything the renderer claims: `import_files_into_project` copies absolute
@@ -206,12 +218,14 @@ pub fn run() {
             // root degrades to a RELATIVE "Typeward" (useless as a trust root,
             // unwritable from an app sandbox cwd) and no setting can ever be
             // saved. Seed it BEFORE the first load: `load` sanitizes the stored
-            // root against this same anchor.
+            // root against this same anchor. Android names the directory through
+            // a link, and the compiler, the watcher and the file provider answer
+            // with resolved paths, so the links are resolved here once.
             #[cfg(mobile)]
             {
                 use tauri::Manager;
                 if let Ok(data) = app.path().app_data_dir() {
-                    settings::set_root_anchor(data);
+                    settings::set_root_anchor(data.canonicalize().unwrap_or(data));
                 }
             }
             // Mint this install's identity before the webview can issue IPC, so
@@ -355,6 +369,16 @@ pub fn run() {
         #[cfg(desktop)]
         synctex::synctex_inverse,
         open_with::take_pending_open,
+        #[cfg(target_os = "android")]
+        android::pick_files,
+        #[cfg(target_os = "android")]
+        android::export_file,
+        #[cfg(target_os = "android")]
+        android::export_text,
+        #[cfg(target_os = "android")]
+        android::share_pdf,
+        #[cfg(target_os = "android")]
+        android::import_file_as_project,
         install_kind::updater_install_kind,
         commands::load_settings,
         commands::save_settings,
@@ -494,6 +518,10 @@ pub fn run() {
                 // iterations, well before the webview has loaded the JS
                 // bundle — so it parks rather than emitting into the void.
                 open_with::deliver(_app_handle, path.to_string_lossy().into_owned());
+            }
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                android::opened(_app_handle, urls);
             }
         });
 }
@@ -770,11 +798,10 @@ mod open_with {
     static FRONTEND_READY: AtomicBool = AtomicBool::new(false);
 
     /// Route one path to the frontend, or hold it until the frontend is up.
-    /// Desktop-only: every caller (argv on first launch, the single-instance
-    /// callback, the macOS Apple Event) is desktop, and mobile has no
-    /// "open with" surface. `take_pending_open` stays available everywhere and
-    /// simply returns `None` there.
-    #[cfg(desktop)]
+    /// The callers are argv on first launch, the single-instance callback, the
+    /// macOS Apple Event and Android intents. iOS has none, so there
+    /// `take_pending_open` simply returns `None`.
+    #[cfg(not(target_os = "ios"))]
     pub(crate) fn deliver(app: &tauri::AppHandle, path: String) {
         if FRONTEND_READY.load(Ordering::SeqCst) {
             use tauri::Emitter;

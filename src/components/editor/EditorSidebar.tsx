@@ -78,6 +78,8 @@ import { installDismiss } from "~/lib/dismiss";
 import { isTextFile } from "~/lib/file-kinds";
 import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
+import { pickFiles } from "~/lib/pick-files";
+import { isTauriMobile } from "~/lib/platform";
 import { fileManagerLabel } from "~/lib/platform-nouns";
 import { isMac } from "~/lib/shortcuts";
 import {
@@ -362,12 +364,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const addFiles = async (dirRel: string) => {
     const p = project();
     if (!p) return;
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({ multiple: true, title: "Add files to project" });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    if (paths.length === 0) return;
     try {
+      const paths = await pickFiles("any", { multiple: true, title: "Add files to project" });
+      if (paths.length === 0) return;
       const created = await ipc.importFilesIntoProject(p.rootPath, dirRel, paths);
       if (created.length === 0) return;
       notifyLocalPathsChanged(p.rootPath, { changed: created });
@@ -444,13 +443,27 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     const nodes = topmost(picked);
     if (!p || nodes.length === 0) return;
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    const ok = await ask(
+    // A tablet has no trash that an app could move a file to.
+    const forGood = isTauriMobile();
+    const what =
       nodes.length > 1
-        ? `Move ${nodes.length} items to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.\n\n${listNames(nodes)}`
+        ? `${nodes.length} items`
         : nodes[0].isDir
-          ? `Move the folder "${nodes[0].name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
-          : `Move "${nodes[0].name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
-      { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
+          ? `the folder "${nodes[0].name}" and its contents`
+          : `"${nodes[0].name}"`;
+    const unsaved =
+      nodes.length > 1 ? "these files" : nodes[0].isDir ? "its files" : "this file";
+    const list = nodes.length > 1 ? `\n\n${listNames(nodes)}` : "";
+    const ok = await ask(
+      forGood
+        ? `Delete ${what}? You cannot undo this.${list}`
+        : `Move ${what} to the trash? Any unsaved changes in ${unsaved} will be lost. You can restore ${nodes.length > 1 ? "them" : "it"} from your system trash.${list}`,
+      {
+        title: "Delete",
+        kind: "warning",
+        okLabel: forGood ? "Delete" : "Move to trash",
+        cancelLabel: "Cancel",
+      },
     );
     if (!ok) return;
     // On to the neighbour, not back to the row that was renamed last.

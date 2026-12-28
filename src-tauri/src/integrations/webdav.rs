@@ -546,6 +546,24 @@ fn build_client(host: &str, addrs: &[SocketAddr]) -> Result<Client, WebdavError>
         .map_err(|e| WebdavError::Network(e.to_string()))
 }
 
+/// What the user of a tablet can do about a request that got no answer.
+fn android_hint(error: &dyn std::error::Error, local_timeout: bool) -> &'static str {
+    // The permission can go away again: the user can take it back, and Android
+    // does that itself for an app that was not used for months.
+    if local_timeout {
+        return ". Check in Android's settings that Typeward may connect to devices near you";
+    }
+    let mut cause = Some(error);
+    while let Some(e) = cause {
+        // The certificates that a user installs on the device are not used.
+        if e.to_string().contains("invalid peer certificate") {
+            return ". The server's certificate must be valid for this address and come from a public authority, such as Let's Encrypt";
+        }
+        cause = e.source();
+    }
+    ""
+}
+
 struct RawResponse {
     status: u16,
     etag: Option<String>,
@@ -585,7 +603,13 @@ async fn execute(
         if e.is_redirect() {
             WebdavError::BlockedRedirect(host.clone())
         } else {
-            WebdavError::Network(e.to_string())
+            let is_local = addrs.iter().any(|a| is_blocked_ip(a.ip(), false));
+            let hint = if cfg!(target_os = "android") {
+                android_hint(&e, e.is_timeout() && is_local)
+            } else {
+                ""
+            };
+            WebdavError::Network(format!("{e}{hint}"))
         }
     })?;
 
@@ -1027,7 +1051,16 @@ fn derive_account_id(host: &str, username: &str) -> String {
 ///     match the one passed in, so a compromised renderer cannot point an
 ///     already-enrolled account's stored password at a host of its choosing.
 #[tauri::command]
-pub async fn webdav_enroll_probe(account: WebdavAccount) -> Result<bool, String> {
+pub async fn webdav_enroll_probe(
+    app: tauri::AppHandle,
+    account: WebdavAccount,
+) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    if account.allow_private_host {
+        blocking(move || crate::android::allow_local_network(&app)).await??;
+    }
+    #[cfg(not(target_os = "android"))]
+    drop(app);
     webdav_enroll_probe_body(account)
         .await
         .map_err(|e| e.to_string())
@@ -1543,6 +1576,18 @@ mod tests {
             webdav_enroll_probe_body(mismatched).await,
             Err(WebdavError::AccountNotTrusted(_))
         ));
+    }
+
+    #[test]
+    fn a_tablet_is_told_what_it_can_do_about_a_failed_connection() {
+        // How a home server's own certificate is refused depends on how it was made.
+        for reason in ["UnknownIssuer", "Other(OtherError(CaUsedAsEndEntity))"] {
+            let e = std::io::Error::other(format!("invalid peer certificate: {reason}"));
+            assert!(android_hint(&e, false).contains("public authority"));
+        }
+        let silent = std::io::Error::other("operation timed out");
+        assert!(android_hint(&silent, true).contains("devices near you"));
+        assert_eq!(android_hint(&silent, false), "");
     }
 
     #[tokio::test]

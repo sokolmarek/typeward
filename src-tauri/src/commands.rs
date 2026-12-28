@@ -13,7 +13,7 @@ use crate::text_encoding;
 /// can serialize it cleanly. Domain modules keep their own typed errors.
 type CmdResult<T> = Result<T, String>;
 
-const MAX_PROJECT_TEXT_READ_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_PROJECT_TEXT_READ_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PROJECT_BINARY_READ_BYTES: u64 = 128 * 1024 * 1024;
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -102,6 +102,8 @@ pub async fn list_projects(root: Option<String>) -> CmdResult<Vec<project::Proje
         .unwrap_or_else(settings::default_projects_root);
     tokio::task::spawn_blocking(move || -> CmdResult<Vec<project::ProjectListing>> {
         ensure_under_projects_root(&root)?;
+        #[cfg(target_os = "android")]
+        project::adopt_plain_folders(&root);
         let listings = project::list_project_listings(&root).map_err(err)?;
         for l in &listings {
             project::register_root(Path::new(&l.project.root_path));
@@ -572,8 +574,8 @@ pub async fn duplicate_project_file(project_root: String, rel_path: String) -> C
     .map_err(err)?
 }
 
-const MAX_IMPORT_FILE_BYTES: u64 = 200 * 1024 * 1024;
-const MAX_IMPORT_FILES: usize = 100;
+pub(crate) const MAX_IMPORT_FILE_BYTES: u64 = 200 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_FILES: usize = 100;
 
 /// Join a (possibly empty = project root) rel dir with a leaf name using the
 /// forward-slash convention the frontend uses for rel paths.

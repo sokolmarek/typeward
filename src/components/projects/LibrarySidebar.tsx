@@ -20,6 +20,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
 import { setPreviousRoute } from "~/stores/nav-store";
 import { isTrashed, isYours } from "~/stores/projects-store";
+import { isTauriAndroid } from "~/lib/platform";
 import { touchAffordances } from "~/stores/viewport-store";
 import {
   SPACE_TINTS,
@@ -103,7 +104,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
             style={{ height: "var(--ui-row-sm)" }}
           >
             <Upload size={11} style={{ opacity: 0.7 }} />
-            <span>Import folder</span>
+            <span>{isTauriAndroid() ? "Import zip" : "Import folder"}</span>
           </button>
         </div>
       </div>

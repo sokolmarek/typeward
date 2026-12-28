@@ -20,7 +20,10 @@ export const HistoryMenu: Component = () => {
   // press on its buttons would close both before the click arrives.
   const [comparing, setComparing] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false));
+  // The same goes for the restore dialog of the panel.
+  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false), {
+    ignoreSelector: "[role='dialog']",
+  });
 
   createEffect(() => {
     if (!requestHistoryPanel_()) return;

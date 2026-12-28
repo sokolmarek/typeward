@@ -77,7 +77,8 @@ pub async fn overleaf_import_zip(
         // plugin-fs's runtime scope. Requiring it here stops a compromised
         // webview from naming any other zip-shaped file on disk and having its
         // contents extracted into a project it can then read back.
-        if !fs_scope_allows(&app, Path::new(&zip_path)) {
+        let zip = Path::new(&zip_path);
+        if !fs_scope_allows(&app, zip) && !crate::drop_allow::is_allowed(zip) {
             return Err(OverleafError::UnsafeEntry(
                 "zip path was not picked in a file dialog".into(),
             ));
@@ -98,7 +99,7 @@ pub async fn overleaf_import_zip(
                 dest.display()
             )));
         }
-        let project = import_zip(Path::new(&zip_path), &parent, &dest, name)?;
+        let project = import_zip(zip, &parent, &dest, name)?;
         crate::trust::forget(&app, &dest);
         Ok(project)
     })
@@ -173,7 +174,7 @@ fn fs_scope_allows(app: &tauri::AppHandle, path: &Path) -> bool {
 // compressed size while expanding to gigabytes. Cap total entries and total
 // uncompressed bytes written.
 const MAX_ZIP_ENTRIES: usize = 5_000;
-const MAX_ZIP_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
+pub(crate) const MAX_ZIP_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
 
 fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), OverleafError> {
     let file = fs::File::open(zip_path)?;

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asked for only when the user adds a WebDAV server in the home network. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
         android:icon="@mipmap/ic_launcher"
@@ -8,6 +10,7 @@
         android:theme="@style/Theme.typeward"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="true"
+        android:hasFragileUserData="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules">
         <activity
@@ -21,36 +24,37 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
+            <!-- "Open with" and "Share" for source files. Written by hand: the ones
+                 Tauri generates from the desktop file types never match a .typ
+                 file, whose type Android does not know, and offer the app in web
+                 pages. android.rs takes what arrives here. -->
             <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:mimeType="text/x-tex" />
-                <data android:pathPattern=".*\\.tex" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/x-tex" />
                 <data android:mimeType="text/x-typst" />
-                <data android:pathPattern=".*\\.typ" />
+                <data android:mimeType="text/x-bibtex" />
+                <data android:mimeType="application/x-bibtex" />
             </intent-filter>
+            <!-- By name, for a file of unknown type. The first pattern cannot get
+                 past an earlier dot in the path, hence the others for Android 11
+                 and older. -->
             <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:mimeType="text/x-bibtex" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathSuffix=".tex" />
+                <data android:pathSuffix=".typ" />
+                <data android:pathSuffix=".bib" />
+                <data android:pathPattern=".*\\.tex" />
+                <data android:pathPattern=".*\\.typ" />
                 <data android:pathPattern=".*\\.bib" />
+                <data android:pathPattern=".*\\..*\\.tex" />
+                <data android:pathPattern=".*\\..*\\.typ" />
+                <data android:pathPattern=".*\\..*\\.bib" />
             </intent-filter>
-            
-            <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
         </activity>
 
         <provider
@@ -61,6 +65,19 @@
           <meta-data
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- The projects in Android's Files app. Only the system can hold the
+             permission, so other apps reach a file through its picker alone. -->
+        <provider
+            android:name=".ProjectsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
         </provider>
     </application>
 </manifest>
