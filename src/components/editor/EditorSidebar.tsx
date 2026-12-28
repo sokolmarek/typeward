@@ -864,10 +864,13 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         </Show>
       </div>
 
-      <OutlinePanel
-        collapsed={props.outlineCollapsed}
-        onToggle={() => props.setOutlineCollapsed((v) => !v)}
-      />
+      {/* On a small screen the two together would leave no line for a match. */}
+      <Show when={props.tab !== "search"}>
+        <OutlinePanel
+          collapsed={props.outlineCollapsed}
+          onToggle={() => props.setOutlineCollapsed((v) => !v)}
+        />
+      </Show>
 
       <div class="flex-shrink-0 space-y-2.5 border-t border-glass-stroke p-3">
         <div class="flex items-center justify-between">

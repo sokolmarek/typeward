@@ -34,7 +34,7 @@ The sidebar footer holds a **Project settings** gear and live word counts. **Wor
 
 ## Outline
 
-The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses. A file with no headings reads **No headings in this file.**, and a file type with no heading structure, such as `.bib`, `.txt`, or `.json`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
+The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses, and it is hidden while the **Search** tab is open. A file with no headings reads **No headings in this file.**, and a file type with no heading structure, such as `.bib`, `.txt`, or `.json`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
 
 ## File tabs
 

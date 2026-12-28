@@ -252,6 +252,25 @@ it("keeps folders open while another tab of the sidebar is shown", async () => {
   expect(screen.queryByRole("treeitem", { name: "intro.tex" })).toBeNull();
 });
 
+it("leaves the room of the outline to the matches of a search", async () => {
+  const [tab, setTab] = createSignal<LeftTab>("files");
+  render(() => (
+    <EditorSidebar
+      tab={tab()}
+      setTab={setTab}
+      outlineCollapsed={false}
+      setOutlineCollapsed={() => {}}
+      onSelectFile={async () => true}
+    />
+  ));
+  const outline = () => screen.queryByRole("button", { name: /^Outline/ });
+  expect(outline()).not.toBeNull();
+  setTab("search");
+  expect(outline()).toBeNull();
+  setTab("files");
+  expect(outline()).not.toBeNull();
+});
+
 describe("several files at once", () => {
   it("are picked with Ctrl and Shift, without opening them", async () => {
     sidebar();

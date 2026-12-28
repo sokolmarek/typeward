@@ -123,7 +123,7 @@ Typeward caches the index and refreshes it when files change on disk. **Go to fi
 
 ## Jump through the Outline
 
-The **Outline** sits under the sidebar tabs, with the hint **document structure**, and shows the active file's heading structure as a tree.
+The **Outline** sits under the sidebar tabs, with the hint **document structure**, and shows the active file's heading structure as a tree. The **Search** tab has no **Outline**, so that there is room for the matches.
 
 - Select an entry to jump the cursor to that line.
 - Select a chevron to fold or unfold a branch.
