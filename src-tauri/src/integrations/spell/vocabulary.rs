@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use harper_core::spell::{Dictionary as _, FstDictionary, suggest_correct_spelling};
 use harper_core::{CharStringExt, Dialect};
@@ -15,6 +16,14 @@ use super::prose::{Prose, Word};
 /// More distinct words than the longest book has.
 const MAX_REMEMBERED: usize = 500_000;
 const MAX_SUGGESTIONS: usize = 6;
+/// The longest word a dictionary is asked about. Where words are joined freely,
+/// as in Hungarian, the ways to split one double every few letters: 40 letters
+/// can take a third of a second, 60 never end. Long German words stay below it.
+pub const MAX_LETTERS: usize = 40;
+/// No word people write takes this long.
+const SLOW: Duration = Duration::from_millis(3);
+/// What all slow words of one check may take together.
+const MAX_SLOW: Duration = Duration::from_secs(3);
 
 /// What a vocabulary is made of. Two checks that agree on it share one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +38,8 @@ pub struct Sources {
 struct Known {
     english: bool,
     other: bool,
+    /// No dictionary was asked, so the word is neither right nor wrong.
+    unjudged: bool,
 }
 
 pub struct Vocabulary {
@@ -38,6 +49,8 @@ pub struct Vocabulary {
     /// Looking a word up takes microseconds, and a file repeats its words all
     /// the time.
     remembered: HashMap<String, Known>,
+    /// What slow words have taken in this check.
+    slow: Duration,
 }
 
 impl Vocabulary {
@@ -60,6 +73,7 @@ impl Vocabulary {
             loaded,
             english: FstDictionary::curated(),
             remembered: HashMap::new(),
+            slow: Duration::ZERO,
         })
     }
 
@@ -67,20 +81,37 @@ impl Vocabulary {
         &self.sources
     }
 
+    /// A new check has its own time for slow words. Those of the last one are
+    /// remembered, so a file full of them gets done in a few checks.
+    pub fn begin_check(&mut self) {
+        self.slow = Duration::ZERO;
+    }
+
     fn look_up(&mut self, word: &str) -> Known {
         if let Some(known) = self.remembered.get(word) {
             return *known;
         }
+        let unjudged = self.slow > MAX_SLOW || word.chars().count() > MAX_LETTERS;
+        let started = Instant::now();
         let known = Known {
             english: self
                 .sources
                 .english
                 .is_some_and(|dialect| is_english(&self.english, dialect, word)),
-            other: self
-                .loaded
-                .iter()
-                .any(|(_, l)| spellings(word).any(|w| l.dictionary.check(&w))),
+            other: !unjudged
+                && self
+                    .loaded
+                    .iter()
+                    .any(|(_, l)| spellings(word).any(|w| l.dictionary.check(&w))),
+            unjudged,
         };
+        if unjudged {
+            return known;
+        }
+        let took = started.elapsed();
+        if took > SLOW {
+            self.slow += took;
+        }
         if self.remembered.len() >= MAX_REMEMBERED {
             self.remembered.clear();
         }
@@ -127,14 +158,17 @@ impl Vocabulary {
             return Vec::new();
         }
         let Some(parts) = prose.parts(word) else {
-            return vec![word.clone()];
+            return match self.look_up(&word.text).unjudged {
+                true => Vec::new(),
+                false => vec![word.clone()],
+            };
         };
         let mut wrong = Vec::new();
         for (part, before_apostrophe) in parts {
             let elided = |vocabulary: &mut Self| {
                 before_apostrophe && vocabulary.knows(&format!("{}'", part.text))
             };
-            if !is_right(&part, self) && !elided(self) {
+            if !is_right(&part, self) && !elided(self) && !self.look_up(&part.text).unjudged {
                 wrong.push(part);
             }
         }
@@ -307,6 +341,37 @@ mod tests {
         assert_eq!(wrong(&mut czech, "bude-li česká-prcáe", &[]), ["prcáe"]);
         // Nothing in these is a Czech word that could be wrong.
         assert!(wrong(&mut czech, "DNA-ový l'UEFA", &[]).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_word_that_splits_in_endless_ways_does_not_hold_the_check_up() {
+        let dir = with_czech("splits");
+        let aff = "SET UTF-8\nCOMPOUNDFLAG Y\nCOMPOUNDMIN 2\n";
+        install_test(&dir, "hu", aff, "3\nab/Y\nabab/Y\nababab/Y\n");
+        let mut joined = vocabulary(&dir, &["hu"], false);
+        assert_eq!(wrong(&mut joined, "abababab ababc", &[]), ["ababc"]);
+
+        let endless = format!("{}c", "ab".repeat(40));
+        let started = Instant::now();
+        assert!(wrong(&mut joined, &endless, &[]).is_empty());
+        assert_eq!(
+            wrong(&mut joined, &format!("{endless}-ababc"), &[]),
+            ["ababc"]
+        );
+        let took = started.elapsed();
+        assert!(took.as_secs() < 5, "took {took:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn slow_words_have_their_time_and_the_next_check_goes_on() {
+        let dir = with_czech("slow");
+        let mut czech = vocabulary(&dir, &["cs"], false);
+        czech.slow = MAX_SLOW * 2;
+        assert!(wrong(&mut czech, "slvoo", &[]).is_empty());
+        czech.begin_check();
+        assert_eq!(wrong(&mut czech, "slvoo", &[]), ["slvoo"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -242,6 +242,10 @@ describe("the languages of a project", () => {
   it("come from the document until they are chosen", async () => {
     render(() => <ProjectSettingsDialog />);
     openProjectSettings();
+    // Only the languages at hand are listed at first.
+    const more = await screen.findByText("More languages");
+    expect(screen.queryByText("Slovak")).toBeNull();
+    fireEvent.click(more);
     fireEvent.click(await screen.findByText("Slovak"));
     await waitFor(() => expect(labels()).toEqual(["Slovak"]));
     fireEvent.click(screen.getByText("English"));

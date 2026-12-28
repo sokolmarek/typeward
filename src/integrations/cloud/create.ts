@@ -22,6 +22,8 @@ export interface CreateCloudBackedProjectOptions {
   /** Display name for the new project. */
   name: string;
   format: ProjectFormat;
+  /** Of the document that an empty folder starts with. */
+  language?: string;
   projectsRoot: string;
 }
 
@@ -94,6 +96,7 @@ async function setUp(
     project = await ipc.createProject({
       name,
       format: opts.format,
+      language: opts.language,
       parent: cacheRoot,
     });
   }

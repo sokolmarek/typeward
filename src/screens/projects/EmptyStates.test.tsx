@@ -1,5 +1,6 @@
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 import type { EngineProbe } from "~/ipc";
@@ -17,6 +18,9 @@ vi.mock("~/ipc", async () => {
     detectTex: async () =>
       ({ engines: [], anyLatexAvailable: h.tex, tectonicBundled: true }) satisfies EngineProbe,
     importProjectFolder: async (rootPath) => {
+      if (!rootPath.startsWith(fakeLibrary.root)) {
+        throw `path is outside the configured projects root: ${rootPath}`;
+      }
       const found: Project = { rootPath, name: "Old paper", format: "latex", rootFile: "main.tex" };
       fakeLibrary.projects = [...fakeLibrary.projects, found];
       return found;
@@ -119,6 +123,21 @@ describe("a library without projects", () => {
     const { opened } = showLibrary();
     await press(/^Open a folder/);
     await vi.waitFor(() => expect(opened()).toBe("/projects/old-paper"));
+  });
+
+  it("says what to do about a folder that is somewhere else", async () => {
+    // The stand-in above refuses it in Rust's own words.
+    const rust = readFileSync("src-tauri/src/commands.rs", "utf8");
+    expect(rust).toContain('"path is outside the configured projects root: {}"');
+
+    h.picked = "/downloads/old-paper";
+    showLibrary();
+    await press(/^Open a folder/);
+    await vi.waitFor(() =>
+      expect(page()).toContain(
+        "Import only works for folders inside your projects root (/projects). Move the folder there first",
+      ),
+    );
   });
 
   it("does not hide projects that are only in the trash", async () => {

@@ -60,6 +60,9 @@ const fn offer(
     }
 }
 
+/// The collection has more. Estonian, Breton and Scottish Gaelic are left out
+/// because they take many misspelled words for right, Turkish because it does not
+/// load, and Korean because of its size.
 const CATALOG: &[Offer] = &[
     offer(
         "cs",
@@ -282,9 +285,399 @@ const CATALOG: &[Offer] = &[
             "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647",
         ),
     ),
+    offer(
+        "ru",
+        "ru_RU/ru_RU",
+        "BSD",
+        (
+            71_236,
+            "38ce7d4af78e211e9bafe4bf7e3d6a2c420591136cb738ec6648f8fdf6524cd7",
+        ),
+        (
+            3_473_191,
+            "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc",
+        ),
+    ),
+    offer(
+        "el",
+        "el_GR/el_GR",
+        "GPL 2, LGPL 2.1 or MPL 1.1",
+        (
+            15_647,
+            "868dfe13ad7d34251915a745e44d38542831463d56e60732ba3a5bc1dcca582a",
+        ),
+        (
+            10_125_390,
+            "e5b9b9c2cf05bbc59e03fe302b462dae85968f822f4fc219a8ed2879d6943720",
+        ),
+    ),
+    offer(
+        "ro",
+        "ro/ro_RO",
+        "GPL 2, LGPL 2.1 or MPL 1.1",
+        (
+            55_195,
+            "0c83a02f0ac5202c068e60e1aef5ce99e13d7f6c92ae8e68ca8b9e06829edfd1",
+        ),
+        (
+            2_202_394,
+            "c26a9356f598a0ae89e7be650f6bdd9ba70acce66b41d7ab14c0c68639b6ed33",
+        ),
+    ),
+    offer(
+        "bg",
+        "bg_BG/bg_BG",
+        "GPL 2",
+        (
+            58_189,
+            "cb6bfc56d6b1e70c812061086d7ec5ad6aaf6d35acd927a035f1cee0188ea477",
+        ),
+        (
+            1_566_331,
+            "416f956a6e8f607565113eafc8bd35a4a5720df28c100b20e023845868b963cb",
+        ),
+    ),
+    offer(
+        "hr",
+        "hr_HR/hr_HR",
+        "GPL 2, LGPL 2.1 or MPL 1.1",
+        (
+            95_802,
+            "b33461b41ec30851f901af70dc44a2be6d3ad90196ff2d5b01e60695d8182465",
+        ),
+        (
+            731_819,
+            "9c517653968a69389ee240b658b12c9db3ea00ce5415086ab76ade5a725e469d",
+        ),
+    ),
+    offer(
+        "sr",
+        "sr/sr",
+        "GPL 3, LGPL 3 or MPL 2.0",
+        (
+            901_060,
+            "068bd94a48136ceb577a5a794097024af6ab7fbd82a6f75cad0531cc3bb92e0a",
+        ),
+        (
+            5_878_745,
+            "48f4590eb63c2337a53c5a3b89b9071a80ee0d13d786c639a66744ce53803c20",
+        ),
+    ),
+    offer(
+        "sr-Latn",
+        "sr/sr-Latn",
+        "GPL 3, LGPL 3 or MPL 2.0",
+        (
+            684_540,
+            "38b99cae0005ff20b015d829580a0f3533ffabc1f889a54144a74e90069548e6",
+        ),
+        (
+            3_817_505,
+            "f51950195e5bd0aaf155d3488517d4dbc4c8fbc772ecbafbf9131e69a257b1ff",
+        ),
+    ),
+    offer(
+        "sl",
+        "sl_SI/sl_SI",
+        "GPL and LGPL",
+        (
+            14_730,
+            "3cb3e84824959928c8004e07b37b9d2bcb84176095f514e134f006dbb14a0beb",
+        ),
+        (
+            2_967_766,
+            "e157aabf1a20d21f639d04cf79f019ff1a3eb623c6780a726ffa4293787fa0ab",
+        ),
+    ),
+    offer(
+        "lt",
+        "lt_LT/lt",
+        "BSD",
+        (
+            99_714,
+            "79c6f8304490d1c8b27ec93e509b2f635d9bb21d45a2d41c15162b18c8ff897c",
+        ),
+        (
+            1_181_184,
+            "a751750b040623cf408cf1a3b6f6336141b55ac9519e54068dbeaa52eb395ccd",
+        ),
+    ),
+    offer(
+        "lv",
+        "lv_LV/lv_LV",
+        "LGPL 2.1",
+        (
+            130_475,
+            "a11f646c6905d6c96f3218ada4a6cf84129c9e6169720ac1a17f1707940a2890",
+        ),
+        (
+            1_844_831,
+            "bf7d054e28bc5e44df19410f3ed9d5fd8d6a4d8c051676650388c4e8d65c3148",
+        ),
+    ),
+    offer(
+        "ca",
+        "ca/dictionaries/ca",
+        "GPL 2 or LGPL 2.1",
+        (
+            52_471,
+            "abcca353b16af2d91be51d68899f47e5076a47489d08f696717fbac44074ddb8",
+        ),
+        (
+            3_086_130,
+            "4838bb46776f5d82a3823aa7abb17cd00b9dc0c301d1b6d002e1ab6558fa07ca",
+        ),
+    ),
+    offer(
+        "gl",
+        "gl/gl_ES",
+        "GPL 3",
+        (
+            1_163_541,
+            "76c848fc7704be8ea035926fb524b6379d572212f10eb8cb8e847e98442b2f3a",
+        ),
+        (
+            8_325_262,
+            "9c0b9128a73473fde3199e807a78252c39a3885db1d0db161a2b0fcd286c7a4b",
+        ),
+    ),
+    offer(
+        "he",
+        "he_IL/he_IL",
+        "AGPL 3",
+        (
+            78_883,
+            "6caf86b3a545be5614f135d33a48baa244a59aca43f051dda6173d5d9cbc7700",
+        ),
+        (
+            7_796_259,
+            "5f5331f90ed775bd527f6fb7ad1ead9a1b7d8ce46ad640c2387d9d1dc91d3058",
+        ),
+    ),
+    offer(
+        "ar",
+        "ar/ar",
+        "GPL 2, LGPL 2.1 or MPL 1.1",
+        (
+            86_949,
+            "cec30b8621001e49618feb05aec1984c5fcfbf7d2ec309901d5cbf66585217a3",
+        ),
+        (
+            7_217_161,
+            "2a3e5367f61c1583734db9d66734f5603e6be5c2d227cf5c5cd7e4ca586e34fe",
+        ),
+    ),
+    offer(
+        "fa",
+        "fa_IR/fa-IR",
+        "Apache 2.0",
+        (
+            5_439,
+            "cf7cd88fa8658b9c1bae8196b34ee2ff52456f6ce7a44482c1f5063feb6d8768",
+        ),
+        (
+            2_575_990,
+            "314f31e059994f26e8016c834b14dfd10f74834b3f623a6040265b8f2a9dddab",
+        ),
+    ),
+    offer(
+        "vi",
+        "vi/vi_VN",
+        "GPL 2",
+        (
+            788,
+            "b58b31ba3cfbf1c5a3730f2cceb8652604180770020f291d2cf6c6fecc9721f4",
+        ),
+        (
+            39_852,
+            "21d59c8385d2ac8d708bc5dfe83b62753d7769a8b2c9c38d319ce5c57bfba0c7",
+        ),
+    ),
+    offer(
+        "nn",
+        "no/nn_NO",
+        "CC BY 4.0, CLARIN PUB+BY and GPL 2",
+        (
+            13_616,
+            "454f0bf09e6581ca8e153c245a6136bec15e954f752d930ad32fedeb012ce5de",
+        ),
+        (
+            6_467_674,
+            "9173f6b9e943cea8e3a2097b7c1cd67e09a0839cb85dfaad9114d7fc2c313c81",
+        ),
+    ),
+    offer(
+        "be",
+        "be_BY/be-official",
+        "CC BY-SA 4.0 or LGPL 3",
+        (
+            184_150,
+            "0a7f8246a352e7eea61f88d44a200a277a8a5dd5b06f1d7725f16138d1b751c1",
+        ),
+        (
+            10_607_006,
+            "86237db80ddf5dc68d4319abed4de709a2096835042b332cf323207c13e869cd",
+        ),
+    ),
+    offer(
+        "is",
+        "is/is",
+        "Public domain and CC BY-SA 3.0",
+        (
+            309_734,
+            "0168050c64a369c55b5aeb61f9dfe484d2aa7512d78bb3fa36779ea24b467c50",
+        ),
+        (
+            2_454_138,
+            "8447594fd7eb1d6d43725c4ca49b00d3f00c4c4f3ac2f2b6dfe3f56eb211d280",
+        ),
+    ),
+    offer(
+        "id",
+        "id/id_ID",
+        "LGPL 3",
+        (
+            15_274,
+            "c625d5b237a489c452cf1f9c666600103e8093667dff89e7030a24217995dc79",
+        ),
+        (
+            453_700,
+            "775ff17a52801f3d2ee80120952fb44cc9bac6c3cf61740de775e439851a5803",
+        ),
+    ),
+    offer(
+        "sq",
+        "sq_AL/sq_AL",
+        "GPL 2",
+        (
+            7_764,
+            "d20b6a23431d28fe6d4e6327eedf846dbed1c3ffbb9574fdcfed4ec308422010",
+        ),
+        (
+            2_726_785,
+            "8fba63fcf7320910803739cc2f0475224a7e8f38f696963d0968e6122a7c0343",
+        ),
+    ),
+    offer(
+        "de-AT",
+        "de/de_AT_frami",
+        "GPL 2 or 3",
+        (
+            19_068,
+            "8b428f6215e36e145626e3d150cd0ffe273e1ad9a9ec0a1bbd31ee468ee39edc",
+        ),
+        (
+            4_359_309,
+            "d821e0a5a029b66df696c982a4cd55eb792139c33716ccbde364941db2448cbb",
+        ),
+    ),
+    offer(
+        "de-CH",
+        "de/de_CH_frami",
+        "GPL 2 or 3",
+        (
+            19_068,
+            "d86884be4c3f07e5e08057884856feabf2872b4e2f90a587a11376082bc4126b",
+        ),
+        (
+            4_358_308,
+            "80a4df38cdc3e16d2f042f8eba4a99668ab9c075662e4262c62f8bba46c7bd16",
+        ),
+    ),
+    offer(
+        "en-AU",
+        "en/en_AU",
+        "BSD (SCOWL)",
+        (
+            3_205,
+            "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e",
+        ),
+        (
+            554_336,
+            "aa07c46571f306b79fc1bc534357ed357af15687381b26f891ba66e8a2caed89",
+        ),
+    ),
+    offer(
+        "en-CA",
+        "en/en_CA",
+        "BSD (SCOWL)",
+        (
+            3_205,
+            "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e",
+        ),
+        (
+            551_583,
+            "53096689870246a78fa408b1e7a8c49bc140bd466a84a384cfb509445fff7173",
+        ),
+    ),
+    offer(
+        "af",
+        "af_ZA/af_ZA",
+        "LGPL 2.1",
+        (
+            4_969,
+            "fdfcdd04d700fc4ac94be63930167fa942ee5ffb471b52a6f4e0c68362dd63d2",
+        ),
+        (
+            1_214_886,
+            "8d806f90146059ea18b49c2352d188bd27dcc571a06815794facaa176aa5a5de",
+        ),
+    ),
+    offer(
+        "eo",
+        "eo/eo",
+        "GPL 3",
+        (
+            19_129,
+            "28d48b2d17c9fd20ae9924f14dc2832c8277c9d03715f939957e2c93bcd767b1",
+        ),
+        (
+            377_989,
+            "d3d8f84c7b5d6fcb348ce8c11b07c70e007c4b0075350d6bd796196419d42ac4",
+        ),
+    ),
+    offer(
+        "hi",
+        "hi_IN/hi_IN",
+        "GPL 2",
+        (
+            12_671,
+            "3ab96772dc3d1cdbec4141798efb8b7a091b92c9acbeb5dfd3c4998a5c508302",
+        ),
+        (
+            5_004_835,
+            "1e01f962a02638ef73e3f8de3c44bfd854f7059d31c9fa96cff0b73a2840f9d9",
+        ),
+    ),
+    offer(
+        "oc",
+        "oc_FR/oc_FR",
+        "GPL 2",
+        (
+            21_385,
+            "db43c5918b7e71ffc6e8ab1cd6e5951adbede6cffdbfc3ea9e8c67356edb17d1",
+        ),
+        (
+            2_766_428,
+            "b92d24a16fcd4e38a2899a9f1e4ed40afa7384b21101530cbc6269f094261cf3",
+        ),
+    ),
+    offer(
+        "bs",
+        "bs_BA/bs_BA",
+        "GPL 2, LGPL 2.1 or MPL 1.1",
+        (
+            17_468,
+            "c25f10c556319c5725ae186e1cef767541214e272422b11fadc519e4c2487ff6",
+        ),
+        (
+            339_863,
+            "eb6778f2f311dbc71997fe790a28d26ea9d1183ef5579e6ec05f7f7141246cd6",
+        ),
+    ),
 ];
 
-/// More than any real dictionary has. The largest on offer is 9 MB.
+/// More than any real dictionary has. The largest on offer is 11 MB.
 const MAX_AFF_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DIC_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -788,5 +1181,87 @@ pub(crate) mod tests {
             assert!(offer.aff.size <= MAX_AFF_BYTES && offer.dic.size <= MAX_DIC_BYTES);
             assert!(!offer.license.is_empty());
         }
+        let mut names: Vec<&str> = CATALOG.iter().map(|o| languages::name(o.tag)).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), CATALOG.len(), "two offers look the same");
+    }
+
+    /// Downloads all of them, 190 MB:
+    /// `cargo test every_dictionary_on_offer -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn every_dictionary_on_offer_tells_right_words_from_wrong_ones() {
+        let words = [
+            ("cs", "kůň", "kůnň"),
+            ("sk", "kôň", "kônň"),
+            ("de", "Häuser", "Häuzer"),
+            ("pl", "żółw", "żółww"),
+            ("fr", "œuvre", "œuvvre"),
+            ("es", "niño", "niñño"),
+            ("it", "perché", "perrché"),
+            ("pt-PT", "coração", "coraçção"),
+            ("pt-BR", "coração", "coraçção"),
+            ("nl", "fiets", "fietts"),
+            ("sv", "smörgås", "smörrgås"),
+            ("da", "rød", "rødø"),
+            ("nb", "skjønner", "skjønnner"),
+            ("uk", "слово", "слоово"),
+            ("hu", "tükör", "tükkör"),
+            ("en-GB", "colour", "collour"),
+            ("en-US", "color", "collor"),
+            ("ru", "слово", "слоово"),
+            ("el", "λόγος", "λλόγος"),
+            ("ro", "casă", "cassă"),
+            ("bg", "дума", "думма"),
+            ("hr", "riječ", "rriječ"),
+            ("sr", "реч", "рреч"),
+            ("sr-Latn", "reč", "rreč"),
+            ("sl", "beseda", "besseda"),
+            ("lt", "žodis", "žoddis"),
+            ("lv", "vārds", "vārdds"),
+            ("ca", "paraula", "parraula"),
+            ("gl", "palabra", "pallabra"),
+            ("he", "שלום", "שללום"),
+            ("ar", "كتاب", "كتتتاب"),
+            ("fa", "کتاب", "کتتاب"),
+            ("vi", "tiếng", "tiếnng"),
+            ("nn", "ikkje", "ikkkje"),
+            ("be", "слова", "слоова"),
+            ("is", "orð", "orrð"),
+            ("id", "kata", "kkata"),
+            ("sq", "fjalë", "fjjalë"),
+            ("de-AT", "Jänner", "Jännner"),
+            ("de-CH", "Strasse", "Strassse"),
+            ("en-AU", "colour", "collour"),
+            ("en-CA", "colour", "collour"),
+            ("af", "woord", "woorrd"),
+            ("eo", "vorto", "vortto"),
+            ("hi", "शब्द", "शब्दद"),
+            ("oc", "paraula", "parraula"),
+            ("bs", "riječ", "rriječ"),
+        ];
+        let dir = scratch("offers");
+        let mut wrong = Vec::new();
+        for offer in CATALOG {
+            let tag = offer.tag;
+            let Some((_, good, bad)) = words.iter().find(|(t, ..)| *t == tag) else {
+                panic!("no words to try for {tag}");
+            };
+            if let Err(e) = download(dir.clone(), tag).await {
+                wrong.push(format!("{tag}: {e}"));
+                continue;
+            }
+            let started = std::time::Instant::now();
+            let loaded = load(&dir, tag).unwrap();
+            println!("{tag} loaded in {:?}", started.elapsed());
+            for (word, expected) in [(good, true), (bad, false)] {
+                if loaded.dictionary.check(word) != expected {
+                    wrong.push(format!("{tag}: {word} should be {expected}"));
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

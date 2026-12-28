@@ -120,6 +120,7 @@ pub async fn create_project(
     name: String,
     format: ProjectFormat,
     parent: Option<String>,
+    language: Option<String>,
 ) -> CmdResult<Project> {
     let parent = parent
         .map(PathBuf::from)
@@ -129,7 +130,8 @@ pub async fn create_project(
         if !parent.exists() {
             std::fs::create_dir_all(&parent).map_err(err)?;
         }
-        let project = project::create_project(&parent, &name, format).map_err(err)?;
+        let project =
+            project::create_project(&parent, &name, format, language.as_deref()).map_err(err)?;
         crate::trust::forget(&app, Path::new(&project.root_path));
         project::register_root(Path::new(&project.root_path));
         Ok(project)

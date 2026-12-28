@@ -29,8 +29,8 @@ vi.mock("~/ipc", async () => {
       if (!memoryFs.has(`${path}/main.tex`)) throw new Error("no root file");
       return add(path, name ?? path.split("/").pop()!);
     },
-    createProject: async ({ name, parent }) => {
-      memoryFs.put(`${parent}/${name}/main.tex`, "starter");
+    createProject: async ({ name, parent, language }) => {
+      memoryFs.put(`${parent}/${name}/main.tex`, `starter in ${language ?? "English"}`);
       return add(`${parent}/${name}`, name);
     },
     setProjectIntegrations: async (rootPath, integrations) => {
@@ -52,12 +52,13 @@ const account = {
   username: "me",
 };
 
-const create = (name = "My Thesis", remotePath = "Typeward/Thesis") =>
+const create = (name = "My Thesis", remotePath = "Typeward/Thesis", language?: string) =>
   createCloudBackedProject({
     account,
     remoteRoot: { id: remotePath, name: remotePath.split("/").pop()! },
     name,
     format: "latex",
+    language,
     projectsRoot: "/projects",
   });
 
@@ -115,6 +116,11 @@ describe("createCloudBackedProject", () => {
 
     expect(library.projects).toEqual([]);
     expect(memoryDav.text("Typeward/Thesis/main.tex")).toBe("200 pages");
+  });
+
+  it("starts an empty folder in the language that was chosen", async () => {
+    const { project } = await create("Paper", "Typeward/Paper", "cs");
+    expect(memoryFs.text(`${project.rootPath}/main.tex`)).toBe("starter in cs");
   });
 
   it("adds a starter to a folder that has no document", async () => {

@@ -2,6 +2,7 @@ import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import { Check, FileText, RotateCcw } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createResource, createSignal, onMount } from "solid-js";
+import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { Switch } from "~/components/forms/Switch";
 import {
@@ -325,10 +326,13 @@ const LanguagesSection: Component = () => {
     const [report] = grammarReports().values();
     return chosen().length === 0 ? (report?.languages ?? []) : [];
   });
+  // Dozens are on offer, and most people write in two or three.
+  const [all, setAll] = createSignal(false);
   const choices = createMemo(() => {
-    const tags = new Set(["en"]);
-    for (const { id } of dictionaries()) if (!isEnglish(id)) tags.add(id);
-    for (const tag of chosen()) tags.add(tag);
+    const tags = new Set(["en", ...chosen(), ...detected()]);
+    for (const { id, installed } of dictionaries()) {
+      if (!isEnglish(id) && (all() || installed)) tags.add(id);
+    }
     return [...tags].sort((a, b) => languageName(a).localeCompare(languageName(b)));
   });
 
@@ -376,6 +380,15 @@ const LanguagesSection: Component = () => {
           )}
         </For>
       </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="mt-1.5"
+        aria-expanded={all()}
+        onClick={() => setAll((shown) => !shown)}
+      >
+        {all() ? "Fewer languages" : "More languages"}
+      </Button>
       <Show when={chosen().length === 0}>
         <p class="mt-2 text-xs text-fg-3">
           Automatic reads the language from the main file

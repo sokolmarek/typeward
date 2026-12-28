@@ -10,6 +10,7 @@ use self::dictionaries::DictionaryEntry;
 use super::grammar::{CheckerState, dictionaries_dir};
 
 pub mod dictionaries;
+pub mod document;
 pub mod languages;
 pub mod prose;
 pub mod vocabulary;
@@ -29,8 +30,11 @@ pub async fn spell_download_dictionary(
     id: String,
 ) -> Result<(), String> {
     dictionaries::download(dictionaries_dir(&app)?, &id).await?;
-    checker.forget_dictionaries();
-    Ok(())
+    let checker = checker.inner().clone();
+    // Waits for a check that is running.
+    tokio::task::spawn_blocking(move || checker.forget_dictionaries())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Import a dictionary from the user's disk by either of its two files. The other
@@ -81,7 +85,7 @@ pub async fn spell_suggest(
     word: String,
 ) -> Result<Vec<String>, String> {
     let checker = checker.inner().clone();
-    if word.chars().count() > prose::MAX_WORD {
+    if word.chars().count() > vocabulary::MAX_LETTERS {
         return Ok(Vec::new());
     }
     tokio::task::spawn_blocking(move || {

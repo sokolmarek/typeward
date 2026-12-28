@@ -5,6 +5,7 @@
   "format": "latex",
   "tags": ["basic", "article"],
   "rootFile": "main.tex",
+  "language": true,
   "variables": [
     { "key": "title", "label": "Title", "default": "Untitled" },
     { "key": "author", "label": "Author", "default": "" },

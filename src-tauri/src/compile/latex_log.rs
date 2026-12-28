@@ -38,6 +38,7 @@ pub(super) struct Findings {
     errors: usize,
     others: usize,
     omitted: usize,
+    lost: Option<LostCharacters>,
 }
 
 impl Findings {
@@ -72,6 +73,8 @@ impl Findings {
     }
 
     pub(super) fn into_list(mut self, entry: &str) -> Vec<Diagnostic> {
+        self.list
+            .extend(self.lost.map(LostCharacters::into_warning));
         if self.omitted > 0 {
             let plural = if self.omitted == 1 { "" } else { "s" };
             self.list.push(Diagnostic::for_entry(
@@ -85,6 +88,80 @@ impl Findings {
         }
         self.list
     }
+}
+
+/// Characters the document has and its fonts do not. TeX leaves them out of the
+/// PDF and tells only the log, once for every place. A text in another alphabet
+/// has thousands, so they share one warning, which no limit keeps back.
+struct LostCharacters {
+    shown: Vec<String>,
+    more: bool,
+    place: Place,
+    advice: &'static str,
+}
+
+impl LostCharacters {
+    const SHOWN: usize = 10;
+
+    fn add(&mut self, character: &str) {
+        if self.more || self.shown.iter().any(|c| c == character) {
+            return;
+        }
+        if self.shown.len() < Self::SHOWN {
+            self.shown.push(character.to_string());
+        } else {
+            self.more = true;
+        }
+    }
+
+    fn into_warning(self) -> Diagnostic {
+        let more = if self.more { " and others" } else { "" };
+        let (file, scope) = self.place;
+        Diagnostic {
+            severity: "warning".into(),
+            message: format!(
+                "The font does not have these characters, so they are missing from the PDF: {}{more}{}",
+                self.shown.join(" "),
+                self.advice
+            ),
+            file,
+            // TeX does not say where.
+            line: 1,
+            source: "compile".into(),
+            scope,
+            context: None,
+            columns: Default::default(),
+        }
+    }
+}
+
+/// The character and the advice in `There is no ř ("159) in font ec-lmr10!`.
+/// LuaTeX writes the code as `(U+0159)`, and pdfTeX leaves it out.
+fn lost_character(report: &str) -> Option<(&str, &'static str)> {
+    let report = report.strip_prefix("There is no ")?;
+    // Of the whole line only this much can be the character and its code.
+    let start = &report[..report.floor_char_boundary(64)];
+    let (character, _) = start.split_once(" in font ")?;
+    let font = &report[character.len() + " in font ".len()..];
+    // The font without any characters, in which TikZ and others hide text.
+    if font.starts_with("nullfont") {
+        return None;
+    }
+    let (character, advice) = match character.rsplit_once(" (") {
+        None => (character, ""),
+        // A font of TeX's own kind, which has at most 256.
+        Some((character, _)) if font.starts_with(|c: char| c.is_ascii_alphabetic()) => (
+            character,
+            ". If the document loads the package fontenc, take that line out: this engine reads the letters of all languages without it",
+        ),
+        Some((character, _)) => (
+            character,
+            ". Choose a font that has them, for example with \\setmainfont from the package fontspec",
+        ),
+    };
+    // Joiners and variation selectors print nothing anyway.
+    let prints = |c: char| !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}');
+    character.chars().any(prints).then_some((character, advice))
 }
 
 /// Reads one engine log. File names in it are relative to the project root;
@@ -256,6 +333,18 @@ impl<'a> FileStack<'a> {
         place
     }
 
+    /// The same for a report that names no line. In the main file it is about
+    /// the document as a whole.
+    fn current_without_line(&mut self, found: &Findings, severity: &str) -> Place {
+        let place = self.current(found, severity);
+        let whole_document = self.sources.fallback();
+        if place.0 == whole_document.0 {
+            whole_document
+        } else {
+            place
+        }
+    }
+
     /// Feeds one line through the stack. File names that contain parentheses
     /// defeat any log reader, this one included.
     fn scan(&mut self, line: &str) {
@@ -389,12 +478,10 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
             let (message, after) = with_continuation(trimmed, &lines, i + 1);
             next = after;
             let line = digits_after(&message, "on input line ");
-            let (mut file, mut scope) = stack.current(found, "warning");
-            let whole_document = sources.fallback();
-            if line.is_none() && file == whole_document.0 {
-                // "There were undefined references" is about no line at all.
-                (file, scope) = whole_document;
-            }
+            let (file, scope) = match line {
+                Some(_) => stack.current(found, "warning"),
+                None => stack.current_without_line(found, "warning"),
+            };
             found.add(Diagnostic {
                 severity: "warning".into(),
                 line: line.unwrap_or(1),
@@ -427,8 +514,21 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
             // notices at the end of the paragraph or the file.
             runaway = lines.get(i + 1).map(|l| capped(l, MAX_CONTEXT_CHARS));
             next = i + 2;
-        } else if trimmed.starts_with("Missing character: ") {
+        } else if let Some(report) = trimmed.strip_prefix("Missing character: ") {
             quotes_source = true;
+            if let Some((character, advice)) = lost_character(report) {
+                if found.lost.is_none() {
+                    found.lost = Some(LostCharacters {
+                        shown: Vec::new(),
+                        more: false,
+                        place: stack.current_without_line(found, "warning"),
+                        advice,
+                    });
+                }
+                if let Some(lost) = &mut found.lost {
+                    lost.add(character);
+                }
+            }
         } else if trimmed.starts_with("[output truncated: ") {
             // The files that closed in the gap are unknown.
             stack.clear();
@@ -633,6 +733,7 @@ fn join_wrapped_lines(log: &[u8]) -> Vec<String> {
         cur.extend_from_slice(l);
         let wrapped = Some(width(l)) == wrap
             && !free(l)
+            && !(cur.starts_with(b"Missing character: ") && l.ends_with(b"!"))
             && raw.get(i + 1).is_some_and(|next| !starts_report(next));
         if !wrapped {
             out.push(String::from_utf8_lossy(&cur).into_owned());
@@ -655,6 +756,7 @@ fn starts_report(line: &[u8]) -> bool {
         b"File: ",
         b"Overfull \\",
         b"Underfull \\",
+        b"Missing character: ",
     ]
     .iter()
     .any(|p| line.starts_with(p))
@@ -1136,6 +1238,102 @@ Package hyperref Warning: Draft mode on.
             places(&parse_latex_log(log, "main.tex", None)),
             ["chapters/a.tex:1 project", "chapters/b.tex:2 project"]
         );
+    }
+
+    #[test]
+    fn letters_without_a_font_are_one_warning_that_names_them() {
+        const LOG: &[u8] = include_bytes!("fixtures/tectonic-lost-letters.log");
+        let diags = parse_latex_log(LOG, "main.tex", None);
+        let lost: Vec<_> = diags
+            .iter()
+            .filter(|d| d.message.contains("missing from the PDF"))
+            .collect();
+        assert_eq!(lost.len(), 1, "{diags:?}");
+        assert!(lost[0].message.contains(": ř š ž ť č"), "{lost:?}");
+        assert!(lost[0].message.contains("fontenc"), "{lost:?}");
+        assert_eq!(
+            (&*lost[0].severity, &*lost[0].scope),
+            ("warning", "root-fallback")
+        );
+    }
+
+    #[test]
+    fn every_engine_has_its_own_way_to_report_a_lost_letter() {
+        let read = |line: &str| lost_character(line).map(|(c, a)| (c.to_string(), !a.is_empty()));
+        for (line, character, advice) in [
+            ("There is no ř (\"159) in font ec-lmr10!", "ř", true),
+            (
+                "There is no 日 (U+65E5) in font name:lmroman10-regular:mode=node;!",
+                "日",
+                true,
+            ),
+            (
+                "There is no ( (\"28) in font \"[cmunrm.otf]/OT:script=latn;\"!",
+                "(",
+                true,
+            ),
+            ("There is no ^^99 in font cmr10!", "^^99", false),
+        ] {
+            assert_eq!(read(line), Some((character.to_string(), advice)), "{line}");
+        }
+        for harmless in [
+            "There is no T in font nullfont!",
+            "There is no \u{fe0f} (\"FE0F) in font \"[emoji.ttf]\"!",
+            "There is no",
+            "a sentence of the document in font size",
+        ] {
+            assert_eq!(read(harmless), None, "{harmless}");
+        }
+        assert_eq!(read(&format!("There is no {}", "ř".repeat(100_000))), None);
+    }
+
+    #[test]
+    fn reports_of_lost_characters_that_fill_their_lines_stay_apart() {
+        for (font, width) in [("f".repeat(27), 79), ("f".repeat(45), 97)] {
+            let mut log = String::from("(main.tex\n");
+            for c in "\u{159}\u{17e}\u{10d}\u{161}\u{11b}\u{16f}".chars() {
+                let line = format!(
+                    "Missing character: There is no {c} (U+{:04X}) in font {font}!",
+                    c as u32
+                );
+                assert_eq!(line.len(), width);
+                log.push_str(&line);
+                log.push('\n');
+            }
+            log.push_str("(./chapter.tex\nLaTeX Warning: Something on input line 4.\n");
+            let diags = parse_latex_log(&log, "main.tex", None);
+            let lost = diags
+                .iter()
+                .find(|d| d.message.contains("missing from the PDF"));
+            let lost = &lost.expect("the characters are reported").message;
+            for c in "\u{159}\u{17e}\u{10d}\u{161}\u{11b}\u{16f}".chars() {
+                assert!(lost.contains(c), "{c} in {lost}");
+            }
+            let warning = diags.iter().find(|d| d.message.contains("Something"));
+            assert_eq!(warning.expect("the warning is read").file, "chapter.tex");
+        }
+    }
+
+    #[test]
+    fn a_text_in_another_alphabet_does_not_flood_the_warnings() {
+        let mut log = String::from("(main.tex (chapters/a.tex\n");
+        for c in ('\u{4e00}'..='\u{8000}').cycle().take(200_000) {
+            log.push_str(&format!(
+                "Missing character: There is no {c} (\"{:X}) in font \"[a.otf]\"!\n",
+                c as u32
+            ));
+        }
+        for i in 0..MAX_DIAGNOSTICS + 5 {
+            log.push_str(&format!("LaTeX Warning: number {i}\n"));
+        }
+        let diags = parse_latex_log(&log, "main.tex", None);
+        let lost: Vec<_> = diags
+            .iter()
+            .filter(|d| d.message.contains("missing from the PDF"))
+            .collect();
+        assert_eq!(lost.len(), 1);
+        assert!(lost[0].message.contains("and others") && lost[0].message.len() < 300);
+        assert_eq!(lost[0].file, "chapters/a.tex");
     }
 
     #[test]

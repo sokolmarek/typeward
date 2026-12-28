@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::fs_ops;
+use crate::integrations::spell::document;
 
 /// Mirrors the TypeScript `Project` type in src/adapters/types.ts. Persisted
 /// at `<rootPath>/.typeward/project.json`.
@@ -152,20 +153,28 @@ impl ProjectFormat {
         }
     }
 
-    /// Minimal starter content for a new project's root file.
-    pub fn starter_content(self, name: &str) -> String {
-        match self {
+    /// Minimal starter content for a new project's root file, set up for the
+    /// language it will be written in. `None` is English.
+    pub fn starter_content(
+        self,
+        name: &str,
+        language: Option<&str>,
+    ) -> Result<String, ProjectError> {
+        let setup =
+            document::setup(self, language, false).map_err(ProjectError::DocumentLanguage)?;
+        Ok(match self {
             Self::Latex => {
                 let name = crate::tex::escape_tex(name);
                 format!(
-                    "\\documentclass{{article}}\n\\title{{{name}}}\n\\author{{}}\n\\date{{\\today}}\n\n\\begin{{document}}\n\\maketitle\n\nWelcome to {name}.\n\\end{{document}}\n"
+                    "\\documentclass{{article}}\n{setup}\\title{{{name}}}\n\\author{{}}\n\\date{{\\today}}\n\n\\begin{{document}}\n\\maketitle\n\nWelcome to {name}.\n\\end{{document}}\n"
                 )
             }
             Self::Typst => {
                 let name = crate::tex::escape_typst(name);
-                format!("= {name}\n\nWelcome to {name}.\n")
+                let gap = if setup.is_empty() { "" } else { "\n" };
+                format!("{setup}{gap}= {name}\n\nWelcome to {name}.\n")
             }
-        }
+        })
     }
 }
 
@@ -214,6 +223,8 @@ pub enum ProjectError {
     InvalidBuildRecipe(String),
     #[error("{0} is not a language code")]
     InvalidLanguage(String),
+    #[error("{0}")]
+    DocumentLanguage(String),
     #[error("a project can have at most {0} languages")]
     TooManyLanguages(usize),
     #[error("{0} is a link to another place, so nothing was written; remove it and try again")]
@@ -1045,7 +1056,9 @@ pub fn create_project(
     parent: &Path,
     name: &str,
     format: ProjectFormat,
+    language: Option<&str>,
 ) -> Result<Project, ProjectError> {
+    let content = format.starter_content(name, language)?;
     let safe_name = sanitize_folder_name(name);
     if safe_name.is_empty() {
         return Err(ProjectError::InvalidProjectName(name.to_string()));
@@ -1058,7 +1071,7 @@ pub fn create_project(
 
     let root_file = format.default_root_file();
     let root_file_path = root.join(root_file);
-    fs::write(&root_file_path, format.starter_content(name))?;
+    fs::write(&root_file_path, content)?;
 
     let project = Project {
         root_path: root.to_string_lossy().to_string(),
@@ -1515,7 +1528,7 @@ mod tests {
     #[test]
     fn round_trips_project_json() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Test", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Test", ProjectFormat::Latex, None).unwrap();
         let read = read_project(Path::new(&project.root_path)).unwrap();
         assert_eq!(read.name, "Test");
         assert_eq!(read.root_file, "main.tex");
@@ -1525,7 +1538,7 @@ mod tests {
     #[test]
     fn write_project_stamps_schema_version() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Stamped", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Stamped", ProjectFormat::Latex, None).unwrap();
         let raw = fs::read_to_string(project_json_path(Path::new(&project.root_path))).unwrap();
         let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(
@@ -1624,7 +1637,7 @@ mod tests {
     #[test]
     fn deadline_round_trips_and_clears() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Deadline", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Deadline", ProjectFormat::Latex, None).unwrap();
         assert!(project.deadline.is_none());
 
         let root = Path::new(&project.root_path);
@@ -1643,7 +1656,7 @@ mod tests {
     #[test]
     fn listings_attach_filesystem_timestamps() {
         let dir = temp_dir();
-        create_project(&dir, "Timed", ProjectFormat::Typst).unwrap();
+        create_project(&dir, "Timed", ProjectFormat::Typst, None).unwrap();
         let listings = list_project_listings(&dir).unwrap();
         assert_eq!(listings.len(), 1);
         assert!(listings[0].modified_at.is_some());
@@ -1655,7 +1668,7 @@ mod tests {
     #[test]
     fn list_skips_folders_without_sidecar() {
         let dir = temp_dir();
-        create_project(&dir, "Real", ProjectFormat::Typst).unwrap();
+        create_project(&dir, "Real", ProjectFormat::Typst, None).unwrap();
         fs::create_dir_all(dir.join("Plain")).unwrap();
         let projects = list_projects(&dir).unwrap();
         assert_eq!(projects.len(), 1);
@@ -1686,7 +1699,7 @@ mod tests {
     #[test]
     fn list_includes_the_local_copies_of_cloud_projects() {
         let dir = temp_dir();
-        create_project(&dir, "Local", ProjectFormat::Typst).unwrap();
+        create_project(&dir, "Local", ProjectFormat::Typst, None).unwrap();
         // Adopted from the server: the cache folder is the project.
         let adopted = cloud_project(&dir, "thesis-avxfj0", "Thesis");
         // Started empty: the project sits a level deeper, beside sync state.
@@ -1695,7 +1708,7 @@ mod tests {
         fs::create_dir_all(state).unwrap();
         // A download that never finished, and a project inside a project.
         fs::create_dir_all(dir.join(".remote-cache/webdav/broken-1/chapters")).unwrap();
-        create_project(&adopted, "Nested", ProjectFormat::Typst).unwrap();
+        create_project(&adopted, "Nested", ProjectFormat::Typst, None).unwrap();
 
         let listed: Vec<(String, PathBuf, bool)> = list_projects(&dir)
             .unwrap()
@@ -1828,7 +1841,7 @@ mod tests {
     #[test]
     fn create_project_rejects_empty_sanitized_name() {
         let dir = temp_dir();
-        let err = create_project(&dir, " !!! ", ProjectFormat::Latex).unwrap_err();
+        let err = create_project(&dir, " !!! ", ProjectFormat::Latex, None).unwrap_err();
         assert!(matches!(err, ProjectError::InvalidProjectName(_)));
     }
 
@@ -1849,7 +1862,7 @@ mod tests {
     #[test]
     fn library_metadata_round_trips_and_defaults_empty() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Meta", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Meta", ProjectFormat::Latex, None).unwrap();
         // Fresh projects default to empty/false/none.
         assert!(project.tags.is_empty());
         assert!(project.space.is_none());
@@ -1900,7 +1913,7 @@ mod tests {
     #[test]
     fn rename_updates_display_name_only() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Original", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Original", ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
         let renamed = rename(root, "  Renamed Paper  ".into()).unwrap();
         assert_eq!(renamed.name, "Renamed Paper");
@@ -1912,7 +1925,7 @@ mod tests {
     #[test]
     fn duplicate_copies_sources_and_resets_state() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Source", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Source", ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
         set_trashed(root, Some(1)).unwrap();
         set_tags(root, vec!["keep".into()]).unwrap();
@@ -1950,7 +1963,7 @@ mod tests {
     #[test]
     fn set_root_file_requires_existing_matching_extension() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Roots", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Roots", ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
 
         // A second .tex entry that exists and matches the format switches cleanly.
@@ -1974,7 +1987,7 @@ mod tests {
     #[test]
     fn set_languages_keeps_the_choice_and_refuses_what_is_no_language() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Languages", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Languages", ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
         assert!(project.languages.is_empty());
 
@@ -1998,7 +2011,7 @@ mod tests {
     #[test]
     fn set_build_validates_recipe_and_engine() {
         let dir = temp_dir();
-        let project = create_project(&dir, "Recipe", ProjectFormat::Latex).unwrap();
+        let project = create_project(&dir, "Recipe", ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
 
         for recipe in VALID_BUILD_RECIPES {
@@ -2269,7 +2282,7 @@ mod tests {
     #[test]
     fn overlapping_changes_to_one_project_all_survive() {
         let dir = temp_dir();
-        let created = create_project(&dir, "Test", ProjectFormat::Latex).unwrap();
+        let created = create_project(&dir, "Test", ProjectFormat::Latex, None).unwrap();
         let root = PathBuf::from(&created.root_path);
         for round in 0..40i64 {
             let at_once = std::sync::Barrier::new(4);
@@ -2302,8 +2315,8 @@ mod tests {
     #[test]
     fn an_oversized_project_file_is_refused_and_does_not_hide_the_others() {
         let dir = temp_dir();
-        create_project(&dir, "Good", ProjectFormat::Latex).unwrap();
-        let bad = create_project(&dir, "Bad", ProjectFormat::Latex).unwrap();
+        create_project(&dir, "Good", ProjectFormat::Latex, None).unwrap();
+        let bad = create_project(&dir, "Bad", ProjectFormat::Latex, None).unwrap();
         let bad_root = PathBuf::from(&bad.root_path);
         let path = project_json_path(&bad_root);
         let padded = fs::read_to_string(&path).unwrap() + &" ".repeat(MAX_PROJECT_JSON as usize);
@@ -2364,11 +2377,35 @@ mod tests {
 
     #[test]
     fn a_starter_document_survives_special_characters_in_the_name() {
-        let tex = ProjectFormat::Latex.starter_content("R&D 50% plan");
+        let starter = |format: ProjectFormat, name| format.starter_content(name, None).unwrap();
+        let tex = starter(ProjectFormat::Latex, "R&D 50% plan");
         assert!(tex.contains(r"\title{R\&D 50\% plan}"));
         assert!(tex.contains(r"Welcome to R\&D 50\% plan."));
-        let typ = ProjectFormat::Typst.starter_content("C# notes");
+        let typ = starter(ProjectFormat::Typst, "C# notes");
         assert!(typ.starts_with(r"= C\# notes"));
+    }
+
+    #[test]
+    fn a_project_for_an_unknown_language_leaves_no_folder_behind() {
+        let dir = temp_dir();
+        for (format, language) in [
+            (ProjectFormat::Typst, "cs\")\n#read(\"x"),
+            (ProjectFormat::Latex, "ja"),
+        ] {
+            assert!(matches!(
+                create_project(&dir, "Notes", format, Some(language)).unwrap_err(),
+                ProjectError::DocumentLanguage(_)
+            ));
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+        let project = create_project(&dir, "Notes", ProjectFormat::Typst, Some("cs")).unwrap();
+        let main = Path::new(&project.root_path).join("main.typ");
+        assert_eq!(
+            fs::read_to_string(main).unwrap(),
+            "#set text(lang: \"cs\")\n\n= Notes\n\nWelcome to Notes.\n"
+        );
+        fs::remove_dir_all(dir).unwrap();
     }
 
     fn discovered(files: &[(&str, &str)]) -> Option<String> {

@@ -1,16 +1,24 @@
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TemplateManifest } from "~/ipc";
 
-const backend = vi.hoisted(() => ({ templates: [] as unknown[] }));
+const backend = vi.hoisted(() => ({
+  templates: [] as unknown[],
+  made: [] as unknown[][],
+}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   return ipcMock({
     templatesList: async () => backend.templates as TemplateManifest[],
+    templateInstantiate: async (...args) => {
+      backend.made.push(args);
+      return { rootPath: "/p", rootFile: "main.tex", format: "latex", name: "P" };
+    },
     saveSettings: async () => {},
   });
 });
 
+import { setProjectsRoot } from "~/stores/settings-store";
 import { TemplateGallery } from "./TemplateGallery";
 
 const template = (id: string, source: TemplateManifest["source"]) => ({
@@ -19,6 +27,7 @@ const template = (id: string, source: TemplateManifest["source"]) => ({
   description: "",
   format: "latex",
   rootFile: "main.tex",
+  language: false,
   tags: [],
   variables: [],
   source,
@@ -46,5 +55,27 @@ describe("the template gallery", () => {
     open();
     await screen.findByText("Article");
     expect(screen.queryByRole("heading", { name: "Built in" })).toBeNull();
+  });
+
+  it("asks for the language only where the template has a place for it", async () => {
+    setProjectsRoot("/projects");
+    backend.made = [];
+    const asking = { ...template("Report", "builtin"), language: true };
+    backend.templates = [asking, template("Sample", "builtin")];
+    open();
+    fireEvent.click(await screen.findByText("Report"));
+    expect(screen.getByText("Document language")).toBeTruthy();
+    fireEvent.click(screen.getByText("Create"));
+    await waitFor(() => expect(backend.made).toHaveLength(1));
+    // The language of the test's system.
+    expect(backend.made[0][4]).toBe("en");
+
+    cleanup();
+    open();
+    fireEvent.click(await screen.findByText("Sample"));
+    expect(screen.queryByText("Document language")).toBeNull();
+    fireEvent.click(screen.getByText("Create"));
+    await waitFor(() => expect(backend.made).toHaveLength(2));
+    expect(backend.made[1][4]).toBeUndefined();
   });
 });

@@ -30,6 +30,11 @@ export const isNotUtf8Error = (e: unknown): boolean =>
   // The wording of `NOT_UTF8` in text_encoding.rs.
   describeIpcError(e).includes("not saved as UTF-8");
 
+/** Whether Rust refused a folder because it is not in the projects folder. */
+export const isOutsideProjectsRootError = (e: unknown): boolean =>
+  // The wording of `ensure_registered_or_under_projects_root` in commands.rs.
+  describeIpcError(e).includes("outside the configured projects root");
+
 /**
  * Whether a failed read means the file is not there, as opposed to being locked
  * or forbidden. Rust rejects with the OS message, which is translated on a

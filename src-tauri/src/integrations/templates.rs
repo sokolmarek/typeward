@@ -9,7 +9,8 @@
 //!   - the actual project files (LaTeX / Typst sources, .bib, etc.)
 //!
 //! At instantiate time, files marked `template: true` go through
-//! Handlebars-subset `{{varname}}` substitution. Everything else is
+//! Handlebars-subset `{{varname}}` substitution, and a line of `{{languageSetup}}`
+//! becomes the lines for the document's language. Everything else is
 //! copied verbatim — keeps `.cls` files and binary assets safe from
 //! accidental token expansion.
 
@@ -24,6 +25,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
 
+use super::spell::document;
 use crate::fs_ops::StagedDir;
 use crate::project::{self, Project, ProjectFormat};
 use crate::tex::escape_bare;
@@ -46,6 +48,8 @@ pub enum TemplateError {
     TooLarge,
     #[error("project metadata write failed: {0}")]
     ProjectError(String),
+    #[error("{0}")]
+    Language(String),
 }
 
 impl From<std::io::Error> for TemplateError {
@@ -97,6 +101,10 @@ pub struct TemplateManifestDoc {
     #[serde(default)]
     pub thumbnail: Option<String>,
     pub root_file: String,
+    /// Whether to ask which language the document is in. A template that does
+    /// has a line `{{languageSetup}}` among its files.
+    #[serde(default)]
+    pub language: bool,
     #[serde(default)]
     pub variables: Vec<TemplateVariable>,
     #[serde(default)]
@@ -147,6 +155,7 @@ pub async fn template_instantiate(
     dest_parent: String,
     name: String,
     vars: HashMap<String, String>,
+    language: Option<String>,
 ) -> Result<Project, String> {
     let builtin_root = builtin_root(&app).map_err(|e| e.to_string())?;
     let custom_root = custom_root(&app).map_err(|e| e.to_string())?;
@@ -172,7 +181,13 @@ pub async fn template_instantiate(
                 dest.display()
             )));
         }
-        let project = instantiate(&source.dir, &manifest, &parent, &dest, name, &vars)?;
+        let setup = document::setup(manifest.format, language.as_deref(), true)
+            .map_err(TemplateError::Language)?;
+        let values = Values {
+            setup: &setup,
+            vars: &vars,
+        };
+        let project = instantiate(&source.dir, &manifest, &parent, &dest, name, &values)?;
         crate::trust::forget(&app, &dest);
         Ok(project)
     })
@@ -183,13 +198,21 @@ pub async fn template_instantiate(
     .map_err(|e| e.to_string())
 }
 
+/// What a template is filled with.
+struct Values<'a> {
+    /// The lines for the document's language. They are not a variable, because
+    /// those come from the webview and are escaped.
+    setup: &'a str,
+    vars: &'a HashMap<String, String>,
+}
+
 fn instantiate(
     template_dir: &Path,
     manifest: &TemplateManifestDoc,
     parent: &Path,
     dest: &Path,
     name: String,
-    vars: &HashMap<String, String>,
+    values: &Values,
 ) -> Result<Project, TemplateError> {
     if dest.exists() {
         return Err(TemplateError::AlreadyExists(dest.to_string_lossy().into()));
@@ -209,7 +232,7 @@ fn instantiate(
     for file in &manifest.files {
         let safe = sanitize_relative(&file.path)
             .ok_or_else(|| TemplateError::UnsafePath(file.path.clone()))?;
-        copy_or_render(template_dir, staged.path(), &safe, file.template, vars)?;
+        copy_or_render(template_dir, staged.path(), &safe, file.template, values)?;
     }
 
     for entry in files {
@@ -220,7 +243,7 @@ fn instantiate(
         if rel_str == "template.json" || explicit_paths.contains(&rel_str) {
             continue;
         }
-        copy_or_render(template_dir, staged.path(), rel, false, vars)?;
+        copy_or_render(template_dir, staged.path(), rel, false, values)?;
     }
     staged.publish(staged.path(), dest)?;
 
@@ -324,6 +347,7 @@ fn capture(
         tags: Vec::new(),
         thumbnail: None,
         root_file: project.root_file.clone(),
+        language: false,
         variables: Vec::new(),
         files: Vec::new(),
     };
@@ -610,7 +634,7 @@ fn copy_or_render(
     dest_root: &Path,
     rel: &Path,
     do_template: bool,
-    vars: &HashMap<String, String>,
+    values: &Values,
 ) -> Result<(), TemplateError> {
     let src_path = src_root.join(rel);
     let dest_path = dest_root.join(rel);
@@ -624,14 +648,31 @@ fn copy_or_render(
         fs::create_dir_all(parent)?;
     }
     if do_template {
-        let raw = fs::read_to_string(&src_path)?;
+        let raw = fill_setup(&fs::read_to_string(&src_path)?, values.setup);
         let ext = src_path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let rendered = render(&raw, ext, vars);
+        let rendered = render(&raw, ext, values.vars);
         fs::write(&dest_path, rendered)?;
     } else {
         fs::copy(&src_path, &dest_path)?;
     }
     Ok(())
+}
+
+/// Put the lines for the document's language in their place. They need a line of
+/// their own, so that nothing stays behind when there are none.
+pub(crate) fn fill_setup(input: &str, setup: &str) -> String {
+    let setup = if input.contains("\r\n") {
+        setup.replace('\n', "\r\n")
+    } else {
+        setup.to_string()
+    };
+    input
+        .split_inclusive('\n')
+        .map(|line| match line.trim() {
+            "{{languageSetup}}" => setup.as_str(),
+            _ => line,
+        })
+        .collect()
 }
 
 /// Handlebars-subset `{{var}}` substitution. Unknown vars resolve to
@@ -943,6 +984,7 @@ mod tests {
             tags: vec![],
             thumbnail: None,
             root_file: "main.tex".into(),
+            language: false,
             variables: vec![],
             files,
         }
@@ -977,6 +1019,10 @@ mod tests {
         let projects = temp_dir("projects");
         let dest = projects.join("paper");
         let vars = HashMap::from([("title".to_string(), "Hello".to_string())]);
+        let values = Values {
+            setup: "",
+            vars: &vars,
+        };
         let main = TemplateFile {
             path: "main.tex".into(),
             template: true,
@@ -986,11 +1032,11 @@ mod tests {
             template: false,
         };
         let broken = manifest(vec![main.clone(), missing]);
-        assert!(instantiate(&template, &broken, &projects, &dest, "P".into(), &vars).is_err());
+        assert!(instantiate(&template, &broken, &projects, &dest, "P".into(), &values).is_err());
         assert!(listing(&projects).is_empty(), "{:?}", listing(&projects));
 
         let fixed = manifest(vec![main]);
-        instantiate(&template, &fixed, &projects, &dest, "P".into(), &vars).unwrap();
+        instantiate(&template, &fixed, &projects, &dest, "P".into(), &values).unwrap();
         assert_eq!(listing(&projects), ["paper"]);
         assert_eq!(fs::read_to_string(dest.join("main.tex")).unwrap(), "Hello");
     }
@@ -1035,6 +1081,60 @@ mod tests {
         )
         .unwrap();
         assert_eq!(walk_files(&long, &|_| true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_lines_for_the_language_leave_no_gap_when_there_are_none() {
+        let page = "#set page()\n{{languageSetup}}\n= Start\n";
+        assert_eq!(fill_setup(page, ""), "#set page()\n= Start\n");
+        assert_eq!(
+            fill_setup(&page.replace('\n', "\r\n"), "#set text(lang: \"cs\")\n"),
+            "#set page()\r\n#set text(lang: \"cs\")\r\n= Start\r\n"
+        );
+    }
+
+    #[test]
+    fn a_template_asks_for_the_language_when_it_has_a_place_for_it() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/templates");
+        let mut found = Vec::new();
+        scan_root(&shipped, TemplateSource::Builtin, &mut found).unwrap();
+        let mut asking = 0;
+        for template in found {
+            let (_, id) = template.doc.id.split_once(':').unwrap();
+            let dir = locate_template(&template.doc.id, &shipped, &shipped);
+            let main = fs::read_to_string(dir.unwrap().dir.join(&template.doc.root_file));
+            let has_place = main.unwrap().contains("\n{{languageSetup}}");
+            assert_eq!(template.doc.language, has_place, "{id}");
+            asking += usize::from(has_place);
+        }
+        assert_eq!(asking, 3);
+    }
+
+    /// The webview only names the language. It cannot write the lines.
+    #[test]
+    fn a_new_project_gets_the_language_from_the_table_only() {
+        let template = temp_dir("language");
+        fs::write(template.join("main.tex"), "{{languageSetup}}\n{{title}}").unwrap();
+        let projects = temp_dir("projects");
+        let doc = manifest(vec![TemplateFile {
+            path: "main.tex".into(),
+            template: true,
+        }]);
+        let vars = HashMap::from([
+            ("title".to_string(), "{{languageSetup}}".to_string()),
+            ("languageSetup".to_string(), "\\input{secret}".to_string()),
+        ]);
+        let setup = document::setup(doc.format, Some("cs"), true).unwrap();
+        let values = Values {
+            setup: &setup,
+            vars: &vars,
+        };
+        let dest = projects.join("paper");
+        instantiate(&template, &doc, &projects, &dest, "P".into(), &values).unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join("main.tex")).unwrap(),
+            format!("{setup}{{{{languageSetup}}}}")
+        );
     }
 
     #[test]

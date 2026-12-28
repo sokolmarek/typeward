@@ -43,6 +43,7 @@ export const fakeLibraryIpc: IpcOverrides = {
       rootFile: "main.tex",
       tags: [],
       thumbnail: null,
+      language: false,
       variables: [],
       files: [],
       source: "builtin",

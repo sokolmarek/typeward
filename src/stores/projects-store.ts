@@ -69,6 +69,7 @@ async function refresh() {
 async function create(input: {
   name: string;
   format: ProjectFormat;
+  language?: string;
 }): Promise<Project> {
   const project = await ipc.createProject({
     ...input,

@@ -171,6 +171,11 @@ name = "typst_worker"
 # Mock runtime, to send a command through the real dispatch in a test.
 tauri = { version = "2.13.1", features = ["test"] }
 
+# Hungarian subtracts syllables from an unsigned count, which is right after it
+# wraps around. A debug build would stop there.
+[profile.dev.package.spellbook]
+overflow-checks = false
+
 [profile.release]
 # Unwinding contains a panic in a parser (PDF, zip, grammar) to the command
 # that hit it. With "abort" it closes the editor together with whatever was typed

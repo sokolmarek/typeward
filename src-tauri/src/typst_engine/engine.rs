@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic, Warned};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::introspection::PagedPosition;
-use typst::layout::{Abs, Point};
+use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::syntax::{
     DiagSpan, FileId, LinkedNode, RootedPath, Source, SyntaxKind, VirtualPath, VirtualRoot,
 };
@@ -214,6 +214,9 @@ impl Engine {
             Err(errors) => diagnostics.extend(errors.iter().map(|d| issue(world, d))),
         }
         diagnostics.extend(warnings.iter().map(|d| issue(world, d)));
+        if reply.ok {
+            diagnostics.extend(self.document.as_ref().and_then(|d| unprintable(world, d)));
+        }
         // A failing import is reported once per use; one line per problem is
         // what a reader can act on.
         let mut seen: Vec<Issue> = Vec::new();
@@ -368,6 +371,57 @@ fn text_offsets(source: &Source, line: usize) -> Vec<usize> {
     out
 }
 
+/// Typst prints an empty box for a character that none of the fonts has, and
+/// says nothing. A document in a language without a font can be all boxes, so
+/// they share one warning.
+fn unprintable(world: &ProjectWorld, document: &PagedDocument) -> Option<Issue> {
+    const SHOWN: usize = 10;
+    let mut lost: Vec<char> = Vec::new();
+    let mut at = None;
+    let mut frames: Vec<&Frame> = document.pages().iter().rev().map(|p| &p.frame).collect();
+    while let Some(frame) = frames.pop() {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => frames.push(&group.frame),
+                FrameItem::Text(text) => {
+                    for glyph in text.glyphs.iter().filter(|g| g.id == 0) {
+                        for c in text.text[glyph.range()].chars() {
+                            let shows = !c.is_whitespace() && !c.is_control();
+                            if shows && lost.len() <= SHOWN && !lost.contains(&c) {
+                                lost.push(c);
+                                at = at.or_else(|| locate(world, glyph.span.0));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let list = |show: &dyn Fn(&char) -> String, between: &str| {
+        let shown: Vec<String> = lost.iter().take(SHOWN).map(show).collect();
+        shown.join(between)
+    };
+    let more = if lost.len() > SHOWN {
+        " and others"
+    } else {
+        ""
+    };
+    (!lost.is_empty()).then(|| Issue {
+        error: false,
+        message: format!(
+            "No font has these characters, so the PDF shows empty boxes instead: {}{more}",
+            list(&char::to_string, " ")
+        ),
+        hints: vec![format!(
+            "choose a font that has them with #set text(font: ...), or write them differently. Their codes: {}",
+            list(&|c| format!("U+{:04X}", *c as u32), ", ")
+        )],
+        at,
+        external: false,
+    })
+}
+
 fn clip(text: &str) -> String {
     if text.len() <= MAX_TEXT_BYTES {
         return text.to_string();
@@ -454,6 +508,9 @@ fn write_pdf(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::integrations::spell::document;
+    use crate::integrations::templates::fill_setup;
+    use crate::project::ProjectFormat;
 
     struct Project {
         dir: PathBuf,
@@ -597,23 +654,77 @@ mod tests {
                 std::fs::copy(file.path(), p.root().join(file.file_name())).unwrap();
             }
             let source = std::fs::read_to_string(p.root().join("main.typ")).unwrap();
-            let filled = source
-                .replace("{{title}}", "On tea")
-                .replace("{{author}}", "A. Author");
-            assert!(
-                !filled.contains("{{"),
-                "{name} has a field this test does not fill"
-            );
-            p.write("main.typ", &filled);
-            let reply = p.compile();
-            assert!(reply.ok && reply.missing.is_empty(), "{name}: {reply:?}");
-            assert!(
-                reply.diagnostics.is_empty(),
-                "{name}: {:?}",
-                reply.diagnostics
-            );
-            assert_eq!(reply.pages, 1, "{name}");
+            for language in document::languages_for(ProjectFormat::Typst) {
+                let setup = document::setup(ProjectFormat::Typst, Some(language), true).unwrap();
+                let filled = fill_setup(&source, &setup)
+                    .replace("{{title}}", "On tea")
+                    .replace("{{author}}", "A. Author");
+                assert!(
+                    !filled.contains("{{"),
+                    "{name} has a field this test does not fill"
+                );
+                p.write("main.typ", &filled);
+                assert_clean(&p.compile(), &format!("{name} in {language}"));
+            }
         }
+    }
+
+    #[test]
+    fn a_blank_project_compiles_in_every_language() {
+        let mut p = Project::new("languages", &[]);
+        for language in document::languages_for(ProjectFormat::Typst) {
+            let text = ProjectFormat::Typst.starter_content("Notes", Some(language));
+            p.write("main.typ", &text.unwrap());
+            assert_clean(&p.compile(), language);
+        }
+    }
+
+    fn assert_clean(reply: &CompileReply, what: &str) {
+        assert!(reply.ok && reply.missing.is_empty(), "{what}: {reply:?}");
+        assert!(reply.diagnostics.is_empty(), "{what}: {reply:?}");
+        assert_eq!(reply.pages, 1, "{what}");
+    }
+
+    #[test]
+    fn characters_that_no_font_has_are_reported_once() {
+        let mut p = Project::new(
+            "tofu",
+            &[(
+                "main.typ",
+                "= Úvod\n\nPříliš žluťoučký kůň\u{ad}\u{200b}\u{2060}\n",
+            )],
+        );
+        assert_clean(&p.compile(), "Czech text");
+
+        // Whatever fonts this machine has, only one of them may be used.
+        let text = "= Úvod\n\n#set text(fallback: false)\n#box(clip: true)[日本 日]\n#pagebreak()\nžluť 語\n";
+        p.write("main.typ", text);
+        let reply = p.compile();
+        assert!(reply.ok, "{reply:?}");
+        let [warning] = &reply.diagnostics[..] else {
+            panic!("{reply:?}");
+        };
+        assert!(!warning.error);
+        assert!(warning.message.contains("日 本 語"), "{warning:?}");
+        assert!(warning.hints[0].contains("U+65E5"), "{warning:?}");
+        assert_eq!(warning.at.as_ref().map(|at| at.line), Some(4));
+    }
+
+    #[test]
+    fn a_long_text_without_a_font_stays_one_short_warning() {
+        let all: String = ('\u{4e00}'..='\u{6e00}').collect();
+        let text = format!(
+            "#set text(fallback: false)\n{}\n",
+            format!("{all} ").repeat(10)
+        );
+        let mut p = Project::new("tofu-long", &[("main.typ", &text)]);
+        let reply = p.compile();
+        assert_eq!(reply.diagnostics.len(), 1, "{reply:?}");
+        assert!(reply.diagnostics[0].message.len() < 300, "{reply:?}");
+        assert!(
+            reply.diagnostics[0].message.contains("and others"),
+            "{reply:?}"
+        );
     }
 
     #[test]

@@ -15,6 +15,7 @@ import { ChevronLeft, FileText, Search } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 
+import { DocumentLanguage, createDocumentLanguage } from "./DocumentLanguage";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import * as ipc from "~/ipc";
@@ -47,6 +48,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
   const [selected, setSelected] = createSignal<ipc.TemplateManifest | null>(null);
   const [name, setName] = createSignal("");
   const [vars, setVars] = createSignal<Record<string, string>>({});
+  const documentLanguage = createDocumentLanguage(() => selected()?.format ?? "typst");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -79,6 +81,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
     setSelected(null);
     setName("");
     setVars({});
+    documentLanguage.reset();
     setError(null);
     setBusy(false);
   };
@@ -106,7 +109,13 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
     setError(null);
     setBusy(true);
     try {
-      const project = await ipc.templateInstantiate(template.id, dest, name().trim(), vars());
+      const project = await ipc.templateInstantiate(
+        template.id,
+        dest,
+        name().trim(),
+        vars(),
+        template.language ? documentLanguage.language() : undefined,
+      );
       reset();
       props.onCreated(project);
       props.onOpenChange(false);
@@ -182,6 +191,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
           onNameChange={setName}
           vars={vars()}
           onVarChange={(key, value) => setVars({ ...vars(), [key]: value })}
+          language={documentLanguage}
           onSubmit={() => {
             if (!busy()) inBackground(handleInstantiate());
           }}
@@ -299,6 +309,7 @@ const VariableForm: Component<{
   onNameChange: (v: string) => void;
   vars: Record<string, string>;
   onVarChange: (key: string, value: string) => void;
+  language: ReturnType<typeof createDocumentLanguage>;
   onSubmit: () => void;
   error: string | null;
 }> = (props) => (
@@ -348,6 +359,10 @@ const VariableForm: Component<{
         </label>
       )}
     </For>
+
+    <Show when={props.template.language}>
+      <DocumentLanguage choice={props.language} />
+    </Show>
 
     <Show when={props.error}>
       <div class="select-text text-sm text-[var(--color-err)]">

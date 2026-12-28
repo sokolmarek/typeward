@@ -4,6 +4,7 @@ import type { Project, ProjectFormat } from "~/adapters/types";
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { DocumentLanguage, createDocumentLanguage } from "~/components/templates/DocumentLanguage";
 import { TemplateGallery } from "~/components/templates/TemplateGallery";
 import { CloneDialog } from "~/components/vcs/CloneDialog";
 import { CLOUD_PROJECTS_FOLDER, remoteProjectFolder } from "~/integrations/cloud/core";
@@ -35,6 +36,7 @@ export const NewProjectDialog: Component<{
 }> = (props) => {
   const [name, setName] = createSignal("");
   const [format, setFormat] = createSignal<ProjectFormat>("latex");
+  const documentLanguage = createDocumentLanguage(format);
   const [deadlineInput, setDeadlineInput] = createSignal("");
   let deadlineField: HTMLInputElement | undefined;
   const [submitting, setSubmitting] = createSignal(false);
@@ -124,6 +126,7 @@ export const NewProjectDialog: Component<{
   const reset = () => {
     setName("");
     setFormat("latex");
+    documentLanguage.reset();
     setDeadlineInput("");
     setErr(null);
     setSubmitting(false);
@@ -163,12 +166,17 @@ export const NewProjectDialog: Component<{
           remoteRoot: target,
           name: name().trim(),
           format: format(),
+          language: documentLanguage.language(),
           projectsRoot: projRoot,
         });
         ({ project, existing } = result);
         if (isTrashed(project)) await setTrashed(project.rootPath, false);
       } else {
-        project = await create({ name: name().trim(), format: format() });
+        project = await create({
+          name: name().trim(),
+          format: format(),
+          language: documentLanguage.language(),
+        });
       }
       if (dl && !existing) {
         try {
@@ -420,6 +428,8 @@ export const NewProjectDialog: Component<{
             </div>
           </fieldset>
         </Show>
+
+        <DocumentLanguage choice={documentLanguage} />
 
         <Show when={err()}>
           <div class="select-text text-sm text-[var(--color-err)]">{err()}</div>

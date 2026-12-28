@@ -221,10 +221,11 @@ impl Tally {
 impl Checker {
     fn vocabulary(&mut self, dir: &Path, sources: Sources) -> Result<&mut Vocabulary, String> {
         let current = self.vocabulary.take();
-        let ready = match current {
+        let mut ready = match current {
             Some(v) if *v.sources() == sources => v,
             other => Vocabulary::new(dir, sources, other)?,
         };
+        ready.begin_check();
         Ok(self.vocabulary.insert(ready))
     }
 
@@ -1097,7 +1098,7 @@ mod tests {
     fn the_languages_come_from_the_project_or_from_its_main_file() {
         let dir = scratch("project");
         let project =
-            project::create_project(&dir, "Thesis", project::ProjectFormat::Latex).unwrap();
+            project::create_project(&dir, "Thesis", project::ProjectFormat::Latex, None).unwrap();
         let root = Path::new(&project.root_path);
         let main = "\\usepackage[english,czech]{babel}\n\\begin{document}";
         std::fs::write(root.join("main.tex"), main).unwrap();

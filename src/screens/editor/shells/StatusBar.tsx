@@ -1,22 +1,16 @@
-import { CheckCircle2, Loader2, SpellCheck, XCircle } from "lucide-solid";
+import { CheckCircle2, Loader2, XCircle } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Match, Show, Switch } from "solid-js";
 import { type EditorLanguage, languageForFile, lspLanguageForFile } from "~/adapters/languages";
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
+import { SpellingItem } from "~/components/editor/SpellingItem";
 import { STATUS_ITEM } from "~/components/editor/status-item";
 import { inBackground } from "~/lib/in-background";
 import { formatDuration } from "~/lib/time";
-import { languageName } from "~/stores/dictionary-store";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
 import { cursorCol, cursorLine } from "~/stores/editor-view-store";
-import {
-  grammarReports,
-  grammarTotalCount,
-  isUnchecked,
-} from "~/stores/grammar-store";
 import { restartServer, SERVER_NAMES, serverTrouble } from "~/stores/lsp-store";
-import { integrationsSettings } from "~/stores/settings-store";
 import { revealLogs } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 
@@ -58,7 +52,7 @@ export const StatusBar: Component = () => {
       <span class="ml-auto flex h-full items-center gap-1.5">
         <SaveStateIndicator />
         <LanguageServerIndicator />
-        <GrammarProblemsIndicator />
+        <SpellingItem />
         <CompileIndicator />
       </span>
     </div>
@@ -98,39 +92,6 @@ const LanguageServerIndicator: Component = () => {
         </button>
       </Match>
     </Switch>
-  );
-};
-
-const GrammarProblemsIndicator: Component = () => {
-  // Why the active file is not checked comes before what is wrong elsewhere.
-  const gap = () => {
-    const report = grammarReports().get(activeFile()?.relPath ?? "");
-    if (!report || !isUnchecked(report)) return null;
-    return report.unclear
-      ? "Language not clear"
-      : `No ${languageName(report.languages[0])} dictionary`;
-  };
-  const problems = () => {
-    const count = grammarTotalCount();
-    return count > 0 ? `${count} problem${count === 1 ? "" : "s"}` : null;
-  };
-  const label = () => gap() ?? problems();
-  return (
-    <Show when={integrationsSettings().grammar.enabled && label()}>
-      <button
-        type="button"
-        onClick={() => revealLogs("grammar")}
-        title="Show spelling and grammar problems"
-        class={STATUS_ITEM}
-      >
-        <span
-          class="h-1.5 w-1.5 rounded-full"
-          style={{ background: gap() ? "var(--color-info)" : "var(--color-warn)" }}
-        />
-        <SpellCheck size={12} />
-        {label()}
-      </button>
-    </Show>
   );
 };
 

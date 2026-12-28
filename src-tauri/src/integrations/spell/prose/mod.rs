@@ -92,7 +92,7 @@ pub struct Word {
 }
 
 /// The longest run a word can be. Anything beyond is data somebody pasted.
-pub const MAX_WORD: usize = 100;
+const MAX_WORD: usize = 100;
 
 pub fn extract(source: &[char], syntax: Syntax, context: &Context) -> Prose {
     let glyphs = match syntax {

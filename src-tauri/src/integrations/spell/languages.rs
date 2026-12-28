@@ -38,19 +38,9 @@ const LANGUAGES: &[(&str, &str, &[&str])] = &[
     ("cs", "Czech", &["czech"]),
     ("cy", "Welsh", &["welsh"]),
     ("da", "Danish", &["danish"]),
-    (
-        "de",
-        "German",
-        &[
-            "german",
-            "ngerman",
-            "germanb",
-            "austrian",
-            "naustrian",
-            "swissgerman",
-            "nswissgerman",
-        ],
-    ),
+    ("de", "German", &["german", "ngerman", "germanb"]),
+    ("de-AT", "Austrian German", &["austrian", "naustrian"]),
+    ("de-CH", "Swiss German", &["swissgerman", "nswissgerman"]),
     ("el", "Greek", &["greek", "polutonikogreek"]),
     ("eo", "Esperanto", &["esperanto"]),
     ("es", "Spanish", &["spanish"]),
@@ -75,7 +65,9 @@ const LANGUAGES: &[(&str, &str, &[&str])] = &[
     ("id", "Indonesian", &["indonesian", "indonesia", "bahasa"]),
     ("is", "Icelandic", &["icelandic"]),
     ("it", "Italian", &["italian"]),
+    ("ja", "Japanese", &["japanese"]),
     ("ka", "Georgian", &["georgian"]),
+    ("ko", "Korean", &["korean"]),
     ("la", "Latin", &["latin"]),
     ("lt", "Lithuanian", &["lithuanian"]),
     ("lv", "Latvian", &["latvian"]),
@@ -93,11 +85,23 @@ const LANGUAGES: &[(&str, &str, &[&str])] = &[
     ("sk", "Slovak", &["slovak"]),
     ("sl", "Slovenian", &["slovene", "slovenian"]),
     ("sq", "Albanian", &["albanian"]),
-    ("sr", "Serbian", &["serbian", "serbianc"]),
+    ("sr", "Serbian", &["serbianc"]),
+    ("sr-Latn", "Serbian (Latin script)", &["serbian"]),
     ("sv", "Swedish", &["swedish"]),
+    ("th", "Thai", &["thai"]),
     ("tr", "Turkish", &["turkish"]),
     ("uk", "Ukrainian", &["ukrainian"]),
     ("vi", "Vietnamese", &["vietnamese"]),
+    (
+        "zh",
+        "Chinese",
+        &["chinese", "chinese-simplified", "chinese-hans"],
+    ),
+    (
+        "zh-TW",
+        "Traditional Chinese",
+        &["chinese-traditional", "chinese-hant"],
+    ),
 ];
 
 /// The language of a tag without its region.
@@ -135,10 +139,17 @@ pub fn parse_tag(raw: &str) -> Option<String> {
     } else {
         language
     };
-    let region = parts
-        .next()
-        .filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic()))
-        .map(str::to_ascii_uppercase);
+    // A script counts too: `sr-Latn` and `sr` are two dictionaries.
+    let region = parts.next().and_then(|r| {
+        let script = ["Latn", "Cyrl"].iter().find(|s| r.eq_ignore_ascii_case(s));
+        match script {
+            Some(script) => Some(script.to_string()),
+            None if r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                Some(r.to_ascii_uppercase())
+            }
+            None => None,
+        }
+    });
     let tag = match region {
         Some(region) => format!("{language}-{region}"),
         None => language,
@@ -166,9 +177,14 @@ pub fn from_babel(name: &str) -> Option<&'static str> {
 }
 
 /// Whether a dictionary for `dictionary` can judge text in `language`. A tag
-/// without a region stands for all of them.
+/// without a region stands for all of them, and so does the German of Germany,
+/// which is what most German dictionaries call themselves.
 pub fn serves(dictionary: &str, language: &str) -> bool {
-    let region = |tag: &str| tag.split_once('-').map(|(_, r)| r.to_string());
+    let region = |tag: &str| {
+        tag.split_once('-')
+            .filter(|_| tag != "de-DE")
+            .map(|(_, r)| r.to_string())
+    };
     base(dictionary) == base(language)
         && match (region(dictionary), region(language)) {
             (Some(a), Some(b)) => a == b,
@@ -613,6 +629,9 @@ mod tests {
         }
         assert_eq!(parse_tag("cs_CZ").as_deref(), Some("cs-CZ"));
         assert_eq!(parse_tag("de_DE_frami").as_deref(), Some("de-DE"));
+        assert_eq!(parse_tag("sr-Latn").as_deref(), Some("sr-Latn"));
+        assert_eq!(parse_tag("sr_latn_RS").as_deref(), Some("sr-Latn"));
+        assert_eq!(parse_tag("cs_test").as_deref(), Some("cs"));
         assert_eq!(parse_tag("no").as_deref(), Some("nb"));
         assert_eq!(parse_tag("fr").as_deref(), Some("fr"));
         assert_eq!(parse_tag("index"), None);
@@ -624,6 +643,8 @@ mod tests {
         assert!(serves("de", "de-AT"));
         assert!(serves("cs-CZ", "cs"));
         assert!(serves("pt-PT", "pt"));
+        assert!(serves("de-DE", "de-AT"));
+        assert!(!serves("de-CH", "de-AT"));
         assert!(!serves("pt-PT", "pt-BR"));
         assert!(!serves("cs", "sk"));
     }

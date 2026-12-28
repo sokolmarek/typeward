@@ -101,11 +101,20 @@ function serves(dictionary: ipc.SpellDictionary, language: string): boolean {
 export const hasDictionary = (language: string): boolean =>
   isEnglish(language) || dictionaries().some((d) => d.installed && serves(d, language));
 
-export const offersFor = (language: string): ipc.SpellDictionary[] =>
-  dictionaries().filter((d) => !d.installed && serves(d, language));
+/** The dictionaries to download for a language. Of several regions the one it
+ *  names is enough, but a language with two alphabets leaves the choice open. */
+export function offersFor(language: string): ipc.SpellDictionary[] {
+  const offers = dictionaries().filter((d) => !d.installed && serves(d, language));
+  const exact = offers.find((d) => d.id === language);
+  const otherAlphabet = (id: string) => /-[A-Z][a-z]{3}$/.test(id);
+  return exact ? offers.filter((d) => d === exact || otherAlphabet(d.id)) : offers;
+}
+
+export const dictionarySize = ({ size }: ipc.SpellDictionary): string =>
+  `${(size / 1_000_000).toFixed(1)} MB`;
 
 /** What to know before downloading it: "3.8 MB · License: GPL". */
 export function describeDictionary(dictionary: ipc.SpellDictionary): string {
-  const size = `${(dictionary.size / 1_000_000).toFixed(1)} MB`;
+  const size = dictionarySize(dictionary);
   return dictionary.license ? `${size} · License: ${dictionary.license}` : size;
 }

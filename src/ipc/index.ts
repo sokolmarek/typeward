@@ -57,6 +57,8 @@ export const createProject = (params: {
   name: string;
   format: ProjectFormat;
   parent?: string;
+  /** One of `lib/document-language.ts`. English without it. */
+  language?: string;
 }): Promise<Project> => invoke("create_project", params);
 
 export const openProject = (path: string): Promise<Project> =>
@@ -1440,6 +1442,8 @@ export interface TemplateManifest {
   tags: string[];
   thumbnail: string | null;
   rootFile: string;
+  /** Whether to ask which language the document is in. */
+  language: boolean;
   variables: TemplateVariable[];
   files: TemplateFile[];
   source: "builtin" | "custom";
@@ -1453,8 +1457,9 @@ export const templateInstantiate = (
   destParent: string,
   name: string,
   vars: Record<string, string>,
+  language?: string,
 ): Promise<Project> =>
-  invoke("template_instantiate", { templateId, destParent, name, vars });
+  invoke("template_instantiate", { templateId, destParent, name, vars, language });
 
 export const templateSave = (
   project: Project,

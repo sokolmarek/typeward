@@ -20,7 +20,7 @@ import * as ipc from "~/ipc";
 import { dismissBootSplash } from "~/lib/boot-splash";
 import { sampleFormat } from "~/lib/compile-readiness";
 import { installDismiss } from "~/lib/dismiss";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, isOutsideProjectsRootError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { closeProject } from "~/lib/open-project";
 import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
@@ -189,13 +189,12 @@ const ProjectsScreen: Component = () => {
       await refresh();
       openProject(project);
     } catch (e) {
-      const msg = describeIpcError(e);
       setImportError(
-        /outside the projects root/i.test(msg)
+        isOutsideProjectsRootError(e)
           ? `Import only works for folders inside your projects root${
               root ? ` (${root})` : ""
             }. Move the folder there first, or use Clone / Overleaf import from New project.`
-          : `Could not import folder: ${msg}`,
+          : `Could not import folder: ${describeIpcError(e)}`,
       );
     }
   };
