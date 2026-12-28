@@ -8,6 +8,7 @@ import {
   Square,
 } from "lucide-solid";
 import {
+  notifOpen,
   toggleNotifications,
   unreadCount,
 } from "~/stores/notifications-store";
@@ -432,6 +433,7 @@ const EditorTopBar: Component<{
           size="lg"
           touchTarget
           data-notif-toggle
+          aria-expanded={notifOpen()}
           onClick={toggleNotifications}
           class="relative"
           style={{ color: "var(--color-fg-2)" }}

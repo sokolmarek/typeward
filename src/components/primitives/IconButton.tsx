@@ -85,14 +85,18 @@ export const IconButton: ParentComponent<IconButtonProps> = (props) => {
       >
         {local.children}
       </TooltipTrigger>
-      <TooltipContent>
-        <span class="inline-flex items-center gap-1.5">
-          {local.label}
-          <Show when={local.shortcut}>
-            {(shortcut) => <KbdHint shortcut={shortcut()} />}
-          </Show>
-        </span>
-      </TooltipContent>
+      {/* A click sooner than the tooltip does not keep it from showing, on top
+          of the menu that the click opened. */}
+      <Show when={rest["aria-expanded"] !== true}>
+        <TooltipContent>
+          <span class="inline-flex items-center gap-1.5">
+            {local.label}
+            <Show when={local.shortcut}>
+              {(shortcut) => <KbdHint shortcut={shortcut()} />}
+            </Show>
+          </span>
+        </TooltipContent>
+      </Show>
     </Tooltip>
   );
 };

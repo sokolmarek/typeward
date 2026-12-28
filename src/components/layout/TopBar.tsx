@@ -14,6 +14,7 @@ import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import { GitStatusBar } from "~/components/vcs/GitStatusBar";
+import { notifOpen } from "~/stores/notifications-store";
 import { touchAffordances } from "~/stores/viewport-store";
 
 interface TopBarProps {
@@ -118,6 +119,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
           size="lg"
           touchTarget
           data-notif-toggle
+          aria-expanded={notifOpen()}
           onClick={() => props.onToggleNotifications?.()}
           class="relative"
           style={{ color: "var(--color-fg-2)" }}
