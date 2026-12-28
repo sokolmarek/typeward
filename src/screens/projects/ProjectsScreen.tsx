@@ -387,8 +387,11 @@ const ProjectsScreen: Component = () => {
     setSearch("");
   };
 
-  const openMenu = (project: Project, x: number, y: number) =>
+  const openMenu = (project: Project, x: number, y: number) => {
+    // As in createContextMenuState: a menu that is open does not move.
+    setMenu(null);
     setMenu({ project, x, y });
+  };
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
