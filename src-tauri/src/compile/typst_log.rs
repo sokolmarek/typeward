@@ -1,9 +1,11 @@
 //! Reads what the `typst` command-line tool prints. The built-in engine reports
 //! its problems as data and never comes through here.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::Diagnostic;
+use super::latex_log::MAX_LOOKUPS;
 
 /// A file full of brackets is as many errors.
 const MAX_DIAGNOSTICS: usize = 500;
@@ -43,6 +45,7 @@ fn parse_typst_location(line: &str) -> Option<(String, u32, Option<u32>)> {
 pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagnostic> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut out: Vec<Diagnostic> = Vec::new();
+    let mut known: HashMap<String, Option<String>> = HashMap::new();
     // Whether the last one still waits for its place in the project.
     let mut unplaced = false;
     for line in log.lines() {
@@ -70,7 +73,16 @@ pub(super) fn parse_typst_log(log: &str, entry: &str, root: &Path) -> Vec<Diagno
         {
             d.push_hint(hint.trim());
         } else if unplaced && let Some((file, number, col)) = parse_typst_location(line) {
-            if let Some(file) = super::project_file(&root, &file) {
+            let found = match known.get(&file) {
+                Some(found) => found.clone(),
+                None if known.len() >= MAX_LOOKUPS => None,
+                None => {
+                    let found = super::project_file(&root, &file);
+                    known.insert(file.clone(), found.clone());
+                    found
+                }
+            };
+            if let Some(file) = found {
                 d.file = file;
                 d.line = number;
                 d.columns.col = col;
@@ -227,6 +239,22 @@ error: cannot add integer and string
             Some(("main.typ".to_string(), 9, None))
         );
         assert_eq!(split_typst_location("no-numbers-here"), None);
+    }
+
+    /// On a network share every name takes a moment to look up.
+    #[test]
+    fn a_log_full_of_places_is_not_looked_up_forever() {
+        let root = project();
+        let line_after = |misses: usize| {
+            let mut log = String::from("error: x\n");
+            for n in 0..misses {
+                log.push_str(&format!("  ┌─ missing{n}.typ:1:1\n").repeat(2));
+            }
+            log.push_str("  ┌─ main.typ:9:1\n");
+            parse_typst_log(&log, "main.typ", &root)[0].line
+        };
+        assert_eq!(line_after(MAX_LOOKUPS - 1), 9);
+        assert_ne!(line_after(MAX_LOOKUPS), 9);
     }
 
     #[test]

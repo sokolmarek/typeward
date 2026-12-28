@@ -81,6 +81,10 @@ pub enum GitError {
     NotInVersion(String),
     #[error("\"{0}\" is a link or a folder, not a file, so it was left as it is.")]
     NotAFile(String),
+    #[error("\"{0}\" is too large to restore here. Restore it with a git client.")]
+    TooLargeToRestore(String),
+    #[error("This changes more files than Typeward can list. Use a git client for it.")]
+    TooManyChanges,
     #[error("\"{0}\" is stored with Git LFS. Restore it with a git client that supports it.")]
     StoredWithLfs(String),
     #[error(
@@ -724,8 +728,8 @@ fn merge_fetched(repo: &Repository, remote_name: &str) -> Result<GitPullResult, 
             return Err(GitError::Diverged);
         }
         let before = head_commit(repo)?.map(|c| c.tree()).transpose()?;
-        fast_forward(repo, target)?;
         files = changed_files(repo, before.as_ref(), &repo.find_commit(target)?.tree()?)?;
+        fast_forward(repo, target)?;
     }
     Ok(GitPullResult {
         upstream,
@@ -735,12 +739,65 @@ fn merge_fetched(repo: &Repository, remote_name: &str) -> Result<GitPullResult, 
     })
 }
 
-/// What a checkout that went from `before` to `after` did to the files.
+/// More files than any document has.
+const MAX_CHANGES: usize = 100_000;
+
+/// Stops before git2 lists what differs between two trees when that is too much.
+/// A folder can stand in a tree any number of times, so a few small objects can
+/// describe millions of files, and the list has every one of them.
+pub(super) fn ensure_listable(
+    repo: &Repository,
+    before: Option<&Tree>,
+    after: &Tree,
+) -> Result<(), GitError> {
+    let folder = |entry: &git2::TreeEntry| {
+        (entry.kind() == Some(ObjectType::Tree))
+            .then(|| repo.find_tree(entry.id()))
+            .transpose()
+    };
+    let twin = |tree: &Option<Tree>, entry: &git2::TreeEntry| {
+        tree.as_ref()?
+            .get_name_bytes(entry.name_bytes())
+            .map(|twin| twin.to_owned())
+    };
+    let mut found = 0;
+    let mut open = vec![(before.cloned(), Some(after.clone()))];
+    while let Some((before, after)) = open.pop() {
+        let mut differ = Vec::new();
+        for entry in after.iter().flatten() {
+            match twin(&before, &entry) {
+                Some(old) if old.id() == entry.id() && old.filemode() == entry.filemode() => {}
+                old => differ.push((
+                    old.as_ref().map(&folder).transpose()?.flatten(),
+                    folder(&entry)?,
+                )),
+            }
+        }
+        for entry in before.iter().flatten() {
+            if twin(&after, &entry).is_none() {
+                differ.push((folder(&entry)?, None));
+            }
+        }
+        found += differ.len();
+        if found > MAX_CHANGES {
+            return Err(GitError::TooManyChanges);
+        }
+        open.extend(
+            differ
+                .into_iter()
+                .filter(|(old, new)| old.is_some() || new.is_some()),
+        );
+    }
+    Ok(())
+}
+
+/// What a checkout that goes from `before` to `after` does to the files.
 fn changed_files(
     repo: &Repository,
     before: Option<&Tree>,
     after: &Tree,
 ) -> Result<GitChangedFiles, GitError> {
+    ensure_listable(repo, before, after)?;
     let mut files = GitChangedFiles::default();
     let diff = repo.diff_tree_to_tree(before, Some(after), None)?;
     for delta in diff.deltas() {

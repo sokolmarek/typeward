@@ -24,7 +24,7 @@ const MAX_ERROR_LINES: usize = 40;
 
 /// Names looked up on disk for one build. On a network share each takes a
 /// moment, and a document can print any number of them.
-const MAX_LOOKUPS: usize = 2_000;
+pub(super) const MAX_LOOKUPS: usize = 2_000;
 
 const MAX_NAME: usize = 1024;
 const MAX_MESSAGE_CHARS: usize = 1000;

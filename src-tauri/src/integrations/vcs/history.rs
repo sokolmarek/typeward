@@ -10,12 +10,12 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use git2::{
-    Delta, DiffFindOptions, DiffOptions, ErrorCode, ObjectType, Oid, Repository, Tree,
-    build::CheckoutBuilder,
+    Delta, DiffFindOptions, DiffOptions, ErrorCode, Index, IndexEntry, IndexTime, ObjectType, Oid,
+    Repository, Tree, build::CheckoutBuilder,
 };
 use serde::Serialize;
 
-use super::git::{GitError, has_linked_parent, head_commit, with_repo};
+use super::git::{GitError, ensure_listable, has_linked_parent, head_commit, with_repo};
 use crate::fs_ops::{self, StagedDir};
 use crate::project::{self, ProjectError};
 
@@ -26,7 +26,14 @@ const MAX_COMMITS: usize = 500;
 const MAX_COMMIT_FILES: usize = 1000;
 /// Looking for renames compares every added file with every deleted one.
 const MAX_RENAME_CANDIDATES: usize = 200;
+/// And it reads both, unless they are the same.
+const MAX_RENAME_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MESSAGE_CHARS: usize = 20_000;
+/// Without an empty line the summary is the whole message.
+const MAX_SUMMARY_CHARS: usize = 500;
+const MAX_AUTHOR_CHARS: usize = 200;
+/// A figure or a data set may be large. This is about not running out of memory.
+const MAX_RESTORE_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +127,11 @@ fn log(
             None => return Ok(Vec::new()),
         },
     };
+    let start_of = |bytes: &[u8], max: usize| -> String {
+        // Four bytes are the most a character has.
+        let bytes = &bytes[..bytes.len().min(max * 4)];
+        String::from_utf8_lossy(bytes).chars().take(max).collect()
+    };
     // No sorting: the default is newest first already, and asking for it by name
     // makes libgit2 load the whole history before it returns the first commit.
     let mut walk = repo.revwalk()?;
@@ -133,10 +145,12 @@ fn log(
             Ok(GitCommit {
                 oid: oid.to_string(),
                 short_oid: oid.to_string().chars().take(7).collect(),
-                message: String::from_utf8_lossy(commit.summary_bytes().unwrap_or_default())
-                    .into_owned(),
-                author_name: String::from_utf8_lossy(author.name_bytes()).into_owned(),
-                author_email: String::from_utf8_lossy(author.email_bytes()).into_owned(),
+                message: start_of(
+                    commit.summary_bytes().unwrap_or_default(),
+                    MAX_SUMMARY_CHARS,
+                ),
+                author_name: start_of(author.name_bytes(), MAX_AUTHOR_CHARS),
+                author_email: start_of(author.email_bytes(), MAX_AUTHOR_CHARS),
                 timestamp: commit.time().seconds(),
             })
         })
@@ -147,12 +161,26 @@ fn commit_detail(repo: &Repository, oid: Oid) -> Result<GitCommitDetail, GitErro
     let commit = find_commit(repo, oid)?;
     let parent = parent_of(&commit)?;
     let before = parent.as_ref().map(|c| c.tree()).transpose()?;
+    let after = commit.tree()?;
+    ensure_listable(repo, before.as_ref(), &after)?;
     let mut opts = DiffOptions::new();
     opts.include_typechange(true);
-    let mut diff =
-        repo.diff_tree_to_tree(before.as_ref(), Some(&commit.tree()?), Some(&mut opts))?;
+    let mut diff = repo.diff_tree_to_tree(before.as_ref(), Some(&after), Some(&mut opts))?;
     if diff.deltas().len() <= MAX_RENAME_CANDIDATES {
-        diff.find_similar(Some(DiffFindOptions::new().renames(true)))?;
+        let odb = repo.odb()?;
+        let size = |id| odb.read_header(id).map_or(0, |(size, _)| size);
+        let to_read: usize = diff
+            .deltas()
+            .map(|delta| match delta.status() {
+                Delta::Added => size(delta.new_file().id()),
+                Delta::Deleted => size(delta.old_file().id()),
+                _ => 0,
+            })
+            .fold(0, usize::saturating_add);
+        let mut find = DiffFindOptions::new();
+        find.renames(true)
+            .exact_match_only(to_read > MAX_RENAME_BYTES);
+        diff.find_similar(Some(&mut find))?;
     }
 
     let mut files: Vec<GitCommitFile> = diff
@@ -369,16 +397,18 @@ fn restore_file(
     commit: Option<Oid>,
 ) -> Result<(), GitError> {
     let rel = document_path(name)?;
-    let source = commit.map(|oid| find_commit(repo, oid)).transpose()?;
-    let entry = match &source {
-        Some(commit) => tree_entry(&commit.tree()?, &rel)?,
+    let entry = match commit {
+        Some(oid) => tree_entry(&find_commit(repo, oid)?.tree()?, &rel)?,
         None => repo.index()?.get_path(&rel, 0).map(|e| (e.id, e.mode)),
     };
-    let blob = match entry {
+    let (blob, mode) = match entry {
         None => return Err(GitError::NotInVersion(name.to_string())),
         Some((_, mode)) if !is_regular(mode) => return Err(GitError::NotAFile(name.to_string())),
-        Some((id, _)) => id,
+        Some(found) => found,
     };
+    if repo.odb()?.read_header(blob)?.0 > MAX_RESTORE_BYTES {
+        return Err(GitError::TooLargeToRestore(name.to_string()));
+    }
     // A project can bring a link to its own `.git`, where a file written from an
     // older commit would be run as a hook. A link out of the project is no
     // better.
@@ -394,6 +424,12 @@ fn restore_file(
     // Git decides about the line endings, from its settings and the project's
     // attributes, so it writes the file. It does so in a folder of its own and
     // not over the one on disk: it empties a file before it fills it.
+    //
+    // It gets a list of this one file. From a whole commit it would also take
+    // MAIN.TEX for main.tex where the disk makes no difference between them, and
+    // that one can be a link to anywhere.
+    let mut only = Index::new()?;
+    only.add(&index_entry(&rel, blob, mode))?;
     let staged = StagedDir::new(&std::env::temp_dir())?;
     let mut checkout = CheckoutBuilder::new();
     checkout
@@ -402,11 +438,11 @@ fn restore_file(
         .disable_pathspec_match(true)
         .target_dir(staged.path())
         .path(&rel)?;
-    match &source {
-        Some(commit) => repo.checkout_tree(commit.as_object(), Some(&mut checkout))?,
-        None => repo.checkout_index(None, Some(&mut checkout))?,
-    }
+    repo.checkout_index(Some(&mut only), Some(&mut checkout))?;
     let written = staged.path().join(&rel);
+    if !written.symlink_metadata()?.is_file() {
+        return Err(GitError::NotAFile(name.to_string()));
+    }
     let bytes = std::fs::read(&written)?;
     if bytes.starts_with(b"version https://git-lfs.github.com/spec/") {
         return Err(GitError::StoredWithLfs(name.to_string()));
@@ -417,6 +453,24 @@ fn restore_file(
     // The file is back by now. A locked index only means that it stays listed.
     let _ = note_unchanged(repo, &rel, blob);
     Ok(())
+}
+
+fn index_entry(rel: &Path, id: Oid, mode: u32) -> IndexEntry {
+    let parts: Vec<_> = rel.iter().map(|part| part.to_string_lossy()).collect();
+    IndexEntry {
+        ctime: IndexTime::new(0, 0),
+        mtime: IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id,
+        flags: 0,
+        flags_extended: 0,
+        path: parts.join("/").into_bytes(),
+    }
 }
 
 /// Tell the index that the file on disk is what it has staged, when it is.
@@ -551,6 +605,91 @@ mod tests {
         assert_eq!(subjects(&second), ["commit 2", "commit 1"]);
         let last = log(&repo, Some(start), 4, 2).unwrap();
         assert_eq!(subjects(&last), ["commit 0"]);
+    }
+
+    /// A commit with files a checkout on this computer could not all write.
+    fn commit_of(repo: &Repository, files: &[(&str, &str, i32)]) -> Oid {
+        let mut tree = repo.treebuilder(None).unwrap();
+        for (name, text, mode) in files {
+            let blob = repo.blob(text.as_bytes()).unwrap();
+            tree.insert(name, blob, *mode).unwrap();
+        }
+        commit_tree(repo, tree.write().unwrap())
+    }
+
+    fn commit_tree(repo: &Repository, tree: Oid) -> Oid {
+        let author = git2::Signature::now("A", "a@example.com").unwrap();
+        let tree = repo.find_tree(tree).unwrap();
+        repo.commit(None, &author, &author, "add", &tree, &[])
+            .unwrap()
+    }
+
+    /// Windows and macOS have one file where the commit has two.
+    #[test]
+    fn a_restored_file_is_the_one_with_exactly_that_name() {
+        let repo = init_repo("fold");
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", true)
+            .unwrap();
+        for (mode, theirs) in [(0o100_644, "other"), (0o120_000, "../outside.txt")] {
+            let files = [("main.tex", "shown", 0o100_644), ("MAIN.TEX", theirs, mode)];
+            let commit = commit_of(&repo, &files);
+            let shown = diff(&repo, "main.tex", Change::Commit(commit));
+            assert_eq!(text(&shown.after), Some("shown"));
+            restore_file(&repo, root(&repo), "main.tex", Some(commit)).unwrap();
+            assert_eq!(read(&repo, "main.tex"), "shown", "{mode:o}");
+        }
+    }
+
+    #[test]
+    fn a_few_objects_that_describe_a_million_files_are_refused() {
+        let repo = init_repo("bomb");
+        let blob = repo.blob(b"x").unwrap();
+        let mut tree = repo.treebuilder(None).unwrap();
+        for n in 0..10 {
+            tree.insert(format!("{n}.tex"), blob, 0o100_644).unwrap();
+        }
+        let mut id = tree.write().unwrap();
+        for _ in 0..5 {
+            let mut tree = repo.treebuilder(None).unwrap();
+            for n in 0..10 {
+                tree.insert(format!("{n}"), id, 0o040_000).unwrap();
+            }
+            id = tree.write().unwrap();
+        }
+        let commit = commit_tree(&repo, id);
+        assert!(matches!(
+            commit_detail(&repo, commit),
+            Err(GitError::TooManyChanges)
+        ));
+    }
+
+    #[test]
+    fn the_log_and_the_search_for_renames_do_not_grow_with_the_repository() {
+        let repo = init_repo("long");
+        write(&repo, "main.tex", "one\n");
+        // Twice the same, and twice nearly the same: 20 MB each.
+        let table = "1,2,3,4,5,6,7,8,9\n".repeat(20 << 20 >> 4);
+        write(&repo, "moved.csv", &format!("a{table}"));
+        write(&repo, "edited.csv", &format!("b{table}"));
+        commit_all(&repo, &"word ".repeat(10_000));
+        let page = log(&repo, None, 0, 10).unwrap();
+        assert_eq!(page[0].message.chars().count(), MAX_SUMMARY_CHARS);
+
+        std::fs::rename(file(&repo, "moved.csv"), file(&repo, "here.csv")).unwrap();
+        std::fs::remove_file(file(&repo, "edited.csv")).unwrap();
+        write(&repo, "there.csv", &format!("c{table}"));
+        let commit = commit_all(&repo, "move");
+        let files = commit_detail(&repo, commit).unwrap().files;
+        let mut kinds: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.kind)).collect();
+        kinds.sort_unstable();
+        let expected = [
+            ("edited.csv", "deleted"),
+            ("here.csv", "renamed"),
+            ("there.csv", "added"),
+        ];
+        assert_eq!(kinds, expected);
     }
 
     #[test]
