@@ -47,6 +47,7 @@ export const HistoryMenu: Component = () => {
         label="Project history"
         shortcut={shortcutOf("core.fileHistory")}
         size="lg"
+        touchTarget
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
         style={{ color: "var(--color-fg-2)" }}

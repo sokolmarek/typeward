@@ -233,6 +233,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             <Play size={12} stroke-width={2.2} />
           )
         }
+        style={touchAffordances() ? { height: "44px", "min-width": "44px" } : undefined}
         class={`relative flex-shrink-0 gap-2 rounded-lg pl-3 pr-2.5 font-semibold ${
           stoppable() ? "" : "glow-accent disabled:opacity-60"
         }`}

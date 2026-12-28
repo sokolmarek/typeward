@@ -101,6 +101,7 @@ export const ExportMenu: Component<{
     setError(null);
     setBusyKey("pdf");
     try {
+        touchTarget
       const suggested = source.split(/[\\/]/).pop() ?? "document.pdf";
       await copyToChosenDest(source, suggested, { name: "PDF", extensions: ["pdf"] });
     } catch (e) {

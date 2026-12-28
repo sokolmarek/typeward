@@ -3,6 +3,7 @@ import type { EditorCommand } from "~/adapters/types";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { recordError } from "~/lib/telemetry";
 import { shortcutKey, shortcutOverrides } from "~/stores/shortcut-store";
+import { hasKeyboard } from "~/stores/viewport-store";
 
 /**
  * Single source of truth for runnable commands — toolbar buttons, command
@@ -50,9 +51,10 @@ export const shortcutOf = (...ids: readonly string[]): string | undefined => {
   return undefined;
 };
 
-/** `text` with the command's shortcut behind it: "Compile (Ctrl+Enter)". */
+/** `text` with the command's shortcut behind it: "Compile (Ctrl+Enter)". On a
+ *  touch screen without a keyboard it stays as it is. */
 export const withShortcut = (text: string, ...ids: readonly string[]): string => {
-  const shortcut = shortcutOf(...ids);
+  const shortcut = hasKeyboard() && shortcutOf(...ids);
   return shortcut ? `${text} (${formatShortcutForDisplay(shortcut)})` : text;
 };
 

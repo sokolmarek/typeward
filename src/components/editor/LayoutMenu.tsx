@@ -42,6 +42,7 @@ export const LayoutMenu: Component = () => {
       <IconButton
         label="Layout"
         size="lg"
+        touchTarget
         onClick={onTrigger}
         aria-expanded={open()}
         style={{ color: "var(--color-fg-2)" }}

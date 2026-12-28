@@ -367,6 +367,7 @@ const CompileButton: Component = () => {
       label={running() ? "Stop compiling" : "Compile"}
       shortcut={running() ? undefined : shortcutOf(...COMPILE_COMMAND_IDS)}
       size="lg"
+      touchTarget
       onClick={() => void (running() ? cancelActiveCompile() : compileActiveProject())}
       style={{ color: running() ? "var(--color-err)" : "var(--color-accent-1)" }}
     >
@@ -385,7 +386,9 @@ const EditorTopBar: Component<{
 
   return (
     <div
-      class="glass safe-bar relative z-20 flex h-[44px] flex-shrink-0 items-center border-b border-glass-stroke px-3"
+      class={`glass safe-bar relative z-20 flex flex-shrink-0 items-center border-b border-glass-stroke px-3 ${
+        touchAffordances() ? "h-[52px]" : "h-[44px]"
+      }`}
       style={{ background: "var(--color-topbar-bg)" }}
     >
       <ProjectSwitcherMenu onBack={props.onBack} />
@@ -417,7 +420,7 @@ const EditorTopBar: Component<{
         </Show>
       </div>
 
-      <div class="flex flex-shrink-0 items-center gap-2">
+      <div class={`flex flex-shrink-0 items-center ${touchAffordances() ? "" : "gap-2"}`}>
         <Show when={!pdfToolbarOnScreen()}>
           <CompileButton />
         </Show>
@@ -427,6 +430,7 @@ const EditorTopBar: Component<{
         <IconButton
           label="Notifications"
           size="lg"
+          touchTarget
           data-notif-toggle
           onClick={toggleNotifications}
           class="relative"
@@ -449,6 +453,7 @@ const EditorTopBar: Component<{
           label="Settings"
           shortcut={shortcutOf("core.openSettings")}
           size="lg"
+          touchTarget
           onClick={props.onSettings}
           style={{ color: "var(--color-fg-2)" }}
         >

@@ -6,6 +6,7 @@ import { installDismiss } from "~/lib/dismiss";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { project } from "~/stores/editor-store";
 import { isTrashed, projects } from "~/stores/projects-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 /**
  * Editor top-bar pill — shows the current project name, opens a dropdown of
@@ -42,7 +43,9 @@ export const ProjectSwitcherMenu: Component<{
         onClick={onTrigger}
         aria-haspopup="menu"
         aria-expanded={open()}
-        class="lift flex h-7 items-center gap-1.5 rounded-md px-2.5 hover:bg-[var(--color-control-fill)]"
+        class={`lift flex items-center gap-1.5 rounded-md px-2.5 hover:bg-[var(--color-control-fill)] ${
+          touchAffordances() ? "h-11" : "h-7"
+        }`}
       >
         <span class="max-w-[220px] truncate text-sm font-semibold tracking-tight text-fg-1">
           {project()?.name ?? "–"}

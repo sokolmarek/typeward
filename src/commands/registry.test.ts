@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { setShortcutOverrides } from "~/stores/shortcut-store";
+import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 import {
   _resetForTests,
   commands,
@@ -58,6 +59,15 @@ describe("shortcuts the user chose", () => {
     expect(withShortcut("Bold", "format.bold")).toBe("Bold (Ctrl+Shift+B)");
     expect(withShortcut("Save", "core.save")).toBe("Save");
     expect(declaredCommands().map((c) => c.shortcut)).toEqual(["Mod+B", "Mod+S"]);
+  });
+
+  it("are not written out where there are no keys to press", () => {
+    __setCoarsePointerForTest(true);
+    try {
+      expect(withShortcut("Bold", "format.bold")).toBe("Bold");
+    } finally {
+      __setCoarsePointerForTest(false);
+    }
   });
 
   it("wait for a command that is registered later", () => {
