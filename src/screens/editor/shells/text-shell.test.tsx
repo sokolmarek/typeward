@@ -176,6 +176,22 @@ describe("in a narrow window", () => {
   });
 });
 
+it("keeps the tab of the open file in view", () => {
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    if (this.getAttribute("role") === "tab") shown.push(this.getAttribute("aria-label"));
+  };
+  resetTabs();
+  setFocusMode(false);
+  show();
+  for (const rel of ["a.tex", "b.tex", "c.tex"])
+    openFile({ path: `/A/${rel}`, relPath: rel, content: "", dirty: false });
+  setActiveIndex(0);
+  expect(shown.at(-1)).toBe("a.tex");
+  openFile({ path: "/A/c.tex", relPath: "c.tex", content: "", dirty: false });
+  expect(shown.at(-1)).toBe("c.tex");
+});
+
 it("opens the log sheet of a tablet on the log, not folded away", () => {
   window.innerWidth = 700;
   window.dispatchEvent(new Event("resize"));

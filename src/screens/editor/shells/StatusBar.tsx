@@ -1,7 +1,7 @@
 import { CheckCircle2, Loader2, SpellCheck, XCircle } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Match, Show, Switch } from "solid-js";
-import { languageForFile, lspLanguageForFile } from "~/adapters/languages";
+import { type EditorLanguage, languageForFile, lspLanguageForFile } from "~/adapters/languages";
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
 import { STATUS_ITEM } from "~/components/editor/status-item";
@@ -19,6 +19,13 @@ import { integrationsSettings } from "~/stores/settings-store";
 import { revealLogs } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 
+const LANGUAGE_NAMES: Record<EditorLanguage, string> = {
+  latex: "LaTeX",
+  typst: "Typst",
+  markdown: "Markdown",
+  plain: "Plain text",
+};
+
 export const StatusBar: Component = () => {
   const file = activeFile;
   const lnCol = () => {
@@ -29,8 +36,9 @@ export const StatusBar: Component = () => {
   };
   return (
     <div
-      class={`mono box-content flex flex-shrink-0 items-center gap-3 whitespace-nowrap border-t border-glass-stroke px-3 text-xs text-fg-3 ${
-        touchAffordances() ? "h-11" : "h-6"
+      // One pixel more than its buttons need, for the line above them.
+      class={`mono flex flex-shrink-0 items-center gap-3 whitespace-nowrap border-t border-glass-stroke px-3 text-xs text-fg-3 ${
+        touchAffordances() ? "h-[45px]" : "h-[25px]"
       }`}
     >
       <Show when={file()}>
@@ -40,9 +48,7 @@ export const StatusBar: Component = () => {
             <span>{lnCol()}</span>
           </Show>
           <span class="opacity-50">·</span>
-          <span class="capitalize">{languageForFile(file()!.relPath)}</span>
-          <span class="opacity-50">·</span>
-          <span>UTF-8</span>
+          <span>{LANGUAGE_NAMES[languageForFile(file()!.relPath)]}</span>
         </span>
       </Show>
       <Show when={project()?.format === "latex"}>

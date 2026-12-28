@@ -132,7 +132,11 @@ export const TabStrip: Component<{
             e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]');
           tabs[next]?.focus();
         }}
-        class="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-2 scroll"
+        // A mouse wheel only turns up and down.
+        onWheel={(e) => {
+          if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+        class="tab-strip flex h-full min-w-0 flex-1 items-center gap-0.5 pl-2"
       >
         <Show
           when={openFiles().length > 0}
@@ -143,8 +147,13 @@ export const TabStrip: Component<{
           <Index each={openFiles()}>
             {(f, i) => {
               const active = () => activeIndex() === i;
+              let tab: HTMLDivElement | undefined;
+              createEffect(() => {
+                if (active()) tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+              });
               return (
                 <div
+                  ref={tab}
                   role="tab"
                   aria-selected={active()}
                   // The dirty marker is a color-only dot — the accname must
