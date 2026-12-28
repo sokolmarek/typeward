@@ -254,8 +254,8 @@ pub(super) async fn run_system_tex(
 /// `--only-cached` makes the run strictly offline (no bundle fetches).
 fn tectonic_args(build: &LatexBuild) -> Vec<&str> {
     let mut args: Vec<&str> = vec!["-X", "compile", &build.root_file, "--keep-logs"];
-    // --synctex emits the .synctex.gz alongside the PDF; harmless when the
-    // user doesn't have the synctex CLI installed (forward/inverse return None).
+    // The .synctex.gz lands beside the PDF. Without the synctex program the app
+    // reads it itself.
     if build.synctex {
         args.push("--synctex");
     }

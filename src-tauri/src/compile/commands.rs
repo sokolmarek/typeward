@@ -5,6 +5,7 @@ use std::time::{Instant, SystemTime};
 
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
+use super::git_programs::{self, GitPrograms};
 use super::latex::{
     LatexBuild, RcIgnored, ignored_rc_diagnostic, refuse_planted_tools, run_system_tex,
     run_tectonic,
@@ -87,7 +88,19 @@ pub async fn compile_latex(
     options: Option<BuildOptions>,
     compile_id: Option<String>,
 ) -> CmdResult<CompileResult> {
-    contain(compile_latex_inner(app, project, options, compile_id)).await
+    let (root, root_file) = checked_project_root_and_file(&project)?;
+    let git = GitPrograms::read(&root);
+    let result = contain(compile_latex_inner(app, project, options, compile_id)).await;
+    // Also after a build that failed or was stopped: the document ran until then.
+    match (result, git.warning(&root)) {
+        (Ok(mut done), Some(warning)) => {
+            let first = git_programs::diagnostic(warning, &root_file);
+            done.diagnostics.insert(0, first);
+            Ok(done)
+        }
+        (Err(_), Some(warning)) => Err(warning),
+        (result, None) => result,
+    }
 }
 
 async fn compile_latex_inner(

@@ -193,6 +193,8 @@ pub enum ProjectError {
     InvalidProjectName(String),
     #[error("project path escapes root: {0}")]
     PathEscapesRoot(String),
+    #[error("cannot modify protected path: {0}")]
+    ProtectedPath(String),
     #[error("no .tex or .typ entry file found in folder")]
     NoRootFile,
     #[error("project root is not registered: {0}")]
@@ -1251,18 +1253,44 @@ pub fn resolve_existing_project_path(root: &Path, rel_path: &str) -> Result<Path
     Ok(resolved)
 }
 
+/// Where a project-relative path may be written, renamed or removed: inside the
+/// project, and not in a `.git` or `.typeward` at any depth. Git runs what
+/// `.git/hooks` and `.git/config` name, so a write there runs programs.
+///
+/// The last part of the path is not followed, so a caller that would write
+/// through a link has to look at it with `symlink_metadata`.
 pub fn resolve_project_write_path(root: &Path, rel_path: &str) -> Result<PathBuf, ProjectError> {
+    resolve_write_path(root, rel_path, false)
+}
+
+/// The same for what the app keeps in the `.typeward` of the project itself:
+/// comments, chats and the reference library.
+pub fn resolve_own_write_path(root: &Path, rel_path: &str) -> Result<PathBuf, ProjectError> {
+    resolve_write_path(root, rel_path, true)
+}
+
+fn resolve_write_path(root: &Path, rel_path: &str, own: bool) -> Result<PathBuf, ProjectError> {
     let rel = validate_project_relative_path(rel_path)?;
     let root = root.canonicalize()?;
-    let path = root.join(rel);
+    let path = root.join(&rel);
     let parent = path
         .parent()
         .ok_or_else(|| ProjectError::InvalidRelativePath(rel_path.to_string()))?;
     let existing_parent = canonical_existing_ancestor(parent)?;
-    if !existing_parent.starts_with(&root) {
+    let Ok(real_parent) = existing_parent.strip_prefix(&root) else {
         return Err(ProjectError::PathEscapesRoot(
             existing_parent.to_string_lossy().into_owned(),
         ));
+    };
+    // The real one too: a project can bring a link that leads into its `.git`.
+    for place in [rel.as_path(), real_parent] {
+        let mut names = place.iter().peekable();
+        if own {
+            names.next_if(|first| *first == SIDECAR_DIR);
+        }
+        if names.any(|name| is_protected_name(&name.to_string_lossy())) {
+            return Err(ProjectError::ProtectedPath(rel_path.to_string()));
+        }
     }
     Ok(path)
 }
@@ -2042,6 +2070,51 @@ mod tests {
     }
 
     #[test]
+    fn files_of_a_repository_and_of_the_app_are_not_written() {
+        let root = temp_dir();
+        fs::create_dir_all(root.join(".git/hooks")).unwrap();
+        fs::create_dir_all(root.join("figs")).unwrap();
+        crate::fs_ops::test_link_dir(&root.join(".git"), &root.join("linked"));
+        crate::fs_ops::test_link_dir(&root.join("figs"), &root.join("also figs"));
+
+        for bad in [
+            ".git",
+            ".git/hooks/pre-commit",
+            "./.GIT/config",
+            "GIT~1/config",
+            ".git::$INDEX_ALLOCATION/config",
+            "vendor/template/.git/hooks/post-checkout",
+            "linked/config",
+            "linked/hooks/pre-commit",
+            "chapters/.typeward/project.json",
+            ".typeward./project.json",
+        ] {
+            for check in [resolve_project_write_path, resolve_own_write_path] {
+                assert!(
+                    matches!(check(&root, bad), Err(ProjectError::ProtectedPath(_))),
+                    "{bad} should be refused"
+                );
+            }
+        }
+        for fine in [
+            "chapters/intro.tex",
+            "also figs/plot.png",
+            ".gitignore",
+            ".github/workflows/build.yml",
+        ] {
+            assert!(resolve_project_write_path(&root, fine).is_ok(), "{fine}");
+        }
+
+        let comments = ".typeward/reviews/a.json";
+        assert!(resolve_own_write_path(&root, comments).is_ok());
+        assert!(resolve_project_write_path(&root, comments).is_err());
+        assert!(resolve_own_write_path(&root, ".typeward/.git/config").is_err());
+        // The folder of the app is itself a link into the repository.
+        crate::fs_ops::test_link_dir(&root.join(".git"), &root.join(".typeward"));
+        assert!(resolve_own_write_path(&root, ".typeward/config").is_err());
+    }
+
+    #[test]
     fn registry_gates_only_registered_roots() {
         let opened = temp_dir();
         let other = temp_dir();
@@ -2089,7 +2162,10 @@ mod tests {
         let root = temp_dir();
         fs::create_dir_all(root.join(".typeward")).unwrap();
         crate::fs_ops::test_link_dir(&elsewhere, &root.join(".typeward/build"));
-        assert!(resolve_project_write_path(&root, ".typeward/build/main.pdf").is_err());
+        assert!(matches!(
+            resolve_own_write_path(&root, ".typeward/build/main.pdf"),
+            Err(ProjectError::PathEscapesRoot(_))
+        ));
     }
 
     #[test]

@@ -377,25 +377,10 @@ pub async fn set_project_root_file(project_root: String, rel_path: String) -> Cm
 //
 // Renderer-driven file ops (rename / delete / new dir / duplicate). Each gates
 // on the opened-project registry, validates the project-relative path (the
-// leading-dash guard included), and refuses the `.typeward` sidecar and `.git`
-// repo as a first component so the renderer can't rewrite snapshots, the sync
+// leading-dash guard included), and refuses `.typeward` and `.git` in
+// `resolve_project_write_path` so the renderer can't rewrite snapshots, the sync
 // cursor, review comments, or VCS internals. The watcher picks the changes up
 // automatically (fsVersion bump → FileTree + TODO scan refresh).
-
-/// Reject a rel path whose first component is, or reaches, a protected
-/// sidecar/VCS dir.
-fn reject_protected_first_component(rel_path: &str) -> CmdResult<()> {
-    let first = Path::new(rel_path).components().find_map(|c| match c {
-        std::path::Component::Normal(p) => Some(p.to_string_lossy()),
-        _ => None,
-    });
-    if let Some(first) = first
-        && project::is_protected_name(&first)
-    {
-        return Err(format!("cannot modify protected path: {rel_path}"));
-    }
-    Ok(())
-}
 
 /// Whether two existing paths are one entry whose names differ only by letter
 /// case, which is how a new name resolves on a file system that ignores case.
@@ -415,8 +400,6 @@ fn differs_only_by_case(from: &Path, to: &Path) -> bool {
 /// exist (no silent overwrite), unless it is the source under a new letter case.
 /// Pure/testable: the command wrapper adds the registry gate.
 fn rename_project_file_op(root: &Path, from_rel: &str, to_rel: &str) -> CmdResult<()> {
-    reject_protected_first_component(from_rel)?;
-    reject_protected_first_component(to_rel)?;
     // resolve_project_write_path canonicalizes only the parent, leaving the leaf
     // un-canonicalized so symlink_metadata below sees the link itself.
     let from = project::resolve_project_write_path(root, from_rel).map_err(err)?;
@@ -458,7 +441,6 @@ pub async fn rename_project_file(
 /// mobile — mirroring `project::delete_project`'s cfg split. A symlink leaf is
 /// deleted as the link, never followed to its target.
 fn delete_project_path_op(root: &Path, rel_path: &str) -> CmdResult<()> {
-    reject_protected_first_component(rel_path)?;
     let target = project::resolve_project_write_path(root, rel_path).map_err(err)?;
     let meta = std::fs::symlink_metadata(&target)
         .map_err(|_| format!("path does not exist: {rel_path}"))?;
@@ -488,7 +470,6 @@ pub async fn delete_project_path(project_root: String, rel_path: String) -> CmdR
 }
 
 fn create_project_dir_op(root: &Path, rel_path: &str) -> CmdResult<()> {
-    reject_protected_first_component(rel_path)?;
     let dir = project::resolve_project_write_path(root, rel_path).map_err(err)?;
     std::fs::create_dir_all(&dir).map_err(err)
 }
@@ -548,7 +529,6 @@ fn duplicate_rel_name(root: &Path, rel_path: &str) -> CmdResult<String> {
 /// Duplicate a project-relative FILE (directories rejected in v1). Copies disk
 /// content to a fresh "<name> copy.ext" sibling and returns the new rel path.
 fn duplicate_project_file_op(root: &Path, rel_path: &str) -> CmdResult<String> {
-    reject_protected_first_component(rel_path)?;
     let source = project::resolve_project_write_path(root, rel_path).map_err(err)?;
     let meta = std::fs::symlink_metadata(&source)
         .map_err(|_| format!("source does not exist: {rel_path}"))?;
@@ -594,7 +574,6 @@ fn normalize_target_dir(target_rel_dir: &str) -> CmdResult<String> {
     if target_rel_dir.trim().is_empty() {
         return Ok(String::new());
     }
-    reject_protected_first_component(target_rel_dir)?;
     let rel = project::validate_project_relative_path(target_rel_dir).map_err(err)?;
     Ok(rel.to_string_lossy().replace('\\', "/"))
 }
@@ -724,8 +703,6 @@ fn import_files_op(
                 "two files in this import share the name {name}; add them separately"
             ));
         }
-        reject_protected_first_component(&rel)?;
-        project::validate_project_relative_path(&rel).map_err(err)?;
         let dest = project::resolve_project_write_path(root, &rel).map_err(err)?;
         planned.push((src, rel, dest));
     }
@@ -775,7 +752,6 @@ pub async fn import_files_into_project(
 /// existing target, never follows a symlink leaf, and rejects moving a
 /// directory into its own subtree. Returns the new rel path.
 fn move_project_path_op(root: &Path, from_rel: &str, to_rel_dir: &str) -> CmdResult<String> {
-    reject_protected_first_component(from_rel)?;
     let from_norm = project::validate_project_relative_path(from_rel)
         .map_err(err)?
         .to_string_lossy()
@@ -843,7 +819,6 @@ pub async fn reveal_project_path(
     use tauri_plugin_opener::OpenerExt;
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         ensure_registered(&project_root)?;
-        reject_protected_first_component(&rel_path)?;
         let abs = project::resolve_existing_project_path(Path::new(&project_root), &rel_path)
             .map_err(err)?;
         app.opener().reveal_item_in_dir(abs).map_err(err)
@@ -915,8 +890,8 @@ pub async fn write_project_text_file(
 ) -> CmdResult<()> {
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         ensure_registered(&project_root)?;
-        let path = project::resolve_project_write_path(Path::new(&project_root), &rel_path)
-            .map_err(err)?;
+        let path =
+            project::resolve_own_write_path(Path::new(&project_root), &rel_path).map_err(err)?;
         fs_ops::write_text(&path, &content).map_err(err)
     })
     .await
@@ -938,8 +913,8 @@ pub async fn write_project_binary_file(request: tauri::ipc::Request<'_>) -> CmdR
     let rel_path = ipc::decode_header(&request, "x-rel-path")?;
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         ensure_registered(&project_root)?;
-        let path = project::resolve_project_write_path(Path::new(&project_root), &rel_path)
-            .map_err(err)?;
+        let path =
+            project::resolve_own_write_path(Path::new(&project_root), &rel_path).map_err(err)?;
         if let Some(parent) = path.parent()
             && !parent.exists()
         {
@@ -1099,32 +1074,6 @@ mod tests {
     }
 
     #[test]
-    fn reject_protected_first_component_matrix() {
-        // First-component sidecar/VCS dirs are rejected, case-insensitively.
-        for bad in [
-            ".typeward/project.json",
-            ".git/config",
-            ".Typeward/x",
-            ".GIT/hooks/pre-commit",
-            ".git./config",
-            "GIT~1/config",
-        ] {
-            assert!(
-                reject_protected_first_component(bad).is_err(),
-                "{bad} should be rejected"
-            );
-        }
-        // A nested `.typeward` beyond the first segment is not this guard's job
-        // (validate_project_relative_path handles traversal); ordinary paths pass.
-        for ok in ["sections/intro.tex", "figures/plot.png", "notes.md"] {
-            assert!(
-                reject_protected_first_component(ok).is_ok(),
-                "{ok} should pass"
-            );
-        }
-    }
-
-    #[test]
     fn file_ops_reject_traversal_absolute_and_dash_paths() {
         let root = temp_dir();
         for bad in [
@@ -1245,7 +1194,7 @@ mod tests {
     #[test]
     fn delete_rejects_protected_and_missing_before_trashing() {
         let root = temp_dir();
-        // Protected first component is refused before any filesystem action.
+        // A protected folder is refused before any filesystem action.
         assert!(delete_project_path_op(&root, ".typeward/snapshots/x.snap").is_err());
         // A non-existent leaf errors rather than reaching the trash call.
         assert!(delete_project_path_op(&root, "ghost.tex").is_err());

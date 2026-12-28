@@ -14,6 +14,7 @@ use serde::Serialize;
 mod artifacts;
 mod cancel;
 pub mod commands;
+mod git_programs;
 mod latex;
 mod latex_log;
 mod latex_output;

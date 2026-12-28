@@ -20,6 +20,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 
 - **Project file IO goes through the project-relative commands** (`read_project_text_file` and its siblings), never raw absolute paths. They resolve and check the canonical path.
 - **A project-relative path has no component with a leading dash** (`validate_project_relative_path`). `rootFile` is a positional argument of the compilers, so a file named `-shell-escape` would be a flag.
+- **Get every path that is written, renamed or removed from `project::resolve_project_write_path`.** It refuses `.git` and `.typeward` at any depth, also behind a link in the project, because git runs what a file in there names. Only what the app itself keeps in `.typeward` goes through `resolve_own_write_path`.
 - **Writes never follow a symlink.** Text goes through `fs_ops::atomic_write`, whose temp file has a name nobody can plant. Generated files get their path from `project::build_output_path`, which refuses a link or junction at any level.
 - **Text that can be written back is read with `text_encoding::read_utf8`**, never with a lossy decode, which would replace the user's accents on the next save. Its error is also what offers a converted copy in the UI. Scans that never write use `read_for_scan`.
 - **Compare a name with `project::is_protected_name`**, never with `== ".git"`: Windows and macOS fold `.git.`, `.git::$INDEX_ALLOCATION` and `GIT~1` into the real folder.

@@ -655,7 +655,11 @@ fn prepare(root: &Path, file: &FileEdits) -> Result<(String, PathBuf, String), S
     if is_protected(&file.rel_path.replace('\\', "/")) {
         return Err("files in this folder cannot be changed here.".into());
     }
-    let path = project::resolve_existing_project_path(root, &file.rel_path).map_err(err)?;
+    let path = project::resolve_project_write_path(root, &file.rel_path).map_err(err)?;
+    // The search lists no links.
+    if path.symlink_metadata().map_err(err)?.is_symlink() {
+        return Err("this is a link to another file.".into());
+    }
     let text = text_encoding::read_utf8(&path).map_err(err)?;
     if history::content_hash(&text) != file.hash {
         return Err(CHANGED_SINCE.into());
