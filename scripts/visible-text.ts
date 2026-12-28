@@ -10,6 +10,8 @@ export interface Piece {
   text: string;
   /** Goes on screen as it is, and not into code that could still change it. */
   shown: boolean;
+  /** One character that stands for another one, and not a text. */
+  inTable?: boolean;
 }
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -79,21 +81,39 @@ export function walkTypeScript(
 /** Attributes that take the name of a key and not a text. */
 const KEY_ATTRIBUTES = ["shortcut", "keys"];
 
+/** What hands a text on unchanged, as in `size ?? "none"`. */
+const PASSES_ON = [
+  "ConditionalExpression",
+  "LogicalExpression",
+  "ParenthesizedExpression",
+  "TemplateLiteral",
+];
+
+const isCharacter = (value: unknown): boolean => typeof value === "string" && value.length === 1;
+
 /** Every string, template and JSX text of a TypeScript file. */
 export function typeScriptPieces(file: string, source: string): Piece[] {
   const pieces: Piece[] = [];
-  const add = (node: Node, text: string, shown: boolean) =>
-    pieces.push({ file, line: lineAt(source, node.start), text, shown });
+  const parents = new Map<Node, Node | undefined>();
+  const isShown = (node: Node): boolean => {
+    let around = parents.get(node);
+    while (around && PASSES_ON.includes(around.type)) around = parents.get(around);
+    if (around?.type === "JSXExpressionContainer") around = parents.get(around);
+    if (around?.type === "JSXAttribute") {
+      return !KEY_ATTRIBUTES.includes((around.name as { name: string }).name);
+    }
+    return around?.type === "JSXElement" || around?.type === "JSXFragment";
+  };
+  const add = (node: Node, text: string) =>
+    pieces.push({ file, line: lineAt(source, node.start), text, shown: isShown(node) });
   walkTypeScript(file, source, (node, parent) => {
-    if (node.type === "JSXText") add(node, node.value as string, true);
-    else if (node.type === "TemplateElement") {
-      add(node, (node.value as { cooked: string }).cooked, false);
-    } else if (node.type === "Literal" && typeof node.value === "string") {
-      const attribute = parent?.type === "JSXAttribute" && (parent.name as { name: string }).name;
-      const shown = attribute
-        ? !KEY_ATTRIBUTES.includes(attribute)
-        : parent?.type === "JSXExpressionContainer";
-      add(node, node.value, shown);
+    parents.set(node, parent);
+    if (node.type === "JSXText") add(node, node.value as string);
+    else if (node.type === "TemplateElement") add(node, (node.value as { cooked: string }).cooked);
+    else if (node.type === "Literal" && typeof node.value === "string") {
+      add(node, node.value);
+      const key = parent?.type === "Property" ? (parent.key as Node).value : undefined;
+      if (isCharacter(key) && isCharacter(node.value)) pieces[pieces.length - 1].inTable = true;
     }
   });
   return pieces;

@@ -54,15 +54,15 @@ const EVERYTHING = [...STRINGS, ...PAGES, ...REST];
 const at = (p: Piece): string => `${p.file}:${p.line}  ${p.text.trim().slice(0, 160)}`;
 
 const EM_DASH = /[\u2014\u2015]|\\u\{?2014|&(?:mdash|#8212|#x2014);/i;
-/** A string that is nothing but the character is a table of characters. */
 const emDashes = (pieces: Piece[]): string[] =>
-  pieces.filter((p) => EM_DASH.test(p.text) && (p.shown || p.text.length > 1)).map(at);
+  pieces.filter((p) => EM_DASH.test(p.text) && !p.inTable).map(at);
 
 /**
  * Signs that some systems draw as an emoji count too, unless the selector for
  * text (FE0E) follows. Arrows and the marks of law are ordinary characters.
  */
-const EMOJI = /\uFE0F|(?![\u00A9\u00AE\u2122\u2190-\u21FF])\p{Extended_Pictographic}(?!\uFE0E)/u;
+const EMOJI =
+  /[\uFE0F\u20E3\p{Regional_Indicator}]|(?![\u00A9\u00AE\u2122\u2190-\u21FF])\p{Extended_Pictographic}(?!\uFE0E)/u;
 const emoji = (pieces: Piece[]): string[] => pieces.filter((p) => EMOJI.test(p.text)).map(at);
 
 const KEYS_ONLY = /^(?:[A-Za-z]+\+)+\S+$/;
@@ -156,8 +156,8 @@ describe("text that a person can see", () => {
       [2, "four", true],
       [2, "five", true],
       [2, "", true],
-      [2, "six", false],
-      [2, "", false],
+      [2, "six", true],
+      [2, "", true],
       [3, "seven", false],
     ]);
     const rust = `// "one"\n/* "two" */ let q = '"';\n#[error("three \\"x\\"")]\nlet r = r#"four "y""#;\n#[cfg(test)]\nmod tests {\n    "five"\n}`;
@@ -171,10 +171,13 @@ describe("text that a person can see", () => {
   });
 
   it("has no em dash", () => {
-    const sample = `// a \u2014 b\nconst dashes = ["\u2014", "Saved \u2014 twice"];\nconst c = <p>\u2014</p>;`;
+    const sample = `// a \u2014 b\nconst plain = { "\u2014": "-", "\x16": "\u2014", saved: "Saved \u2014 twice" };\nconst c = <p>\u2014</p>;\nconst d = <p>{size ?? "\u2014"}</p>;\nconst e = (a, b) => (a ? \`\${a}\u2014\${b}\` : "\u2014");`;
     expect(emDashes(typeScriptPieces("a.tsx", sample))).toEqual([
       "a.tsx:2  Saved \u2014 twice",
       "a.tsx:3  \u2014",
+      "a.tsx:4  \u2014",
+      "a.tsx:5  \u2014",
+      "a.tsx:5  \u2014",
     ]);
     expect(emDashes(EVERYTHING)).toEqual([]);
   });
@@ -187,17 +190,26 @@ describe("text that a person can see", () => {
   });
 
   it("has no emoji", () => {
-    const sample = plainPieces("a.md", "Done \u2705\nWarning \u26A0\n\u00A9 2026 \u2713 \u2194 \u26A0\uFE0E");
-    expect(emoji(sample)).toEqual(["a.md:1  Done \u2705", "a.md:2  Warning \u26A0"]);
+    const sample = plainPieces(
+      "a.md",
+      "Done \u2705\nWarning \u26A0\n\u00A9 2026 \u2713 \u2194 \u26A0\uFE0E\nCzech \u{1F1E8}\u{1F1FF}\nStep 1\u20E3",
+    );
+    expect(emoji(sample)).toEqual([
+      "a.md:1  Done \u2705",
+      "a.md:2  Warning \u26A0",
+      "a.md:4  Czech \u{1F1E8}\u{1F1FF}",
+      "a.md:5  Step 1\u20E3",
+    ]);
     expect(emoji(EVERYTHING)).toEqual([]);
   });
 
   it("names keys the way they are on the keyboard", () => {
-    const sample = `const a = { shortcut: "Mod+K", hint: "Press Mod+K" };\nconst b = <Key shortcut="Mod+K" title="Mod+K">Mod+K</Key>;`;
+    const sample = `const a = { shortcut: "Mod+K", hint: "Press Mod+K" };\nconst b = <Key shortcut="Mod+K" title="Mod+K">Mod+K</Key>;\nconst c = <Key shortcut={on ? "Mod+K" : off}>{keys ?? "Mod+K"}</Key>;`;
     expect(rawShortcuts(typeScriptPieces("a.tsx", sample))).toEqual([
       "a.tsx:1  Press Mod+K",
       "a.tsx:2  Mod+K",
       "a.tsx:2  Mod+K",
+      "a.tsx:3  Mod+K",
     ]);
     expect(rawShortcuts(EVERYTHING)).toEqual([]);
   });
