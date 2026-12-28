@@ -261,7 +261,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // chrome; editable surfaces keep it for native cut/copy/paste, and so do
   // copyable read-only surfaces (logs, previews, selected text) — killing
   // the menu there would kill right-click Copy. `.cm-content` is intentionally
-  // absent: the editor renders its own ContextMenu (text-shell), which
+  // absent: the editor renders its own ContextMenu (CenterPane), which
   // stopPropagation()s before this handler runs, so a failed open never falls
   // back to the browser menu.
   const onContextMenu = (e: MouseEvent) => {

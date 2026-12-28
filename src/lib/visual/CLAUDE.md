@@ -31,4 +31,4 @@ Loads when you work under `src/lib/visual/`. Source and Visual are two modes of 
 ## Mounting
 
 - The mode mounts through a compartment and a dynamic import in `CodeMirror.tsx`, so a toggle keeps undo history and the language server. It is deliberately not part of `editorKey`.
-- Vim and Emacs keybindings are suspended in visual mode. Gutters and the active-line highlight are forced off, and wrapping on, at the prop level in `text-shell.tsx`.
+- Vim and Emacs keybindings are suspended in visual mode. Gutters and the active-line highlight are forced off, and wrapping on, at the prop level in `EditorPool.tsx`.

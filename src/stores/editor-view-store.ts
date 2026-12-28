@@ -19,7 +19,7 @@ import { revealEditor } from "~/stores/ui-store";
  *     stay decoupled from component refs.
  *
  * The `<CodeMirror>` component pushes the view in on mount and clears on
- * unmount; text-shell remounts CM on file switch so this naturally tracks
+ * unmount; EditorPool remounts CM on file switch so this naturally tracks
  * the active file's editor.
  */
 let _view: EditorView | null = null;

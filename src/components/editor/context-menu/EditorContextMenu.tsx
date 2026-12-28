@@ -26,7 +26,7 @@ registerBaseEditorMenuActions();
 /**
  * The editor surface's right-click menu, rendered from the action registry:
  * one `ContextMenuItem` per visible action, separators between groups. The
- * component mounts fresh per open (text-shell keys it on the menu state), so
+ * component mounts fresh per open (CenterPane keys it on the menu state), so
  * snapshotting the groups once here is deliberate — actions registered while
  * the menu is open appear on the next open.
  */

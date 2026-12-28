@@ -266,7 +266,7 @@ describe("HistoryPanel", () => {
       expect(activeFile()?.dirty).toBe(false);
       expect(activeFile()?.baseHash).toBe("h:old content");
     });
-    // The adopt generation bumped — text-shell folds it into the editor key,
+    // The adopt generation bumped. EditorPool folds it into the editor key,
     // so the mounted CodeMirror remounts on the restored content instead of
     // keeping the pre-restore doc (which autosave would write back to disk).
     expect(activeFile()?.adoptGeneration).toBe(1);

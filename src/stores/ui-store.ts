@@ -151,8 +151,8 @@ const revealEditor = (): void => {
 
 /**
  * One-shot intent from the tab-management commands (editor.closeTab /
- * nextTab / prevTab) and the macOS "Close Tab" menu item. The CenterPane in
- * text-shell consumes it so close funnels through the same dirty-confirm as
+ * nextTab / prevTab) and the macOS "Close Tab" menu item. The TabStrip of the
+ * center pane consumes it so close funnels through the same dirty-confirm as
  * the tab strip's own close buttons. Mirrors the reviewPanelIntent pattern
  * (consumer clears); `generation` disambiguates repeat requests.
  */
