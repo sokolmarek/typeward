@@ -93,6 +93,10 @@ export const TabStrip: Component<{
     if (count === 0) return;
     if (intent.action === "close") {
       void requestCloseFile(activeIndex());
+    } else if (intent.action === "closeOthers") {
+      void closeOtherTabs(activeIndex());
+    } else if (intent.action === "closeSaved") {
+      closeSavedTabs();
     } else {
       const delta = intent.action === "next" ? 1 : -1;
       setActiveIndex((activeIndex() + delta + count) % count);

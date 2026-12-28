@@ -6,6 +6,18 @@ export type ZoomMode = number | "fit-width" | "fit-page";
 export const zoomLabel = (mode: ZoomMode): string =>
   mode === "fit-width" ? "Fit width" : mode === "fit-page" ? "Fit page" : `${mode}%`;
 
+export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
+
+/** The next zoom on the list, in percent, and even steps beyond its ends. */
+export function stepZoom(percent: number, direction: 1 | -1): number {
+  if (direction > 0) {
+    return ZOOM_PRESETS.find((z) => z > percent + 0.5) ?? Math.min(400, percent + 50);
+  }
+  return (
+    [...ZOOM_PRESETS].reverse().find((z) => z < percent - 0.5) ?? Math.max(25, percent - 10)
+  );
+}
+
 export const FIT_WIDTH_PAD = 48;
 export const FIT_HEIGHT_PAD = 32;
 

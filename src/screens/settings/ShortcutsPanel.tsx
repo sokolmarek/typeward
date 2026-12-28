@@ -36,6 +36,7 @@ const matchesFilter = (entry: CatalogEntry, query: string): boolean => {
     entry.title,
     entry.group,
     entry.subtitle,
+    ...(entry.aliases ?? []),
     shortcut && formatShortcutForDisplay(shortcut),
   ].some((text) => text?.toLowerCase().includes(q));
 };

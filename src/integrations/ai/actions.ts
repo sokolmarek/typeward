@@ -28,8 +28,7 @@ import {
 import { activeFile, lastResult } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { integrationsSettings } from "~/stores/settings-store";
-import { setPreviewMode } from "~/stores/ui-store";
-import { isTabletViewport, setActivePane } from "~/stores/viewport-store";
+import { revealPreview } from "~/stores/ui-store";
 
 export type AiActionId =
   | "ai.rewrite"
@@ -143,10 +142,6 @@ export function aiActionById(id: AiActionId): AiActionDef {
   return AI_ACTIONS.find((a) => a.id === id)!;
 }
 
-function openChatPane(): void {
-  setPreviewMode("ai");
-  if (isTabletViewport()) setActivePane("preview");
-}
 
 let requestGen = 0;
 
@@ -195,7 +190,7 @@ export function runAiAction(id: AiActionId): void {
   });
 
   if (def.kind === "answer") {
-    openChatPane();
+    revealPreview("ai");
     if (def.id === "ai.askSelection") {
       setChatDraft((draft) =>
         [draft.trimEnd(), quoteForDraft(ctx.selection)].filter(Boolean).join("\n\n"),

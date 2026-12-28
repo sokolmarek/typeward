@@ -4,26 +4,19 @@ import type { EditorCommand } from "~/adapters/types";
 import { shortcutKey, shortcutOverrides } from "~/stores/shortcut-store";
 import { PDF_COMMANDS } from "./pdf-commands";
 import { declaredCommands } from "./registry";
-import { TAB_COMMANDS } from "./tab-commands";
+import { WORKSPACE_COMMANDS } from "./workspace-commands";
 
 /** A command as the keyboard settings show it. */
 export interface CatalogEntry {
   id: string;
   title: string;
   subtitle?: string;
+  aliases?: string[];
   group: string;
   /** The shortcut it comes with. */
   shortcut?: string;
 }
 
-/** Commands of the two formats that are one entry, by their shared name. */
-const SHARED: Record<string, Pick<CatalogEntry, "title" | "subtitle">> = {
-  "latex.compile": { title: "Compile", subtitle: "Typeset the project" },
-  "latex.syncForward": {
-    title: "Jump to PDF",
-    subtitle: "Scroll the preview to the place of the cursor",
-  },
-};
 
 /** Escape closes every dialog, so the one for the palette stays with it. */
 const FIXED_COMMANDS = new Set(["core.closePalette"]);
@@ -35,16 +28,17 @@ const FIXED_COMMANDS = new Set(["core.closePalette"]);
  */
 export function commandCatalog(): CatalogEntry[] {
   const found = new Map<string, CatalogEntry>();
-  const add = ({ id, title, subtitle, group, shortcut }: Omit<EditorCommand, "run">) => {
+  const add = ({ id, group, ...rest }: Omit<EditorCommand, "run">) => {
+    // One entry for a command that both formats have.
     const key = shortcutKey(id);
     if (FIXED_COMMANDS.has(id) || found.has(key)) return;
-    const names = SHARED[key] ?? { title, subtitle };
-    found.set(key, { id: key, ...names, group: group ?? "Other", shortcut });
+    const { title, subtitle, aliases, shortcut } = rest;
+    found.set(key, { id: key, title, subtitle, aliases, group: group ?? "Other", shortcut });
   };
   for (const cmd of declaredCommands()) add(cmd);
   for (const adapter of [LatexAdapter, TypstAdapter]) adapter.commands.forEach(add);
-  TAB_COMMANDS.forEach(add);
-  for (const [id, title] of Object.entries(PDF_COMMANDS)) add({ id, title, group: "View" });
+  WORKSPACE_COMMANDS.forEach(add);
+  for (const [id, title] of Object.entries(PDF_COMMANDS)) add({ id, title, group: "PDF" });
   return [...found.values()];
 }
 

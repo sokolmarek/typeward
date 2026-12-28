@@ -1,5 +1,5 @@
 import type { Component } from "solid-js";
-import { Match, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
+import { Match, Switch, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { previewKindForFile } from "~/adapters/languages";
 import type { CompileResult } from "~/adapters/types";
 import { compileActiveProject } from "~/commands/actions";
@@ -18,10 +18,19 @@ import { searchPanelWanted, setSearchPanelWanted } from "~/stores/search-store";
 import { integrationsSettings } from "~/stores/settings-store";
 import {
   hideConsoleAfterErrors,
+  outlineCollapsed,
   setFocusMode,
+  setOutlineCollapsed,
+  setSidebarIntent,
   showConsoleForErrors,
+  sidebarIntent,
 } from "~/stores/ui-store";
-import { paneTier, setActivePane, setFilesDrawerOpen } from "~/stores/viewport-store";
+import {
+  paneTier,
+  setActivePane,
+  setFilesDrawerOpen,
+  setLogsSheetOpen,
+} from "~/stores/viewport-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import { DesktopLayout, TabletLayout, TwoPaneLayout } from "./layouts";
 
@@ -34,7 +43,6 @@ export const TextShell: Component<{
   onSelectFile: (relPath: string) => Promise<boolean>;
 }> = (props) => {
   const [leftTab, setLeftTab] = createSignal<LeftTab>("files");
-  const [outlineCollapsed, setOutlineCollapsed] = createSignal(false);
 
   const compile = () => void compileActiveProject();
 
@@ -51,6 +59,17 @@ export const TextShell: Component<{
     }),
   );
 
+  // The sidebar is docked on three panes, an overlay drawer on two, and a
+  // swappable pane on one. Focus mode has none.
+  const showSidebar = (tab: LeftTab) => {
+    setFocusMode(false);
+    setLeftTab(tab);
+    if (paneTier() === "one") {
+      setLogsSheetOpen(false);
+      setActivePane("sidebar");
+    } else if (paneTier() === "two") setFilesDrawerOpen(true);
+  };
+
   // `review.togglePanel` (command palette) and the editor's review-gutter
   // click both raise the review-panel intent; the sidebar tab state lives here.
   // A threadId on the intent is handed to `focusedThreadId` so the panel can
@@ -58,11 +77,7 @@ export const TextShell: Component<{
   createEffect(() => {
     const intent = reviewPanelIntent();
     if (!intent) return;
-    setLeftTab(intent.panel);
-    // The sidebar is docked on three panes, an overlay drawer on two, and a
-    // swappable pane on one — the intent must surface it on all three.
-    if (paneTier() === "one") setActivePane("sidebar");
-    else if (paneTier() === "two") setFilesDrawerOpen(true);
+    untrack(() => showSidebar(intent.panel));
     setFocusedThreadId(intent.threadId ?? null);
     setReviewPanelIntent(null);
   });
@@ -70,10 +85,14 @@ export const TextShell: Component<{
   createEffect(() => {
     if (!searchPanelWanted()) return;
     setSearchPanelWanted(false);
-    setFocusMode(false);
-    setLeftTab("search");
-    if (paneTier() === "one") setActivePane("sidebar");
-    else if (paneTier() === "two") setFilesDrawerOpen(true);
+    untrack(() => showSidebar("search"));
+  });
+
+  createEffect(() => {
+    const tab = sidebarIntent();
+    if (!tab) return;
+    setSidebarIntent(null);
+    untrack(() => showSidebar(tab));
   });
 
   // `core.fileHistory` now opens the top-bar HistoryMenu popover — the

@@ -87,7 +87,7 @@ import {
   shortcutOf,
   unregisterCommand,
 } from "~/commands/registry";
-import { TAB_COMMANDS } from "~/commands/tab-commands";
+import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
 import {
   editorLayout,
   focusMode,
@@ -166,10 +166,10 @@ const EditorScreen: Component = () => {
         if (!attached() || !p) return;
         const adapter = adapterFor(p);
         registerAdapterCommands(adapter);
-        for (const cmd of TAB_COMMANDS) registerCommand(cmd);
+        for (const cmd of WORKSPACE_COMMANDS) registerCommand(cmd);
         onCleanup(() => {
           unregisterAdapterCommands(adapter);
-          for (const cmd of TAB_COMMANDS) unregisterCommand(cmd.id);
+          for (const cmd of WORKSPACE_COMMANDS) unregisterCommand(cmd.id);
         });
       },
     ),

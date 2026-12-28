@@ -69,7 +69,7 @@ export const CenterPane: Component<{
   };
 
   return (
-    <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div data-pane="editor" class="glass flex h-full flex-col overflow-hidden rounded-xl">
       <TabStrip leading={props.stripLeading} />
 
       <Show when={activeFile() && !focusMode()}>

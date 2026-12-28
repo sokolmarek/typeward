@@ -21,7 +21,7 @@ import { ExportMenu } from "~/components/editor/ExportMenu";
 import { Switch } from "~/components/forms/Switch";
 import type { PdfViewerProps } from "~/components/pdf/PdfViewer";
 import type { PtRect } from "~/components/pdf/annotation-rects";
-import type { ZoomMode } from "~/components/pdf/zoom";
+import { ZOOM_PRESETS, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
@@ -32,9 +32,6 @@ import { chatStreaming } from "~/stores/ai-chat-store";
 import { editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { consolePosition, previewMode, setPreviewMode } from "~/stores/ui-store";
 import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
-
-const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
-
 
 /**
  * What a pane too narrow for the whole toolbar gives up, one step at a time.
@@ -233,10 +230,10 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             <Play size={12} stroke-width={2.2} />
           )
         }
-        style={touchAffordances() ? { height: "44px", "min-width": "44px" } : undefined}
         class={`relative flex-shrink-0 gap-2 rounded-lg pl-3 pr-2.5 font-semibold ${
           stoppable() ? "" : "glow-accent disabled:opacity-60"
         }`}
+        style={touchAffordances() ? { height: "44px", "min-width": "44px" } : undefined}
       >
         <span style={hiddenFrom(STEP.labels)}>{compileLabel()}</span>
         {/* KbdHint hides itself without a keyboard; the Show keeps the empty

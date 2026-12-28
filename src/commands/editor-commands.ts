@@ -54,6 +54,34 @@ const activeServer = () => {
 };
 
 export const EDITOR_COMMANDS: EditorCommand[] = [
+  {
+    ...command(
+      "findInFile",
+      "Find in file",
+      "Find and replace text in the open file",
+      undefined,
+      async () => (await import("@codemirror/search")).openSearchPanel,
+    ),
+    aliases: ["search", "replace"],
+  },
+  {
+    ...command(
+      "toggleComment",
+      "Toggle comment",
+      "Turn the selected lines into comments, or back into text",
+      undefined,
+      async () => (await cursors()).toggleComment,
+    ),
+    aliases: ["comment out", "uncomment"],
+  },
+  command(
+    "selectAll",
+    "Select all",
+    "Select the whole file",
+    undefined,
+    async () => (await cursors()).selectAll,
+    () => getActiveEditorView() !== null && activeFile() !== null,
+  ),
   command(
     "goToDefinition",
     "Go to definition",

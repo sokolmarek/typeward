@@ -24,8 +24,9 @@ const compile = async (project: Project): Promise<CompileResult> =>
 const commands: EditorCommand[] = [
   {
     id: "typst.compile",
-    title: "Compile Typst",
-    subtitle: "Straight to PDF, no LaTeX engine needed",
+    title: "Compile",
+    subtitle: "Typeset the project",
+    aliases: ["build", "recompile", "render", "make PDF"],
     shortcut: "Mod+Enter",
     group: "Build",
     scope: "editor",
@@ -36,8 +37,9 @@ const commands: EditorCommand[] = [
   },
   {
     id: "typst.syncForward",
-    title: "Jump to PDF (forward search)",
-    subtitle: "Scroll the preview to the cursor's location (built-in compiler)",
+    title: "Jump to PDF",
+    subtitle: "Scroll the preview to the place of the cursor",
+    aliases: ["forward search", "reveal in PDF"],
     shortcut: "Mod+J",
     group: "Navigation",
     scope: "editor",

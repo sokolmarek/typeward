@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeFitScale } from "./zoom";
+import { computeFitScale, stepZoom } from "./zoom";
 
 describe("computeFitScale", () => {
   const page = { w: 612, h: 792 }; // US Letter, PDF points
@@ -21,5 +21,15 @@ describe("computeFitScale", () => {
 
   it("degenerate page dims fall back to 1", () => {
     expect(computeFitScale({ clientWidth: 800, clientHeight: 800 }, { w: 0, h: 0 }, "fit-width")).toBe(1);
+  });
+});
+
+describe("stepZoom", () => {
+  it("goes to the next zoom of the list from any zoom", () => {
+    expect([stepZoom(69, 1), stepZoom(69, -1)]).toEqual([75, 50]);
+    // What fits the width is rarely a whole number.
+    expect([stepZoom(99.8, 1), stepZoom(100.2, -1)]).toEqual([125, 75]);
+    expect([stepZoom(200, 1), stepZoom(400, 1)]).toEqual([250, 400]);
+    expect([stepZoom(50, -1), stepZoom(25, -1)]).toEqual([40, 25]);
   });
 });

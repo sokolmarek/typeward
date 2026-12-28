@@ -70,8 +70,8 @@ export const claimedBy = (
         isTypingInNonEditorInput(event.target) &&
         // Mod+K should still fire from form fields — it's how users escape
         // typing back to navigation. Treat any Mod-combo as "wants to break
-        // out of typing" and let it through.
-        !(event.metaKey || event.ctrlKey));
+        // out of typing" and let it through. A function key types nothing.
+        !(event.metaKey || event.ctrlKey || /^F\d+$/.test(event.key)));
 
     if (!gated) return cmd;
     if (event.metaKey || event.ctrlKey) held = true;

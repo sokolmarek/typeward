@@ -72,7 +72,7 @@ export const PreviewPane: Component<{
   });
 
   return (
-    <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div data-pane="preview" class="glass flex h-full flex-col overflow-hidden rounded-xl">
       <Switch>
         <Match when={showMarkdown()}>
           <Suspense fallback={null}>

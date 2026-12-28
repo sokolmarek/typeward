@@ -102,5 +102,5 @@ it("finds a command by its keys", () => {
   render(() => <ShortcutsPanel />);
   fireEvent.input(screen.getByRole("searchbox"), { target: { value: "ctrl+shift+d" } });
   expect(screen.getAllByRole("button", { name: /^Change the shortcut/ })).toHaveLength(1);
-  expect(screen.queryByText("Toggle Focus Mode")).not.toBeNull();
+  expect(screen.queryByText("Toggle focus mode")).not.toBeNull();
 });

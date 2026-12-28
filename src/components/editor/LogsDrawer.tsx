@@ -128,6 +128,7 @@ export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
 
   return (
     <div
+      data-pane="logs"
       class="glass flex flex-col overflow-hidden rounded-xl"
       style={
         props.onClose

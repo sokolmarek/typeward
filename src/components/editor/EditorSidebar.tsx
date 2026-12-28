@@ -34,6 +34,7 @@ import {
   createSignal,
   onCleanup,
   onMount,
+  untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { FileTree, type FileNode } from "~/components/editor/FileTree";
@@ -53,8 +54,8 @@ import {
 import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
 import { deletePathAndCloseTabs } from "~/commands/actions";
-import * as ipc from "~/ipc";
 import { copyRelPath, revealInFileManager } from "~/commands/file-actions";
+import * as ipc from "~/ipc";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
@@ -77,7 +78,12 @@ import {
   remapThreadFile,
 } from "~/stores/review-store";
 import { todoCount } from "~/stores/todo-store";
-import { setShowHiddenFiles, showHiddenFiles } from "~/stores/ui-store";
+import {
+  setShowHiddenFiles,
+  setSidebarAction,
+  showHiddenFiles,
+  sidebarAction,
+} from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { isGitRepo } from "~/stores/git-store";
@@ -438,6 +444,37 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (failed.length > 0) notifyError("Couldn't delete", failed.join("\n"));
   };
 
+  const collapseAll = () => setCollapseGen((g) => g + 1);
+
+  // The commands for a file are about the open one.
+  createEffect(() => {
+    const action = sidebarAction();
+    if (!action) return;
+    setSidebarAction(null);
+    untrack(() => {
+      const p = project();
+      const relPath = activeFile()?.relPath;
+      const node: FileNode | undefined =
+        p && relPath
+          ? {
+              name: relPath.split("/").pop()!,
+              path: joinAbs(p.rootPath, relPath),
+              relPath,
+              isDir: false,
+            }
+          : undefined;
+      if (action === "newFile") openNewFilePrompt("");
+      else if (action === "newFolder") openNewFolderPrompt("");
+      else if (action === "addFiles") void addFiles("");
+      else if (action === "collapseAll") collapseAll();
+      else if (!node) return;
+      else if (action === "renameFile") openRenamePrompt(node);
+      else if (action === "duplicateFile") void duplicateFile(node);
+      else if (action === "moveFile") setMoveNodes([node]);
+      else void deletePaths([node]);
+    });
+  });
+
   // The tabs shown, in order. Files always; Review/TODO carry live counters.
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
@@ -614,7 +651,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       <ContextMenuItem
         icon={ChevronsDownUp}
         label="Collapse all"
-        onClick={menu.act(() => setCollapseGen((g) => g + 1))}
+        onClick={menu.act(collapseAll)}
       />
       <ContextMenuItem
         icon={showHiddenFiles() ? EyeOff : Eye}
@@ -625,7 +662,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   );
 
   return (
-    <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div data-pane="sidebar" class="glass flex h-full flex-col overflow-hidden rounded-xl">
       {/* Tab row — Files / Review / TODO. SCM shows only inside git repos and
           Refs only with a configured citation provider. */}
       <div
