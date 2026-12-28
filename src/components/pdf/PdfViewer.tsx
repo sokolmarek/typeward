@@ -1687,7 +1687,7 @@ const FromLastBuildRibbon: Component = () => {
         shown() ? "opacity-100" : "opacity-0"
       }`}
       style={{
-        background: "color-mix(in srgb, var(--color-accent) 10%, transparent)",
+        background: "color-mix(in srgb, var(--color-accent-1) 10%, transparent)",
       }}
     >
       <span class="min-w-0 flex-1 truncate">From last build. Nothing compiled yet this session</span>

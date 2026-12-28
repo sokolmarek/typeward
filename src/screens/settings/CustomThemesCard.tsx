@@ -12,7 +12,7 @@ import {
   setCustomThemesEnabled,
 } from "~/stores/ui-store";
 import { customThemeWarnings, customThemes, reloadCustomThemes } from "~/themes/custom-themes";
-import type { Theme } from "~/themes/theme-store";
+import { THEMES, type Theme } from "~/themes/theme-store";
 import { Card, Row, ToggleRow } from "./panel-parts";
 import { THEME_META } from "./theme-tiles";
 
@@ -75,8 +75,8 @@ export const CustomThemesCard: Component = () => {
               <div class="text-sm leading-relaxed text-fg-3">
                 No theme files yet. Create the sample to get a working file you
                 can copy and recolor. Each file needs a <span class="mono">name</span>,
-                a <span class="mono">base</span> (daylight, lamplight, aurora, or
-                paper), and a <span class="mono">tokens</span> map.
+                a <span class="mono">base</span> ({THEMES.slice(0, -1).join(", ")}, or{" "}
+                {THEMES.at(-1)}), and a <span class="mono">tokens</span> map.
               </div>
             }
           >
