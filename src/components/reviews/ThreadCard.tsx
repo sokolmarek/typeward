@@ -167,7 +167,7 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                 type="button"
                 onClick={handleReply}
                 disabled={!draft().trim() || props.readOnly}
-                class="accent-grad rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+                class="accent-grad rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
               >
                 Reply
               </button>

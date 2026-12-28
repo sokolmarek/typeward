@@ -94,7 +94,7 @@ export const ExportMenu: Component<{
       disabled={o.disabled && !o.spinning}
       aria-busy={o.spinning || undefined}
       onClick={o.onSelect}
-      class="flex w-full items-center gap-2.5 rounded-md p-2 text-left enabled:hover:bg-[var(--color-control-fill)] disabled:cursor-not-allowed disabled:opacity-60"
+      class="flex w-full items-center gap-2.5 rounded-md p-2 text-left enabled:hover:bg-[var(--color-control-fill)] disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]"
     >
       <span
         class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-fg-2"

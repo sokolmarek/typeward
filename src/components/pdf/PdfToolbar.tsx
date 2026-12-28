@@ -233,7 +233,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           )
         }
         class={`relative flex-shrink-0 gap-2 rounded-lg pl-3 pr-2.5 font-semibold ${
-          stoppable() ? "" : "glow-accent disabled:opacity-60"
+          stoppable() ? "" : "glow-accent disabled:opacity-[var(--ui-disabled-opacity)]"
         }`}
         style={touchAffordances() ? { height: "44px", "min-width": "44px" } : undefined}
       >
@@ -505,7 +505,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                       aria-selected={props.zoomMode === opt.mode}
                       tabindex={-1}
                       onClick={() => selectZoom(opt.mode)}
-                      class={`flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
+                      class={`flex h-7 w-full pointer-coarse:min-h-11 items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
                         props.zoomMode === opt.mode ? "text-fg-1 font-medium" : "text-fg-2"
                       }`}
                     >
@@ -522,7 +522,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                       aria-selected={props.zoomMode === z}
                       tabindex={-1}
                       onClick={() => selectZoom(z)}
-                      class={`flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
+                      class={`flex h-7 w-full pointer-coarse:min-h-11 items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
                         props.zoomMode === z ? "text-fg-1 font-medium" : "text-fg-2"
                       }`}
                     >

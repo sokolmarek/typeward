@@ -84,7 +84,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
         <button
           type="button"
           onClick={props.onNewProject}
-          class="lift glow-accent relative flex h-9 w-full items-center justify-center gap-2 rounded-lg accent-grad text-sm font-semibold"
+          class="lift glow-accent relative flex h-9 w-full pointer-coarse:min-h-11 items-center justify-center gap-2 rounded-lg accent-grad text-sm font-semibold"
         >
           <Plus size={14} stroke-width={2.4} />
           <span>New project</span>
@@ -96,7 +96,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
           <button
             type="button"
             onClick={props.onImport}
-            class="lift glass-soft flex items-center justify-center gap-1.5 rounded-md text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
+            class="lift glass-soft flex pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-md text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
             style={{ height: "var(--ui-row-sm)" }}
           >
             <Upload size={11} style={{ opacity: 0.7 }} />
@@ -296,7 +296,7 @@ const AddSpaceButton: Component = () => {
           setTint("accent");
           setOpen((v) => !v);
         }}
-        class="lift -m-0.5 -mr-1.5 flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
+        class="lift -m-0.5 -mr-1.5 flex h-6 w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
       >
         <Plus size={12} />
       </button>
@@ -340,7 +340,7 @@ const AddSpaceButton: Component = () => {
               type="button"
               onClick={submit}
               disabled={!name().trim()}
-              class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+              class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
             >
               Add
             </button>
@@ -464,7 +464,7 @@ const SpaceRow: Component<{
                 type="button"
                 onClick={save}
                 disabled={!name().trim()}
-                class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+                class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
               >
                 Save
               </button>

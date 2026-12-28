@@ -129,7 +129,7 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
           onClick={() => addTag(draft())}
           disabled={!draft().trim()}
           aria-label="Add tag"
-          class="lift flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-[var(--color-control-fill)] disabled:opacity-40"
+          class="lift flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-[var(--color-control-fill)] disabled:opacity-[var(--ui-disabled-opacity)]"
         >
           <Plus size={13} />
         </button>

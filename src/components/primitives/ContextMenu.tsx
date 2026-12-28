@@ -153,7 +153,7 @@ export const ContextMenuItem: Component<{
     aria-expanded={props.expanded}
     aria-disabled={props.pending || undefined}
     onClick={props.onClick}
-    class={`lift flex w-full items-center gap-2.5 rounded-md px-2 text-left text-sm disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 ${
+    class={`lift flex w-full pointer-coarse:min-h-11 items-center gap-2.5 rounded-md px-2 text-left text-sm disabled:pointer-events-none disabled:opacity-[var(--ui-disabled-opacity)] aria-disabled:opacity-[var(--ui-disabled-opacity)] ${
       props.danger
         ? "text-[var(--color-err)] hover:bg-[color-mix(in_srgb,var(--color-err)_14%,transparent)]"
         : "text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"

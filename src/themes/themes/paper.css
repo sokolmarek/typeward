@@ -1,5 +1,5 @@
 /* Paper — light theme. Surface treatment ports from
- * design_files/themes/Typeward Light.html line ~8259+: opaque-leaning
+ * design_files/old/themes/Typeward Light.html line ~8259+: opaque-leaning
  * white cards (78%) on a cream bg, slate borders, two-layer drops,
  * white inset highlight. */
 
@@ -78,7 +78,7 @@
     inset 0 1px 0 rgb(255 255 255 / 0.25),
     0 1px 3px rgb(15 23 42 / 0.18);
 
-  /* Ambient: cool pastels per design_files/themes/Typeward Light.html. */
+  /* Ambient: cool pastels per design_files/old/themes/Typeward Light.html. */
   --blob-1: #ddd6fe;
   --blob-2: #cffafe;
   --blob-3: #dbeafe;

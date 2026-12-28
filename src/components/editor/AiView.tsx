@@ -436,7 +436,7 @@ export const AiView: Component = () => {
             placeholder={activeProviderId() ? "Ask the assistant…" : "Configure a provider first"}
             rows={2}
             disabled={!activeProviderId()}
-            class="max-h-40 min-h-[40px] flex-1 resize-none [field-sizing:content] rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-50"
+            class="max-h-40 min-h-[40px] flex-1 resize-none [field-sizing:content] rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]"
           />
           <Show
             when={chatStreaming()}
@@ -445,7 +445,7 @@ export const AiView: Component = () => {
                 type="button"
                 disabled={!activeProviderId() || !chatDraft().trim()}
                 onClick={pressed(send)}
-                class="lift flex h-8 items-center gap-1.5 rounded-lg accent-grad px-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                class="lift flex h-8 items-center gap-1.5 rounded-lg accent-grad px-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]"
               >
                 <Send size={12} stroke-width={2.2} />
                 Send
@@ -837,7 +837,7 @@ const BubbleAction: Component<{
     onClick={props.onClick}
     class={`lift flex ${
       touchAffordances() ? "h-11 w-11" : "h-6 w-6"
-    } items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40`}
+    } items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]`}
   >
     {props.icon}
   </button>

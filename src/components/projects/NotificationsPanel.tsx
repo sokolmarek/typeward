@@ -157,7 +157,7 @@ export const NotificationsPanel: Component = () => {
                     keepFocus();
                   }}
                   aria-label={`Dismiss "${n.title}"`}
-                  class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
+                  class="lift flex h-6 w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
                 >
                   <XIcon size={10} class="text-fg-3" />
                 </button>

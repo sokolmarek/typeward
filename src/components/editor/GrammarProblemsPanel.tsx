@@ -354,7 +354,7 @@ const IssueRow: Component<{
                       ? "Apply suggestion"
                       : "Open this file to apply"
                   }
-                  class="lift rounded-md px-2 py-0.5 text-xs font-medium enabled:hover:bg-[var(--color-control-fill-hover)] disabled:opacity-40"
+                  class="lift rounded-md px-2 py-0.5 text-xs font-medium enabled:hover:bg-[var(--color-control-fill-hover)] disabled:opacity-[var(--ui-disabled-opacity)]"
                   style={{
                     background: "var(--color-control-fill)",
                     border: "1px solid var(--color-control-stroke)",

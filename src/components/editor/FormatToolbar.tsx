@@ -134,7 +134,7 @@ const VisualModeToggle: Component = () => {
     setEditorSettings({ ...editorSettings(), visualModeLatex: visual });
 
   const segClass = (active: boolean) =>
-    `lift flex flex-shrink-0 items-center rounded px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+    `lift flex flex-shrink-0 items-center rounded px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)] ${
       touchAffordances() ? "h-9" : "h-6"
     } ${active ? "text-fg-1" : "text-fg-3 hover:text-fg-2"}`;
   const segStyle = (active: boolean) =>

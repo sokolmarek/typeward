@@ -348,7 +348,7 @@ const EditorScreen: Component = () => {
 };
 
 // =================================================================
-// 44px Top bar — ported from design_files/Editor.html (line 6992+)
+// 44px Top bar — ported from design_files/old/Editor.html (line 6992+)
 // =================================================================
 
 /** The preview has the compile button, wherever the preview has its toolbar. */

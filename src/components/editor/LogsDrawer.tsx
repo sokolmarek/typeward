@@ -1,5 +1,5 @@
 /**
- * Bottom drawer ported from `design_files/Editor.html` (LogsDrawer, line
+ * Bottom drawer ported from `design_files/old/Editor.html` (LogsDrawer, line
  * 7921+). Lives below the three-pane editor area and houses build output and
  * parsed diagnostics. Collapsible to a 36px header strip when minimized.
  *

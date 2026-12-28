@@ -544,7 +544,7 @@ const FlatSelect: Component<{
             aria-haspopup="listbox"
             aria-expanded={open()}
             title={props.selectedName}
-            class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+            class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-[var(--ui-disabled-opacity)]"
           >
             <Dynamic component={props.icon} class="ui-icon-sm flex-shrink-0 text-fg-3" />
             <span
@@ -644,7 +644,7 @@ const TreeSelect: Component<{
         aria-haspopup="listbox"
         aria-expanded={open()}
         title={nodePath(props.selected?.id ?? null, props.nodes)}
-        class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+        class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-[var(--ui-disabled-opacity)]"
       >
         <Folder class="ui-icon-sm flex-shrink-0 text-fg-3" />
         <span

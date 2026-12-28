@@ -123,7 +123,7 @@ const ArchivedChip: Component = () => (
 
 const TagChip: Component<{ tag: string }> = (props) => (
   <span
-    class="mono flex items-center gap-1 rounded px-1 py-0.5 text-[9px] text-fg-3"
+    class="mono flex items-center gap-1 rounded px-1 py-0.5 text-[10px] text-fg-3"
     style={{ background: "var(--color-control-fill)" }}
   >
     <span
@@ -221,7 +221,7 @@ export const ProjectCard: Component<CardProps> = (props) => {
         <div class="flex flex-wrap items-center gap-1">
           <For each={tags().slice(0, 3)}>{(t) => <TagChip tag={t} />}</For>
           <Show when={tags().length > 3}>
-            <span class="mono text-[9px] text-fg-2">+{tags().length - 3}</span>
+            <span class="mono text-[10px] text-fg-2">+{tags().length - 3}</span>
           </Show>
         </div>
       </Show>
@@ -329,7 +329,7 @@ export const ProjectRow: Component<CardProps> = (props) => {
         <div class="hidden items-center gap-1 xl:flex">
           <For each={tags().slice(0, 2)}>{(t) => <TagChip tag={t} />}</For>
           <Show when={tags().length > 2}>
-            <span class="mono text-[9px] text-fg-2">+{tags().length - 2}</span>
+            <span class="mono text-[10px] text-fg-2">+{tags().length - 2}</span>
           </Show>
         </div>
       </Show>
