@@ -68,6 +68,8 @@ export interface PdfViewerProps {
   /** Cancels the in-flight compile — turns the compile button into Stop.
    *  Absent in the detached preview, which keeps the plain busy state. */
   onCancelCompile?: () => void;
+  /** The running compile downloads packages first. */
+  downloadingPackages?: boolean;
   /** Epoch ms of the running compile's start; null when idle. Drives the
    *  elapsed ticker next to the compile button (hidden when absent). */
   compileStartedAt?: number | null;
@@ -1404,7 +1406,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           <Show
             when={pageSizes().length > 0}
             fallback={
-              <div class="flex h-full items-center justify-center text-sm text-fg-3">
+              <div class="flex h-full flex-col items-center justify-center gap-3 text-sm text-fg-3">
                 <Show
                   when={loading()}
                   fallback={
@@ -1428,6 +1430,12 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                       >
                         Compile to render PDF
                       </Button>
+                      <Show when={props.compiling && props.downloadingPackages}>
+                        <p role="status" class="max-w-[300px] px-4 text-center text-fg-2">
+                          Downloading the packages this document needs. That happens the first
+                          time, and can take a minute or two.
+                        </p>
+                      </Show>
                     </Show>
                   }
                 >

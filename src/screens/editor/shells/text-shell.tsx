@@ -72,6 +72,7 @@ import {
   closeFile,
   compileState,
   consumeScrollAnchor,
+  downloadingPackages,
   lastResult,
   openFiles,
   updateFileContentByPath,
@@ -455,6 +456,7 @@ const PreviewPane: Component<{
             onCompile={props.onCompile}
             compiling={compileState() === "compiling"}
             onCancelCompile={() => void cancelActiveCompile()}
+            downloadingPackages={downloadingPackages()}
             compileStartedAt={compileStartedAt()}
             stale={compileState() === "error" && props.pdfPath !== null}
             fromLastBuild={lastResult()?.seeded === true}
