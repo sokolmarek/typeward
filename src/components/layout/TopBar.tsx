@@ -41,24 +41,26 @@ interface TopBarProps {
 export const TopBar: Component<TopBarProps> = (props) => {
   return (
     <div
-      class="glass safe-bar relative flex h-[52px] items-center border-b border-glass-stroke px-4"
+      // The field is in the middle as long as there is room beside it for the
+      // buttons, and gives way to them in a narrow window.
+      class="glass safe-bar relative grid h-[52px] grid-cols-[minmax(0,1fr)_minmax(0,640px)_minmax(max-content,1fr)] items-center gap-2 border-b border-glass-stroke px-4"
       style={{ background: "var(--color-topbar-bg)" }}
     >
       {/* Centered slot. On the Projects screen (search prop present) this is the
         live library-search input; elsewhere it's the palette button. Both share
         the same shell size so window chrome stays stable across screens. */}
-      <div class="flex flex-1 justify-center">
+      <div class="col-start-2">
         <Show
           when={props.search}
           fallback={
             <PaletteButton
               label="Search commands and projects…"
-              class="h-9 w-full max-w-[640px] rounded-lg"
+              class="h-9 w-full rounded-lg"
             />
           }
         >
           {(search) => (
-            <div class="glass-soft flex h-9 w-full max-w-[640px] items-center gap-2.5 rounded-lg px-3 text-sm focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
+            <div class="glass-soft flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
               <Search class="ui-icon-chrome flex-shrink-0 text-fg-3" style={{ opacity: 0.6 }} />
               <input
                 type="text"
@@ -105,11 +107,8 @@ export const TopBar: Component<TopBarProps> = (props) => {
         </Show>
       </div>
 
-      {/* Right cluster — density-sized icons. pointer-events-none on the
-          container: it's absolutely positioned over the bar's full height, so
-          its invisible box otherwise swallows clicks on the search field's
-          right end at narrower window widths; children re-enable. */}
-      <div class="pointer-events-none absolute bottom-0 right-4 flex h-[52px] items-center gap-2 [&>*]:pointer-events-auto">
+      {/* Right cluster, density-sized icons. */}
+      <div class={`flex items-center justify-end ${touchAffordances() ? "" : "gap-2"}`}>
         <GitStatusBar />
         <SyncStatusBadge />
         {/* Inline fg-2 keeps the chrome tint the ghost variant's text
@@ -117,6 +116,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
         <IconButton
           label="Notifications"
           size="lg"
+          touchTarget
           data-notif-toggle
           onClick={() => props.onToggleNotifications?.()}
           class="relative"
@@ -138,6 +138,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
         <IconButton
           label="Settings"
           size="lg"
+          touchTarget
           onClick={() => props.onOpenSettings?.()}
           style={{ color: "var(--color-fg-2)" }}
         >

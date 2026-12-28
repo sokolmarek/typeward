@@ -31,7 +31,7 @@ import { shortcutTokens } from "~/lib/shortcuts";
 import { project, requestOpenFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { isTrashed, projects } from "~/stores/projects-store";
-import { touchAffordances } from "~/stores/viewport-store";
+import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 import { fsVersion } from "~/stores/watcher-store";
 
 /**
@@ -516,7 +516,7 @@ export const CommandPalette: Component = () => {
                                 </div>
                               </Show>
                             </div>
-                            <Show when={row.shortcut}>
+                            <Show when={hasKeyboard() && row.shortcut}>
                               <div class="flex items-center gap-0.5">
                                 <For each={shortcutTokens(row.shortcut!)}>
                                   {(tok) => (

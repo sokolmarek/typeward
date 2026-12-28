@@ -77,6 +77,16 @@ describe("the list of commands", () => {
     expect(titles()).toEqual(["Compile", "Go to PDF"]);
   });
 
+  it("names keys only where there are some", () => {
+    add("test.third", "New project", { shortcut: "Mod+N" });
+    render(() => <CommandPalette />);
+    setPaletteOpen(true);
+    type("new project");
+    expect(titles()).toEqual(["New projectCtrlN"]);
+    __setCoarsePointerForTest(true);
+    expect(titles()).toEqual(["New project"]);
+  });
+
   it("has every group once, wherever its commands were registered", () => {
     _resetForTests();
     add("test.a", "Save", { group: "File" });
