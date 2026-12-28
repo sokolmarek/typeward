@@ -126,7 +126,7 @@ export function foldPage(runs: readonly Pick<TextRun, "str" | "hasEOL">[]): Fold
 
 /** Null when the query has nothing to look for. */
 export function compileQuery(query: string, matchCase: boolean): RegExp | null {
-  const chars = [...foldPage([{ str: query }]).text.trim()].filter((c) => c !== LINE_HYPHEN);
+  const chars = Array.from(foldPage([{ str: query }]).text.trim()).filter((c) => c !== LINE_HYPHEN);
   if (chars.length === 0) return null;
   const source = chars
     .map((c) => (c === "-" ? `[-${LINE_HYPHEN}]` : c.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")))
