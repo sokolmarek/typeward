@@ -40,7 +40,14 @@ import { handleKeydown } from "~/commands/keyboard";
 import { _resetForTests, commands, getCommand, registerCommand } from "~/commands/registry";
 import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
 import { TextShell } from "~/screens/editor/shells/text-shell";
-import { openFile, openFiles, resetTabs, setProject } from "~/stores/editor-store";
+import {
+  openFile,
+  openFiles,
+  resetTabs,
+  setCompileState,
+  setLastResult,
+  setProject,
+} from "~/stores/editor-store";
 import {
   editorLayout,
   focusMode,
@@ -206,6 +213,19 @@ describe("the commands on exports", () => {
     memoryFs.put(`${ROOT}/build/thesis.docx`, "word");
     await run("export.docx");
     expect(memoryFs.text(`${ROOT}/Thesis.docx`)).toBe("word");
+  });
+});
+
+describe("the PDF of an earlier build", () => {
+  it("is not exported after one that failed, which may have left half a file there", async () => {
+    await show(1440);
+    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 1, outputPath: `${ROOT}/main.pdf` });
+    setCompileState("ok");
+    expect(offered("export.pdf")).toBe(true);
+    setCompileState("error");
+    expect(offered("export.pdf")).toBe(false);
+    setCompileState("idle");
+    setLastResult(null);
   });
 });
 

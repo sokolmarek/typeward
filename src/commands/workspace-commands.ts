@@ -38,6 +38,10 @@ const fileChangeable = (): boolean => {
   return file !== null && !isProtectedPath(file.relPath);
 };
 
+/** The PDF to export. A build that failed may have left half a file in its place. */
+const goodPdf = (): string | null =>
+  compileState() === "error" ? null : (lastResult()?.outputPath ?? null);
+
 /** What the tree in the sidebar does. It asks there for a name or a place. */
 const treeCommand = (
   id: string,
@@ -112,7 +116,7 @@ const exportCommand = (
   group: "Export",
   when,
   run: async () => {
-    await exportProject(kind, lastResult()?.outputPath ?? null);
+    await exportProject(kind, goodPdf());
   },
 });
 
@@ -381,13 +385,13 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
       (await import("~/components/editor/ProjectSettingsDialog")).openProjectSettings();
     },
   },
-  exportCommand("pdf", "Export PDF", ["print"], () => !!lastResult()?.outputPath),
+  exportCommand("pdf", "Export PDF", ["print"], () => goodPdf() !== null),
   exportCommand("zip", "Export source bundle (.zip)", ["archive", "arXiv", "journal submission"]),
   exportCommand(
     "annotated",
     "Export PDF + annotations",
     ["comments", "review"],
-    () => !isTauriMobile() && !!lastResult()?.outputPath && openThreads().length > 0,
+    () => !isTauriMobile() && goodPdf() !== null && openThreads().length > 0,
   ),
   exportCommand("docx", "Export to Word (.docx)", ["pandoc", "Office"], () => !isTauriMobile()),
   exportCommand("html", "Export to HTML", ["pandoc", "web page"], () => !isTauriMobile()),
