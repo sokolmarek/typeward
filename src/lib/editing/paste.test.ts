@@ -10,6 +10,9 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).
 const clipboard = vi.hoisted(() => ({ text: "" }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ readText: async () => clipboard.text }));
 vi.mock("~/integrations/cloud/init", () => ({ notifyLocalPathsChanged: () => {} }));
+// Files change on disk here without a watcher to say so.
+let looks = 0;
+vi.mock("~/stores/watcher-store", () => ({ fsVersion: () => ++looks }));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   const { memoryFs } = await import("~/test/memory-fs");
@@ -147,6 +150,38 @@ describe("a picture on the clipboard", () => {
     open("book/parts/one.tex", "", "book/main.tex");
     paste({ files: [png("dog.png")] });
     await vi.waitFor(() => expect(text()).toContain("{figures/dog.png}"));
+  });
+
+  it("comes with the offer of the package that shows it, when the document lacks it", async () => {
+    const main = "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n";
+    memoryFs.put("/A/main.tex", main);
+    open("main.tex", main);
+    cursorAfter("\\begin{document}\n");
+    const seen = pendingToasts().length;
+    paste({ files: [png("cat.png")] });
+    await vi.waitFor(() => expect(newToast(seen)?.title).toBe("Saved figures/cat.png"));
+    const offer = newToast(seen);
+    expect(offer?.description).toContain("graphicx");
+
+    offer?.actions?.[0].run();
+    await vi.waitFor(() =>
+      expect(text()).toMatch(/^\\documentclass\{article\}\n\\usepackage\{graphicx\}\n\\begin\{document\}\n/),
+    );
+    // Typing goes on in the caption.
+    expect(selected()).toBe("Caption");
+  });
+
+  it("says nothing about packages where none is missing", async () => {
+    memoryFs.put("/A/main.tex", "\\documentclass{article}\n\\usepackage{graphicx}\n");
+    open("one.tex", "");
+    const seen = pendingToasts().length;
+    paste({ files: [png("cat.png")] });
+    await vi.waitFor(() => expect(newToast(seen)?.kind).toBe("success"));
+    view.destroy();
+    open("one.typ", "", "main.typ");
+    paste({ files: [png("dog.png")] });
+    await vi.waitFor(() => expect(newToast(seen)?.title).toBe("Saved figures/dog.png"));
+    expect(newToast(seen)?.kind).toBe("success");
   });
 
   it("is left alone when there is text too, or no way to show it", async () => {

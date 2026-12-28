@@ -1,3 +1,4 @@
+import { shortcutOf } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
 import { trashLabel } from "~/lib/platform-nouns";
 import { useNavigate } from "@solidjs/router";
@@ -840,7 +841,7 @@ const ProjectList: Component<CardCollectionProps> = (props) => (
         </span>
         <span class="text-sm font-medium text-fg-1">New project</span>
         <span class="ml-auto">
-          <KbdHint shortcut="Mod+N" size="sm" />
+          <KbdHint shortcut={shortcutOf("core.newProject")} size="sm" />
         </span>
       </button>
     </Show>
@@ -876,7 +877,7 @@ const NewProjectTile: Component<{ onClick: () => void }> = (props) => (
       <div class="text-base font-semibold text-fg-1">New project</div>
       <div class="mt-0.5 text-xs text-fg-3">template, import, or compose</div>
     </div>
-    <KbdHint shortcut="Mod+N" size="sm" />
+    <KbdHint shortcut={shortcutOf("core.newProject")} size="sm" />
   </button>
 );
 

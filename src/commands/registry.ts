@@ -1,6 +1,8 @@
-import { createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import type { EditorCommand } from "~/adapters/types";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { recordError } from "~/lib/telemetry";
+import { shortcutKey, shortcutOverrides } from "~/stores/shortcut-store";
 
 /**
  * Single source of truth for runnable commands — toolbar buttons, command
@@ -15,11 +17,44 @@ const [commandMap, setCommandMap] = createSignal<ReadonlyMap<string, EditorComma
   new Map(),
 );
 
-export const commands = (): readonly EditorCommand[] =>
-  Array.from(commandMap().values());
+/** The registered commands with the shortcuts the user chose for them. */
+const effective = createRoot(() =>
+  createMemo(() => {
+    const chosen = shortcutOverrides();
+    const byId = new Map<string, EditorCommand>();
+    for (const [id, cmd] of commandMap()) {
+      const own = chosen[shortcutKey(id)];
+      byId.set(id, own === undefined ? cmd : { ...cmd, shortcut: own || undefined });
+    }
+    return { byId, list: [...byId.values()] };
+  }),
+);
+
+export const commands = (): readonly EditorCommand[] => effective().list;
 
 export const getCommand = (id: string): EditorCommand | undefined =>
-  commandMap().get(id);
+  effective().byId.get(id);
+
+/** The registered commands as they were declared, with their own shortcuts. */
+export const declaredCommands = (): EditorCommand[] => [...commandMap().values()];
+
+/** Every id "Compile" can have. At most one is registered at a time. */
+export const COMPILE_COMMAND_IDS: readonly string[] = ["latex.compile", "typst.compile"];
+
+/** The shortcut of the first of `ids` that is registered, to show in the UI. */
+export const shortcutOf = (...ids: readonly string[]): string | undefined => {
+  for (const id of ids) {
+    const cmd = getCommand(id);
+    if (cmd) return cmd.shortcut;
+  }
+  return undefined;
+};
+
+/** `text` with the command's shortcut behind it: "Compile (Ctrl+Enter)". */
+export const withShortcut = (text: string, ...ids: readonly string[]): string => {
+  const shortcut = shortcutOf(...ids);
+  return shortcut ? `${text} (${formatShortcutForDisplay(shortcut)})` : text;
+};
 
 export function registerCommand(cmd: EditorCommand): void {
   setCommandMap((prev) => {

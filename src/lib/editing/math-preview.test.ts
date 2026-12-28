@@ -1,6 +1,6 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // jsdom has no layout, and measuring the text asks for some.
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -73,6 +73,10 @@ it("reads the ways to define a command", () => {
 });
 
 describe("the preview", () => {
+  // Loaded by the first formula. On a busy computer that alone can take longer
+  // than a test waits for the card.
+  beforeAll(() => import("./math-render"));
+
   let view: EditorView;
   const edit = (doc: string): EditorView => {
     view = new EditorView({

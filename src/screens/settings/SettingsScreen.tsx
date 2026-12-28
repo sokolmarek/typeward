@@ -15,12 +15,13 @@ import {
   Shield,
   Sparkles,
   SpellCheck,
+  TextCursorInput,
   Trash2,
   Type,
   User,
 } from "lucide-solid";
 import { Switch as KSwitch } from "@kobalte/core/switch";
-import type { Component, JSX } from "solid-js";
+import type { Component } from "solid-js";
 import { For, Show, createComputed, createResource, createSignal, onCleanup } from "solid-js";
 import { notifyError } from "~/components/feedback/Toaster";
 import {
@@ -34,14 +35,16 @@ import { Slider } from "~/components/forms/Slider";
 import { Switch, SwitchControl } from "~/components/forms/Switch";
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
-import { KbdHint } from "~/components/primitives/KbdHint";
 import { SoonBadge } from "~/components/primitives/SoonBadge";
-import { commands } from "~/commands/registry";
+import { withShortcut } from "~/commands/registry";
 import * as ipc from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { IntegrationsPanel } from "./IntegrationsPanel";
 import { ProfileSection } from "./ProfileSection";
+import { ShortcutsPanel } from "./ShortcutsPanel";
+import { SnippetsPanel } from "./SnippetsPanel";
+import { Card, Row } from "./panel-parts";
 import {
   type CompileEngine,
   type EditorKeybindings,
@@ -131,6 +134,7 @@ type SectionId =
   | "editor"
   | "appearance"
   | "shortcuts"
+  | "snippets"
   | "projects-files"
   | "int-references"
   | "int-cloud"
@@ -169,6 +173,7 @@ const NAV: NavGroup[] = [
       { id: "editor", label: "Editor", icon: Type },
       { id: "appearance", label: "Appearance", icon: Palette },
       { id: "shortcuts", label: "Keyboard", icon: Keyboard },
+      { id: "snippets", label: "Snippets", icon: TextCursorInput },
       { id: "projects-files", label: "Projects & files", icon: Folder },
     ],
   },
@@ -221,7 +226,8 @@ const SECTION_KEYWORDS: Record<SectionId, string[]> = {
     "theme", "dark", "light", "system", "accent", "color", "gradient", "glow",
     "density", "scale", "zoom", "animations", "ambient", "custom theme",
   ],
-  shortcuts: ["keyboard", "keybinding", "hotkey", "binding"],
+  shortcuts: ["keyboard", "keybinding", "hotkey", "binding", "shortcut", "remap", "keys"],
+  snippets: ["snippet", "trigger", "expand", "completion", "autocomplete", "template", "text"],
   "projects-files": [
     "storage", "projects folder", "path", "location", "spaces", "tags",
     "word count", "notifications panel", "workspace",
@@ -273,6 +279,9 @@ const SectionPanel: Component<{ id: SectionId }> = (props) => (
     </Show>
     <Show when={props.id === "shortcuts"}>
       <ShortcutsPanel />
+    </Show>
+    <Show when={props.id === "snippets"}>
+      <SnippetsPanel />
     </Show>
   </>
 );
@@ -560,46 +569,6 @@ export default SettingsScreen;
 // =================================================================
 // Reusable primitives — close to the design's Card/Row/Toggle/Select
 // =================================================================
-
-const Card: Component<{
-  title: string;
-  subtitle?: string;
-  action?: JSX.Element;
-  children: JSX.Element;
-}> = (props) => (
-  <div class="glass overflow-hidden rounded-xl">
-    <div class="flex items-start justify-between border-b border-glass-stroke px-5 py-4">
-      <div>
-        <div class="text-base font-semibold tracking-tight text-fg-1">
-          {props.title}
-        </div>
-        <Show when={props.subtitle}>
-          <div class="mt-0.5 text-sm leading-relaxed text-fg-2">
-            {props.subtitle}
-          </div>
-        </Show>
-      </div>
-      {props.action}
-    </div>
-    <div>{props.children}</div>
-  </div>
-);
-
-const Row: Component<{
-  label: string;
-  hint?: string;
-  children: JSX.Element;
-}> = (props) => (
-  <div class="flex items-center gap-4 border-t border-glass-stroke px-5 py-3.5 first:border-t-0">
-    <div class="min-w-0 flex-1">
-      <div class="text-base font-medium text-fg-1">{props.label}</div>
-      <Show when={props.hint}>
-        <div class="mt-0.5 text-xs leading-relaxed text-fg-3">{props.hint}</div>
-      </Show>
-    </div>
-    <div class="flex-shrink-0">{props.children}</div>
-  </div>
-);
 
 /** Row hosting a single Switch, rendered as one Kobalte switch root so the
  *  visible text IS the control's label (name + description for screen
@@ -969,8 +938,9 @@ const AppearancePanel: Component = () => {
             unit="%"
           />
           <div class="mt-1.5 text-xs leading-relaxed text-fg-3">
-            Scales text and controls together. Cmd/Ctrl + and − adjust it from
-            anywhere; Cmd/Ctrl 0 resets.
+            Scales text and controls together. From anywhere:{" "}
+            {withShortcut("Zoom In", "core.zoomIn")}, {withShortcut("Zoom Out", "core.zoomOut")},
+            and {withShortcut("Reset Zoom", "core.zoomReset")}.
           </div>
         </div>
         <ToggleRow
@@ -1610,7 +1580,7 @@ const EditorPanel: Component = () => {
         </Show>
         <ToggleRow
           label="Auto-compile on save"
-          hint="Recompile automatically after each save (Mod+S)."
+          hint={withShortcut("Recompile automatically after each save", "core.save") + "."}
           checked={editorSettings().autoCompile}
           onChange={(v) => update("autoCompile", v)}
         />
@@ -1702,7 +1672,7 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Autocomplete"
-          hint="Built-in word/snippet completion. Language-server completion is unaffected."
+          hint="Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing."
           checked={editorSettings().autocomplete}
           onChange={(v) => update("autocomplete", v)}
         />
@@ -1726,7 +1696,7 @@ const EditorPanel: Component = () => {
         />
         <Row
           label="Keybindings"
-          hint="Vim or Emacs editing bindings for the source pane. None keeps the standard bindings."
+          hint="Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves."
         >
           <SelectStub
             value={
@@ -1746,7 +1716,7 @@ const EditorPanel: Component = () => {
         </Row>
         <ToggleRow
           label="Visual editing for LaTeX"
-          hint="Edit .tex files as a formatted document; markup stays hidden (Mod+Shift+V)."
+          hint={withShortcut("Edit .tex files as a formatted document; markup stays hidden", "core.toggleVisualMode") + "."}
           checked={editorSettings().visualModeLatex}
           onChange={(v) => update("visualModeLatex", v)}
         />
@@ -1918,56 +1888,6 @@ const NotificationsPanel: Component = () => {
         />
       </Card>
     </div>
-  );
-};
-
-// =================================================================
-// Keyboard shortcuts — read live from the CommandRegistry
-// =================================================================
-
-const ShortcutsPanel: Component = () => {
-  const bound = () =>
-    commands()
-      .filter((c) => c.shortcut)
-      .slice()
-      .sort((a, b) => a.title.localeCompare(b.title));
-  return (
-    <Card
-      title="Keyboard shortcuts"
-      subtitle="Bindings come from the command registry; format-specific commands appear while a matching project is open. Remapping isn't supported yet."
-    >
-      <For each={bound()}>
-        {(c) => (
-          <Row label={c.title} hint={c.subtitle}>
-            <KbdHint shortcut={c.shortcut!} size="md" />
-          </Row>
-        )}
-      </For>
-      <Row
-        label="Add a cursor"
-        hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
-      >
-        <KbdHint shortcut="Alt" size="md" />
-      </Row>
-      <Row
-        label="Select a column"
-        hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
-      >
-        <KbdHint shortcut="Shift+Alt" size="md" />
-      </Row>
-      <Row
-        label="Follow a definition"
-        hint="Click a label, a citation, or another name in the source while you hold the key."
-      >
-        <KbdHint shortcut="Mod" size="md" />
-      </Row>
-      <Row
-        label="Jump to source"
-        hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."
-      >
-        <KbdHint shortcut="Shift" size="md" />
-      </Row>
-    </Card>
   );
 };
 

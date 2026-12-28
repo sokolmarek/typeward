@@ -534,6 +534,45 @@ mod tests {
         assert!(reply.diagnostics[0].message.contains("missing-name"));
     }
 
+    /// The symbol palette of the editor writes these names, and Typst renames
+    /// them between versions.
+    #[test]
+    fn every_symbol_of_the_palette_is_a_name_that_typst_knows() {
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/lib/symbols/symbols.json")).unwrap();
+        // Typst has these as the letters of an alphabet, and draws the symbol.
+        const LETTERS: [(&str, &str); 3] = [("ℵ", "א"), ("ℶ", "ב"), ("ℏ", "ħ")];
+        let mut p = Project::new("symbols", &[]);
+        let mut wrong = Vec::new();
+        for symbol in table
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["symbols"].as_array().unwrap())
+        {
+            let char = symbol["char"].as_str().unwrap();
+            let name = symbol["typst"].as_str().unwrap_or(char);
+            let source = if symbol["text"] == true {
+                name.to_string()
+            } else if name.contains("()") {
+                format!("${}$", name.replace("()", "(x)"))
+            } else {
+                let letter = LETTERS.iter().find(|(symbol, _)| *symbol == char);
+                let char = serde_json::to_string(letter.map_or(char, |(_, l)| l)).unwrap();
+                format!(
+                    "#let shown = repr(${name}$.body).replace(\"\\u{{fe0e}}\", \"\")\n\
+                     #assert.eq(shown, \"[\" + {char} + \"]\")\n${name}$"
+                )
+            };
+            p.write("main.typ", &source);
+            let reply = p.compile();
+            if !reply.ok || !reply.diagnostics.is_empty() {
+                wrong.push(format!("{name}: {:?}", reply.diagnostics[0].message));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn a_document_cannot_read_outside_its_project() {
         let mut p = Project::new("escape", &[("main.typ", "")]);

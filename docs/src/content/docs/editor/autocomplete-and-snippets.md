@@ -1,19 +1,19 @@
 ---
 title: Autocomplete, snippets, and formatting
-description: What Typeward completes on its own, what texlab or tinymist adds, and the insert templates and formatting shortcuts for LaTeX, Typst, and Markdown.
+description: What Typeward completes on its own, what texlab or tinymist adds, your own snippets, the symbol palette, and formatting for LaTeX, Typst, and Markdown.
 ---
 
-This page explains what Typeward completes as you type, what an optional language server adds on top, and what the format toolbar inserts. For the built-in jumps and hover previews of LaTeX labels and citations, **Rename label**, and **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
+This page explains what Typeward completes as you type, what an optional language server adds on top, how to write your own snippets, and what the format toolbar inserts. For the built-in jumps and hover previews of LaTeX labels and citations, **Rename label**, and **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
 
 ## The two sources of completion
 
-Completion comes from a built-in project index that ships with the app, and from a language server you install yourself. What you get depends on the project and on whether a server is installed:
+Completion comes from Typeward itself, which knows your [snippets](#snippets) and keeps an index of the project, and from a language server you install yourself. Snippets work in every LaTeX, Typst, and Markdown file. What you get beyond them depends on the project and on whether a server is installed:
 
 - LaTeX project, no server installed: `\ref` and `\cite` keys complete from the built-in index, which also warns about undefined and duplicate labels.
 - LaTeX project with texlab: the same key completion, plus command and environment names, diagnostics, documentation on hover, more definitions to jump to, and **Outline** symbols.
-- Typst project, no server installed: no completion, because Typeward clears the index in Typst projects.
+- Typst project, no server installed: snippets only, because Typeward clears the index in Typst projects.
 - Typst project with tinymist: Typst syntax completion, diagnostics, documentation on hover, go to definition, formatting, and **Outline** symbols.
-- Any Markdown file: no language server attaches, so the insert templates and the formatting shortcuts are what you get.
+- Any Markdown file: no language server attaches, so snippets and the formatting commands are what you get.
 
 No language server is required, and Typeward downloads none for you. Compiling, the [PDF preview](/preview/pdf-preview/), [visual editing](/editor/visual-editing/), **Outline**, [references](/references/how-references-work/), and every formatting command on this page work without one. Nothing on this page requires an account.
 
@@ -78,7 +78,7 @@ One session runs per language per project. Sessions stop when the project closes
 A missing server is never an error, and Typeward continues without it and says nothing. If completion beyond `\ref` and `\cite` never appears, the server is missing from your `PATH`. Install it, confirm that it runs in a terminal, then run **Restart language server** from the command palette. If Typeward still does not find it, restart Typeward, so that it sees your new `PATH`. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
 :::note[The Autocomplete setting never disables reference completion]
-The **Autocomplete** toggle under **Settings → Editor** is described in the app as "Built-in word/snippet completion. Language-server completion is unaffected." It governs the editor's base completion only. Turning it off leaves both the index-backed `\ref` and `\cite` source and any language server untouched. Typeward also suppresses the base completion while a language server owns the editor, so the two never stack.
+The **Autocomplete** toggle under **Settings → Editor** is for snippets. Turning it off keeps them out of the list and stops `Tab` from expanding them. It leaves the index-backed `\ref` and `\cite` source and any language server untouched.
 :::
 
 ## Environments in LaTeX
@@ -105,13 +105,72 @@ Pasting works beyond plain text in LaTeX, Typst, and Markdown files:
 - **A picture**, such as a screenshot, is saved into the project and gets a figure at the cursor, with the caption selected so that you can type over it. While the cursor is in a figure or table, the next one goes below it. It goes into the folder `figures`, `images`, or `img` next to the main file, whichever exists, and otherwise into a new `figures` folder. A picture without a name is called after the day, as in `pasted-2026-01-31.png`. Undo removes the figure from the text and leaves the file.
 - **Cells copied from a spreadsheet** go in as plain text, and a message offers **Paste as table**. It replaces the plain text with a table whose number columns are aligned to the right. In LaTeX the table uses the rules of `booktabs` when the project loads that package. **Paste as table** is also in the context menu and the command palette.
 
+A picture in LaTeX needs the package `graphicx`. When neither the document nor a class or package that it loads brings it along, the message about the saved picture says so and offers **Add graphicx**. That puts `\usepackage{graphicx}` into the main file, below the packages that are there.
+
 Pictures dropped on the text from the file manager get a figure in the same way. See [Files and folders](/projects/files-and-folders/#add-existing-files-to-a-project).
 
-## Snippets and insert templates
+## Snippets
 
-Typeward has no user-defined snippet system and no expansion triggers, so nothing expands when you type a keyword and press `Tab`. What it has instead are fixed, dialect-aware insert templates behind the format toolbar and the command palette's **Format** group. The dialect follows the active file, not the project, so a `README.md` inside a LaTeX project gets Markdown syntax.
+A snippet is a piece of text that you use often, with places to fill in. Typeward comes with snippets for figures, tables, equations, theorems, code listings, and more, and you can write your own.
 
-Each command inserts the construct its dialect uses:
+Insert one in any of these ways:
+
+- Type its trigger, such as `fig`, and press `Tab`. The trigger has to stand on its own: `fig` at the end of `config` stays text, and so does a trigger inside the braces of `\ref`, `\cite`, `\begin`, and other commands that take a name.
+- Pick it from the completion list. The list opens once you have typed a whole trigger, and `Ctrl+Space` shows every snippet for the file.
+- Run it by name from the command palette, under the **Snippets** group. Select text first, and a snippet with a place for the selection goes around it.
+
+After that, `Tab` moves to the next place to fill in and `Shift+Tab` goes back. A place that stands twice, such as the name in `\begin` and `\end`, is filled in once. `Esc` leaves the places as they are.
+
+When a built-in LaTeX snippet needs a package that the document does not load, a message names it and offers to add it to the main file. Snippets that you wrote or copied do not check this. The **Theorem** and **Definition** snippets use environments that your class or a `\newtheorem` line has to define.
+
+### Write your own snippet
+
+1. Open **Settings → Snippets**.
+2. Select **New snippet**. To start from one that exists, select the copy button in its row under **Built-in snippets** instead.
+3. Fill in **Name**, and **Trigger (optional)** if you want to expand it by typing. A trigger has no spaces.
+4. Under **Use in**, choose **LaTeX**, **Typst**, **Markdown**, or **All files**.
+5. Write the **Text**. The three buttons below it add the marks from this table.
+6. Select **Save**.
+
+| Mark | Button | What it becomes |
+| --- | --- | --- |
+| `${1:text}` | **Place to fill in** | A place that `Tab` stops at, with `text` in it until you type over it. `Tab` visits places in the order of their numbers, and the same number twice is filled in once. `${1}` starts empty. |
+| `${selection}` | **Selected text** | The text that was selected. Without a selection, a place to fill in. |
+| `${0}` | **Where the cursor ends** | The last stop, wherever it stands in the text. |
+
+This snippet emphasizes a term and adds it to the index:
+
+```latex
+\emph{${selection}}\index{${1:term}}
+```
+
+A snippet of yours takes the place of a built-in one with the same trigger. To give a snippet a keyboard shortcut, find it under **Settings → Keyboard**. See [Change a shortcut](/reference/keyboard-shortcuts/#change-a-shortcut).
+
+**Export** saves your snippets as one JSON file, and **Import** adds the snippets from such a file to yours, leaving out the ones you have already.
+
+## Symbols
+
+The symbol palette finds a Greek letter, an operator, an arrow, or another character by its name and writes it in the format of the open file. Open it with `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS), with **Insert symbol** in the format toolbar, or with the command of that name in the command palette.
+
+Type any of these into the search field:
+
+- What people call the symbol, such as `less than or equal` or `arrow`.
+- The LaTeX command, with or without its backslash, or the Typst name.
+- The character itself, such as `≤`, or the way you would type it, such as `<=`.
+
+The arrow keys move through the symbols, `Enter` inserts the highlighted one, and `Esc` closes the palette. Its name and what will be inserted stand at the bottom. With an empty search field, the symbols that you used last come first, and the row of buttons below the field jumps to a group.
+
+- **LaTeX files** get the command, such as `\leq`. When it comes from a package, the palette names the package. If the document does not load it, a message offers to add it to the main file.
+- **Typst files** get the name, such as `lt.eq`, and the character itself in running text. The names are those of the Typst version that is built into Typeward. An older `typst` program that you installed may not know all of them.
+- **Markdown files** get the LaTeX command for math and the character itself for text.
+
+Outside of a formula, a mathematical symbol brings its own dollar signs. Right next to a formula, it becomes part of that formula. Accents and letter styles, such as `\hat{}`, go around the text that you selected.
+
+Turn on **Keep open** to insert several symbols in a row. The palette then stays until you close it, and you can go on typing in the text next to it. The shortcut takes you back to its search field.
+
+## Insert commands
+
+The buttons of the format toolbar and the command palette's **Format** group insert the constructs you need most. The dialect follows the active file, not the project, so a `README.md` inside a LaTeX project gets Markdown syntax:
 
 | Command | LaTeX | Typst | Markdown |
 | --- | --- | --- | --- |
@@ -151,17 +210,18 @@ The toolbar sits under the file tabs whenever the active file takes prose format
 
 - Text style: **Bold**, **Italic**, **Underline**, **Inline code**.
 - Structure: **Heading**, **Bulleted list**, **Numbered list**, **Block quote**.
-- Insert: **Insert Inline math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, **Insert Citation**.
+- Insert: **Insert Inline math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, **Insert Citation**, **Insert symbol**.
 
 Typeward hides the buttons a dialect lacks rather than graying them out. For `.tex` files the toolbar also carries the **Source** and **Visual** switch. See [Visual editing for LaTeX](/editor/visual-editing/).
 
-Every toolbar action is also a command in the command palette, under the **Format** group. The palette titles them **Inline Code**, **Heading**, **Bulleted List**, **Numbered List**, **Block Quote**, **Insert Inline Math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, and **Insert Citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
+Every toolbar action is also a command in the command palette. **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline Code**, **Heading**, **Bulleted List**, **Numbered List**, **Block Quote**, **Insert Inline Math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, and **Insert Citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
 
 Focus mode hides the toolbar with the rest of the editor chrome, and `Ctrl+B`, `Ctrl+I`, and `Ctrl+U` keep working. See [Focus mode and keybindings](/editor/focus-and-vim/).
 
 ## Known limitations
 
-- Reference and citation completion is LaTeX only. Typeward clears the index in Typst projects, where tinymist is the sole completion source.
+- Reference and citation completion is LaTeX only. Typeward clears the index in Typst projects, where tinymist completes everything except snippets.
+- Snippets are for the source. In [visual editing](/editor/visual-editing/), triggers do not expand and the snippet commands are not in the palette.
 - Only `.tex` and `.bib` files open with the LaTeX editor language. A `.sty` or `.cls` file contributes its labels to the index but gets no suggestions of its own.
 
 ## See also

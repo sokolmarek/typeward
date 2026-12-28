@@ -1,4 +1,10 @@
-import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import {
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
 import {
   EditorView,
   hoverTooltip,
@@ -29,11 +35,10 @@ interface MathSpan {
 const OPENER_RE =
   /%[^\n]*|\\verb\*?([^a-zA-Z\s*])[^\n]*?\1|\\begin\{([a-zA-Z]+\*?)\}|\$\$?|\\[^]/g;
 const MATH_ENV_RE =
-  /^(?:equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math)\*?$/;
+  /^(?:equation|align|alignat|flalign|gather|multline|eqnarray|IEEEeqnarray|dmath|displaymath|math)\*?$/;
 
 /** The part of the document around `pos` that math at `pos` can be in. */
-function paragraphAt(state: EditorState, pos: number): { from: number; to: number } {
-  const { doc } = state;
+function paragraphAt(doc: Text, pos: number): { from: number; to: number } {
   const blank = (n: number): boolean => !/\S/.test(doc.line(n).text);
   let first = doc.lineAt(pos).number;
   let last = first;
@@ -44,9 +49,21 @@ function paragraphAt(state: EditorState, pos: number): { from: number; to: numbe
   return { from: doc.line(first).from, to: doc.line(last).to };
 }
 
-export function mathAt(state: EditorState, pos: number): MathSpan | null {
-  const { from: start, to: end } = paragraphAt(state, pos);
-  const text = state.sliceDoc(start, end);
+/** Math in the source, with its delimiters and without them. */
+export interface MathRange {
+  from: number;
+  to: number;
+  bodyFrom: number;
+  bodyTo: number;
+}
+
+/** The LaTeX math that `pos` is in or next to, and what opens it. */
+export function mathRangeAt(
+  doc: Text,
+  pos: number,
+): (MathRange & { opener: string; env?: string }) | null {
+  const { from: start, to: end } = paragraphAt(doc, pos);
+  const text = doc.sliceString(start, end);
   const at = pos - start;
   OPENER_RE.lastIndex = 0;
   for (let m = OPENER_RE.exec(text); m && m.index <= at; m = OPENER_RE.exec(text)) {
@@ -63,13 +80,26 @@ export function mathAt(state: EditorState, pos: number): MathSpan | null {
     if (to < 0) continue;
     OPENER_RE.lastIndex = to;
     if (to < at) continue;
-    if (inVerbatim(state.field(latexStructure), pos)) return null;
-    const body = text.slice(inside, to - closer.length);
-    if (!body.trim()) return null;
-    const display = opener !== "$" && opener !== "\\(" && env !== "math";
-    return { from: start + m.index, to: start + to, tex: texOf(body, env), display };
+    return {
+      from: start + m.index,
+      to: start + to,
+      bodyFrom: start + inside,
+      bodyTo: start + to - closer.length,
+      opener,
+      env,
+    };
   }
   return null;
+}
+
+export function mathAt(state: EditorState, pos: number): MathSpan | null {
+  const math = mathRangeAt(state.doc, pos);
+  if (!math || inVerbatim(state.field(latexStructure), pos)) return null;
+  const { from, to, opener, env } = math;
+  const body = state.sliceDoc(math.bodyFrom, math.bodyTo);
+  if (!body.trim()) return null;
+  const display = opener !== "$" && opener !== "\\(" && env !== "math";
+  return { from, to, tex: texOf(body, env), display };
 }
 
 /** The body of an environment in the terms of KaTeX, without its numbers. */

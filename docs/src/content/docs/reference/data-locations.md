@@ -8,7 +8,7 @@ This page lists every file, folder, and keyring entry Typeward writes on your ma
 | Store | Where it lives | What it holds |
 | --- | --- | --- |
 | Your projects | One folder per project under your projects root | Your files, the compile output beside them, and one `.typeward` folder per project |
-| App data folder | A `com.typeward.app` folder in the platform app data location | Settings, version history, themes, custom templates, dictionaries, your own words, profile picture, shell-escape approvals |
+| App data folder | A `com.typeward.app` folder in the platform app data location | Settings, version history, themes, snippets, custom templates, dictionaries, your own words, profile picture, shell-escape approvals |
 | Window state file | `.window-state.json` in the platform config location | Window size, position, and maximized state |
 | Webview storage | The platform webview's own profile storage | Theme, accent color, and the last reference manager and library per project |
 | Credentials | Your operating system's keyring, under service names starting with `typeward.` | One entry per connected integration |
@@ -72,6 +72,8 @@ That folder holds one file or subfolder per kind of app data.
 | `settings.json.corrupt` | Written only when `settings.json` cannot be parsed. The original bytes are renamed aside first, and if that rename fails the app refuses to reset rather than overwrite your real settings |
 | `profile/` | The copy of your profile picture, one file at most, `png`, `jpg`, `jpeg`, `webp`, or `gif`, up to 8 MB |
 | `themes/` | Your [custom theme](/editor/themes/) JSON files |
+| `snippets.json` | Your own [snippets](/editor/autocomplete-and-snippets/#snippets) |
+| `snippets.json.corrupt` | Written only when `snippets.json` holds something Typeward cannot use. A copy of the file as it was, because the next change to your snippets writes a new one |
 | `templates/custom/` | [Custom templates](/projects/templates/) you saved from your own projects, one folder per template |
 | `dictionaries/` | [Spelling dictionaries](/editor/grammar-checking/) you downloaded or imported, one folder per language with the `.aff` file, the `.dic` file, and `info.json`, which names the license and the source |
 | `grammar/dictionary.txt` | Words you added to your personal dictionary, one per line |
@@ -97,7 +99,7 @@ On Windows and macOS that is the same folder as the app data. On Linux the two d
 
 ## Webview storage
 
-The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open, and which of its files were open in tabs.
+The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open, which of its files were open in tabs, and the symbols and commands you used last.
 
 That storage lives in the platform webview's own profile, which Typeward does not configure and which differs by operating system. **Reset local app data** clears it, along with resetting settings.
 

@@ -13,18 +13,21 @@ import { isCoarsePointer, isTabletViewport } from "~/stores/viewport-store";
  * background — fixing the off-center rendering in the old hand-rolled hints.
  */
 export const KbdHint: Component<{
-  shortcut: string;
+  /** Nothing is shown without one: the user can take a command's away. */
+  shortcut: string | undefined;
   /** "sm" (default) for small inline hints, "md" for prominent buttons. */
   size?: "sm" | "md";
   /** Optional tone override — "default" uses dim bg, "dark" tints off the accent text color (for accent-grad buttons). */
   tone?: "default" | "dark";
+  /** Shown on every screen, where the keys are what somebody came to read. */
+  always?: boolean;
 }> = (props) => {
-  const tokens = () => shortcutTokens(props.shortcut);
+  const tokens = () => (props.shortcut ? shortcutTokens(props.shortcut) : []);
   const size = () => props.size ?? "sm";
   const tone = () => props.tone ?? "default";
 
   return (
-    <Show when={!isTabletViewport() && !isCoarsePointer()}>
+    <Show when={props.shortcut && (props.always || (!isTabletViewport() && !isCoarsePointer()))}>
       <span class="inline-flex items-center gap-0.5">
         <For each={tokens()}>
           {(token) => (

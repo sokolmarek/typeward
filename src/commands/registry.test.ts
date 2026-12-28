@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { setShortcutOverrides } from "~/stores/shortcut-store";
 import {
   _resetForTests,
   commands,
+  declaredCommands,
   getCommand,
   registerCommand,
+  shortcutOf,
   unregisterCommand,
+  withShortcut,
 } from "./registry";
 
 const noop = () => {};
 
 beforeEach(() => {
   _resetForTests();
+  setShortcutOverrides({});
 });
 
 describe("command registry", () => {
@@ -37,5 +42,29 @@ describe("command registry", () => {
 
   it("ignores unregister of an unknown id without throwing", () => {
     expect(() => unregisterCommand("nope")).not.toThrow();
+  });
+});
+
+describe("shortcuts the user chose", () => {
+  beforeEach(() => {
+    registerCommand({ id: "format.bold", title: "Bold", shortcut: "Mod+B", run: noop });
+    registerCommand({ id: "core.save", title: "Save", shortcut: "Mod+S", run: noop });
+  });
+
+  it("replace the ones commands come with, everywhere they are read", () => {
+    setShortcutOverrides({ "format.bold": "Mod+Shift+B", "core.save": "" });
+    expect(getCommand("format.bold")?.shortcut).toBe("Mod+Shift+B");
+    expect(commands().map((c) => c.shortcut)).toEqual(["Mod+Shift+B", undefined]);
+    expect(withShortcut("Bold", "format.bold")).toBe("Bold (Ctrl+Shift+B)");
+    expect(withShortcut("Save", "core.save")).toBe("Save");
+    expect(declaredCommands().map((c) => c.shortcut)).toEqual(["Mod+B", "Mod+S"]);
+  });
+
+  it("wait for a command that is registered later", () => {
+    setShortcutOverrides({ "latex.compile": "F9" });
+    expect(shortcutOf("latex.compile", "typst.compile")).toBeUndefined();
+    // Compile is one action, whichever format the project is in.
+    registerCommand({ id: "typst.compile", title: "Compile", shortcut: "Mod+Enter", run: noop });
+    expect(shortcutOf("latex.compile", "typst.compile")).toBe("F9");
   });
 });

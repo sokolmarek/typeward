@@ -8,6 +8,7 @@ import type { Extension } from "@codemirror/state";
 import { indexCitations, indexLabels } from "~/stores/index-store";
 import type { IndexEntry } from "~/ipc";
 import { perfRecord } from "~/lib/perf-marks";
+import { snippetSource } from "~/lib/snippets/completion";
 
 // First useful \ref/\cite completion per editor session, so the benchmark can
 // see the local source's latency (a synchronous in-memory lookup) the same way
@@ -117,7 +118,7 @@ export function isRefCiteContext(before: string): boolean {
  *  editor (texlab absent). When a session IS present, the source is composed
  *  into the LSP override instead — see cm6.ts. */
 export function refCiteCompletionExtension(): Extension {
-  return autocompletion({ override: [refCiteSource] });
+  return autocompletion({ override: [refCiteSource, snippetSource] });
 }
 
 export { refCiteSource };

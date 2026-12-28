@@ -68,6 +68,20 @@ const [requestRenameLabelSignal, setRequestRenameLabelInternal] = createSignal(0
  *  FindReferencesDialog (App root) reads the cursor + lists every occurrence. */
 const [requestFindReferencesSignal, setRequestFindReferencesInternal] = createSignal(0);
 
+/** Whether the symbol palette is open. It lives in the editor screen, and
+ *  closes with it. */
+const [symbolsOpen, setSymbolsOpen] = createSignal(false);
+export { setSymbolsOpen, symbolsOpen };
+
+/** Goes up whenever the symbol palette is asked for, also while it is open and
+ *  somebody works in the text beside it. */
+const [symbolsAsked, setSymbolsAsked] = createSignal(0);
+export { symbolsAsked };
+export const openSymbols = (): void => {
+  setSymbolsOpen(true);
+  setSymbolsAsked((n) => n + 1);
+};
+
 /**
  * "Please open the History sidebar tab" intent. Raised by the
  * `core.fileHistory` command; the editor shell owns the sidebar tab state and

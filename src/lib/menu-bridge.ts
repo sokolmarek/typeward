@@ -10,8 +10,15 @@
  */
 import type { EditorCommand } from "~/adapters/types";
 import { cancelActiveCompile } from "~/commands/actions";
-import { getCommand } from "~/commands/registry";
+import { createEffect, createRoot } from "solid-js";
+import { chosenShortcut, commandCatalog } from "~/commands/catalog";
+import { COMPILE_COMMAND_IDS, getCommand } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
+import * as ipc from "~/ipc";
+import { isTauriMobile } from "~/lib/platform";
+import { isMac } from "~/lib/shortcuts";
+import { recordError } from "~/lib/telemetry";
+import { recordingShortcut, shortcutOverrides } from "~/stores/shortcut-store";
 
 /**
  * "Compile" menu alias. Compile commands register per-format
@@ -20,9 +27,6 @@ import { dispatchCommand } from "~/commands/run";
  * whichever candidate is currently registered.
  */
 export const MENU_COMPILE_ID = "editor.compile";
-
-/** Registry ids MENU_COMPILE_ID resolves to — at most one is live at a time. */
-export const COMPILE_COMMAND_IDS: readonly string[] = ["latex.compile", "typst.compile"];
 
 /**
  * "Stop Compile" menu alias. Cancel is deliberately not a registry command
@@ -81,6 +85,48 @@ export function dispatchMenuCommand(id: string): void {
   dispatchCommand(cmd);
 }
 
+/** The menu items that show a shortcut, with the command each stands for. */
+const MENU_SHORTCUTS: Record<string, string> = {
+  "core.newProject": "core.newProject",
+  "core.save": "core.save",
+  "close-tab": "editor.closeTab",
+  "core.toggleFocusMode": "core.toggleFocusMode",
+  [MENU_COMPILE_ID]: "latex.compile",
+  "latex.syncForward": "latex.syncForward",
+};
+
+/** What the menu bar has to show for the shortcuts chosen now. */
+export function menuShortcuts(): Record<string, string> {
+  const byId = new Map(commandCatalog().map((entry) => [entry.id, chosenShortcut(entry)]));
+  const shown: Record<string, string> = {};
+  for (const [item, id] of Object.entries(MENU_SHORTCUTS)) {
+    const shortcut = byId.get(id);
+    if (shortcut) shown[item] = shortcut;
+  }
+  return shown;
+}
+
+/**
+ * The menu bar gets a key before the webview does, so it has to know the user's
+ * shortcuts, and has to let go of its own while the settings wait for new keys.
+ */
+function followShortcuts(): () => void {
+  if (!isMac || isTauriMobile()) return () => {};
+  // The menu starts with the shortcuts commands come with.
+  let changed = false;
+  return createRoot((dispose) => {
+    createEffect(() => {
+      const recording = recordingShortcut();
+      changed ||= recording || Object.keys(shortcutOverrides()).length > 0;
+      if (!changed) return;
+      ipc.setMenuShortcuts(recording ? {} : menuShortcuts()).catch((e) => {
+        recordError("menu-shortcuts", "updating the menu bar failed", e);
+      });
+    });
+    return dispose;
+  });
+}
+
 /**
  * Mounts the "menu:command" listener. Returns a teardown. Same
  * disposed-flag + dynamic-import pattern as the menu:close-tab listeners in
@@ -88,6 +134,7 @@ export function dispatchMenuCommand(id: string): void {
  * already tore down.
  */
 export function installMenuBridge(): () => void {
+  const unfollow = followShortcuts();
   let disposed = false;
   let unlisten: (() => void) | undefined;
   void (async () => {
@@ -104,6 +151,7 @@ export function installMenuBridge(): () => void {
   })();
   return () => {
     disposed = true;
+    unfollow();
     unlisten?.();
     unlisten = undefined;
   };

@@ -13,6 +13,7 @@ import {
 import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
+import { shortcutOf } from "~/commands/registry";
 import type { SpaceDef } from "~/ipc";
 import { TextField } from "~/components/forms/TextField";
 import { KbdHint } from "~/components/primitives/KbdHint";
@@ -91,7 +92,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
           <Plus size={14} stroke-width={2.4} />
           <span>New project</span>
           <span class="ml-1">
-            <KbdHint shortcut="Mod+N" size="md" tone="dark" />
+            <KbdHint shortcut={shortcutOf("core.newProject")} size="md" tone="dark" />
           </span>
         </button>
         <div class="mt-2 grid grid-cols-1 gap-1.5">

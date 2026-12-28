@@ -1,6 +1,7 @@
 import { createEffect, createRoot, on } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { saveOpenFile } from "~/commands/actions";
+import { shortcutOf } from "~/commands/registry";
 import * as ipc from "~/ipc";
 import { relPathWithin } from "~/lib/project-paths";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
@@ -104,12 +105,15 @@ export function setupAutosave(): void {
         // Once per streak, not once per idle tick. The status bar keeps saying
         // that the file is not saved in between.
         if (file.saveError) return;
-        const save = formatShortcutForDisplay("Mod+S");
+        const shortcut = shortcutOf("core.save");
+        const save = shortcut
+          ? `press ${formatShortcutForDisplay(shortcut)}`
+          : "run Save and compile";
         notifyError(
           `Couldn't save "${file.relPath}"`,
           kept
-            ? `Typeward kept a recovery copy inside the project and tries again after your next edit. To try now, press ${save}.`
-            : `A recovery copy could not be written either, so your latest edits exist only in this window. Press ${save} to try again, or copy the text somewhere safe.`,
+            ? `Typeward kept a recovery copy inside the project and tries again after your next edit. To try now, ${save}.`
+            : `A recovery copy could not be written either, so your latest edits exist only in this window. Copy the text somewhere safe, or ${save} to try again.`,
         );
       }
     };

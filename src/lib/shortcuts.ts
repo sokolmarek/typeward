@@ -28,6 +28,8 @@ const KEY_ALIASES: Record<string, string> = {
   return: "enter",
   enter: "enter",
   space: " ",
+  // "+" separates the parts of a shortcut, so the key needs a name.
+  plus: "+",
 };
 
 const normalizeKey = (k: string): string => {
@@ -65,12 +67,13 @@ const parseShortcut = (shortcut: string): ParsedShortcut | null => {
 
 /**
  * The key by its place on the keyboard, for the ones whose character changes:
- * Shift turns "[" into "{", many layouts have no key for it at all, and Option
- * types symbols on a Mac.
+ * Shift turns "[" into "{" and "1" into "!", many layouts have no key for them
+ * at all, and Option types symbols on a Mac.
  */
 const keyPlace = (event: KeyboardEvent): string | null => {
   if (event.code === "BracketLeft") return "[";
   if (event.code === "BracketRight") return "]";
+  if (/^Digit\d$/.test(event.code)) return event.code.slice(5);
   if (isMac && event.altKey && /^Key[A-Z]$/.test(event.code)) {
     return event.code.slice(3).toLowerCase();
   }
@@ -101,6 +104,73 @@ export const matches = (event: KeyboardEvent, shortcut: string): boolean => {
   return normalizeKey(event.key) === parsed.key || keyPlace(event) === parsed.key;
 };
 
+const KEY_NAMES: Record<string, string> = {
+  " ": "Space",
+  "+": "Plus",
+  arrowup: "ArrowUp",
+  arrowdown: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+};
+
+const write = ({ mod, ctrl, alt, shift, key }: ParsedShortcut): string =>
+  [
+    mod && "Mod",
+    ctrl && "Ctrl",
+    alt && "Alt",
+    shift && "Shift",
+    KEY_NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1),
+  ]
+    .filter(Boolean)
+    .join("+");
+
+/** The one way to write a shortcut, or null for something that is not one. */
+export const normalizeShortcut = (shortcut: string): string | null => {
+  const parsed = parseShortcut(shortcut);
+  return parsed && write(parsed);
+};
+
+/** Whether both are the same keys. "Mod" and "Ctrl" are, except on a Mac. */
+export const sameShortcut = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((shortcut) => {
+    const parsed = parseShortcut(shortcut);
+    if (!parsed) return null;
+    return write(isMac ? parsed : { ...parsed, mod: parsed.mod || parsed.ctrl, ctrl: false });
+  });
+  return x !== null && x === y;
+};
+
+/**
+ * Whether pressing it can never be a part of typing: it holds a modifier other
+ * than Shift, or is a function key.
+ */
+export const isCommandKey = (shortcut: string): boolean => {
+  const parsed = parseShortcut(shortcut);
+  if (!parsed) return false;
+  return parsed.mod || parsed.ctrl || parsed.alt || /^f\d{1,2}$/.test(parsed.key);
+};
+
+// Modifiers and locks alone, and what a dead key or an input method reports.
+const NOT_A_KEY =
+  /^(control|shift|alt|altgraph|meta|os|fn|fnlock|capslock|numlock|scrolllock|dead|process|compose|unidentified)$/;
+
+/** The shortcut someone pressed, or null while there is no whole one yet. */
+export const shortcutFromEvent = (event: KeyboardEvent): string | null => {
+  const key = keyPlace(event) ?? normalizeKey(event.key);
+  if (NOT_A_KEY.test(key) || event.getModifierState("AltGraph")) return null;
+  // The Windows key belongs to the system.
+  if (!isMac && event.metaKey) return null;
+  return write({
+    mod: isMac ? event.metaKey : event.ctrlKey,
+    ctrl: isMac && event.ctrlKey,
+    alt: event.altKey,
+    shift: event.shiftKey,
+    key,
+  });
+};
+
 const KEY_DISPLAY: Record<string, string> = {
   enter: "↵",
   escape: "esc",
@@ -109,6 +179,13 @@ const KEY_DISPLAY: Record<string, string> = {
   arrowdown: "↓",
   arrowleft: "←",
   arrowright: "→",
+  pageup: "PgUp",
+  pagedown: "PgDn",
+  home: "Home",
+  end: "End",
+  insert: "Ins",
+  delete: "Del",
+  backspace: "Backspace",
   " ": "Space",
 };
 

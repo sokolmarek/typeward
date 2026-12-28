@@ -1,15 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  COMPILE_COMMAND_IDS,
   dispatchMenuCommand,
   MENU_COMMAND_IDS,
+  menuShortcuts,
   MENU_COMPILE_ID,
   MENU_STOP_COMPILE_ID,
 } from "./menu-bridge";
 import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
 import { TypstAdapter } from "~/adapters/typst/TypstAdapter";
 import { bootCoreCommands, registerAdapterCommands } from "~/commands/boot";
-import { _resetForTests, getCommand, registerCommand } from "~/commands/registry";
+import {
+  _resetForTests,
+  COMPILE_COMMAND_IDS,
+  getCommand,
+  registerCommand,
+} from "~/commands/registry";
+import { setShortcutOverrides } from "~/stores/shortcut-store";
 
 // The menu/registry drift guard: every id lib.rs's install_macos_menu can
 // emit must resolve to a registered command (via the two documented aliases
@@ -85,5 +91,28 @@ describe("macOS menu / command registry drift", () => {
     });
     dispatchMenuCommand("test.notInMenu");
     expect(ran).toBe(0);
+  });
+});
+
+describe("the shortcuts in the macOS menu bar", () => {
+  beforeEach(() => {
+    _resetForTests();
+    bootCoreCommands();
+    setShortcutOverrides({});
+  });
+
+  it("are the ones the menu is built with, until the user chooses others", () => {
+    // Mirrors install_macos_menu in src-tauri/src/lib.rs.
+    expect(menuShortcuts()).toEqual({
+      "core.newProject": "Mod+N",
+      "core.save": "Mod+S",
+      "close-tab": "Mod+W",
+      "core.toggleFocusMode": "Mod+Shift+F",
+      "editor.compile": "Mod+Enter",
+      "latex.syncForward": "Mod+J",
+    });
+    setShortcutOverrides({ "latex.compile": "F9", "core.save": "" });
+    expect(menuShortcuts()["editor.compile"]).toBe("F9");
+    expect(menuShortcuts()).not.toHaveProperty("core.save");
   });
 });

@@ -1,15 +1,15 @@
 import { cleanup, render } from "@solidjs/testing-library";
 import { redo, undo } from "@codemirror/commands";
 import { foldedRanges } from "@codemirror/language";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
-import { TypstAdapter } from "~/adapters/typst/TypstAdapter";
-import { bootCoreCommands } from "~/commands/boot";
-import { commands, registerCommand } from "~/commands/registry";
+import type { EditorCommand } from "~/adapters/types";
+import { installGlobalShortcuts, uninstallGlobalShortcuts } from "~/commands/keyboard";
+import { _resetForTests, registerCommand } from "~/commands/registry";
 import { foldAll } from "~/lib/editing/folding";
+import { setShortcutOverrides } from "~/stores/shortcut-store";
 import { CodeMirror } from "./CodeMirror";
 
 afterEach(cleanup);
@@ -148,24 +148,135 @@ describe("line endings", () => {
   });
 });
 
-it("binds no key that a command has, or both would run", () => {
-  bootCoreCommands();
-  for (const adapter of [LatexAdapter, TypstAdapter]) adapter.commands.forEach(registerCommand);
-  const inEditor = new Set(
-    mount("")
-      .view.state.facet(keymap)
-      .flat()
-      .map((binding) => binding.key?.toLowerCase()),
-  );
-  const twice = commands().filter(({ shortcut }) => {
-    const parts = shortcut?.toLowerCase().split("+") ?? [];
-    const key = parts.pop();
-    const has = (order: string[]) =>
-      inEditor.has([...order.filter((m) => parts.includes(m)), key].join("-"));
-    return parts.length > 0 && (has(["mod", "alt", "shift"]) || has(["shift", "alt", "mod"]));
+describe("keys that a command has too", () => {
+  const press = (view: EditorView, init: KeyboardEventInit): KeyboardEvent => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    view.contentDOM.dispatchEvent(event);
+    return event;
+  };
+  const ctrl = (key: string, more: KeyboardEventInit = {}): KeyboardEventInit => ({
+    key,
+    code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+    ctrlKey: true,
+    ...more,
   });
-  expect(commands().length).toBeGreaterThan(20);
-  expect(twice.map((c) => c.id)).toEqual([]);
+  const command = (id: string, shortcut: string, over: Partial<EditorCommand> = {}) => {
+    const run = vi.fn();
+    registerCommand({ id, title: id, shortcut, scope: "editor", run, ...over });
+    return run;
+  };
+  const doc = "\\textbf{one two}\nsecond line\n";
+
+  beforeEach(() => {
+    _resetForTests();
+    setShortcutOverrides({});
+    installGlobalShortcuts();
+  });
+  afterEach(() => {
+    uninstallGlobalShortcuts();
+    setShortcutOverrides({});
+  });
+
+  it("run the command and nothing in the editor", () => {
+    const compile = command("latex.compile", "Mod+Enter");
+    const { view, text } = mount(doc);
+    press(view, ctrl("Enter"));
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(text()).toBe(doc);
+  });
+
+  it("do nothing at all while the command cannot run", () => {
+    const bold = command("format.italic", "Mod+I", { when: () => false });
+    const { view } = mount(doc);
+    view.dispatch({ selection: { anchor: 9 } });
+    expect(press(view, ctrl("i")).defaultPrevented).toBe(true);
+    expect(bold).not.toHaveBeenCalled();
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  it("follow the shortcut the user chose", () => {
+    const italic = command("format.italic", "Mod+I");
+    const { view, text } = mount(doc);
+    view.dispatch({ selection: { anchor: 3 } });
+    setShortcutOverrides({ "format.italic": "Mod+Shift+K" });
+
+    // CodeMirror deletes the line with these keys.
+    press(view, ctrl("K", { shiftKey: true }));
+    expect(italic).toHaveBeenCalledTimes(1);
+    expect(text()).toBe(doc);
+
+    // And has the old ones to itself again, to select what is around.
+    press(view, ctrl("i"));
+    expect(italic).toHaveBeenCalledTimes(1);
+    expect(view.state.selection.main.empty).toBe(false);
+  });
+
+  it("leave Escape to the editor unless a command uses it", () => {
+    const close = command("core.closePalette", "Escape", { scope: "global", when: () => false });
+    const { view } = mount(doc);
+    view.dispatch({ selection: { anchor: 2, head: 6 } });
+    press(view, { key: "Escape", code: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  describe("with Emacs bindings", () => {
+    const emacs = async (initial: string) => {
+      let view!: EditorView;
+      render(() => (
+        <CodeMirror
+          value={initial}
+          onChange={() => {}}
+          keybindings="emacs"
+          onReady={(v) => (view = v)}
+        />
+      ));
+      await vi.waitFor(() =>
+        expect(view.scrollDOM.classList.contains("cm-emacsMode")).toBe(true),
+      );
+      return view;
+    };
+
+    it("are the ones of Emacs", async () => {
+      const bold = command("format.bold", "Mod+B");
+      const save = command("core.save", "Mod+S");
+      const view = await emacs("one two");
+      view.dispatch({ selection: { anchor: 3 } });
+
+      press(view, ctrl("b"));
+      expect(view.state.selection.main.head).toBe(2);
+      expect(bold).not.toHaveBeenCalled();
+
+      press(view, ctrl("s"));
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("save with C-x C-s, once", async () => {
+      const save = command("core.save", "Mod+S");
+      const view = await emacs("text");
+      press(view, ctrl("x"));
+      press(view, ctrl("s"));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("text");
+    });
+
+    it("still compile and open the command palette", async () => {
+      const compile = command("typst.compile", "Mod+Enter");
+      const palette = command("core.togglePalette", "Mod+K", { scope: "global" });
+      const view = await emacs("one two");
+      press(view, ctrl("Enter"));
+      press(view, ctrl("k"));
+      expect(compile).toHaveBeenCalledTimes(1);
+      expect(palette).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("one two");
+
+      // Moving the palette elsewhere gives the key back to Emacs.
+      setShortcutOverrides({ "core.togglePalette": "Mod+Shift+P" });
+      press(view, ctrl("k"));
+      expect(palette).toHaveBeenCalledTimes(1);
+      expect(view.state.doc.toString()).toBe("");
+    });
+  });
 });
 
 describe("folding", () => {

@@ -3,11 +3,18 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { formattingLanguageForPath } from "~/commands/format-actions";
 import { describeIpcError } from "~/lib/errors";
 import { toLF } from "~/lib/reviews/lines";
-import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
+import { notifyError, notifyInfo } from "~/lib/toast";
 import { activeFile, project } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { cellsIn, tableMarkup } from "./cells";
-import { canPlace, figuresMarkup, insertBlock, pictureName, savePicture } from "./figures";
+import {
+  canPlace,
+  figuresMarkup,
+  insertBlock,
+  pictureName,
+  reportFigures,
+  savePicture,
+} from "./figures";
 import { projectUses } from "./project-macros";
 
 const languageHere = () => {
@@ -73,7 +80,7 @@ async function pastePictures(view: EditorView, files: File[]): Promise<void> {
     const { from, to } = view.state.selection.main;
     insertBlock(view, figuresMarkup(lang, current, file.relPath, saved), from, to);
   }
-  notifySuccess(`Saved ${saved.join(", ")}`);
+  await reportFigures(`Saved ${saved.join(", ")}`, lang);
 }
 
 /** Remembers where cells went in as plain text, to put a table there instead. */

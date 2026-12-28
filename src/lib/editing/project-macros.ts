@@ -26,15 +26,21 @@ export function macrosIn(text: string): Macros {
   return macros;
 }
 
-const TAKEN_IN_RE = /\\(input|include|subfile|usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g;
+/** Comments and other commands match without a group, so that `% \usepackage` is none. */
+const TAKEN_IN_RE =
+  /%[^\n]*|\\(?:(input|include|subfile|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}|[^])/g;
+
+const endingFor = (command: string): string =>
+  /package/i.test(command) ? ".sty" : /class/i.test(command) ? ".cls" : "";
 
 const parse = (text: string): { macros: Macros; includes: string[] } => ({
   macros: macrosIn(text),
-  includes: [...text.matchAll(TAKEN_IN_RE)].flatMap(([, command, names]) =>
+  includes: [...text.matchAll(TAKEN_IN_RE)].flatMap(([, command, names = ""]) =>
     names
       .split(",")
-      .map((name) => name.trim() + (/package/i.test(command) ? ".sty" : ""))
-      .filter((name) => name !== ".sty"),
+      .map((name) => name.trim())
+      .filter((name) => name !== "")
+      .map((name) => name + endingFor(command)),
   ),
 });
 
@@ -69,7 +75,10 @@ export async function projectMacros(): Promise<Macros> {
   return Object.assign({}, ...(await projectFiles()).map((f) => f.macros));
 }
 
-/** Whether the open project loads the LaTeX package `name`. */
-export async function projectUses(name: string): Promise<boolean> {
-  return (await projectFiles()).some((f) => f.includes.includes(`${name}.sty`));
+/** Whether the open project loads one of `names`, such as "tikz.sty". */
+export async function projectTakesIn(names: readonly string[]): Promise<boolean> {
+  return (await projectFiles()).some((f) => f.includes.some((name) => names.includes(name)));
 }
+
+/** Whether the open project loads the LaTeX package `name`. */
+export const projectUses = (name: string): Promise<boolean> => projectTakesIn([`${name}.sty`]);

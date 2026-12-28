@@ -26,6 +26,7 @@ import {
   onMount,
 } from "solid-js";
 import type { CompileResult } from "~/adapters/types";
+import { symbolsOpen } from "~/commands/palette-store";
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { perfMeasure } from "~/lib/perf-marks";
 import { ProjectSettingsDialog } from "~/components/editor/ProjectSettingsDialog";
@@ -57,6 +58,9 @@ import { PreviewBridge } from "~/components/pdf/PreviewBridge";
 // opened, which is occasional for LaTeX/Typst projects. Named export, hence
 // the default-mapping. Lazy-loading changes load timing only, not the
 // DOMPurify-sandboxed render path.
+const SymbolPalette = lazy(() =>
+  import("~/components/editor/SymbolPalette").then((m) => ({ default: m.SymbolPalette })),
+);
 const MarkdownPreview = lazy(() =>
   import("~/components/preview/MarkdownPreview").then((m) => ({
     default: m.MarkdownPreview,
@@ -181,7 +185,7 @@ import {
   type PoolEntry,
 } from "~/screens/editor/editor-pool";
 import { anchoredMenuEvent } from "~/lib/menu-position";
-import { formatShortcutForDisplay } from "~/lib/shortcuts";
+import { withShortcut } from "~/commands/registry";
 import { createSidebarResize } from "~/lib/sidebar-resize";
 import {
   findSession,
@@ -579,7 +583,7 @@ const DesktopLayout: Component<ShellProps> = (props) => {
       <button
         type="button"
         onClick={() => toggleFocusMode()}
-        title={`Exit focus mode (${formatShortcutForDisplay("Mod+Shift+F")})`}
+        title={withShortcut("Exit focus mode", "core.toggleFocusMode")}
         class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
         style={{
           background: "var(--color-popover-bg)",
@@ -1490,6 +1494,12 @@ const CenterPane: Component<{
       {/* Compose popover for editor-anchored review comments/TODOs — gates
           itself on its own intent signal. */}
       <ReviewComposePopover />
+
+      <Show when={symbolsOpen()}>
+        <Suspense>
+          <SymbolPalette />
+        </Suspense>
+      </Show>
 
       <Show when={tabMenu.menu()}>
         {(m) => (
