@@ -447,13 +447,18 @@ fn read(path: &Path) -> Result<String, Skip> {
 /// The search that is running, or was last. A new one takes its place.
 static CURRENT: Mutex<Option<(String, Arc<AtomicBool>)>> = Mutex::new(None);
 
-fn stop_current(only: Option<&str>) {
-    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((id, stop)) = current.as_ref()
-        && only.is_none_or(|only| only == id)
-    {
-        stop.store(true, Ordering::Relaxed);
+/// Stop the search that runs and take its place in one step, so that of two
+/// that start together only one goes on.
+fn start(id: &str) -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let before = CURRENT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace((id.to_string(), stop.clone()));
+    if let Some((_, before)) = before {
+        before.store(true, Ordering::Relaxed);
     }
+    stop
 }
 
 /// Search the project. What it finds arrives in `project-search` events with
@@ -466,9 +471,7 @@ pub async fn search_project(
     query: SearchQuery,
     open_files: Vec<OpenText>,
 ) -> Result<(), String> {
-    stop_current(None);
-    let stop = Arc::new(AtomicBool::new(false));
-    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some((search_id.clone(), stop.clone()));
+    let stop = start(&search_id);
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let root = Path::new(&project_root);
         project::require_registered_root(root).map_err(err)?;
@@ -496,7 +499,10 @@ pub async fn search_project(
 
 #[tauri::command]
 pub async fn search_stop(search_id: String) -> Result<(), String> {
-    stop_current(Some(&search_id));
+    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, stop)) = current.as_ref().filter(|(id, _)| *id == search_id) {
+        stop.store(true, Ordering::Relaxed);
+    }
     Ok(())
 }
 
@@ -931,6 +937,27 @@ mod tests {
         })
         .unwrap();
         assert_eq!(paths(&found), ["a.tex"]);
+    }
+
+    #[test]
+    fn of_searches_that_start_together_one_goes_on() {
+        for _ in 0..200 {
+            let barrier = std::sync::Barrier::new(4);
+            let stops: Vec<_> = std::thread::scope(|scope| {
+                let starts: Vec<_> = (0..4)
+                    .map(|i| {
+                        let barrier = &barrier;
+                        scope.spawn(move || {
+                            barrier.wait();
+                            start(&i.to_string())
+                        })
+                    })
+                    .collect();
+                starts.into_iter().map(|s| s.join().unwrap()).collect()
+            });
+            let going = stops.iter().filter(|s| !s.load(Ordering::Relaxed));
+            assert_eq!(going.count(), 1);
+        }
     }
 
     #[test]
