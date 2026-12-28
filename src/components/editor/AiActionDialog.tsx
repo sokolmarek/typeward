@@ -347,5 +347,3 @@ export const AiActionDialog: Component = () => {
     </Dialog>
   );
 };
-
-export default AiActionDialog;

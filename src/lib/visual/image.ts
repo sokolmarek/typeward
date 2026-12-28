@@ -1,9 +1,9 @@
 /**
  * The visible image: what the document "reads as" in visual mode — the
  * concatenation of content spans, with each widget and hidden-newline
- * contributing a single space-class unit. Word motion, the visual search
- * panel, and clipboard normalization all consume THIS one iterator, so the
- * three can never disagree about what is visible.
+ * contributing a single space-class unit. Whatever works on the visible text
+ * consumes THIS one iterator, so no two parts can disagree about what is
+ * visible.
  */
 
 import type { VisualDoc } from "./parse";
@@ -108,35 +108,4 @@ export function buildImageWindow(
   };
 
   return { text, toDoc, fromDoc };
-}
-
-const isWordChar = (ch: string): boolean => /[\p{L}\p{N}_]/u.test(ch);
-
-/**
- * The next word boundary in the visible image from `docPos` in `dir`.
- * Word chars are Unicode letters/digits/underscore over the image text —
- * hidden markup neither counts as word characters nor blocks a word from
- * continuing across it (an invisible `}` must not create a phantom stop).
- */
-export function imageWordBoundary(
-  doc: VisualDoc,
-  docText: string,
-  docPos: number,
-  dir: 1 | -1,
-): number {
-  // A generous local window keeps this O(paragraph), not O(document).
-  const windowFrom = Math.max(0, docPos - 2000);
-  const windowTo = Math.min(docText.length, docPos + 2000);
-  const win = buildImageWindow(doc, docText, windowFrom, windowTo);
-  let i = win.fromDoc(docPos);
-
-  if (dir > 0) {
-    const n = win.text.length;
-    while (i < n && !isWordChar(win.text[i])) i++;
-    while (i < n && isWordChar(win.text[i])) i++;
-  } else {
-    while (i > 0 && !isWordChar(win.text[i - 1])) i--;
-    while (i > 0 && isWordChar(win.text[i - 1])) i--;
-  }
-  return win.toDoc(i);
 }

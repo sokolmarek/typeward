@@ -4,8 +4,8 @@
  * `~/lib/toast` — so the imperative `notify*` service stays Kobalte-free and
  * callable from stores/commands/lib without pulling this rendering stack.
  *
- * Mount `<Toaster />` once at the App root. The `notify*` functions are
- * re-exported here for existing component-layer callers.
+ * Mount `<Toaster />` once at the App root. `notifyError` is re-exported here
+ * for existing component-layer callers.
  */
 
 import { Toast, toaster } from "@kobalte/core/toast";
@@ -16,12 +16,7 @@ import { Dynamic } from "solid-js/web";
 
 import { pendingToasts, type ToastKind, type ToastRequest } from "~/lib/toast";
 
-export {
-  notifyError,
-  notifyInfo,
-  notifySuccess,
-  errorText,
-} from "~/lib/toast";
+export { notifyError, errorText } from "~/lib/toast";
 
 const KIND: Record<ToastKind, { icon: Component<{ class?: string }>; color: string }> = {
   error: { icon: AlertTriangle, color: "var(--color-err)" },

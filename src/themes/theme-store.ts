@@ -37,8 +37,8 @@ export interface ThemeInfo {
 
 /**
  * Single TS-side source of truth for the built-in theme roster. `Record<Theme>`
- * makes a missing entry a compile error, so THEME_LABEL / LIGHT_THEMES / the
- * Settings picker all derive from here rather than restating the roster.
+ * makes a missing entry a compile error, so LIGHT_THEMES and the
+ * Settings picker both derive from here rather than restating the roster.
  *
  * Three artifacts live OUTSIDE the bundle graph and cannot import this — they
  * must be edited in lockstep when a theme is added: the `@import` list in
@@ -55,11 +55,6 @@ export const THEME_ROSTER: Record<Theme, ThemeInfo> = {
   aurora: { label: "Aurora", dark: true, category: "styled" },
   paper: { label: "Paper", dark: false, category: "styled" },
 };
-
-/** Display labels for each built-in theme. Derived from {@link THEME_ROSTER}. */
-export const THEME_LABEL: Record<Theme, string> = Object.fromEntries(
-  THEMES.map((t) => [t, THEME_ROSTER[t].label]),
-) as Record<Theme, string>;
 
 /**
  * Light-surface themes — consulted when an embedded surface needs a

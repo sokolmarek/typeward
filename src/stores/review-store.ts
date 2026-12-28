@@ -162,10 +162,6 @@ let _writeErrorToastedRoot: string | null = null;
 // detect that it has gone stale.
 let _lifecycleGen = 0;
 
-function threadsForFile(relPath: string): CommentThread[] {
-  return allThreads().filter((t) => t.fileRelPath === relPath);
-}
-
 function openCommentThreadCount(): number {
   return allThreads().filter(
     (t) => t.status === "open" && (t.kind ?? "comment") !== "todo",
@@ -696,7 +692,6 @@ export {
   setReviewPanelIntent,
   focusedThreadId,
   setFocusedThreadId,
-  threadsForFile,
   openCommentThreadCount,
   openTodoThreads,
   openTodoThreadCount,

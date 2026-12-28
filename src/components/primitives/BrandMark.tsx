@@ -79,5 +79,3 @@ export const BrandMark: Component<{
     </svg>
   );
 };
-
-export default BrandMark;

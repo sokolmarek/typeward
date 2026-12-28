@@ -828,7 +828,6 @@ export const openSettings = (section?: string): void => {
   setPreviousRoute(pathname + search);
   navigateTo("/settings");
 };
-export const openProjects = (): void => navigateTo("/projects");
 
 // ----- SyncTeX actions -----------------------------------------------------
 

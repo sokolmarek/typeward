@@ -59,36 +59,8 @@ export function projectCacheRoot(
   return joinPath(providerCacheRoot(projectsRoot, providerId), projectId);
 }
 
-export function cursorPath(
-  projectsRoot: string,
-  providerId: string,
-  projectId: string,
-): string {
-  return providerStatePath(
-    projectCacheRoot(projectsRoot, providerId, projectId),
-    providerId,
-    "cursor",
-  );
-}
-
 export function cursorPathForCacheRoot(cacheRoot: string, providerId: string): string {
   return providerStatePath(cacheRoot, providerId, "cursor");
-}
-
-export function idMapPath(
-  projectsRoot: string,
-  providerId: string,
-  projectId: string,
-): string {
-  return providerStatePath(
-    projectCacheRoot(projectsRoot, providerId, projectId),
-    providerId,
-    "idmap.json",
-  );
-}
-
-export function idMapPathForCacheRoot(cacheRoot: string, providerId: string): string {
-  return providerStatePath(cacheRoot, providerId, "idmap.json");
 }
 
 export function syncStatePathForCacheRoot(cacheRoot: string, providerId: string): string {
