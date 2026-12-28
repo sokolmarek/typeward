@@ -96,7 +96,7 @@ export const LayoutMenu: Component = () => {
             <Show when={!isTabletViewport() && isDesktop()}>
               <LayoutOption
                 active={previewDetached()}
-                onChoose={() => inBackground(detachPreview())}
+                onChoose={() => inBackground(detachPreview(), "Couldn't open the preview window")}
                 icon={<SquareArrowOutUpRight size={13} />}
                 label="Detached preview"
                 hint="PDF in its own window"

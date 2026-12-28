@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
 /** The library on disk, kept by a stand-in for the Rust commands. */
-const h = vi.hoisted(() => ({ projects: [] as Project[] }));
+const h = vi.hoisted(() => ({ projects: [] as Project[], readOnly: false }));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   const patch = (rootPath: string, change: Partial<Project>): Project => {
@@ -20,7 +20,10 @@ vi.mock("~/ipc", async () => {
     gitAvailable: () => false,
     listProjects: async () => h.projects,
     setProjectTrashed: async (root, trashed) => patch(root, { trashedAt: trashed ? 1 : undefined }),
-    setProjectDeadline: async (root, deadline) => patch(root, { deadline: deadline ?? undefined }),
+    setProjectDeadline: async (root, deadline) => {
+      if (h.readOnly) throw "Access is denied. (os error 5)";
+      return patch(root, { deadline: deadline ?? undefined });
+    },
     importProjectFolder: async (rootPath, name) => {
       h.projects = [...h.projects, { rootPath, name: name!, rootFile: "main.tex", format: "latex" }];
       return h.projects.at(-1)!;
@@ -47,6 +50,7 @@ const connect = (accounts = [boundAccount]) =>
 
 beforeEach(() => {
   h.projects = [];
+  h.readOnly = false;
   memoryFs.reset();
   memoryDav.reset();
   setProjectsRoot("/projects");
@@ -190,5 +194,47 @@ describe("a new cloud project", () => {
 
     await vi.waitFor(() => expect(opened()).toBe(thesis.rootPath));
     expect(h.projects.map((p) => p.trashedAt)).toEqual([undefined]);
+  });
+});
+
+const local = (name: string, more: Partial<Project> = {}): Project => ({
+  rootPath: `/projects/${name}`,
+  name,
+  rootFile: "main.tex",
+  format: "latex",
+  ...more,
+});
+
+describe("a project in the library", () => {
+  // A long press on a touch screen sends no mousedown first, so the open menu
+  // is not closed before the next one is asked for.
+  it("moves an open menu to the project that was asked for last", async () => {
+    h.projects = [local("Thesis"), local("Paper")];
+    showLibrary();
+    const card = (name: string) =>
+      [...document.querySelectorAll('[role="button"]')].find((c) => c.textContent?.includes(name));
+    await vi.waitFor(() => expect(card("Paper")).toBeDefined());
+    fireEvent.contextMenu(card("Thesis")!, { button: 2, clientX: 10, clientY: 20 });
+    fireEvent.contextMenu(card("Paper")!, { button: 2, clientX: 30, clientY: 60 });
+
+    const menus = document.querySelectorAll<HTMLElement>('[role="menu"]');
+    expect([...menus].map((m) => [m.style.left, m.style.top])).toEqual([["30px", "60px"]]);
+    await press("Move to trash");
+    await vi.waitFor(() => expect(h.projects.map((p) => p.trashedAt)).toEqual([undefined, 1]));
+  });
+
+  it("says what failed when the deadline cannot be saved", async () => {
+    h.projects = [local("Thesis", { deadline: "2027-01-01" })];
+    h.readOnly = true;
+    showLibrary();
+    await press("Change deadline");
+    fireEvent.click(document.querySelector('[role="switch"]')!);
+    await vi.waitFor(() =>
+      expect(pendingToasts().at(-1)).toMatchObject({
+        kind: "error",
+        title: "Couldn't change the deadline",
+        description: "Access is denied. (os error 5)",
+      }),
+    );
   });
 });

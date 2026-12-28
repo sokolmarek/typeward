@@ -1055,7 +1055,9 @@ const ProjectCard: Component<CardProps> = (props) => {
           <Show when={!props.trash}>
             <DeadlineEditor
               deadline={props.project.deadline}
-              onChange={(d) => inBackground(setDeadline(props.project.rootPath, d))}
+              onChange={(d) =>
+                inBackground(setDeadline(props.project.rootPath, d), "Couldn't change the deadline")
+              }
             />
           </Show>
           <OverflowButton onOpen={props.onMenu} />
@@ -1211,7 +1213,9 @@ const ProjectRow: Component<CardProps> = (props) => {
         <Show when={!props.trash}>
           <DeadlineEditor
             deadline={props.project.deadline}
-            onChange={(d) => inBackground(setDeadline(props.project.rootPath, d))}
+            onChange={(d) =>
+              inBackground(setDeadline(props.project.rootPath, d), "Couldn't change the deadline")
+            }
           />
         </Show>
         <OverflowButton onOpen={props.onMenu} />
