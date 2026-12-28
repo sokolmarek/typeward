@@ -1,11 +1,12 @@
 /**
- * Small scored matcher for the command palette. Four match tiers, best
+ * Small scored matcher for the command palette. Five match tiers, best
  * field wins:
  *
- *   word-prefix (query starts the text or any word in it)
- *     > substring (query appears anywhere)
- *       > words (each word of the query starts one of the text, in any order)
- *         > subsequence (query chars appear in order, e.g. "svfl" -> "Save file")
+ *   exact (query is the whole text)
+ *     > word-prefix (query starts the text or any word in it)
+ *       > substring (query appears anywhere)
+ *         > words (each word of the query starts one of the text, in any order)
+ *           > subsequence (query chars appear in order, e.g. "svfl" -> "Save file")
  *
  * Fields carry weights so a title hit outranks the same hit on a subtitle or
  * id. A small length penalty breaks ties toward shorter texts; it is capped
@@ -18,6 +19,7 @@ export interface FuzzyField {
   weight: number;
 }
 
+const TIER_EXACT = 120;
 const TIER_WORD_PREFIX = 100;
 const TIER_SUBSTRING = 60;
 const TIER_WORDS = 45;
@@ -41,6 +43,7 @@ export function matchTier(query: string, text: string): number | null {
   if (!query) return 0;
   const q = query.toLowerCase();
   const t = text.toLowerCase();
+  if (q === t) return TIER_EXACT;
   const idx = t.indexOf(q);
   if (idx === 0) return TIER_WORD_PREFIX;
   if (idx > 0) {

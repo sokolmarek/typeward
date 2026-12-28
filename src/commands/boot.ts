@@ -140,7 +140,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     id: "core.save",
     title: "Save and compile",
     subtitle: "Write all changed files to disk, then typeset the project",
-    aliases: ["write", "build"],
+    aliases: ["save", "write", "build"],
     shortcut: "Mod+S",
     group: "File",
     scope: "editor",

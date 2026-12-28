@@ -16,6 +16,10 @@ describe("matchTier", () => {
     expect(substring).toBeGreaterThan(subsequence);
   });
 
+  it("ranks the whole text above a word in it", () => {
+    expect(matchTier("Save", "save")!).toBeGreaterThan(matchTier("save", "Save build log")!);
+  });
+
   it("returns null when the query is not even a subsequence", () => {
     expect(matchTier("xyz", "Save file")).toBeNull();
   });

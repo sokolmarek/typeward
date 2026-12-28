@@ -16,10 +16,18 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   ),
 }));
 
+import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
+import { bootCoreCommands } from "~/commands/boot";
 import { paletteOpen_, setPaletteOpen } from "~/commands/palette-store";
 import { _resetForTests, registerCommand } from "~/commands/registry";
+import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
 import { TopBar } from "~/components/layout/TopBar";
-import { setProject } from "~/stores/editor-store";
+import {
+  openFile,
+  resetTabs,
+  setLastResult,
+  setProject,
+} from "~/stores/editor-store";
 import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 import { CommandPalette } from "./CommandPalette";
 
@@ -75,6 +83,26 @@ describe("the list of commands", () => {
     add("test.fifth", "Go to PDF", { aliases: ["compile result"] });
     type("compile");
     expect(titles()).toEqual(["Compile", "Go to PDF"]);
+  });
+
+  it("puts what is called exactly that before what only starts with it", () => {
+    _resetForTests();
+    bootCoreCommands();
+    for (const c of [...LatexAdapter.commands, ...WORKSPACE_COMMANDS]) registerCommand(c);
+    setProject({ rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" });
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "a", dirty: false });
+    setLastResult({ ok: true, diagnostics: [], log: "This is pdfTeX", durationMs: 1 });
+    render(() => <CommandPalette />);
+    setPaletteOpen(true);
+    const first = (query: string) => {
+      type(query);
+      return screen.getAllByRole("option")[0].textContent;
+    };
+    expect(first("save")).toMatch(/^Save and compile/);
+    expect(first("build")).toMatch(/^Compile/);
+    expect(first("save build log")).toMatch(/^Save build log/);
+    resetTabs();
+    setLastResult(null);
   });
 
   it("names keys only where there are some", () => {
