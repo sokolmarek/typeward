@@ -298,7 +298,12 @@ describe("several files at once", () => {
     fireEvent.click(await row("plot.png"), { shiftKey: true });
     expect(selected()).toEqual(["parts", "main.tex", "plot.png"]);
     expect(h.opened).toEqual(["main.tex"]);
+    // In a narrow window the sidebar is a drawer, which closes on Escape.
+    const closeDrawer = vi.fn();
+    document.addEventListener("keydown", closeDrawer);
     press("Escape");
+    document.removeEventListener("keydown", closeDrawer);
+    expect(closeDrawer).not.toHaveBeenCalled();
     expect(selected()).toEqual(["plot.png"]);
     press("ArrowUp", { shiftKey: true });
     expect(selected()).toEqual(["main.tex", "plot.png"]);

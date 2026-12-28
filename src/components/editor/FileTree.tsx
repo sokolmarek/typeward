@@ -228,7 +228,9 @@ export const FileTree: Component<FileTreeProps> = (props) => {
     } else if (e.key.toLowerCase() === "a" && mod && !e.altKey && !e.shiftKey) {
       setSelected(new Set(all.map((r) => nodeOf(r)!.relPath)));
     } else if (e.key === "Escape" && selected().size > 1) {
-      e.stopPropagation();
+      // Solid runs this on the document, where the drawer of a narrow window
+      // listens for Escape too.
+      e.stopImmediatePropagation();
       selectOnly(node.relPath);
     } else if (!plain) {
       return;
