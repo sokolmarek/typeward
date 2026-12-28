@@ -12,12 +12,7 @@ import { localAuthor } from "~/lib/reviews/identity";
 import { createThread } from "~/lib/reviews/types";
 import { addThread, requestReviewPanelIntent } from "~/stores/review-store";
 import { TypstAdapter } from "~/adapters/typst/TypstAdapter";
-import {
-  pathRelativeToProjectRoot,
-  resolveForwardWithWasmSynctex,
-  resolveInverseWithWasmSynctex,
-  syncForwardWithWasmSynctex,
-} from "~/adapters/latex/synctex";
+import { pathRelativeToProjectRoot } from "~/adapters/latex/synctex";
 import { setSyncDialog, suffixWithConflict } from "~/integrations/cloud/core";
 import { hasSyncConflict, notifyLocalSave } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
@@ -697,8 +692,8 @@ export async function compileActiveProject(opts?: {
   // that line's position (not a raw pixel offset) after the page count shifts.
   // Fire-and-forget in parallel with the build; it reads the OLD PDF (still on
   // disk — latexmk doesn't overwrite it until near the end) and lands well
-  // before the compile finishes. Skipped for texlive-wasm and when SyncTeX is
-  // unavailable (resolveInverse returns null → no anchor → raw restore).
+  // before the compile finishes. Skipped when SyncTeX is unavailable
+  // (resolveInverse returns null → no anchor → raw restore).
   captureScrollAnchor(isCurrent);
   try {
     // Inside the try so a failed save surfaces as a compile error in the
@@ -857,11 +852,6 @@ export async function syncForwardFromCursor(): Promise<void> {
     return;
   }
 
-  if (effectiveBuild(p).engine === "texlive-wasm") {
-    await syncForwardWithWasmSynctex(p, result.outputPath, file.relPath, line);
-    return;
-  }
-
   try {
     const loc = await ipc.synctexForward({
       projectRoot: p.rootPath,
@@ -895,7 +885,6 @@ async function typstForwardAt(
  * Inverse-search lookup ONLY (no navigation): PDF (page, x, y) → source
  * (relPath, line), or null. Split out so the PDF selection chip can anchor a
  * new thread to the clicked source line without also moving the editor cursor.
- * Branches on the active engine (wasm reader vs the synctex CLI).
  */
 export async function resolveInverse(
   pageNum: number,
@@ -915,10 +904,6 @@ export async function resolveInverse(
       recordError("typst-inverse", "typst_inverse IPC threw", e);
       return null;
     }
-  }
-
-  if (effectiveBuild(p).engine === "texlive-wasm") {
-    return resolveInverseWithWasmSynctex(p, result.outputPath, pageNum, x, y);
   }
 
   try {
@@ -959,9 +944,6 @@ export async function resolveForward(
   if (p.format === "typst") {
     const at = await typstForwardAt(p, relPath, line);
     return at ? { page: at.page, x: at.x, y: at.y, box: null } : null;
-  }
-  if (effectiveBuild(p).engine === "texlive-wasm") {
-    return resolveForwardWithWasmSynctex(p, outputPath, relPath, line);
   }
   try {
     const loc = await ipc.synctexForward({

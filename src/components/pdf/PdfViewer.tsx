@@ -616,7 +616,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // position is refined to wherever that line landed in the new PDF, so the
   // reader keeps looking at the same content even when the page count shifted
   // above them. Falls back silently to the raw restore when no anchor is
-  // available (no SyncTeX, texlive-wasm, or the lookup missed).
+  // available (no SyncTeX, or the lookup missed).
   const restoreScrollAfterReload = (
     before: { page: number; offset: number } | null,
     gen: number,

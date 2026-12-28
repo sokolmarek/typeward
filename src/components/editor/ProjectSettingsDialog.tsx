@@ -7,6 +7,7 @@ import { Switch } from "~/components/forms/Switch";
 import {
   ENGINES,
   RECIPES,
+  TabletEngineNote,
   latexmkrcHint,
   usePerProjectBuild,
 } from "~/components/editor/BuildConfigMenu";
@@ -112,10 +113,8 @@ export const ProjectSettingsDialog: Component = () => {
     onToggleLatexmkrc,
   } = usePerProjectBuild(open);
 
-  const recipeApplies = () => {
-    const e = eff()?.engine;
-    return e !== undefined && e !== "tectonic" && e !== "texlive-wasm";
-  };
+  const recipeApplies = () => eff()?.engine !== "tectonic";
+  const onTablet = () => eff()?.engine === "texlive-wasm";
 
   const pickRoot = async (rel: string) => {
     const p = project();
@@ -197,81 +196,88 @@ export const ProjectSettingsDialog: Component = () => {
               </button>
             </div>
 
-            <div class="mt-2 space-y-1.5">
-              <div class="label-xs text-fg-3">Engine</div>
-              <div class="flex flex-wrap gap-1.5">
-                <For each={ENGINES}>
-                  {(en) => {
-                    const activeEngine = () => eff()!.engine === en.id;
-                    return (
-                      <Chip
-                        label={en.label}
-                        pressed={activeEngine()}
-                        onClick={() => void patch({ engine: en.id })}
-                      />
-                    );
-                  }}
-                </For>
-              </div>
-            </div>
-
-            <div class="mt-3 space-y-1.5">
-              <div class="label-xs text-fg-3">Recipe</div>
-              <Show
-                when={recipeApplies()}
-                fallback={
-                  <p class="text-xs text-fg-3">
-                    This engine runs its own bibliography passes, so the recipe
-                    is ignored.
-                  </p>
-                }
-              >
-                <div class="space-y-1.5">
-                  <For each={RECIPES}>
-                    {(rc) => {
-                      const activeRecipe = () => eff()!.recipe === rc.id;
+            <Show
+              when={!onTablet()}
+              fallback={<div class="mt-2"><TabletEngineNote /></div>}
+            >
+              <div class="mt-2 space-y-1.5">
+                <div class="label-xs text-fg-3">Engine</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <For each={ENGINES}>
+                    {(en) => {
+                      const activeEngine = () => eff()!.engine === en.id;
                       return (
-                        <button
-                          type="button"
-                          onClick={() => void patch({ recipe: rc.id })}
-                          aria-pressed={activeRecipe()}
-                          class="glass-soft flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--color-control-fill)]"
-                          style={
-                            activeRecipe()
-                              ? { "box-shadow": "inset 0 0 0 1px var(--color-accent-1)" }
-                              : undefined
-                          }
-                        >
-                          <div class="min-w-0 flex-1">
-                            <div class="text-sm font-medium text-fg-1">{rc.label}</div>
-                            <div class="text-xs text-fg-3">{rc.hint}</div>
-                          </div>
-                          <Show when={activeRecipe()}>
-                            <Check
-                              size={14}
-                              class="mt-0.5 flex-shrink-0"
-                              style={{ color: "var(--color-accent-1)" }}
-                            />
-                          </Show>
-                        </button>
+                        <Chip
+                          label={en.label}
+                          pressed={activeEngine()}
+                          onClick={() => void patch({ engine: en.id })}
+                        />
                       );
                     }}
                   </For>
                 </div>
-              </Show>
-            </div>
+              </div>
+
+              <div class="mt-3 space-y-1.5">
+                <div class="label-xs text-fg-3">Recipe</div>
+                <Show
+                  when={recipeApplies()}
+                  fallback={
+                    <p class="text-xs text-fg-3">
+                      This engine runs its own bibliography passes, so the recipe
+                      is ignored.
+                    </p>
+                  }
+                >
+                  <div class="space-y-1.5">
+                    <For each={RECIPES}>
+                      {(rc) => {
+                        const activeRecipe = () => eff()!.recipe === rc.id;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => void patch({ recipe: rc.id })}
+                            aria-pressed={activeRecipe()}
+                            class="glass-soft flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--color-control-fill)]"
+                            style={
+                              activeRecipe()
+                                ? { "box-shadow": "inset 0 0 0 1px var(--color-accent-1)" }
+                                : undefined
+                            }
+                          >
+                            <div class="min-w-0 flex-1">
+                              <div class="text-sm font-medium text-fg-1">{rc.label}</div>
+                              <div class="text-xs text-fg-3">{rc.hint}</div>
+                            </div>
+                            <Show when={activeRecipe()}>
+                              <Check
+                                size={14}
+                                class="mt-0.5 flex-shrink-0"
+                                style={{ color: "var(--color-accent-1)" }}
+                              />
+                            </Show>
+                          </button>
+                        );
+                      }}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            </Show>
 
             <div class="mt-3 space-y-0.5">
-              <DialogToggle
-                label="Shell-escape"
-                hint={
-                  trust() === "denied"
-                    ? "Blocked on this machine"
-                    : "Lets the document run programs (needs approval)"
-                }
-                checked={eff()!.shellEscape}
-                onChange={(v) => void onToggleShellEscape(v)}
-              />
+              <Show when={!onTablet()}>
+                <DialogToggle
+                  label="Shell-escape"
+                  hint={
+                    trust() === "denied"
+                      ? "Blocked on this machine"
+                      : "Lets the document run programs (needs approval)"
+                  }
+                  checked={eff()!.shellEscape}
+                  onChange={(v) => void onToggleShellEscape(v)}
+                />
+              </Show>
               <Show when={rcTrust()}>
                 {(state) => (
                   <DialogToggle
@@ -426,6 +432,6 @@ const DialogToggle: Component<{
         <div class="text-xs leading-tight text-fg-3">{props.hint}</div>
       </Show>
     </div>
-    <Switch checked={props.checked} onChange={props.onChange} />
+    <Switch aria-label={props.label} checked={props.checked} onChange={props.onChange} />
   </div>
 );

@@ -39,7 +39,7 @@ const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
 const COMPILE_ENGINE_LABEL: Record<string, string> = {
   "system-tex": "System TeX",
   tectonic: "Tectonic",
-  "texlive-wasm": "TeX Live (WASM)",
+  "texlive-wasm": "Built-in pdfLaTeX",
 };
 
 /**

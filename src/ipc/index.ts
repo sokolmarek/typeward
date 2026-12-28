@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { bytesBody } from "~/integrations/ipc-frame";
+import { bytesBody, unframeMetaBody } from "~/integrations/ipc-frame";
 import { isTauriMobile } from "~/lib/platform";
 import type {
   CompileResult,
@@ -205,9 +205,8 @@ export const listReviewShards = (projectRoot: string): Promise<string[]> =>
   invoke("list_review_shards", { projectRoot });
 
 /**
- * Persist arbitrary binary bytes. Used by the WASM compile provider to
- * write the engine-emitted PDF into `<project>/.typeward/build/<base>.pdf`
- * so the file-backed PdfViewer can render it without changes.
+ * Persist arbitrary binary bytes. Used by the LaTeX engine of the tablets to
+ * save the PDF beside the main file, where every other engine puts it.
  *
  * The bytes ride as the raw IPC request body (ArrayBuffer) rather than a JSON
  * number array; the path metadata travels as percent-encoded headers (the JSON
@@ -344,6 +343,88 @@ export interface BuildOptionsWire {
  */
 export const compileClean = (project: Project): Promise<number> =>
   invoke<number>("compile_clean", { project });
+
+// ----- LaTeX on tablets ------------------------------------------------------
+
+/** Cuts the body of a framed answer into the files its header lists. */
+function* framedFiles<T extends { size: number }>(
+  files: T[],
+  body: Uint8Array,
+  isSent: (file: T) => boolean = () => true,
+): Generator<[T, Uint8Array | undefined]> {
+  let at = 0;
+  for (const file of files) {
+    if (!isSent(file)) yield [file, undefined];
+    // A copy, because a view would keep the whole answer in memory.
+    else yield [file, body.slice(at, (at += file.size))];
+  }
+}
+
+export interface LatexProjectFiles {
+  /** `bytes` is absent for a file that still has the stamp in `known`. */
+  files: { path: string; stamp: string; bytes?: Uint8Array }[];
+  /** Files that are too large to hand to the engine. */
+  leftOut: { path: string; size: number }[];
+  /** Changed files did not fit into this answer. Ask again with the new stamps. */
+  more: boolean;
+}
+
+export const latexProjectFiles = async (
+  projectRoot: string,
+  mainFile: string,
+  known: Record<string, string>,
+): Promise<LatexProjectFiles> => {
+  const { meta, body } = unframeMetaBody<{
+    files: { path: string; size: number; stamp: string; sent: boolean }[];
+    leftOut: LatexProjectFiles["leftOut"];
+    more: boolean;
+  }>(await invoke<ArrayBuffer>("latex_project_files", { projectRoot, mainFile, known }));
+  const files = [...framedFiles(meta.files, body, (f) => f.sent)];
+  return {
+    files: files.map(([{ path, stamp }, bytes]) => ({ path, stamp, bytes })),
+    leftOut: meta.leftOut,
+    more: meta.more,
+  };
+};
+
+export interface LatexPackagesStatus {
+  installed: boolean;
+  installing: boolean;
+  /** Bytes of an unfinished download that the next one continues from. */
+  downloaded: number;
+  downloadBytes: number;
+  installedBytes: number;
+}
+
+export interface LatexPackagesProgress {
+  step: "download" | "unpack";
+  done: number;
+  total: number;
+}
+
+export const latexPackagesStatus = (): Promise<LatexPackagesStatus> =>
+  invoke("latex_packages_status");
+
+/** Resolves to false when the user stopped the download. */
+export const latexPackagesInstall = (): Promise<boolean> => invoke("latex_packages_install");
+
+export const latexPackagesCancel = (): Promise<void> => invoke("latex_packages_cancel");
+
+export const latexPackagesDelete = (): Promise<void> => invoke("latex_packages_delete");
+
+/** Paths of the package files a document can need beyond the ones in the app. */
+export const latexPackagesNeeded = (
+  projectRoot: string,
+  mainFile: string,
+  missing: string[],
+): Promise<string[]> => invoke("latex_packages_needed", { projectRoot, mainFile, missing });
+
+export const latexPackagesRead = async (paths: string[]): Promise<Map<string, Uint8Array>> => {
+  const { meta, body } = unframeMetaBody<{ path: string; size: number }[]>(
+    await invoke<ArrayBuffer>("latex_packages_read", { paths }),
+  );
+  return new Map([...framedFiles(meta, body)].map(([file, bytes]) => [file.path, bytes!]));
+};
 
 /** Absolute path of a previous build's PDF still on disk, or null. */
 export const probeLastBuildOutput = (project: Project): Promise<string | null> =>
@@ -561,7 +642,6 @@ export const synctexForward = (args: {
   sourceFile: string;
   line: number;
 }): Promise<SyncTexForwardLocation | null> => {
-  assertDesktopCommand("synctex_forward");
   return invoke("synctex_forward", { args });
 };
 
@@ -572,7 +652,6 @@ export const synctexInverse = (args: {
   x: number;
   y: number;
 }): Promise<SyncTexInverseLocation | null> => {
-  assertDesktopCommand("synctex_inverse");
   return invoke("synctex_inverse", { args });
 };
 

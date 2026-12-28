@@ -63,6 +63,12 @@ beforeEach(() => {
   setProject(latexProject());
 });
 
+it("names its switches for a screen reader", () => {
+  const { getByRole } = mount();
+  expect(getByRole("switch", { name: "SyncTeX" })).toBeTruthy();
+  expect(getByRole("switch", { name: "Stop on first error" })).toBeTruthy();
+});
+
 describe("Project latexmkrc approval", () => {
   it("stays out of the menu for a project without an rc file", async () => {
     const { queryByText } = mount();

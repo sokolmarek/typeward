@@ -5,6 +5,7 @@ import type {
   Project,
 } from "~/adapters/types";
 import * as ipc from "~/ipc";
+import { isTauriMobile } from "~/lib/platform";
 import {
   currentCompileId,
   runCompile,
@@ -96,7 +97,8 @@ const commands: EditorCommand[] = [
     subtitle: "Typeset only the current chapter (\\includeonly), reusing the last full build",
     group: "Build",
     scope: "editor",
-    when: () => true,
+    // The tablet's engine always compiles the whole document.
+    when: () => !isTauriMobile(),
     run: async () => {
       await runDraftChapter();
     },

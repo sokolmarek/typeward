@@ -6,10 +6,6 @@
   "bundle": {
     "externalBin": [],
     "fileAssociations": [],
-    "resources": [
-      "resources/templates/**/*",
-      "resources/texlive-wasm/**/*"
-    ],
     "android": {
       "minSdkVersion": 29,
       "debugApplicationIdSuffix": ".debug"

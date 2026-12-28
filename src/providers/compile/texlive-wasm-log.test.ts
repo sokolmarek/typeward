@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import type { Diagnostic } from "~/adapters/types";
+import {
+  bibliographyErrors,
+  explain,
+  locateBibliographyErrors,
+  missingNames,
+} from "./texlive-wasm-log";
+
+const error = (message: string): Diagnostic => ({
+  severity: "error",
+  message,
+  file: "main.tex",
+  line: 3,
+  source: "compile",
+});
+
+describe("locateBibliographyErrors", () => {
+  const files = (entries: Record<string, string>) =>
+    new Map(Object.entries(entries).map(([name, s]) => [name, new TextEncoder().encode(s)]));
+  const bbl = "\\begin{thebibliography}{1}\n\n\\bibitem{ok}\nFine.\n\n\\bibitem{bad}\nR & D.\n";
+  const sources = files({
+    "main.tex": "",
+    "refs.bib": "@book{ok, title={Fine}}\n\n@book{bad,\n  title={R & D}}\n",
+  });
+  const misplaced = { ...error("Misplaced alignment tab character &."), line: 7 };
+
+  it("moves an error in the generated bibliography to its .bib entry", () => {
+    const log = "(./main.tex (./main.aux)\n(./main.bbl\n! Misplaced alignment tab character &.\nl.7 R &\n";
+    const [d] = locateBibliographyErrors([misplaced], log, files({ "main.bbl": bbl }), sources);
+    expect([d.file, d.line]).toEqual(["refs.bib", 3]);
+    expect(d.message).toContain("bibliography entry bad");
+  });
+
+  it("leaves an error after the bibliography where it is", () => {
+    const log = "(./main.tex\n(./main.bbl)\n! Misplaced alignment tab character &.\nl.7 a &\n";
+    const found = locateBibliographyErrors([misplaced], log, files({ "main.bbl": bbl }), sources);
+    expect(found).toEqual([misplaced]);
+  });
+});
+
+describe("missingNames", () => {
+  it("reads the names out of what TeX and the packages report", () => {
+    const log = [
+      "! LaTeX Error: File `beamer.cls' not found.",
+      "! I can't find file `chapter.tex'.",
+      "! Font T1/ptm/m/n/10=ptmr8t at 10.0pt not loadable: Metric (TFM) file not found.",
+      "! Font \\nullfont=nullfont not loadable: Metric (TFM) file not found.",
+      "!pdfTeX error: pdflatex (file ptmr8a.pfb): cannot open Type 1 font file for reading",
+      "No file T1ptm.fd.",
+      "I couldn't open style file IEEEtran.bst",
+      "! Package tikz Error: I did not find the tikz library 'cd'.",
+      "! Package biblatex Error: Style 'apa' not found.",
+    ].join("\n");
+    expect(missingNames(log)).toEqual([
+      "beamer.cls",
+      "chapter.tex",
+      "ptmr8t",
+      "ptmr8a.pfb",
+      "T1ptm.fd",
+      "IEEEtran.bst",
+      "tikzlibrarycd",
+      "apa.bbx",
+      "apa.cbx",
+    ]);
+  });
+});
+
+describe("bibliographyErrors", () => {
+  it("finds the line in the .bib file that BibTeX stopped at", () => {
+    const log = [
+      "I couldn't open style file nosuch.bst",
+      "---line 3 of file main.aux",
+      " : \\bibstyle{nosuch",
+      "I found no style file---while reading file main.aux",
+      "I was expecting a `,' or a `}'---line 2 of file refs.bib",
+    ].join("\n");
+    expect(bibliographyErrors(log)).toEqual([
+      { message: "File `nosuch.bst' not found.", file: "main.aux", line: 1 },
+      { message: "BibTeX: I was expecting a `,' or a `}'", file: "refs.bib", line: 2 },
+    ]);
+  });
+
+  it("reads the errors of Biber", () => {
+    const log = [
+      "[97] Biber.pm:4610> INFO - Looking for bibtex file 'refs.bib' for section 0",
+      "[127] Utils.pm:410> ERROR - Cannot find 'refs.bib'!",
+      "[86] bibtex.pm:1519> INFO - Found BibTeX data source 'more.bib'",
+      "[87] Utils.pm:410> ERROR - BibTeX subsystem: /tmp/biber_tmp_W/8f_42.utf8, line 2, syntax error: at end of input",
+      "[87] Biber.pm:136> INFO - ERRORS: 1",
+    ].join("\n");
+    expect(bibliographyErrors(log)).toEqual([
+      { message: "Biber: Cannot find 'refs.bib'!", file: "", line: 1 },
+      { message: "Biber: syntax error: at end of input", file: "more.bib", line: 2 },
+    ]);
+  });
+});
+
+describe("explain", () => {
+  it("names the package and points to the download", () => {
+    const { diagnostics, needsMore } = explain(
+      [error("LaTeX Error: File `beamer.cls' not found.")],
+      false,
+    );
+    expect(needsMore).toBe(true);
+    expect(diagnostics[0]).toMatchObject({ file: "main.tex", line: 3 });
+    expect(diagnostics[0].message).toContain("beamer.cls");
+    expect(diagnostics[0].message).toContain("Settings");
+  });
+
+  it("does not offer a download that is already there", () => {
+    const { diagnostics, needsMore } = explain(
+      [error("LaTeX Error: File `acmart.cls' not found.")],
+      true,
+    );
+    expect(needsMore).toBe(false);
+    expect(diagnostics[0].message).toContain("add the file to the project folder");
+  });
+
+  it("leaves the document's own missing files alone", () => {
+    const own = [
+      error("LaTeX Error: File `figures/plot.pdf' not found."),
+      error("LaTeX Error: File `chapters/one.tex' not found."),
+      error("Undefined control sequence."),
+    ];
+    expect(explain(own, false)).toEqual({ diagnostics: own, needsMore: false });
+  });
+
+  it("says that fontspec needs another engine", () => {
+    const { diagnostics } = explain(
+      [error("Fatal Package fontspec Error: The fontspec package requires either XeTeX or")],
+      false,
+    );
+    expect(diagnostics[0].message).toContain("Tablets compile with pdfLaTeX only");
+  });
+});

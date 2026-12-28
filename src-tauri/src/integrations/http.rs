@@ -76,6 +76,10 @@ pub(crate) enum OutboundRedirect {
     /// Follow only same-host https hops. For WebDAV, whose host is
     /// user-supplied and pinned to an SSRF-vetted address by the caller.
     SameHost(String),
+    /// Follow only https hops to these hosts. For the download of one pinned
+    /// file from a site that hands it over from another host.
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    Hosts(&'static [&'static str]),
 }
 
 /// The one constructor for every outbound `reqwest` client in the app. It
@@ -88,7 +92,10 @@ pub(crate) fn outbound_client_builder(redirect: OutboundRedirect) -> reqwest::Cl
     let policy = match redirect {
         OutboundRedirect::Allowlist => allowlist_redirect_policy(),
         OutboundRedirect::None => reqwest::redirect::Policy::none(),
-        OutboundRedirect::SameHost(host) => same_host_https_redirect_policy(&host),
+        OutboundRedirect::SameHost(host) => https_redirect_policy(vec![host]),
+        OutboundRedirect::Hosts(hosts) => {
+            https_redirect_policy(hosts.iter().map(|host| host.to_string()).collect())
+        }
     };
     let builder = Client::builder()
         .user_agent(concat!("Typeward/", env!("CARGO_PKG_VERSION")))
@@ -106,17 +113,18 @@ pub(crate) fn outbound_client_builder(redirect: OutboundRedirect) -> reqwest::Cl
     builder
 }
 
-/// Redirect policy for user-supplied-host clients (WebDAV): follow only
-/// same-host https hops so a redirect can never escape the pinned, SSRF-vetted
-/// address. Bounded to 5 hops.
-fn same_host_https_redirect_policy(host: &str) -> reqwest::redirect::Policy {
-    let expected = host.to_ascii_lowercase();
+/// Follow only https hops to the named hosts, at most 5. For WebDAV that is the
+/// one host the address was vetted for, which a redirect must never escape.
+fn https_redirect_policy(mut hosts: Vec<String>) -> reqwest::redirect::Policy {
+    hosts
+        .iter_mut()
+        .for_each(|host| host.make_ascii_lowercase());
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 5 {
             return attempt.error("too many redirects");
         }
-        let same_host = attempt.url().host_str().map(|h| h.to_ascii_lowercase());
-        if attempt.url().scheme() == "https" && same_host.as_deref() == Some(expected.as_str()) {
+        let host = attempt.url().host_str().map(|h| h.to_ascii_lowercase());
+        if attempt.url().scheme() == "https" && host.is_some_and(|h| hosts.contains(&h)) {
             attempt.follow()
         } else {
             attempt.error("redirect to a different host blocked")

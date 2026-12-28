@@ -354,7 +354,8 @@ pub(crate) fn collect_project_files(root: &Path) -> Result<Vec<PathBuf>, Templat
 /// `.bbl`, which a paper that ships without its `.bib` cannot do without, plus
 /// the reference library when a document cites from it. A library that nothing
 /// uses is left out, because it can be the user's whole personal collection. The
-/// PDF next to the main document is the compiled one, and other PDFs are figures.
+/// compiled PDF stays out as well: it is in the project folder or next to the main
+/// document, depending on the engine. Other PDFs are figures.
 pub(crate) fn collect_export_files(
     root: &Path,
     root_file: &str,
@@ -362,8 +363,9 @@ pub(crate) fn collect_export_files(
     let mut files = walk_files(root, &|name| {
         !is_build_artifact(name) || name.to_ascii_lowercase().ends_with(".bbl")
     })?;
-    let compiled = root.join(root_file).with_extension("pdf");
-    files.retain(|file| *file != compiled);
+    let beside = root.join(root_file).with_extension("pdf");
+    let on_top = beside.file_name().map(|name| root.join(name));
+    files.retain(|file| *file != beside && Some(file) != on_top.as_ref());
     if files.iter().any(|f| cites_from_library(f)) {
         files.extend(project::citation_files(root));
     }

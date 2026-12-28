@@ -1478,7 +1478,7 @@ mod tests {
         let root = temp_dir();
         std::fs::create_dir_all(root.join("paper/figures")).unwrap();
         let kept = ["paper/figures/main.pdf", "paper/main.tex", "paper/plot.pdf"];
-        for name in kept.iter().chain(&["paper/main.pdf"]) {
+        for name in kept.iter().chain(&["main.pdf", "paper/main.pdf"]) {
             std::fs::write(root.join(name), "x").unwrap();
         }
         let zip = export_zip_op(&root, "paper/main.tex").unwrap();

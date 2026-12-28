@@ -22,7 +22,15 @@ import {
 } from "lucide-solid";
 import { Switch as KSwitch } from "@kobalte/core/switch";
 import type { Component } from "solid-js";
-import { For, Show, createComputed, createResource, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createComputed,
+  createResource,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import { notifyError } from "~/components/feedback/Toaster";
 import {
   toggleNotifications,
@@ -35,6 +43,7 @@ import { Slider } from "~/components/forms/Slider";
 import { Switch, SwitchControl } from "~/components/forms/Switch";
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
+import { Dialog } from "~/components/primitives/Dialog";
 import { SoonBadge } from "~/components/primitives/SoonBadge";
 import { withShortcut } from "~/commands/registry";
 import * as ipc from "~/ipc";
@@ -70,6 +79,15 @@ import {
   uiScale,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
+import {
+  cancelPackages,
+  deletePackages,
+  inMegabytes,
+  installPackages,
+  packagesProgress,
+  packagesStatus,
+  refreshPackagesStatus,
+} from "~/stores/latex-packages-store";
 import { closeProject } from "~/lib/open-project";
 import { checkForUpdates } from "~/lib/updater";
 import {
@@ -1379,7 +1397,7 @@ const ThemeTile: Component<{
 const ENGINE_LABEL: Record<CompileEngine, string> = {
   "system-tex": "System TeX",
   tectonic: "Tectonic",
-  "texlive-wasm": "TeX Live (WASM)",
+  "texlive-wasm": "Built-in pdfLaTeX",
 };
 
 const TYPST_ENGINE_LABEL: Record<ipc.TypstEngine, string> = {
@@ -1459,6 +1477,120 @@ const engineStatusFor = (
   };
 };
 
+/** The built-in LaTeX engine and the packages that can be added to it. */
+const TabletLatexRows: Component = () => {
+  const [confirming, setConfirming] = createSignal(false);
+  onMount(() => void refreshPackagesStatus());
+  const percent = () => {
+    const p = packagesProgress();
+    return p ? Math.min(100, Math.floor((p.done / p.total) * 100)) : 0;
+  };
+  const hint = () => {
+    const s = packagesStatus();
+    const what =
+      "Beamer, biblatex, TikZ, scientific and font packages from TeX Live, for documents that need more than the basic files.";
+    if (!s) return what;
+    if (packagesProgress()?.step === "unpack") return `Checking and unpacking, ${percent()} %.`;
+    if (packagesProgress()) {
+      return `Downloading, ${percent()} % of ${inMegabytes(s.downloadBytes)}. You can go on writing, but keep the app open.`;
+    }
+    if (s.installed) return `${what} Installed, ${inMegabytes(s.installedBytes)}.`;
+    const size = `The download is ${inMegabytes(s.downloadBytes)} and takes ${inMegabytes(s.installedBytes)} on this tablet.`;
+    return s.downloaded > 0
+      ? `${what} ${size} ${inMegabytes(s.downloaded)} are already here, and the download goes on from there.`
+      : `${what} ${size}`;
+  };
+
+  return (
+    <>
+      <Row
+        label="LaTeX engine"
+        hint="pdfLaTeX with BibTeX, Biber and makeindex, built into the app. XeLaTeX and LuaLaTeX do not run on tablets yet."
+      >
+        <span class="text-sm text-fg-2">Built in</span>
+      </Row>
+      <Row label="All LaTeX packages" hint={hint()}>
+        <Show
+          when={!packagesProgress()}
+          fallback={
+            <Button class="h-11" onClick={() => void cancelPackages()}>
+              Stop
+            </Button>
+          }
+        >
+          <Show
+            when={packagesStatus()?.installed}
+            fallback={
+              <div class="flex gap-2">
+                <Show when={packagesStatus()?.downloaded}>
+                  <Button variant="ghost" class="h-11" onClick={() => void deletePackages()}>
+                    Discard
+                  </Button>
+                </Show>
+                <Button
+                  class="h-11"
+                  disabled={!packagesStatus()}
+                  onClick={() => void installPackages()}
+                >
+                  {packagesStatus()?.downloaded ? "Continue" : "Download"}
+                </Button>
+              </div>
+            }
+          >
+            <Button variant="ghost" class="h-11" onClick={() => setConfirming(true)}>
+              Remove…
+            </Button>
+          </Show>
+        </Show>
+      </Row>
+      <Show when={packagesProgress()}>
+        <div class="px-5 pb-4">
+          <div
+            role="progressbar"
+            aria-label="LaTeX packages"
+            aria-valuenow={percent()}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            class="h-1.5 overflow-hidden rounded-full bg-[var(--color-control-fill)]"
+          >
+            <div
+              class="h-full rounded-full"
+              style={{ width: `${percent()}%`, background: "var(--color-accent-1)" }}
+            />
+          </div>
+        </div>
+      </Show>
+      <Dialog
+        open={confirming()}
+        onOpenChange={setConfirming}
+        title="Remove the LaTeX packages?"
+        footer={
+          <>
+            <Button class="h-11" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              class="h-11"
+              onClick={() => {
+                setConfirming(false);
+                void deletePackages();
+              }}
+            >
+              Remove
+            </Button>
+          </>
+        }
+      >
+        <p class="text-base text-fg-2">
+          Documents that use them do not compile until you download them again. This frees{" "}
+          {inMegabytes(packagesStatus()?.installedBytes ?? 0)}.
+        </p>
+      </Dialog>
+    </>
+  );
+};
+
 const EditorPanel: Component = () => {
   const update = <K extends keyof EditorSettings>(key: K, value: EditorSettings[K]) => {
     setEditorSettings({ ...editorSettings(), [key]: value });
@@ -1481,19 +1613,6 @@ const EditorPanel: Component = () => {
       ? `${base} Found typst${version ? ` ${version}` : ""}.`
       : `${base} No typst tool found.`;
   };
-
-  // The WASM engine's assets are downloaded per-host/CI, never checked in — so
-  // a build can ship without them. Say so here instead of only at compile time.
-  const [wasmAssets] = createResource(
-    () => compileEngine() === "texlive-wasm",
-    async (active) => {
-      if (!active) return null;
-      const { texliveWasmUnavailableReason } = await import(
-        "~/providers/compile/texlive-wasm-assets"
-      );
-      return await texliveWasmUnavailableReason();
-    },
-  );
 
   return (
     <div class="space-y-3">
@@ -1564,31 +1683,20 @@ const EditorPanel: Component = () => {
               onChange={(v) => setTypstEngine(v as ipc.TypstEngine)}
             />
           </Row>
-          <ToggleRow
-            label="Compile offline"
-            hint="Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first."
-            checked={compileOffline()}
-            onChange={setCompileOffline}
-          />
         </Show>
-        <Show when={compileEngine() === "texlive-wasm"}>
-          <Row
-            label="TeX Live (WASM) engine"
-            hint="Compiles LaTeX on-device. Its engine and TeX tree assets are downloaded when the app is built."
-          >
-            <Show
-              when={wasmAssets.loading || wasmAssets() !== null}
-              fallback={<span class="text-sm text-fg-2">Installed</span>}
-            >
-              <span
-                class="select-text text-right text-xs"
-                style={{ color: wasmAssets.loading ? undefined : "var(--color-err)" }}
-              >
-                {wasmAssets.loading ? "Checking…" : wasmAssets()}
-              </span>
-            </Show>
-          </Row>
+        <Show when={isTauriMobile()}>
+          <TabletLatexRows />
         </Show>
+        <ToggleRow
+          label="Compile offline"
+          hint={
+            isTauriMobile()
+              ? "The built-in Typst compiler never downloads packages, and the LaTeX packages above are not downloaded. Compile each Typst document once while online first."
+              : "Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first."
+          }
+          checked={compileOffline()}
+          onChange={setCompileOffline}
+        />
         <ToggleRow
           label="Auto-compile on save"
           hint={withShortcut("Recompile automatically after each save", "core.save") + "."}
@@ -1597,7 +1705,11 @@ const EditorPanel: Component = () => {
         />
         <ToggleRow
           label="Stop on first error"
-          hint="Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)."
+          hint={
+            isTauriMobile()
+              ? "Stop a LaTeX document at its first error. When off, compiling goes on and lists every error."
+              : "Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)."
+          }
           checked={editorSettings().stopOnFirstError}
           onChange={(v) => update("stopOnFirstError", v)}
         />
