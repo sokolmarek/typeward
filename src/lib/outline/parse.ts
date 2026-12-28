@@ -94,12 +94,19 @@ function parseLatex(text: string): OutlineItem[] {
 
 const TYPST_RE = /^\s*(=+)\s+(.+?)\s*$/;
 
+/** `= Results <results>` is called "Results". */
+function withoutLabel(title: string): string {
+  const at = title.endsWith(">") ? title.lastIndexOf("<") : -1;
+  if (at <= 0 || title[at - 1] === "\\") return title;
+  return /^[\p{L}\p{N}_:.-]+$/u.test(title.slice(at + 1, -1)) ? title.slice(0, at).trimEnd() : title;
+}
+
 function parseTypst(text: string): OutlineItem[] {
   const flat: Flat[] = [];
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const m = TYPST_RE.exec(lines[i]);
-    if (m) flat.push({ title: m[2].trim(), level: m[1].length, line: i + 1 });
+    if (m) flat.push({ title: withoutLabel(m[2].trim()), level: m[1].length, line: i + 1 });
   }
   return nest(flat);
 }

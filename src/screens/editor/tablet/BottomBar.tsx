@@ -39,7 +39,7 @@ import { barFace, isWriting } from "./bar-face";
 import { LEAVE_OUT, createBarFit } from "./bar-fit";
 import { buildState, goodPdf } from "./build-state";
 import { canFind, finding, followFind, startFind, stopFind } from "./find-state";
-import { openPanel, setTools, tools } from "./state";
+import { openPanel, setTools, showPanel, tools } from "./state";
 
 const run = (id: string) => inBackground(getCommand(id)?.run());
 const edit = (change: (view: EditorView) => unknown) => {
@@ -77,6 +77,17 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
       (selecting) => {
         // Symbols and formatting apply to it too, so only a new one closes them.
         if (selecting) setTools(null);
+      },
+      { defer: true },
+    ),
+  );
+
+  // They work on the panes, which an open sheet covers.
+  createEffect(
+    on(
+      () => [finding(), tools()],
+      (used) => {
+        if (used.some(Boolean)) showPanel(null);
       },
       { defer: true },
     ),

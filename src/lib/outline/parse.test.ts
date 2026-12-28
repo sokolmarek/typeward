@@ -38,6 +38,17 @@ describe("parseOutline — latex", () => {
 });
 
 describe("parseOutline — typst", () => {
+  it("leaves the label of a heading out", () => {
+    const typ = "= Results <sec:results>\n= Výsledky<výsledky>\n= a < b > c\n= <only>\n= Why \\<this>";
+    expect(parseOutline(typ, "typst").map((o) => o.title)).toEqual([
+      "Results",
+      "Výsledky",
+      "a < b > c",
+      "<only>",
+      "Why \\<this>",
+    ]);
+  });
+
   it("uses = depth for heading level", () => {
     const typ = "= One\n== Two\n=== Three\n= Four";
     const out = parseOutline(typ, "typst");

@@ -165,6 +165,14 @@ describe("a sheet", () => {
     expect(dialog("More")).toBeNull();
   });
 
+  it.each(["Find", "Symbols"])("makes room for %s", async (tool) => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("dialog", { name: "More" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tool }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "More" })).toBeNull());
+  });
+
   it("closes after a file was chosen in it", async () => {
     const { onSelectFile } = await show();
     tap("Files");

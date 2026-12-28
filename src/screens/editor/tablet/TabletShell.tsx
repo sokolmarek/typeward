@@ -18,7 +18,7 @@ import { PageSheet } from "./PdfTools";
 import { Sheet } from "./Sheet";
 import { Split } from "./Split";
 import { finding, replacing } from "./find-state";
-import { openPanel, showPanel } from "./state";
+import { openPanel, setTools, showPanel } from "./state";
 
 /** Sheets with something of their own to do. The panes behind them are dimmed. */
 const DIMMING = ["files", "log", "more", "history"];
@@ -47,7 +47,10 @@ export const TabletShell: Component<ShellProps> = (props) => {
     setRequestHistoryPanel(false);
     showPanel("history");
   });
-  onCleanup(() => showPanel(null));
+  onCleanup(() => {
+    showPanel(null);
+    setTools(null);
+  });
 
   const covered = () => DIMMING.includes(openPanel() ?? "");
   const [comparing, setComparing] = createSignal(false);
