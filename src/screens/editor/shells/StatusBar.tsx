@@ -2,9 +2,10 @@ import { CheckCircle2, Loader2, SpellCheck, XCircle } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Match, Show, Switch } from "solid-js";
 import { languageForFile, lspLanguageForFile } from "~/adapters/languages";
-import { compileActiveProject } from "~/commands/actions";
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
+import { STATUS_ITEM } from "~/components/editor/status-item";
+import { formatDuration } from "~/lib/time";
 import { languageName } from "~/stores/dictionary-store";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
 import { cursorCol, cursorLine } from "~/stores/editor-view-store";
@@ -15,7 +16,8 @@ import {
 } from "~/stores/grammar-store";
 import { restartServer, SERVER_NAMES, serverTrouble } from "~/stores/lsp-store";
 import { integrationsSettings } from "~/stores/settings-store";
-import { revealCompileErrors, revealLogs } from "~/stores/ui-store";
+import { revealLogs } from "~/stores/ui-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 export const StatusBar: Component = () => {
   const file = activeFile;
@@ -26,21 +28,27 @@ export const StatusBar: Component = () => {
     return `Ln ${l}, Col ${c}`;
   };
   return (
-    <div class="mono flex h-6 flex-shrink-0 items-center gap-3 border-t border-glass-stroke px-3 text-xs text-fg-3">
+    <div
+      class={`mono box-content flex flex-shrink-0 items-center gap-3 whitespace-nowrap border-t border-glass-stroke px-3 text-xs text-fg-3 ${
+        touchAffordances() ? "h-11" : "h-6"
+      }`}
+    >
       <Show when={file()}>
-        <Show when={lnCol()} fallback={<span class="opacity-60">Ln –, Col –</span>}>
-          <span>{lnCol()}</span>
-        </Show>
-        <span class="opacity-50">·</span>
-        <span class="capitalize">{languageForFile(file()!.relPath)}</span>
-        <span class="opacity-50">·</span>
-        <span>UTF-8</span>
+        {/* The first to be cut off where there is little room. */}
+        <span class="flex min-w-0 items-center gap-3 overflow-hidden">
+          <Show when={lnCol()} fallback={<span class="opacity-60">Ln –, Col –</span>}>
+            <span>{lnCol()}</span>
+          </Show>
+          <span class="opacity-50">·</span>
+          <span class="capitalize">{languageForFile(file()!.relPath)}</span>
+          <span class="opacity-50">·</span>
+          <span>UTF-8</span>
+        </span>
       </Show>
       <Show when={project()?.format === "latex"}>
-        <span class="opacity-50">·</span>
         <BuildMenu />
       </Show>
-      <span class="ml-auto flex items-center gap-3">
+      <span class="ml-auto flex h-full items-center gap-1.5">
         <SaveStateIndicator />
         <LanguageServerIndicator />
         <GrammarProblemsIndicator />
@@ -73,7 +81,7 @@ const LanguageServerIndicator: Component = () => {
           type="button"
           onClick={() => void restartServer(server()!)}
           title="Completion and checks from it are off. Select to start it again."
-          class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
+          class={STATUS_ITEM}
         >
           <span
             class="h-1.5 w-1.5 rounded-full"
@@ -106,7 +114,7 @@ const GrammarProblemsIndicator: Component = () => {
         type="button"
         onClick={() => revealLogs("grammar")}
         title="Show spelling and grammar problems"
-        class="lift inline-flex items-center gap-1.5 whitespace-nowrap text-fg-3 hover:text-fg-2"
+        class={STATUS_ITEM}
       >
         <span
           class="h-1.5 w-1.5 rounded-full"
@@ -119,59 +127,61 @@ const GrammarProblemsIndicator: Component = () => {
   );
 };
 
+/**
+ * The last build of this session, and the way to its details. This is the one
+ * place that says how it went while the logs are closed. A PDF from an earlier
+ * session says nothing about a build, so nothing is here until there was one.
+ */
 const CompileIndicator: Component = () => {
-  // Error → jump to the Errors console (same intent as the grammar indicator
-  // above); otherwise re-run the compile — the orchestrator's compiling-guard
-  // absorbs clicks while a build is already running.
-  const onClick = () => {
-    if (compileState() === "error") revealCompileErrors();
-    else void compileActiveProject();
-  };
-  // A PDF left from an earlier session and a compile that never got to run
-  // have no duration to show.
-  const text = () => {
-    const { seeded, durationMs } = lastResult()!;
-    if (seeded) return "Last build";
-    return durationMs === 0 && compileState() !== "ok" ? "" : `${durationMs}ms`;
+  const count = (severity: "error" | "warning") =>
+    lastResult()?.diagnostics.filter((d) => d.severity === severity).length ?? 0;
+  const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const details = (): { tab: string; text: string; label: string } => {
+    if (compileState() === "error") {
+      // A compiler that could not even start reports no single problem.
+      const errors = count("error") > 0 ? counted(count("error"), "error") : null;
+      return {
+        tab: "errors",
+        text: errors ?? "Compile failed",
+        label: errors ? `Compile failed, ${errors}` : "Compile failed",
+      };
+    }
+    const took = formatDuration(lastResult()?.durationMs ?? 0);
+    const warnings = count("warning");
+    return warnings > 0
+      ? {
+          tab: "warnings",
+          text: `${took}, ${counted(warnings, "warning")}`,
+          label: `Compiled in ${took} with ${counted(warnings, "warning")}`,
+        }
+      : { tab: "all", text: took, label: `Compiled in ${took}` };
   };
   return (
-    <Show when={lastResult()}>
-      <button
-        type="button"
-        onClick={onClick}
-        title={
-          compileState() === "error" ? "Show compile errors" : "Compile project"
-        }
-        // Content alone would name this "842ms, button" — state and action
-        // live in icon + color, which screen readers can't see.
-        aria-label={
-          compileState() === "error"
-            ? "Compile failed, show errors"
-            : compileState() === "compiling"
-              ? "Compiling"
-              : lastResult()!.seeded
-                ? "Showing the last build, compile project"
-                : `Compiled in ${text()}, recompile`
-        }
-        class={`lift inline-flex items-center gap-1 ${
-          compileState() === "ok"
-            ? "text-[var(--color-ok)]"
-            : compileState() === "error"
-              ? "text-[var(--color-err)]"
-              : "text-fg-3"
-        }`}
-      >
-        <Show when={compileState() === "ok"}>
-          <CheckCircle2 size={12} />
-        </Show>
-        <Show when={compileState() === "error"}>
-          <XCircle size={12} />
-        </Show>
-        <Show when={compileState() === "compiling"}>
+    <Switch>
+      <Match when={compileState() === "compiling"}>
+        <span class="inline-flex items-center gap-1.5 px-1.5">
           <Loader2 size={12} class="animate-spin" />
-        </Show>
-        {text()}
-      </button>
-    </Show>
+          Compiling…
+        </span>
+      </Match>
+      <Match when={lastResult() && !lastResult()!.seeded && compileState() !== "idle"}>
+        <button
+          type="button"
+          onClick={() => revealLogs(details().tab)}
+          title="Show the build log"
+          // The text alone would read "0.8 s, button": what it says about the
+          // build is in the icon and its color.
+          aria-label={`${details().label}. Show the build log`}
+          class={`${STATUS_ITEM} ${
+            compileState() === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-err)]"
+          }`}
+        >
+          <Show when={compileState() === "ok"} fallback={<XCircle size={12} />}>
+            <CheckCircle2 size={12} />
+          </Show>
+          {details().text}
+        </button>
+      </Match>
+    </Switch>
   );
 };

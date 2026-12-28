@@ -54,6 +54,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the logs panel", () => {
+  it("says that a build with warnings went well where its errors would be", () => {
+    finish("ok", { diagnostics: [diagnostic({ severity: "warning" })], durationMs: 1511 });
+    const { container } = render(() => <LogsDrawer onClose={() => {}} />);
+    fireEvent.click(container.querySelector("#logs-tab-errors")!);
+    expect(container.querySelector('[role="tabpanel"]')!.textContent).toContain("1.5 s");
+  });
+
   it("opens on the errors after a failed build and explains them", () => {
     finish("error", { diagnostics: [diagnostic({ context: "see \\includegraphics" })] });
     const { container } = render(() => <LogsView />);
@@ -76,7 +83,7 @@ describe("the logs panel", () => {
   it("copies and saves the whole log, not the part on screen", async () => {
     const log = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join("\n");
     finish("ok", { log });
-    const { getByText, queryByText } = render(() => <LogsDrawer embedded />);
+    const { getByText, queryByText } = render(() => <LogsDrawer onClose={() => {}} />);
     requestLogsTab("all");
     expect(queryByText("line 0")).toBeNull();
     getByText("1000 earlier lines hidden. Copy or save the log to see all of it.");

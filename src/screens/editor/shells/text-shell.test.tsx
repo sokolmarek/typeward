@@ -66,6 +66,7 @@ import {
   setLastResult,
   setProject,
 } from "~/stores/editor-store";
+import type { Diagnostic } from "~/adapters/types";
 import type { GrammarDiagnostic } from "~/ipc";
 import { setGrammarFileReport } from "~/stores/grammar-store";
 import { setIntegrationsSettings } from "~/stores/settings-store";
@@ -82,6 +83,7 @@ import {
   setPreviewMode,
 } from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
+import { setLogsSheetOpen } from "~/stores/viewport-store";
 import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
 
@@ -174,6 +176,25 @@ describe("in a narrow window", () => {
   });
 });
 
+it("opens the log sheet of a tablet on the log, not folded away", () => {
+  window.innerWidth = 700;
+  window.dispatchEvent(new Event("resize"));
+  try {
+    show();
+    setLastResult({ ok: true, diagnostics: [], log: "This is pdfTeX", durationMs: 1 });
+    setCompileState("ok");
+    setLogsSheetOpen(true);
+    const sheet = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Logs"]')!;
+    expect(sheet.textContent).toContain("This is pdfTeX");
+    sheet.querySelector<HTMLElement>('[aria-label="Close logs"]')!.click();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    setLogsSheetOpen(false);
+    window.innerWidth = 1024;
+    window.dispatchEvent(new Event("resize"));
+  }
+});
+
 describe("the console after a failed build", () => {
   it("opens for every failure, and stays closed on the way back from Settings", () => {
     const first = show();
@@ -230,33 +251,51 @@ describe("the console after a failed build", () => {
 
 describe("the build indicator in the status bar", () => {
   const indicator = () =>
-    document.querySelector<HTMLButtonElement>('[title="Compile project"], [title="Show compile errors"]')!;
+    document.querySelector<HTMLButtonElement>('[title="Show the build log"]');
+  const problem = (severity: "error" | "warning"): Diagnostic => ({
+    severity,
+    file: "main.tex",
+    line: 1,
+    message: "",
+    source: "compile",
+  });
 
-  it("shows no duration for a build it did not run", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
+  beforeEach(() => {
     setFocusMode(false);
+    setEditorLayout("split");
     show();
+  });
+
+  it("says nothing until something was compiled", () => {
+    expect(indicator()).toBeNull();
+    // A PDF from an earlier session.
     setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 0, seeded: true });
     setCompileState("ok");
-    expect(indicator().textContent).toBe("Last build");
-    expect(indicator().getAttribute("aria-label")).toBe("Showing the last build, compile project");
+    expect(indicator()).toBeNull();
+    expect(document.body.textContent).not.toContain("0.1 s");
+  });
 
+  it("says how the build went, once, and leads to what it said", async () => {
+    setLastResult({ ok: true, diagnostics: [], log: "This is pdfTeX", durationMs: 1511 });
+    setCompileState("ok");
+    expect(indicator()?.textContent).toBe("1.5 s");
+    expect(indicator()?.getAttribute("aria-label")).toBe("Compiled in 1.5 s. Show the build log");
+    indicator()?.click();
+    await Promise.resolve();
+    expect(document.body.textContent).toContain("This is pdfTeX");
+    expect(document.body.textContent?.split("1.5 s")).toHaveLength(2);
+
+    setLastResult({ ok: true, diagnostics: [problem("warning")], log: "", durationMs: 1511 });
+    expect(indicator()?.textContent).toBe("1.5 s, 1 warning");
+  });
+
+  it("says why there is no result", () => {
+    setLastResult({ ok: false, diagnostics: [problem("error"), problem("error")], log: "", durationMs: 9 });
+    setCompileState("error");
+    expect(indicator()?.textContent).toBe("2 errors");
     // The compiler could not even start.
     setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 0 });
-    setCompileState("error");
-    expect(indicator().textContent).toBe("");
-    expect(indicator().getAttribute("aria-label")).toBe("Compile failed, show errors");
-
-    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 842 });
-    setCompileState("ok");
-    expect(indicator().textContent).toBe("842ms");
+    expect(indicator()?.textContent).toBe("Compile failed");
   });
 });
 

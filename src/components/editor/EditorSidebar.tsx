@@ -2,7 +2,6 @@ import { joinProjectPath as joinAbs, isProtectedPath } from "~/lib/project-paths
 import { describeIpcError } from "~/lib/errors";
 import {
   BookMarked,
-  ChevronUp,
   ChevronsDownUp,
   ClipboardCopy,
   Copy,
@@ -23,7 +22,6 @@ import {
   Search,
   Settings2,
   Trash2,
-  Zap,
 } from "lucide-solid";
 import { exists, readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import type { Component } from "solid-js";
@@ -68,15 +66,8 @@ import {
   renameOpenFile,
   updateProject,
 } from "~/stores/editor-store";
-import { effectiveBuild } from "~/adapters/latex/build-config";
-import {
-  BuildConfigMenu,
-  ENGINE_LABEL,
-} from "~/components/editor/BuildConfigMenu";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
-import { installDismiss } from "~/lib/dismiss";
 import { isTextFile } from "~/lib/file-kinds";
-import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { fileManagerLabel } from "~/lib/platform-nouns";
 import { isMac } from "~/lib/shortcuts";
@@ -880,9 +871,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           </button>
         </div>
         <WordCounts />
-        <Show when={project()?.format === "latex"}>
-          <EnginePill />
-        </Show>
       </div>
 
       <Show when={fileMenu.menu()}>
@@ -1040,56 +1028,5 @@ const NamePromptDialog: Component<{
         </div>
       </Show>
     </Dialog>
-  );
-};
-
-
-/**
- * Interactive engine chip in the Project footer. Clicking it toggles the shared
- * {@link BuildConfigMenu}. The popover opens *upward* into the sidebar body:
- * the chip sits at the footer, and the sidebar root clips overflow, so a
- * downward menu would be hidden.
- */
-const EnginePill: Component = () => {
-  const [open, setOpen] = createSignal(false);
-  let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
-  useListboxOpenFocus(open, () => rootRef);
-
-  const label = () => {
-    const p = project();
-    if (!p) return "";
-    const e = effectiveBuild(p).engine;
-    return ENGINE_LABEL[e] ?? e;
-  };
-
-  return (
-    <div class="relative" ref={rootRef}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open()}
-        title="Build settings: engine, recipe, and compile options"
-        class="lift group glass-soft flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--color-control-stroke)] hover:bg-[var(--color-control-fill)]"
-      >
-        <Zap size={12} style={{ color: "var(--color-accent-1)" }} />
-        <span class="text-xs text-fg-2">Engine</span>
-        <span class="mono ml-auto text-xs text-fg-1">{label()}</span>
-        {/* Disclosure cue — the pill opens the build-config popover. */}
-        <ChevronUp
-          size={12}
-          class="text-fg-3 transition-transform group-hover:-translate-y-0.5"
-          style={{ opacity: open() ? 1 : 0.7 }}
-        />
-      </button>
-      <Show when={open()}>
-        <BuildConfigMenu
-          direction="up"
-          matchTriggerWidth
-          onClose={() => setOpen(false)}
-          onOpenSettings={openProjectSettings}
-        />
-      </Show>
-    </div>
   );
 };

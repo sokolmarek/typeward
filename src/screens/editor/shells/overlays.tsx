@@ -148,12 +148,13 @@ export const LogsSheet: Component = () => {
       />
       <div
         ref={sheetRef}
-        class="absolute inset-x-2 bottom-2 z-40 flex max-h-[55vh] flex-col overflow-hidden rounded-xl"
+        class="absolute inset-x-2 bottom-2 z-40 h-[55vh] overflow-hidden rounded-xl"
+        style={{ background: "var(--color-popover-bg)" }}
         role="dialog"
         aria-modal="true"
         aria-label="Logs"
       >
-        <LogsDrawer />
+        <LogsDrawer onClose={() => setLogsSheetOpen(false)} />
       </div>
     </Show>
   );

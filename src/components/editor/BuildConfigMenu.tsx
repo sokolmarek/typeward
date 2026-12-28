@@ -1,16 +1,18 @@
-import { Check, Eraser, Settings2 } from "lucide-solid";
+import { Check, Eraser, RotateCcw, Settings2 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createResource } from "solid-js";
 import type { ProjectBuild } from "~/adapters/types";
 import type { BuildRecipe } from "~/adapters/latex/build-config";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { ensureShellEscapeTrust } from "~/adapters/latex/LatexAdapter";
+import { cleanAuxiliaryFiles } from "~/commands/actions";
 import { Switch } from "~/components/forms/Switch";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { handleListboxKeydown } from "~/lib/listbox-nav";
-import { notifyError, notifySuccess } from "~/lib/toast";
+import { notifyError } from "~/lib/toast";
 import { project, updateProject } from "~/stores/editor-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 type OverrideEngine = NonNullable<ProjectBuild["engine"]>;
 
@@ -176,14 +178,6 @@ export const latexmkrcHint = (trust: string): string =>
         : "Not used, because it can run programs (needs approval)";
 
 interface BuildConfigMenuProps {
-  /** Which way the popover expands from its trigger. */
-  direction: "up" | "down";
-  /**
-   * Span the trigger's full width (left-0 right-0) instead of the fixed
-   * 248px panel. Only for full-width triggers like the sidebar EnginePill;
-   * the status bar's tiny pill keeps the fixed width.
-   */
-  matchTriggerWidth?: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
 }
@@ -191,9 +185,8 @@ interface BuildConfigMenuProps {
 /**
  * Popover body for a LaTeX project's per-project build config: engine list,
  * curated recipe list (hidden for engines that run their own bib passes), the
- * four flag toggles, and a footer. Extracted so the status-bar `BuildMenu` and
- * the sidebar engine pill share one implementation; each owns its own trigger,
- * open state, and dismiss.
+ * flag toggles, and what can be done about the build. `BuildMenu` in the status
+ * bar owns the trigger, the open state and the dismissal.
  */
 export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
   let panelRef: HTMLDivElement | undefined;
@@ -220,23 +213,14 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
     props.onClose();
   };
 
-  // Stale-aux recovery: delete regenerable build artifacts, keep the PDF.
   const doClean = async () => {
-    const p = project();
-    if (!p) return;
-    try {
-      const removed = await ipc.compileClean(p);
-      notifySuccess(
-        "Auxiliary files cleaned",
-        removed === 0
-          ? "Nothing to remove. The build directory was already clean."
-          : `Removed ${removed} build ${removed === 1 ? "file" : "files"}. Compile again for a fresh build.`,
-      );
-    } catch (e) {
-      notifyError("Couldn't clean build files", describeIpcError(e));
-    }
+    await cleanAuxiliaryFiles();
     props.onClose();
   };
+  const row = () =>
+    `flex w-full items-center gap-2 px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
+      touchAffordances() ? "h-11" : "h-7"
+    }`;
 
   // The panel mixes two single-select listboxes (engine, recipe) with
   // interactive Switch rows and footer buttons, so the root is a plain labeled
@@ -250,9 +234,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
       aria-label="Build configuration"
       tabindex={-1}
       onKeyDown={(e) => handleListboxKeydown(e, panelRef, props.onClose)}
-      class={`glass absolute z-50 rounded-lg py-1.5 ${
-        props.matchTriggerWidth ? "left-0 right-0" : "left-0 w-[248px]"
-      } ${props.direction === "up" ? "bottom-full mb-1" : "top-full mt-1"}`}
+      class="glass scroll absolute bottom-full left-0 z-50 mb-1 max-h-[calc(100dvh-140px)] w-[264px] overflow-y-auto whitespace-normal rounded-lg py-1.5"
       style={{ background: "var(--color-popover-bg)" }}
     >
       <Show when={eff()}>
@@ -268,7 +250,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
                   aria-selected={activeEngine()}
                   tabindex={-1}
                   onClick={() => void patch({ engine: en.id })}
-                  class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
+                  class={row()}
                 >
                   <span class={activeEngine() ? "font-medium text-fg-1" : "text-fg-2"}>
                     {en.label}
@@ -306,7 +288,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
                     tabindex={-1}
                     onClick={() => void patch({ recipe: rc.id })}
                     title={rc.hint}
-                    class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
+                    class={row()}
                   >
                     <span class={activeRecipe() ? "font-medium text-fg-1" : "text-fg-2"}>
                       {rc.label}
@@ -370,38 +352,32 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           onChange={(v) => void patch({ autoCompile: v })}
         />
 
-        <div class="mt-1 flex items-center justify-between border-t border-glass-stroke px-3 pt-1.5">
-          <button
-            type="button"
-            onClick={() => void doClean()}
-            title="Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)"
-            class="lift flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
-          >
-            <Eraser size={11} />
-            Clean auxiliary files
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              props.onClose();
-              props.onOpenSettings();
-            }}
-            title="Project settings"
-            class="lift flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
-          >
-            <Settings2 size={11} />
-            Project settings…
-          </button>
-        </div>
-        <div class="flex items-center justify-start px-3 pb-0.5 pt-1">
-          <button
-            type="button"
-            onClick={() => void doReset()}
-            class="text-xs text-fg-3 hover:text-fg-1"
-          >
-            Reset to global defaults
-          </button>
-        </div>
+        <div class="my-1.5 border-t border-glass-stroke" />
+
+        <button
+          type="button"
+          onClick={() => void doClean()}
+          title="Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)"
+          class={`${row()} text-fg-2`}
+        >
+          <Eraser size={12} class="text-fg-3" />
+          Clean auxiliary files
+        </button>
+        <button type="button" onClick={() => void doReset()} class={`${row()} text-fg-2`}>
+          <RotateCcw size={12} class="text-fg-3" />
+          Reset to global defaults
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            props.onClose();
+            props.onOpenSettings();
+          }}
+          class={`${row()} text-fg-2`}
+        >
+          <Settings2 size={12} class="text-fg-3" />
+          Project settings…
+        </button>
       </Show>
     </div>
   );
@@ -413,13 +389,13 @@ const BuildToggle: Component<{
   checked: boolean;
   onChange: (v: boolean) => void;
 }> = (props) => (
-  <div class="flex items-center gap-2 px-3 py-1.5">
+  <div class={`flex items-center gap-2 px-3 ${touchAffordances() ? "min-h-11 py-2" : "py-1.5"}`}>
     <div class="min-w-0 flex-1">
       <div class="text-sm text-fg-1">{props.label}</div>
       <Show when={props.hint}>
         <div class="text-[10px] leading-tight text-fg-3">{props.hint}</div>
       </Show>
     </div>
-    <Switch checked={props.checked} onChange={props.onChange} />
+    <Switch aria-label={props.label} checked={props.checked} onChange={props.onChange} />
   </div>
 );

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { describeIpcError, isNotUtf8Error } from "~/lib/errors";
-import { notifyChoice, notifyError, notifyInfo } from "~/lib/toast";
+import { notifyChoice, notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import type { EditorAdapter, Project, ProjectFormat } from "~/adapters/types";
 import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
@@ -789,6 +789,24 @@ export async function compileActiveProject(opts?: {
 export async function saveAndCompileActiveProject(): Promise<void> {
   await saveAllDirtyFiles({ undecided: "settle-active" });
   compileSavedText();
+}
+
+/** Delete what the next build makes again, which is what a build that is stuck
+ *  on a stale auxiliary file needs. The PDF stays. */
+export async function cleanAuxiliaryFiles(): Promise<void> {
+  const p = project();
+  if (!p) return;
+  try {
+    const removed = await ipc.compileClean(p);
+    notifySuccess(
+      "Auxiliary files cleaned",
+      removed === 0
+        ? "Nothing to remove. The build directory was already clean."
+        : `Removed ${removed} build ${removed === 1 ? "file" : "files"}. Compile again for a fresh build.`,
+    );
+  } catch (e) {
+    notifyError("Couldn't clean build files", describeIpcError(e));
+  }
 }
 
 // ----- Global actions ------------------------------------------------------

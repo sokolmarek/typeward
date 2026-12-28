@@ -124,7 +124,7 @@ export const TextShell: Component<{
           Mounted here so it survives attach/detach and layout switches. */}
       <PreviewBridge />
       {/* Single per-project settings dialog, raised by the sidebar gear, the
-          engine pill's menu, and the status-bar build menu. */}
+          build menu and a command. */}
       <ProjectSettingsDialog />
       <Switch>
         <Match when={paneTier() === "three"}>
