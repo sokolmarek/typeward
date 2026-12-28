@@ -48,6 +48,7 @@ import { setDefaultView } from "~/stores/workspace-store";
 import { memoryDav } from "~/test/memory-dav";
 import { memoryFs } from "~/test/memory-fs";
 import { boundAccount } from "~/test/sync-harness";
+import { setTheme } from "~/themes/theme-store";
 
 import ProjectsScreen from "./ProjectsScreen";
 
@@ -291,6 +292,18 @@ describe("the deadline of a project", () => {
     typeDate("2027-05-20");
     fireEvent.blur(dateField()!);
     await vi.waitFor(() => expect(h.projects[0].deadline).toBe("2027-05-20"));
+  });
+
+  it.each([
+    ["lamplight", "dark"],
+    ["paper", "light"],
+  ] as const)("has a calendar button that can be seen in %s", async (name, scheme) => {
+    setTheme(name);
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await press("Change deadline");
+    // The browser draws the button, black unless it is told that the page is dark.
+    expect(dateField()!.style.getPropertyValue("color-scheme")).toBe(scheme);
   });
 
   it("is taken away with the switch", async () => {
