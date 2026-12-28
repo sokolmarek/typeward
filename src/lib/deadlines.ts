@@ -20,6 +20,16 @@ export interface DeadlineStatus {
 
 const MS_PER_DAY = 86_400_000;
 
+/** The first and the last date a deadline can be set to. */
+export const DEADLINE_RANGE = { min: "2000-01-01", max: "2099-12-31" } as const;
+
+/**
+ * Whether somebody can have meant this date. While a year is typed, a date field
+ * already reports the years 2, 20 and 202.
+ */
+export const isPlausibleDeadline = (iso: string): boolean =>
+  /^\d{4}-\d\d-\d\d$/.test(iso) && iso >= DEADLINE_RANGE.min && iso <= DEADLINE_RANGE.max;
+
 export function parseDeadline(deadline?: string | null): Date | null {
   if (!deadline) return null;
   // Anchor at local midnight so day math doesn't drift across timezones.

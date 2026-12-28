@@ -145,6 +145,17 @@ describe("PDF viewer", () => {
     expect(readSavedZoom(PDF)).toBe(150);
   });
 
+  it("says that the first compile downloads packages", () => {
+    const [downloading, setDownloading] = createSignal(false);
+    render(() => (
+      <PdfViewer path={null} onCompile={() => {}} compiling downloadingPackages={downloading()} />
+    ));
+    const note = () => screen.queryByText(/^Downloading the packages this document needs/);
+    expect(note()).toBeNull();
+    setDownloading(true);
+    expect(note()).not.toBeNull();
+  });
+
   const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
   const pages = () => screen.getByLabelText("PDF pages");
   const scrollPagesTo = async (top: number) => {

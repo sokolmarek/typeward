@@ -1,0 +1,8 @@
+{
+  "id": "typst-sample",
+  "name": "Typst sample",
+  "description": "One page with a figure, an equation, a citation and a cross-reference, ready to change.",
+  "format": "typst",
+  "tags": ["sample"],
+  "rootFile": "main.typ"
+}

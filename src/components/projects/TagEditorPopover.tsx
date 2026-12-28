@@ -1,16 +1,13 @@
 import { Plus, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { Portal } from "solid-js/web";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { TextField } from "~/components/forms/TextField";
 import { describeIpcError } from "~/lib/errors";
-import { installDismiss } from "~/lib/dismiss";
 import { notifyError } from "~/lib/toast";
 import { setTags } from "~/stores/projects-store";
+import { AnchoredPopover } from "./AnchoredPopover";
 import { tagTint } from "./tints";
-
-const POPOVER_W = 240;
 
 interface TagEditorPopoverProps {
   project: Project;
@@ -31,29 +28,6 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
     ...(props.project.tags ?? []),
   ]);
   const [draft, setDraft] = createSignal("");
-  const [pos, setPos] = createSignal({ x: props.x, y: props.y });
-  let rootRef: HTMLDivElement | undefined;
-
-  installDismiss(() => rootRef, () => true, () => props.onClose());
-
-  onMount(() => {
-    const el = rootRef;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      const pad = 8;
-      let x = props.x;
-      let y = props.y;
-      if (x + r.width > window.innerWidth - pad)
-        x = Math.max(pad, window.innerWidth - r.width - pad);
-      if (y + r.height > window.innerHeight - pad)
-        y = Math.max(pad, window.innerHeight - r.height - pad);
-      if (x !== props.x || y !== props.y) setPos({ x, y });
-      el.querySelector("input")?.focus();
-    }
-    const onScroll = () => props.onClose();
-    window.addEventListener("scroll", onScroll, true);
-    onCleanup(() => window.removeEventListener("scroll", onScroll, true));
-  });
 
   const commit = (next: string[]) => {
     setLocalTags(next);
@@ -88,18 +62,12 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
   });
 
   return (
-    <Portal>
-    <div
-      ref={rootRef}
-      class="glass fixed z-50 flex flex-col gap-2 rounded-lg"
-      style={{
-        left: `${pos().x}px`,
-        top: `${pos().y}px`,
-        width: `${POPOVER_W}px`,
-        padding: "var(--ui-pad-section)",
-        background: "var(--color-popover-bg)",
-      }}
-      onClick={(e) => e.stopPropagation()}
+    <AnchoredPopover
+      label={`Tags of ${props.project.name}`}
+      x={props.x}
+      y={props.y}
+      width={240}
+      onClose={props.onClose}
     >
       <span class="label-xs text-fg-3">Tags · {props.project.name}</span>
 
@@ -190,7 +158,6 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
           </div>
         </div>
       </Show>
-    </div>
-    </Portal>
+    </AnchoredPopover>
   );
 };

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-/// Result of probing the user's PATH for TeX-related binaries. Frontend
-/// onboarding renders one card per engine and shows the first version line.
+/// Result of probing the user's PATH for TeX-related binaries. The first run
+/// decides from it what compiles here, and lists each with its version line.
 #[cfg(desktop)]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,8 +242,8 @@ async fn probe_one(name: &str) -> TexEngine {
 /// to the app executable with the target triple stripped, so the runtime name
 /// is just `<name>` (plus `.exe` on Windows) in the exe's directory —
 /// deliberately not on PATH, which is why the probe needs this leg at all:
-/// without it, onboarding reports the engine Typeward itself ships as "not on
-/// PATH" on exactly the machines that rely on it.
+/// without it, the engine Typeward itself ships counts as missing on exactly the
+/// machines that rely on it.
 #[cfg(desktop)]
 fn bundled_sidecar(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;

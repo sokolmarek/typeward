@@ -4,8 +4,6 @@
  */
 export type LibrarySelection =
   | { kind: "all" }
-  | { kind: "yours" }
-  | { kind: "shared" }
   | { kind: "archive" }
   | { kind: "trash" }
   | { kind: "space"; id: string }

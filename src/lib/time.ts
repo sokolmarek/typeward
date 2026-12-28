@@ -11,6 +11,21 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 
+// Kept, because making a formatter costs more than using it hundreds of times.
+const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const DATE_WITH_YEAR = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const STAMP = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 /** Coarse "time ago" phrase; falls back to a short absolute date past a week. */
 export function relativeTime(ms: number, now = Date.now()): string {
   const diff = now - ms;
@@ -21,20 +36,10 @@ export function relativeTime(ms: number, now = Date.now()): string {
 
   const date = new Date(ms);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  });
+  return (sameYear ? DATE : DATE_WITH_YEAR).format(date);
 }
 
 /** Full absolute stamp for title attributes, e.g. "Jul 5, 2026, 14:02". */
 export function absoluteStamp(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return STAMP.format(ms);
 }

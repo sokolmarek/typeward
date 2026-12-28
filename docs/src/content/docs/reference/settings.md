@@ -110,7 +110,7 @@ The card subtitle reads "How your project compiles to PDF when you write."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." First-run onboarding picks **Tectonic** when it finds no TeX installation. |
+| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." The first-run screen picks **Tectonic** when it finds Tectonic and no TeX installation. |
 | **Typst compiler** | **Automatic** | **Automatic**, **Built in**, or **Installed typst**. The hint reads "Automatic uses the typst tool installed on this computer, or the built-in compiler when there is none. Jumping between source and PDF needs the built-in one." It ends with the version of the tool that was found. |
 | **Compile offline** | Off | "Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first." |
 | **Compile after autosave** | Off | Recompiles each time autosave writes your changes. **Save and compile** always does both, also with this off. A LaTeX project with its own build settings overrides it, and Typst projects always follow the global setting. |

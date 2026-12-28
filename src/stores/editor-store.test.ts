@@ -2,7 +2,10 @@ import { createEffect, createRoot } from "solid-js";
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   activeFile,
+  appendLiveLog,
+  clearLiveLog,
   closeFile,
+  downloadingPackages,
   openFile,
   openFiles,
   project,
@@ -94,5 +97,24 @@ describe("editor-store closeFile", () => {
     closeFile(1);
 
     expect(shown).toEqual(["b", "a"]);
+  });
+});
+
+describe("a build that downloads packages", () => {
+  beforeEach(() => clearLiveLog());
+
+  it.each([
+    ["Tectonic", "note: Running TeX ...\nnote: downloading amsmath.sty\n"],
+    ["the built-in Typst compiler", "Downloading @preview/cetz:0.3.1\n"],
+  ])("is noticed with %s, until the next build", (_, chunk) => {
+    appendLiveLog(chunk);
+    expect(downloadingPackages()).toBe(true);
+    clearLiveLog();
+    expect(downloadingPackages()).toBe(false);
+  });
+
+  it("is not one that only mentions a download", () => {
+    appendLiveLog("Package hyperref: see the manual for downloading files\n");
+    expect(downloadingPackages()).toBe(false);
   });
 });

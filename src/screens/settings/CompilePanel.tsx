@@ -5,6 +5,7 @@ import { withShortcut } from "~/commands/registry";
 import { zoomLabel, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
+import { shortToolVersion } from "~/lib/compile-readiness";
 import { isTauriMobile } from "~/lib/platform";
 import {
   type CompileEngine,
@@ -42,10 +43,6 @@ const ENGINE_STATUS_COLOR: Record<EngineStatus["tone"], string> = {
   warn: "var(--color-warn)",
   err: "var(--color-err)",
 };
-
-/** Short "4.86a"-style version out of a full `--version` banner line. */
-const shortToolVersion = (raw: string | null): string | null =>
-  raw?.match(/\d+(?:\.\d+)+[a-z]?/i)?.[0] ?? null;
 
 /** One status line for the selected engine from the detect_tex probe. Red only
  *  when the SELECTED engine cannot work; degraded-but-working states warn. */

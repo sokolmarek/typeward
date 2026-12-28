@@ -7,8 +7,6 @@ import {
   Settings,
   Trash2,
   Upload,
-  User,
-  Users,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
@@ -20,7 +18,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
 import { usePopoverFocus } from "~/lib/popover-focus";
 import { setPreviousRoute } from "~/stores/nav-store";
-import { isTrashed, isYours } from "~/stores/projects-store";
+import { isTrashed } from "~/stores/projects-store";
 import { isTauriAndroid } from "~/lib/platform";
 import { touchAffordances } from "~/stores/viewport-store";
 import {
@@ -51,9 +49,6 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
 
   const activeProjects = createMemo(() =>
     props.projects.filter((p) => !isTrashed(p) && !p.archived),
-  );
-  const yoursCount = createMemo(
-    () => activeProjects().filter(isYours).length,
   );
   const archivedCount = createMemo(
     () => props.projects.filter((p) => !isTrashed(p) && p.archived).length,
@@ -119,20 +114,6 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
             count={activeProjects().length}
             active={isActive({ kind: "all" })}
             onSelect={() => props.onSelect({ kind: "all" })}
-          />
-          <SidebarRow
-            label="Your projects"
-            icon={User}
-            count={yoursCount()}
-            active={isActive({ kind: "yours" })}
-            onSelect={() => props.onSelect({ kind: "yours" })}
-          />
-          <SidebarRow
-            label="Shared with you"
-            icon={Users}
-            count={0}
-            active={isActive({ kind: "shared" })}
-            onSelect={() => props.onSelect({ kind: "shared" })}
           />
           <SidebarRow
             label="Archived projects"

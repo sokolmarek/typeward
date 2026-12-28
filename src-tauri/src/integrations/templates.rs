@@ -794,8 +794,16 @@ const EMBEDDED: &[(&str, &[u8])] = embedded![
     "latex/ieee-conference/main.tex",
     "latex/ieee-conference/references.bib",
     "latex/ieee-conference/template.json",
+    "latex/latex-sample/cooling.pdf",
+    "latex/latex-sample/main.tex",
+    "latex/latex-sample/references.bib",
+    "latex/latex-sample/template.json",
     "typst/typst-article/main.typ",
     "typst/typst-article/template.json",
+    "typst/typst-sample/cooling.svg",
+    "typst/typst-sample/main.typ",
+    "typst/typst-sample/references.bib",
+    "typst/typst-sample/template.json",
 ];
 
 #[cfg(any(target_os = "android", test))]
@@ -957,7 +965,7 @@ mod tests {
 
         let mut found = Vec::new();
         scan_root(&dir, TemplateSource::Builtin, &mut found).unwrap();
-        assert_eq!(found.len(), 4);
+        assert_eq!(found.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

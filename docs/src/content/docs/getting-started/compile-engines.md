@@ -22,28 +22,25 @@ The global choice is the **Default engine** picker under **Settings → Compile 
 Typeward has no fixed default engine. At first launch it probes your machine for typesetting tools and sets the global engine from what it finds:
 
 - **System TeX** when `pdflatex`, `xelatex`, or `lualatex` is on your `PATH`.
-- **Tectonic** when none of them is.
+- **Tectonic** when none of them is, and Tectonic comes with your build or is on your `PATH`.
+- **System TeX** when the probe finds nothing at all, so that LaTeX compiles as soon as you install a TeX distribution.
 
-A machine that already has TeX Live, MacTeX, or MiKTeX therefore starts on **System TeX**. A machine with no TeX at all starts on **Tectonic** and compiles anyway. The probe also runs when you skip the onboarding screens, so the choice is never made blindly. You can change it in **Settings** at any time.
+A machine that already has TeX Live, MacTeX, or MiKTeX therefore starts on **System TeX**. A machine with no TeX at all starts on **Tectonic** in most builds and compiles anyway. The probe also runs when you select **Go to the library** on the first-run screen. You can change the engine in **Settings** at any time.
 
-## The setup check in onboarding
+## The check on the first-run screen
 
-The second onboarding step, **Checking your typesetting setup**, runs the same probe and shows one row per tool:
+The first-run screen runs the same probe and leads with one answer:
 
-| Tool | Subtitle |
+| Heading | What it means |
 | --- | --- |
-| **pdfLaTeX** | Used for LaTeX |
-| **XeLaTeX** | Unicode-aware LaTeX |
-| **LuaLaTeX** | LaTeX with Lua scripting |
-| **latexmk** | Build manager for LaTeX |
-| **Tectonic** | Bundled with Typeward |
-| **Typst** | Used for Typst |
+| **Ready to compile LaTeX and Typst** | A TeX distribution or Tectonic was found. The line under the heading names which of them compiles LaTeX. |
+| **Ready for Typst. LaTeX needs one more thing.** | Your build has no Tectonic, and the probe found no LaTeX engine. The line under the heading links to TeX Live and Tectonic. |
 
-A tool the probe finds carries a green **Ready** badge with the version that tool reports. A tool it does not find shows the line `<name> not on PATH` with the hint "Install it, then Re-scan". The **Re-scan** button runs the probe again, so you can install something in another window and check the result without restarting Typeward.
+After an install, select **Check again**, which repeats the probe. If Typeward still does not find the engine, restart it, because a running app keeps the `PATH` it started with. The first-run screen opens again and repeats the probe.
 
-Typst is the exception. Typeward contains a Typst compiler, so without a `typst` command-line tool the row reads "Built in, nothing to install" and carries a muted "Optional, from typst.app" link.
+**Details** lists every tool the probe looked for: **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, **latexmk**, **Tectonic**, and **Typst**. Each row shows the version the tool reports, **Not installed**, or **Does not run**. A missing tool in that list is no error, because one LaTeX engine is enough. **Does not run** is what `latexmk` shows on a MiKTeX install without Perl, and Typeward then builds the LaTeX sample with the **Engine + BibTeX** [recipe](/compiling/build-configuration/), which needs no `latexmk`.
 
-When the probe finds no LaTeX engine at all, the step adds a warning. It reads "No system TeX detected." and then "That's fine: Typeward's bundled Tectonic engine compiles LaTeX with nothing to install." A link to tug.org sits beside the warning for installing a full TeX Live.
+Typst is the exception. Typeward contains a Typst compiler, so without a `typst` command-line tool its row reads **Built in**.
 
 ## The engine status line in Settings
 
@@ -91,7 +88,7 @@ The trade-off is the install. A full TeX Live is a multi-gigabyte download that 
 - Tectonic writes the PDF next to the main file rather than in the project root.
 
 :::caution[The first Tectonic compile needs a network connection]
-Packages arrive on first use, so the first compile of a new document takes longer and reaches the network. On a machine that is offline, that first compile fails until the cache holds what the document needs.
+Packages arrive on first use, so the first compile of a new document takes longer and reaches the network. Until the document has its first PDF, the preview pane reads "Downloading the packages this document needs. That happens the first time, and can take a minute or two." On a machine that is offline, that first compile fails until the cache holds what the document needs.
 :::
 
 ### Hardened mode

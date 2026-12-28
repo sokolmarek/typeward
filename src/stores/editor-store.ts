@@ -103,7 +103,12 @@ const [lastResult, setLastResult] = createSignal<CompileResult | null>(null);
 // arrives with the CompileResult, this only feeds the in-flight view.
 const LIVE_LOG_CAP = 2 * 1024 * 1024;
 const [liveLog, setLiveLog] = createSignal("");
+/** The running build has begun to download packages, which can take minutes. */
+const [downloadingPackages, setDownloadingPackages] = createSignal(false);
 function appendLiveLog(chunk: string): void {
+  // Tectonic writes "note: downloading amsmath.sty", the built-in Typst compiler
+  // "Downloading @preview/cetz:0.3.1".
+  if (/^(?:note: )?downloading /im.test(chunk)) setDownloadingPackages(true);
   setLiveLog((cur) => {
     const next = cur + chunk;
     return next.length > LIVE_LOG_CAP ? next.slice(next.length - LIVE_LOG_CAP) : next;
@@ -111,6 +116,7 @@ function appendLiveLog(chunk: string): void {
 }
 function clearLiveLog(): void {
   setLiveLog("");
+  setDownloadingPackages(false);
 }
 const [pdfVersion, bumpPdfVersion] = (() => {
   const [v, set] = createSignal(0);
@@ -520,6 +526,7 @@ export {
   closeFile,
   compileState,
   discardTab,
+  downloadingPackages,
   liveLog,
   gotoSourceIntent,
   lastResult,

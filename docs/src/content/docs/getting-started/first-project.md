@@ -11,19 +11,24 @@ There is no account and no sign-in: every step in this tutorial happens on your 
 
 ## Finish the first-run setup
 
-The first launch opens a two-step setup wizard that checks your TeX setup and picks a compile engine.
+The first launch opens one screen. It says what your machine can compile, and it offers a finished sample document.
 
-![Screenshot of the first-run welcome step, where the setup wizard starts.](../../../assets/screens/onboarding/welcome.png)
+![Screenshot of the first-run screen, which says what compiles on your machine and offers a sample.](../../../assets/screens/onboarding/welcome.png)
 
-1. On the welcome step, select **Continue**.
-2. On the second step, wait for the check of your typesetting tools to finish, then select **Get started**.
+1. Wait until the heading **Checking what this computer can compile…** changes to **Ready to compile LaTeX and Typst**.
+2. Under **Start with a sample**, keep the format that Typeward selected, or select the other one.
+3. Select **Open the sample**.
 
-You should now see the projects library, headed **Library**. Typeward has already set the engine from what the check found. It picks **System TeX** when a TeX distribution is on your `PATH`, and the bundled **Tectonic** engine when none is.
+You should now see the sample in the editor, with its finished page in the preview pane. It is one page with a figure, an equation, a citation, and a cross-reference. The sample is an ordinary project in your library, so change anything, and delete it when you no longer need it.
 
-If instead the wizard never appears, Typeward has run before and the setup is already done. To confirm which engine it chose, see [Choosing a compile engine](/getting-started/compile-engines/).
+Typeward selects **LaTeX** when a TeX distribution is on your `PATH`. Otherwise it selects **Typst**, because Typst is built in and compiles offline. A LaTeX compile with the bundled **Tectonic** engine downloads about 40 MB of packages the first time, and the preview pane says so while that happens.
 
-:::tip[The wizard is optional]
-**Skip setup** goes straight to the projects library, and the engine check still runs once, so the engine default is right either way. Everything the wizard sets can be changed later in **Settings**.
+If instead the heading reads **Ready for Typst. LaTeX needs one more thing.**, your build comes without a LaTeX engine. Install TeX Live or Tectonic, then select **Check again**, and restart Typeward if it does not find the engine. See [Choosing a compile engine](/getting-started/compile-engines/).
+
+If the first-run screen never appears, Typeward has run before. The projects library offers **Open the sample** as long as it is empty, and both samples are also in the [template gallery](/projects/templates/).
+
+:::tip[The sample is optional]
+**Go to the library** skips the sample. Typeward sets the engine from what it found either way, and you can change it later in **Settings**.
 :::
 
 ## Create a project
@@ -32,7 +37,7 @@ Typeward creates the project folder for you, under your projects root.
 
 ![Screenshot of the New project dialog, where you name the project and pick the LaTeX format.](../../../assets/screens/app/new-project.png)
 
-1. In the projects library, select **New project**. The dialog reads "Pick a format. Typeward creates a folder under your projects root with a starter file."
+1. In the projects library, select **New project**. From the sample, **Back to all projects** in the project pill leads there. The dialog reads "Pick a format. Typeward creates a folder under your projects root with a starter file."
 2. In **Name**, type a name for your project, and leave **Deadline (optional)** empty.
 3. Under **Format**, select **LaTeX**, described in the dialog as "main.tex + bib + figures".
 4. Select **Create**.

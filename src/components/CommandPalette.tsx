@@ -40,7 +40,7 @@ import {
   requestGotoSource,
 } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
-import { isTrashed, projects } from "~/stores/projects-store";
+import { isTrashed, projects, recentProjects } from "~/stores/projects-store";
 import { fsVersion } from "~/stores/watcher-store";
 
 /**
@@ -304,9 +304,7 @@ export const CommandPalette: Component = () => {
         .map((id) => byId.get(id))
         .filter((c): c is EditorCommand => c !== undefined)
         .map((c) => toCommandRow(c, "Recently used"));
-      const projectRows = openProjects
-        .slice(0, 5)
-        .map((p) => toProjectRow(p, "Recent projects"));
+      const projectRows = recentProjects(5).map((p) => toProjectRow(p, "Recent projects"));
       const cmdRows = visibleCommands.map((c) =>
         toCommandRow(c, c.group ?? "Commands"),
       );

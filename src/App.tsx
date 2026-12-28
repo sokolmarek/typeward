@@ -2,7 +2,6 @@ import type { Component } from "solid-js";
 import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Router, Route, useNavigate } from "@solidjs/router";
 import {
-  onboarded,
   settingsLoadFailed,
   settingsLoaded,
   updatesCheckAutomatically,
@@ -46,6 +45,7 @@ import { installWindowCloseGuard } from "~/lib/window-close-guard";
 import { CommandPalette } from "~/components/CommandPalette";
 import { NotificationsPanel } from "~/components/projects/NotificationsPanel";
 import { Toaster } from "~/components/feedback/Toaster";
+import { RootRoute } from "~/screens/RootRoute";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/inter/wght-italic.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
@@ -165,29 +165,6 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
         </button>
       </div>
     </div>
-  );
-};
-
-/**
- * Default `/` route. After settings load, if the user hasn't completed
- * onboarding yet, redirect them. Otherwise render Projects.
- *
- * We wait for `settingsLoaded()` before rendering Projects — otherwise a
- * fresh install briefly flashes Projects then jumps to Onboarding. When the
- * settings could not be read, `onboarded()` is only a default and says nothing
- * about this user, so they get the library and the Retry notification.
- */
-const RootRoute: Component = () => {
-  const navigate = useNavigate();
-  createEffect(() => {
-    if (settingsLoaded() && !settingsLoadFailed() && !onboarded()) {
-      navigate("/onboarding", { replace: true });
-    }
-  });
-  return (
-    <Show when={settingsLoaded()} fallback={null}>
-      <ProjectsScreen />
-    </Show>
   );
 };
 
