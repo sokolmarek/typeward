@@ -556,8 +556,8 @@ fn android_hint(error: &dyn std::error::Error, local_timeout: bool) -> &'static 
     let mut cause = Some(error);
     while let Some(e) = cause {
         // The certificates that a user installs on the device are not used.
-        if e.to_string().contains("UnknownIssuer") {
-            return ". The server needs a certificate from a public authority, such as Let's Encrypt";
+        if e.to_string().contains("invalid peer certificate") {
+            return ". The server's certificate must be valid for this address and come from a public authority, such as Let's Encrypt";
         }
         cause = e.source();
     }
@@ -1580,11 +1580,14 @@ mod tests {
 
     #[test]
     fn a_tablet_is_told_what_it_can_do_about_a_failed_connection() {
-        let certificate = std::io::Error::other("invalid peer certificate: UnknownIssuer");
-        let expired = std::io::Error::other("invalid peer certificate: Expired");
-        assert!(android_hint(&certificate, false).contains("public authority"));
-        assert_eq!(android_hint(&expired, false), "");
-        assert!(android_hint(&expired, true).contains("devices near you"));
+        // How a home server's own certificate is refused depends on how it was made.
+        for reason in ["UnknownIssuer", "Other(OtherError(CaUsedAsEndEntity))"] {
+            let e = std::io::Error::other(format!("invalid peer certificate: {reason}"));
+            assert!(android_hint(&e, false).contains("public authority"));
+        }
+        let silent = std::io::Error::other("operation timed out");
+        assert!(android_hint(&silent, true).contains("devices near you"));
+        assert_eq!(android_hint(&silent, false), "");
     }
 
     #[tokio::test]
