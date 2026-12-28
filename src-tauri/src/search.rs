@@ -336,6 +336,16 @@ fn start_of(text: &str, max: usize) -> String {
     }
 }
 
+/// Whether a tab shows this file under another letter case. A document can say
+/// `\input{Intro}` for `intro.tex` where the file system does not mind, and the
+/// tab is then named after the document.
+fn is_same_file(root: &Path, tab: &str, rel: &str) -> bool {
+    let real = |rel: &str| root.join(rel).canonicalize();
+    tab != rel
+        && tab.to_lowercase() == rel.to_lowercase()
+        && matches!((real(tab), real(rel)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// `open` holds the text of the tabs that differ from their file.
 fn search(
     root: &Path,
@@ -352,6 +362,7 @@ fn search(
         .filter_map(|path| path.strip_prefix(root).ok())
         .map(|rel| rel.to_string_lossy().replace('\\', "/"))
         .collect();
+    paths.retain(|rel| !open.keys().any(|tab| is_same_file(root, tab, rel)));
     // A file can be open and gone from the disk.
     paths.extend(open.keys().filter(|rel| !is_protected(rel)).cloned());
     paths.retain(|rel| !is_binary_name(rel) && filter.allows(rel));
@@ -886,6 +897,27 @@ mod tests {
         let words = search_for("words");
         assert_eq!(paths(&words), ["gone.tex", "main.tex"]);
         assert_eq!(words[1].hash, history::content_hash("new words"));
+    }
+
+    #[test]
+    fn an_open_file_is_found_once_under_the_name_of_its_tab() {
+        let dir = project(&[("Main.tex", "old words")]);
+        // `\input{main}` opens the same file where letter case does not count.
+        if !dir.join("main.tex").exists() {
+            return;
+        }
+        let open = BTreeMap::from([("main.tex".to_string(), "new words".to_string())]);
+        let mut found = Vec::new();
+        search(
+            &dir,
+            &plain("words"),
+            &open,
+            &AtomicBool::new(false),
+            &mut |files| found.extend(files),
+        )
+        .unwrap();
+        assert_eq!(paths(&found), ["main.tex"]);
+        assert_eq!(found[0].hash, history::content_hash("new words"));
     }
 
     #[test]
