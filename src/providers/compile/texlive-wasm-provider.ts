@@ -91,6 +91,9 @@ async function readSources(
   return notes.map((note) => problem(project, "warning", note));
 }
 
+/** Whether a path means only itself inside TeX code. */
+const isPlainTexName = (path: string): boolean => !/[{}$%#~^&"\\:\p{Cc}]/u.test(path);
+
 /** Forgets everything the last compile left behind. */
 export function forgetGeneratedFiles(): void {
   if (session) session.carry = emptyCarry();
@@ -100,7 +103,10 @@ export function forgetGeneratedFiles(): void {
  * Compiles a LaTeX project with the engine that is part of the app. Tablets have
  * no TeX installation, and no way to run one.
  */
-export async function compileWithTexliveWasm(project: Project): Promise<CompileResult> {
+export async function compileWithTexliveWasm(
+  project: Project,
+  includeOnly?: string[],
+): Promise<CompileResult> {
   const started = performance.now();
   const build = effectiveBuild(project);
   const controller = new AbortController();
@@ -159,6 +165,13 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       .map(([path, f]) => `${path} ${f.stamp}`)
       .join("\n");
     let searching = false;
+    // One chapter against the numbers and the bibliography of the last full
+    // compile. Without one there is nothing to take them from.
+    const chapters = includeOnly ?? [];
+    const draft =
+      chapters.length > 0 &&
+      current.carry.files.size > 0 &&
+      [project.rootFile, ...chapters].every(isPlainTexName);
 
     const outcome = await runPasses(job, sources, sourceStamp, current.carry, {
       async tex(files, pass) {
@@ -171,7 +184,12 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
           // report as many as it can.
           if (build.stopOnFirstError && !searching) args.push("-halt-on-error");
           if (build.synctex) args.push("-synctex=1");
-          args.push(project.rootFile);
+          if (draft) {
+            args.push(
+              `-jobname=${job}`,
+              `\\includeonly{${chapters.join(",")}}\\input{${project.rootFile}}`,
+            );
+          } else args.push(project.rootFile);
           const texPaths = paths.filter((path) => /^(tex|fonts)\//.test(path));
           const result = await runTex(args, files, texPaths, ipc.latexPackagesRead, signal);
           appendLiveLog(`${result.stdout}\n`);
@@ -185,6 +203,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
           searching = true;
         }
       },
+      once: draft,
       async bibtex(aux, files) {
         appendLiveLog(`BibTeX ${aux}\n`);
         return runTool("bibtexu", [aux], files, await packagesUnder("bibtex/"), signal);
@@ -218,7 +237,9 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
     }
     const ok = outcome.exitCode === 0 && outcome.pdf !== undefined && !tooLarge;
     // An unfinished run writes unfinished files, so the last good ones stay.
-    if (outcome.pdf) current.carry = outcome.carry;
+    // A draft writes the contents of one chapter, and the next full compile needs
+    // those of the whole document.
+    if (outcome.pdf && !draft) current.carry = outcome.carry;
     let outputPath: string | undefined;
     if (ok && outcome.pdf) {
       await ipc.writeProjectBinaryFile(project.rootPath, `${job}.pdf`, outcome.pdf);
@@ -248,6 +269,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       diagnostics: [...diagnostics, ...notes],
       log: `${outcome.log}\n${outcome.toolLog}`,
       durationMs: Math.round(performance.now() - started),
+      chapterOnly: draft || undefined,
     };
   } catch (e) {
     signal.throwIfAborted();

@@ -8,7 +8,7 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 // Vite-resolves the worker file to a URL and serves it as a separate chunk.
 import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
 import "~/components/pdf/pdf-text-layer.css";
-import type { Component, JSX } from "solid-js";
+import type { Component, JSX, ParentComponent } from "solid-js";
 import {
   For,
   Show,
@@ -79,6 +79,8 @@ export interface PdfViewerProps {
   stale?: boolean;
   /** The PDF was restored from disk at open, nothing compiled yet this session. */
   fromLastBuild?: boolean;
+  /** The PDF holds the drafted chapter and not the whole document. */
+  chapterOnly?: boolean;
   /** Opens the errors surface from the stale ribbon's "View errors". */
   onShowErrors?: () => void;
   /**
@@ -1363,7 +1365,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         <StaleRibbon onShowErrors={props.onShowErrors} />
       </Show>
       <Show when={props.fromLastBuild && !props.stale && previewMode() === "pdf"}>
-        <FromLastBuildRibbon />
+        <NoticeRibbon>From last build. Nothing compiled yet this session</NoticeRibbon>
+      </Show>
+      <Show when={props.chapterOnly && !props.stale && previewMode() === "pdf"}>
+        <NoticeRibbon>Only the drafted chapter. Compile to see the whole document</NoticeRibbon>
       </Show>
 
       {/* Content area. The PDF scroll container stays mounted at all times so
@@ -1702,7 +1707,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
  * opacity transition; the global motion kill-switch (motion.css) zeroes the
  * duration under reduced motion, so no per-surface guard is needed.
  */
-const FromLastBuildRibbon: Component = () => {
+const NoticeRibbon: ParentComponent = (props) => {
   const [shown, setShown] = createSignal(false);
   onMount(() => requestAnimationFrame(() => setShown(true)));
   return (
@@ -1714,7 +1719,7 @@ const FromLastBuildRibbon: Component = () => {
         background: "color-mix(in srgb, var(--color-accent-1) 10%, transparent)",
       }}
     >
-      <span class="min-w-0 flex-1 truncate">From last build. Nothing compiled yet this session</span>
+      <span class="min-w-0 flex-1 truncate">{props.children}</span>
     </div>
   );
 };

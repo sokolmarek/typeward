@@ -5,7 +5,6 @@ import type {
   Project,
 } from "~/adapters/types";
 import * as ipc from "~/ipc";
-import { isTauriMobile } from "~/lib/platform";
 import {
   currentCompileId,
   runCompile,
@@ -41,20 +40,17 @@ const compile = async (
 ): Promise<CompileResult> => {
   const eff = effectiveBuild(project);
   if (eff.engine === "texlive-wasm") {
-    // The WASM engine has no \includeonly fast path; a draft request compiles
-    // the whole document there.
     const { compileWithTexliveWasm } = await import(
       "~/providers/compile/texlive-wasm-provider"
     );
-    return compileWithTexliveWasm(project);
+    return compileWithTexliveWasm(project, opts?.includeOnly);
   }
   const wire = buildOptionsWire(eff, opts?.includeOnly);
   // Prompt for shell-escape trust the first time; declining compiles without it
   // rather than erroring.
-  if (wire.shellEscape && !(await ensureShellEscapeTrust(project))) {
-    return ipc.compileLatex(project, { ...wire, shellEscape: false }, currentCompileId());
-  }
-  return ipc.compileLatex(project, wire, currentCompileId());
+  if (wire.shellEscape && !(await ensureShellEscapeTrust(project))) wire.shellEscape = false;
+  const result = await ipc.compileLatex(project, wire, currentCompileId());
+  return wire.includeOnly ? { ...result, chapterOnly: true } : result;
 };
 
 /**
@@ -100,8 +96,7 @@ const commands: EditorCommand[] = [
     aliases: ["compile chapter", "quick preview"],
     group: "Build",
     scope: "editor",
-    // The tablet's engine always compiles the whole document.
-    when: () => !isTauriMobile(),
+    when: () => true,
     run: async () => {
       await runDraftChapter();
     },

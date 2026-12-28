@@ -153,15 +153,17 @@ const CompileIndicator: Component = () => {
         label: errors ? `Compile failed, ${errors}` : "Compile failed",
       };
     }
-    const took = formatDuration(lastResult()?.durationMs ?? 0);
+    const time = formatDuration(lastResult()?.durationMs ?? 0);
+    const took = lastResult()?.chapterOnly ? `Chapter only, ${time}` : time;
+    const compiled = `${lastResult()?.chapterOnly ? "Only this chapter compiled" : "Compiled"} in ${time}`;
     const warnings = count("warning");
     return warnings > 0
       ? {
           tab: "warnings",
           text: `${took}, ${counted(warnings, "warning")}`,
-          label: `Compiled in ${took} with ${counted(warnings, "warning")}`,
+          label: `${compiled} with ${counted(warnings, "warning")}`,
         }
-      : { tab: "all", text: took, label: `Compiled in ${took}` };
+      : { tab: "all", text: took, label: compiled };
   };
   return (
     <Switch>

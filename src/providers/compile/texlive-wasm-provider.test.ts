@@ -185,6 +185,46 @@ describe("compileWithTexliveWasm", () => {
     expect(new TextDecoder().decode(files.get("main.tex"))).toBe("text");
   });
 
+  describe("for one chapter", () => {
+    const argsOfRun = (n: number): string[] => mocks.runTex.mock.calls.at(n)![0];
+
+    it("runs TeX once with the numbers of the last full compile, and keeps those", async () => {
+      const p = project();
+      const pdf = { "main.pdf": "%PDF" };
+      mocks.runTex.mockResolvedValue(run({ ...pdf, "main.aux": "whole", "main.toc": "whole" }));
+      expect((await compileWithTexliveWasm(p)).chapterOnly).toBeUndefined();
+      const full = mocks.runTex.mock.calls.length;
+
+      mocks.runTex.mockResolvedValue(run({ ...pdf, "main.aux": "part", "main.toc": "part" }));
+      const draft = await compileWithTexliveWasm(p, ["chapters/ch02"]);
+      expect(draft).toMatchObject({ ok: true, chapterOnly: true });
+      expect(mocks.runTex).toHaveBeenCalledTimes(full + 1);
+      expect(argsOfRun(-1).slice(-2)).toEqual([
+        "-jobname=main",
+        "\\includeonly{chapters/ch02}\\input{main.tex}",
+      ]);
+
+      await compileWithTexliveWasm(p);
+      const read = mocks.runTex.mock.calls[full + 1][1] as Map<string, Uint8Array>;
+      expect(new TextDecoder().decode(read.get("main.toc"))).toBe("whole");
+    });
+
+    it("compiles the whole document while there is nothing to take numbers from", async () => {
+      const result = await compileWithTexliveWasm(project(), ["chapters/ch02"]);
+      expect(result.chapterOnly).toBeUndefined();
+      expect(argsOfRun(0).at(-1)).toBe("main.tex");
+    });
+
+    it("puts no name into TeX code that would be more than a name there", async () => {
+      const p = project();
+      mocks.runTex.mockResolvedValue(run({ "main.pdf": "%PDF", "main.aux": "whole" }));
+      await compileWithTexliveWasm(p);
+      const result = await compileWithTexliveWasm(p, ["a}\\input{secret"]);
+      expect(result.chapterOnly).toBeUndefined();
+      expect(argsOfRun(-1).at(-1)).toBe("main.tex");
+    });
+  });
+
   it("says that a XeLaTeX project was compiled with pdfLaTeX", async () => {
     const { diagnostics } = await compileWithTexliveWasm(project({ engine: "xelatex" }));
     expect(diagnostics[0]).toMatchObject({ severity: "warning" });

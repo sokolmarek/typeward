@@ -9,10 +9,10 @@ This guide shows you how to compile one chapter of a long LaTeX project and reus
 
 - Chapter drafts act only on chapters pulled in with `\include`. In a project whose parts are all `\input`, a draft compiles the whole document, which is slower than a normal compile.
 - **Draft this chapter** runs from the command palette. No toolbar button and no build menu entry starts a draft. The command comes without a keyboard shortcut, and you can give it one under **Settings → Keyboard**.
-- Typeward drafts one chapter at a time, and no badge in the preview pane marks the result as a draft.
+- Typeward drafts one chapter at a time.
 - No bibliography pass runs. A draft reuses the `.bbl` file from your last full build, so a source you have cited since that build stays unresolved. Citation numbers can shift once you compile in full again.
-- A draft runs the engine binary twice and nothing else, whatever the project's recipe is set to, because `latexmk` cannot drive the `\includeonly` form. See [Per-project build configuration](/compiling/build-configuration/).
-- The draft PDF is written over the full PDF at the same path, and no export is guarded against it. **Export PDF** and **PDF + annotations** send the chapter-only PDF until you compile in full again.
+- On a computer, a draft runs the engine binary twice and nothing else, whatever the project's recipe is set to, because `latexmk` cannot drive the `\includeonly` form. See [Per-project build configuration](/compiling/build-configuration/).
+- The draft PDF is written over the full PDF at the same path. **Export PDF** and **PDF + annotations** compile the whole document first when the last build was a draft. That is known only while the project stays open: if you close the project after a draft, compile in full before you export.
 
 ## Before you start
 
@@ -33,7 +33,7 @@ A draft runs like any other compile: the same progress indicator, the same live 
 
 ## Check that it worked
 
-After a draft, the preview pane swaps to a PDF that holds only the drafted chapter, at its real page numbers. Cross-references into other chapters still resolve.
+After a draft, the preview pane swaps to a PDF that holds only the drafted chapter, at its real page numbers. A line above the page says so, and the status bar reads **Chapter only**. Cross-references into other chapters still resolve.
 
 To confirm that a draft ran rather than a full compile, open the **All logs** tab. The echoed command line carries `-jobname=<main file stem>` and a code argument of the form `\includeonly{chapters/ch03}\input{main.tex}`. The include target is the active file's project-relative path minus its `.tex` extension.
 
@@ -64,7 +64,7 @@ Any of these runs a full compile:
 - Select **Recompile** in the preview toolbar.
 - Run **Compile** from the command palette.
 
-Add a citation, change a label, or move a section, and the numbers in a draft are only as fresh as your last full build. Run a full compile before you read the document as a whole, before you export, and before any deadline. See [Exporting your work](/projects/exports/).
+Add a citation, change a label, or move a section, and the numbers in a draft are only as fresh as your last full build. Run a full compile before you read the document as a whole and before any deadline. See [Exporting your work](/projects/exports/).
 
 ## See also
 

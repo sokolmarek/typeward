@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
+import { runCompile } from "~/commands/compile-runner";
 import type { PtRect } from "~/components/pdf/annotation-rects";
 import * as ipc from "~/ipc";
 import { isTauriAndroid } from "~/lib/platform";
@@ -7,7 +8,7 @@ import { relPathWithin } from "~/lib/project-paths";
 import { offsetToLine } from "~/lib/reviews/lines";
 import { recordError } from "~/lib/telemetry";
 import { notifyInfo, notifySuccess } from "~/lib/toast";
-import { openFiles, project } from "~/stores/editor-store";
+import { compileState, lastResult, openFiles, project } from "~/stores/editor-store";
 import { allThreads } from "~/stores/review-store";
 
 /** "share" hands the PDF to another app, which only Android offers. */
@@ -135,6 +136,16 @@ async function exportAnnotated(
   return true;
 }
 
+/** A chapter draft lies where the PDF of the whole document belongs, and nobody
+ *  means to hand in one chapter. */
+async function compileWholeDocument(): Promise<void> {
+  notifyInfo("Compiling the whole document first", "The PDF holds only the drafted chapter.");
+  await runCompile();
+  if (compileState() !== "ok" || lastResult()?.chapterOnly) {
+    throw new Error("The whole document could not be compiled, so nothing was exported.");
+  }
+}
+
 /**
  * Save the open project in another form. Resolves to whether it was saved, and
  * throws what went wrong. Without the geometry of a viewer the comments are
@@ -162,6 +173,11 @@ export async function exportProject(
       });
     }
     if (!pdfPath) return false;
+    if (lastResult()?.chapterOnly) {
+      await compileWholeDocument();
+      // The viewer placed the comments on the pages of the draft.
+      geometry = undefined;
+    }
     if (kind === "share") {
       const { root, rel } = artifact(pdfPath);
       await ipc.sharePdf(root, rel, `${p.name}.pdf`);

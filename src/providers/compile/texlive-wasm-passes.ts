@@ -13,6 +13,8 @@ export interface Carry {
 export const emptyCarry = (): Carry => ({ files: new Map(), toolInputs: new Map() });
 
 export interface Tools {
+  /** A single TeX run and nothing else, for a quick look at one chapter. */
+  once?: boolean;
   tex(files: Files, pass: number): Promise<RunResult>;
   bibtex(aux: string, files: Files): Promise<RunResult>;
   biber(job: string, files: Files): Promise<RunResult>;
@@ -133,7 +135,7 @@ export async function runPasses(
       carry.files.set(path, bytes);
       changed = true;
     }
-    if (!pdf || pass >= MAX_PASSES) break;
+    if (!pdf || tools.once || pass >= MAX_PASSES) break;
 
     /** Runs a tool when its input changed, and keeps the file it makes. */
     const runTool = async (

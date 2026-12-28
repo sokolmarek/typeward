@@ -96,6 +96,7 @@ export const PreviewPane: Component<{
             downloadingPackages={downloadingPackages()}
             stale={compileState() === "error" && props.pdfPath !== null}
             fromLastBuild={lastResult()?.seeded === true}
+            chapterOnly={lastResult()?.chapterOnly === true}
             onShowErrors={revealCompileErrors}
             scrollTarget={pdfScrollTarget()}
             onViewportTop={(page, y) => setPdfViewportTop({ page, y })}

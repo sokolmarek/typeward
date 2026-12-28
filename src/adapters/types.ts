@@ -136,6 +136,8 @@ export interface CompileResult {
    * which is most of a no-op recompile's cost.
    */
   pdfUnchanged?: boolean;
+  /** True when the PDF holds the drafted chapter and not the whole document. */
+  chapterOnly?: boolean;
 }
 
 /**

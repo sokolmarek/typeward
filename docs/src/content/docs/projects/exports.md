@@ -23,7 +23,7 @@ Typeward disables the **Export PDF** and **PDF + annotations** rows when their r
 
 ## Known limitations
 
-- Neither **Export PDF** nor **PDF + annotations** compiles for you. Both copy the PDF from your last compile, including a chapter draft, which carries no warning and no badge. See [Chapter drafts](/compiling/chapter-drafts/).
+- **Export PDF** and **PDF + annotations** copy the PDF from your last compile. They compile for you only when that was a chapter draft, so that you never send a single chapter by mistake. See [Chapter drafts](/compiling/chapter-drafts/).
 - **PDF + annotations** places open threads and skips resolved ones.
 - One run of **PDF + annotations** places at most 500 annotations, and it rejects a PDF larger than 512 MiB outright.
 - Pandoc reads your source rather than the compiled document, so commands and packages with no Word or HTML equivalent are approximated or dropped.
