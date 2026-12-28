@@ -2,10 +2,11 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import type { Diagnostic } from "~/adapters/types";
+import { isTauriMobile } from "~/lib/platform";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyInfo } from "~/lib/toast";
 import { activeFile } from "~/stores/editor-store";
-import { revealEditor } from "~/stores/ui-store";
+import { editorShown, revealEditor } from "~/stores/ui-store";
 
 /**
  * Imperative handle for the currently-mounted CodeMirror EditorView.
@@ -24,7 +25,7 @@ import { revealEditor } from "~/stores/ui-store";
  */
 let _view: EditorView | null = null;
 
-/** An edit asked for while no editor was on screen, and the file it is for. */
+/** What to do in the editor of a file once it is on screen. */
 let _waiting: { path: string; run: (view: EditorView) => void } | null = null;
 
 /**
@@ -110,23 +111,44 @@ export const forgetCursors = (): void => cursors.clear();
 export { cursorCol, cursorLine };
 
 /**
- * Run an edit in the open file. The PDF-only layout and the single-pane tablet
- * layout have no editor on screen, so there it comes back first and the edit
- * follows. False when no file is open, which the user is told.
+ * Bring the editor of the open file on screen and do something in it. The
+ * PDF-only layout and the single-pane tablet layout have no editor mounted, so
+ * there it comes back first and `run` follows. False when no file is open.
  */
-const editOpenFile = (run: (view: EditorView) => void): boolean => {
-  if (_view) {
-    run(_view);
-    return true;
-  }
+const inOpenFile = (run: (view: EditorView) => void): boolean => {
   const path = activeFile()?.path;
-  if (path === undefined) {
-    notifyInfo("Open a file first");
-    return false;
+  if (path === undefined) return false;
+  if (_view) {
+    revealEditor();
+    run(_view);
+  } else {
+    _waiting = { path, run };
+    revealEditor();
   }
-  _waiting = { path, run };
-  revealEditor();
   return true;
+};
+
+/** The same for an edit. The user is told when there is nothing to edit. */
+const editOpenFile = (run: (view: EditorView) => void): boolean => {
+  if (inOpenFile(run)) return true;
+  notifyInfo("Open a file first");
+  return false;
+};
+
+/**
+ * Show the open file, at the place `run` moves to. The editor takes the focus
+ * when nothing has it, or when what has it is in the pane, drawer or sheet that
+ * hides the source and goes away now. On a tablet that would bring up the
+ * keyboard unasked.
+ */
+export const showOpenFile = (run?: () => void): void => {
+  const { activeElement } = document;
+  const adrift = !activeElement || activeElement === document.body || !editorShown();
+  const focus = adrift && !isTauriMobile();
+  inOpenFile((view) => {
+    run?.();
+    if (focus) view.focus();
+  });
 };
 
 /** Returns the 1-based line of the primary cursor, or null if no view. */

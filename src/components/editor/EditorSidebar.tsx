@@ -973,6 +973,8 @@ const NamePromptDialog: Component<{
     try {
       continueInEditor = (await req.onConfirm(value())) === true;
       props.onClose();
+      // A drawer that closed for the new file took this dialog with it.
+      if (continueInEditor) getActiveEditorView()?.focus();
     } catch (e) {
       setError(describeIpcError(e));
     } finally {

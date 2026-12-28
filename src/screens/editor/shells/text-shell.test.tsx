@@ -32,9 +32,10 @@ vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }))
 vi.mock("~/components/editor/EditorSidebar", async () => {
   const { SearchPanel } = await import("~/components/editor/SearchPanel");
   return {
-    EditorSidebar: (props: { tab: string }) => {
+    EditorSidebar: (props: { tab: string; onSelectFile: (rel: string) => void }) => {
       const tab = document.createElement("button");
       tab.setAttribute("role", "tab");
+      tab.onclick = () => props.onSelectFile("picked.tex");
       return [
         tab,
         () => `sidebar: ${props.tab}`,
@@ -84,6 +85,9 @@ import { getActiveEditorView } from "~/stores/editor-view-store";
 import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
 
+// jsdom has no layout, and scrolling to the cursor asks for some.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
 const show = () => render(() => <TextShell onSelectFile={async () => false} />);
 const failBuild = () => {
   setCompileState("compiling");
@@ -129,6 +133,44 @@ describe("in a narrow window", () => {
     // The drawer takes the focus one frame after it opens.
     await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Search the project");
+  });
+
+  describe("a file picked in the drawer", () => {
+    const pick = async () => {
+      resize(900);
+      setFocusMode(false);
+      resetTabs();
+      render(() => (
+        <TextShell
+          onSelectFile={async (rel) => {
+            openFile({ path: `/A/${rel}`, relPath: rel, content: rel, dirty: false });
+            return true;
+          }}
+        />
+      ));
+      const toggle = document.querySelector<HTMLElement>("[data-files-toggle]")!;
+      toggle.focus();
+      toggle.click();
+      const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      drawer.querySelector<HTMLElement>('[role="tab"]')!.focus();
+      drawer.querySelector<HTMLElement>('[role="tab"]')!.click();
+      await new Promise((done) => setTimeout(done));
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    };
+    const native = globalThis as { __TAURI_INTERNALS__?: unknown };
+    afterEach(() => delete native.__TAURI_INTERNALS__);
+
+    it("is ready to type in", async () => {
+      await pick();
+      expect(document.activeElement).toBe(getActiveEditorView()!.contentDOM);
+    });
+
+    it("does not bring up the keyboard of a tablet", async () => {
+      native.__TAURI_INTERNALS__ = { metadata: { platform: "android" } };
+      await pick();
+      expect(getActiveEditorView()!.state.doc.toString()).toBe("picked.tex");
+      expect(document.activeElement).not.toBe(getActiveEditorView()!.contentDOM);
+    });
   });
 });
 

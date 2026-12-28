@@ -50,7 +50,6 @@ import {
   type FoundFile,
   type FoundMatch,
 } from "~/stores/search-store";
-import { revealEditor } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { fsVersion } from "~/stores/watcher-store";
 
@@ -185,7 +184,6 @@ export const SearchPanel: Component<{
   const open = async (file: FoundFile, m: FoundMatch) => {
     const { from, to, line } = m;
     if (!(await props.onSelectFile(file.relPath))) return;
-    revealEditor();
     requestGotoSource(file.relPath, line, { from, to });
   };
 

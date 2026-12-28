@@ -1,8 +1,12 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { THEME_ROSTER, theme } from "~/themes/theme-store";
 import {
+  activePane,
+  filesDrawerOpen,
+  logsSheetOpen,
   paneTier,
   setActivePane,
+  setFilesDrawerOpen,
   setLogsSheetOpen,
 } from "~/stores/viewport-store";
 
@@ -143,10 +147,26 @@ const revealLogs = (tab: string): void => {
 };
 
 const revealCompileErrors = (): void => revealLogs("errors");
-/** Bring the source editor on screen in a layout that shows something else. */
+
+/** Whether the source editor is on screen with nothing over it. */
+const editorShown = (): boolean => {
+  switch (paneTier()) {
+    case "one":
+      return activePane() === "editor" && !logsSheetOpen();
+    case "two":
+      return !filesDrawerOpen();
+    default:
+      return editorLayout() !== "preview" || previewDetached();
+  }
+};
+
+/** Bring the source editor on screen, from behind another pane, a drawer or a sheet. */
 const revealEditor = (): void => {
-  if (paneTier() === "one") setActivePane("editor");
-  else if (editorLayout() === "preview") setEditorLayout("split");
+  if (editorShown()) return;
+  setLogsSheetOpen(false);
+  setFilesDrawerOpen(false);
+  setActivePane("editor");
+  if (paneTier() === "three") setEditorLayout("split");
 };
 
 /**
@@ -182,6 +202,7 @@ const resetProjectUi = (): void => {
   setLogsTabIntentInternal(null);
   setTabActionIntent(null);
   setLogsSheetOpen(false);
+  setFilesDrawerOpen(false);
   openFolders.clear();
 };
 
@@ -221,6 +242,7 @@ export {
   customThemesEnabled,
   density,
   editorLayout,
+  editorShown,
   focusMode,
   glowEffects,
   hideConsoleAfterErrors,

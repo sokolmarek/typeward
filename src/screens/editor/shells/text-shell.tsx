@@ -7,6 +7,7 @@ import type { LeftTab } from "~/components/editor/EditorSidebar";
 import { ProjectSettingsDialog } from "~/components/editor/ProjectSettingsDialog";
 import { PreviewBridge } from "~/components/pdf/PreviewBridge";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
+import { showOpenFile } from "~/stores/editor-view-store";
 import { clearGrammarReports } from "~/stores/grammar-store";
 import {
   reviewPanelIntent,
@@ -20,7 +21,7 @@ import {
   setFocusMode,
   showConsoleForErrors,
 } from "~/stores/ui-store";
-import { paneTier, setActivePane } from "~/stores/viewport-store";
+import { paneTier, setActivePane, setFilesDrawerOpen } from "~/stores/viewport-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import { DesktopLayout, TabletLayout, TwoPaneLayout } from "./layouts";
 
@@ -34,16 +35,6 @@ export const TextShell: Component<{
 }> = (props) => {
   const [leftTab, setLeftTab] = createSignal<LeftTab>("files");
   const [outlineCollapsed, setOutlineCollapsed] = createSignal(false);
-  // Two-pane tier only: the sidebar lives in an overlay drawer. Owned here
-  // (not in TwoPaneLayout) so the sidebar-targeting intents below can raise it.
-  const [filesDrawerOpen, setFilesDrawerOpen] = createSignal(false);
-
-  // Leaving the two-pane tier drops the drawer overlay so a later resize back
-  // into it doesn't reopen a stale drawer (mirrors the logs-sheet reset in
-  // viewport-store).
-  createEffect(() => {
-    if (paneTier() !== "two") setFilesDrawerOpen(false);
-  });
 
   const compile = () => void compileActiveProject();
 
@@ -119,13 +110,11 @@ export const TextShell: Component<{
     (LIGHT_THEMES as readonly string[]).includes(theme()) ? "light" : "dark"
   );
 
-  const handleSelectFile = (rel: string): Promise<boolean> => {
-    const opened = props.onSelectFile(rel);
-    // On the single-pane tier, picking a file should swap to the editor pane —
-    // keeping the sidebar mounted would just hide the file the user just
-    // opened. The two-pane files drawer closes for the same reason.
-    if (paneTier() === "one") setActivePane("editor");
-    setFilesDrawerOpen(false);
+  // Not before the file is there: when it cannot be opened, the user is still
+  // in the list to pick another.
+  const handleSelectFile = async (rel: string): Promise<boolean> => {
+    const opened = await props.onSelectFile(rel);
+    if (opened) showOpenFile();
     return opened;
   };
 
@@ -164,8 +153,6 @@ export const TextShell: Component<{
             previewKind={previewKind()}
             mdBaseDir={mdBaseDir()}
             mdTheme={mdTheme()}
-            filesDrawerOpen={filesDrawerOpen()}
-            setFilesDrawerOpen={setFilesDrawerOpen}
           />
         </Match>
         <Match when={paneTier() === "one"}>

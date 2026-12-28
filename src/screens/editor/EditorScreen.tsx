@@ -58,6 +58,7 @@ import {
   setCursorLine,
   setCursorToProblem,
   setSelectionRange,
+  showOpenFile,
 } from "~/stores/editor-view-store";
 import {
   activePane,
@@ -253,10 +254,12 @@ const EditorScreen: Component = () => {
         // By now the editor of the file is mounted and registered as active,
         // unless the user has already moved to another tab.
         if (activeFile()?.relPath !== intent.relPath) return;
-        if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
-        else if (intent.problem) setCursorToProblem(intent.problem);
-        else if (intent.line !== null) setCursorLine(intent.line);
-        if (wasEditing) getActiveEditorView()?.focus();
+        showOpenFile(() => {
+          if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
+          else if (intent.problem) setCursorToProblem(intent.problem);
+          else if (intent.line !== null) setCursorLine(intent.line);
+          if (wasEditing) getActiveEditorView()?.focus();
+        });
       })();
     });
   });

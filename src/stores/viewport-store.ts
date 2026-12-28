@@ -37,6 +37,8 @@ const [coarsePointer, setCoarsePointer] = createSignal(
 );
 const [activePane, setActivePaneSig] = createSignal<Pane>("editor");
 const [logsSheetOpen, setLogsSheetOpenSig] = createSignal(false);
+/** The sidebar over the panes, on the two-pane tier. */
+const [filesDrawerOpen, setFilesDrawerOpen] = createSignal(false);
 /** Whether a keyboard covers part of the screen. Reported by MainActivity.kt. */
 const [softKeyboardOpen, setSoftKeyboardOpen] = createSignal(false);
 
@@ -90,7 +92,9 @@ export const toggleLogsSheet = (): void => {
 
 export {
   activePane,
+  filesDrawerOpen,
   logsSheetOpen,
+  setFilesDrawerOpen,
   setSoftKeyboardOpen,
   softKeyboardOpen,
   viewportWidth,
@@ -127,6 +131,10 @@ if (typeof window !== "undefined") {
       if (mode === "desktop" && untrack(logsSheetOpen)) {
         setLogsSheetOpenSig(false);
       }
+    });
+    // The same for the drawer, which only the two-pane tier has.
+    createEffect(() => {
+      if (paneTier() !== "two") setFilesDrawerOpen(false);
     });
   });
 }

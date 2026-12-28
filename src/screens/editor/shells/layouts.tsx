@@ -24,7 +24,9 @@ import {
 import {
   activePane,
   cyclePane,
+  filesDrawerOpen,
   logsSheetOpen,
+  setFilesDrawerOpen,
   touchAffordances,
 } from "~/stores/viewport-store";
 import { CenterPane } from "./CenterPane";
@@ -245,12 +247,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
 // compile-check loop needs both); the sidebar becomes an overlay drawer
 // =================================================================
 
-export const TwoPaneLayout: Component<
-  ShellProps & {
-    filesDrawerOpen: boolean;
-    setFilesDrawerOpen: (v: boolean) => void;
-  }
-> = (props) => {
+export const TwoPaneLayout: Component<ShellProps> = (props) => {
   const showDrawer = () => consolePosition() === "drawer";
 
   // Same persisted fraction as DesktopLayout (workspace.centerSplit), so
@@ -271,7 +268,7 @@ export const TwoPaneLayout: Component<
           label="Project files"
           touchTarget
           data-files-toggle
-          onClick={() => props.setFilesDrawerOpen(true)}
+          onClick={() => setFilesDrawerOpen(true)}
         >
           <Files size={touchAffordances() ? 16 : 13} />
         </IconButton>
@@ -290,8 +287,8 @@ export const TwoPaneLayout: Component<
           drawer's focus-restore target once inert lifts on close. */}
       <div
         class="flex min-h-0 flex-1 flex-col gap-2"
-        aria-hidden={props.filesDrawerOpen}
-        inert={props.filesDrawerOpen}
+        aria-hidden={filesDrawerOpen()}
+        inert={filesDrawerOpen()}
       >
         {/* This tier exists so editor + preview stay visible together — the
             desktop editorLayout preference deliberately doesn't collapse
@@ -338,8 +335,8 @@ export const TwoPaneLayout: Component<
       </div>
 
       <FilesDrawer
-        open={props.filesDrawerOpen}
-        onClose={() => props.setFilesDrawerOpen(false)}
+        open={filesDrawerOpen()}
+        onClose={() => setFilesDrawerOpen(false)}
         leftTab={props.leftTab}
         setLeftTab={props.setLeftTab}
         outlineCollapsed={props.outlineCollapsed}

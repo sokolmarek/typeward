@@ -71,7 +71,9 @@ export const FilesDrawer: Component<{
       />
       <div
         ref={drawerRef}
-        class="absolute inset-y-2 left-2 z-40 flex w-[300px] max-w-[75vw] flex-col overflow-hidden"
+        class="absolute inset-y-2 left-2 z-40 flex w-[300px] max-w-[75vw] flex-col overflow-hidden rounded-xl"
+        // The text behind it would show through the glass of the sidebar.
+        style={{ background: "var(--color-popover-bg)" }}
         role="dialog"
         aria-modal="true"
         aria-label="Project files"

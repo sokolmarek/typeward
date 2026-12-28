@@ -58,11 +58,15 @@ vi.mock("~/components/sync/SyncStatusBadge", () => ({ SyncStatusBadge: () => nul
 vi.mock("./shells/text-shell", async () => {
   const { CodeMirror } = await import("~/components/editor/CodeMirror");
   const store = await import("~/stores/editor-store");
+  const { editorLayout } = await import("~/stores/ui-store");
+  const { activePane, paneTier } = await import("~/stores/viewport-store");
+  const editorOnScreen = () =>
+    paneTier() === "one" ? activePane() === "editor" : editorLayout() !== "preview";
   return {
     TextShell: () => (
       <div data-editor-shell data-testid="shell">
         <For each={store.openFiles().map((f) => f.relPath)}>{(rel) => <i>{rel}</i>}</For>
-        <Show when={store.activeFile()?.path} keyed>
+        <Show when={editorOnScreen() && store.activeFile()?.path} keyed>
           {(path) => (
             <CodeMirror
               value={store.openFiles().find((f) => f.path === path)!.content}
@@ -95,6 +99,14 @@ import {
   setCursorLine,
 } from "~/stores/editor-view-store";
 import { setEditorSettings } from "~/stores/settings-store";
+import { editorLayout, setEditorLayout } from "~/stores/ui-store";
+import {
+  __setViewportWidthForTest,
+  activePane,
+  filesDrawerOpen,
+  setActivePane,
+  setFilesDrawerOpen,
+} from "~/stores/viewport-store";
 
 const { default: EditorScreen } = await import("./EditorScreen");
 
@@ -190,6 +202,49 @@ describe("EditorScreen", () => {
     requestGotoSource("ch.tex", 5);
     await until(() => expect(currentCursorLine()).toBe(5));
     await until(() => expect(focusedFile()).toBe("ch.tex"));
+  });
+
+  describe("a jump while the source is hidden", () => {
+    afterEach(() => {
+      setEditorLayout("split");
+      setActivePane("editor");
+      __setViewportWidthForTest(1024);
+    });
+
+    it("brings it back from behind the PDF, at the line and ready to type in", async () => {
+      go(route("/A"));
+      await showsEditorOf("/A");
+      setEditorLayout("preview");
+      expect(getActiveEditorView()).toBeNull();
+      requestGotoSource("main.tex", 12);
+      await until(() => expect(currentCursorLine()).toBe(12));
+      expect(editorLayout()).toBe("split");
+      expect(document.activeElement?.closest(".cm-content")).toBeTruthy();
+    });
+
+    it("turns to the editor where one pane shows at a time", async () => {
+      go(route("/A"));
+      await showsEditorOf("/A");
+      __setViewportWidthForTest(700);
+      setActivePane("preview");
+      requestGotoSource("ch.tex", 7, { from: 14, to: 20 });
+      await until(() => expect(activeFile()?.relPath).toBe("ch.tex"));
+      await until(() =>
+        expect(getActiveEditorView()?.state.selection.main).toMatchObject({ from: 14, to: 20 }),
+      );
+      expect(activePane()).toBe("editor");
+    });
+
+    it("takes away the file drawer that covers it", async () => {
+      go(route("/A"));
+      await showsEditorOf("/A");
+      __setViewportWidthForTest(900);
+      setFilesDrawerOpen(true);
+      requestGotoSource("main.tex", 9);
+      await until(() => expect(filesDrawerOpen()).toBe(false));
+      await until(() => expect(currentCursorLine()).toBe(9));
+      expect(document.activeElement?.closest(".cm-content")).toBeTruthy();
+    });
   });
 
   it("lets the user back to unsaved text when the project file cannot be read", async () => {

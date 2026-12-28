@@ -18,8 +18,8 @@ import {
   type OutlineLanguage,
   parseOutline,
 } from "~/lib/outline/parse";
-import { activeFile } from "~/stores/editor-store";
-import { cursorLine, setCursorLine } from "~/stores/editor-view-store";
+import { activeFile, requestGotoSource } from "~/stores/editor-store";
+import { cursorLine } from "~/stores/editor-view-store";
 import { findSession, sessions } from "~/stores/lsp-store";
 
 function outlineLangFor(relPath: string): OutlineLanguage | null {
@@ -152,7 +152,7 @@ export const OutlinePanel: Component<{
                   collapsed={collapsedNodes()}
                   toggle={toggleNode}
                   activeKey={activeKey()}
-                  onJump={setCursorLine}
+                  onJump={(line) => requestGotoSource(activeFile()!.relPath, line)}
                 />
               )}
             </For>

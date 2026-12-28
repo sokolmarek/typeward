@@ -28,11 +28,7 @@ import { editorOnScreen } from "~/lib/editor-screen";
 import { isTextFile } from "~/lib/file-kinds";
 import { scoreFields } from "~/lib/fuzzy";
 import { shortcutTokens } from "~/lib/shortcuts";
-import {
-  activateFileByRelPath,
-  project,
-  requestGotoSource,
-} from "~/stores/editor-store";
+import { project, requestOpenFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { isTrashed, projects } from "~/stores/projects-store";
 import { touchAffordances } from "~/stores/viewport-store";
@@ -234,10 +230,11 @@ export const CommandPalette: Component = () => {
       subtitle: f.relPath,
       group,
       run: () => {
+        // The file takes the focus, not the button that the palette came from.
+        if (!restoreFocusTo?.closest(".cm-content")) restoreFocusTo = null;
         closePalette();
-        // Already-open tabs activate in place (keeps cursor/scroll); the goto
-        // intent — which force-moves the caret — is only for unopened files.
-        if (!activateFileByRelPath(f.relPath)) requestGotoSource(f.relPath, 1);
+        const root = project()?.rootPath;
+        if (root) requestOpenFile(root, f.relPath);
       },
     });
 
