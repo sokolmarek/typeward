@@ -54,7 +54,7 @@ While the compile runs, the preview toolbar button turns into a red **Stop** wit
 
 You should now see your sentence in the PDF in the preview pane, and the preview toolbar button reads **Recompile**. If instead the compile fails, the logs panel holds the errors. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
-`Ctrl+S` saves every open file with unsaved changes and then compiles once, whatever the **Auto-compile on save** setting says.
+`Ctrl+S` saves every open file with unsaved changes and then compiles once, whatever the **Compile after autosave** setting says.
 
 Autosave is on by default, so Typeward writes your edits to disk after a short idle pause and you rarely need to save by hand. Crash-recovery snapshots catch edits that never reached disk. See [Autosave and crash recovery](/projects/autosave-recovery/).
 

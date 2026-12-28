@@ -176,11 +176,11 @@ See [Review comments and TODOs](/editor/review-comments/).
 
 `Ctrl+K` opens the palette on every screen, including the projects library and **Settings**. The palette is the complete list of what the app can do. It hides commands whose conditions are not met, so every row it shows can run.
 
-With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label.
+With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label, and the sections of **Settings** come last.
 
 The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, **Snippets**, and **AI**. The **Snippets** group holds the [snippets](/editor/autocomplete-and-snippets/#snippets) for the active file. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
 
-Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
+Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. A **Settings** group follows with every setting that matches, and selecting one opens **Settings** at its row. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 

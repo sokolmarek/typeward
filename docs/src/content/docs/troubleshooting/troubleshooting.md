@@ -56,7 +56,7 @@ Two fixes work, cheapest first:
 
 Both options are covered in [Choosing a compile engine](/getting-started/compile-engines/).
 
-To confirm what Typeward itself can see, open **Settings → Editor → Compilation**. The status line under the engine picker reports what was found:
+To confirm what Typeward itself can see, open **Settings → Compile & preview**. The status line under the engine picker reports what was found:
 
 - `No TeX installation detected; the Tectonic engine runs without one`
 - `pdflatex only: latexmk is missing, so compiling calls pdflatex directly`
@@ -68,7 +68,7 @@ The **Re-check** button probes again without restarting the app.
 
 The full line reads `` typst is not on PATH; install it from https://typst.app/download or `cargo install typst-cli` ``.
 
-This is the same problem in a Typst project. It appears only when **Typst compiler** in **Settings → Editor → Compilation** is set to **Installed typst** and the tool is not on your `PATH`.
+This is the same problem in a Typst project. It appears only when **Typst compiler** in **Settings → Compile & preview** is set to **Installed typst** and the tool is not on your `PATH`.
 
 To fix it, do one of the following:
 
@@ -114,7 +114,7 @@ A log line like `File 'xyz.sty' not found` means the document wants a package yo
 | **MiKTeX** | Enable on-the-fly package installation. |
 | **TeX Live** | Run `tlmgr install <package>`. |
 
-If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Editor → Compilation**. While it is on, Tectonic compiles from its cache and downloads nothing.
+If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Compile & preview**. While it is on, Tectonic compiles from its cache and downloads nothing.
 
 ### `latexmk timed out after 10 minutes`
 

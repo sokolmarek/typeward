@@ -104,7 +104,7 @@ To change what MiKTeX or the `typst` command-line tool fetches, configure those 
 
 A compile that uses a TeX distribution already on your machine (TeX Live, MacTeX, MiKTeX) runs local binaries and needs no connection, apart from whatever MiKTeX does on its own.
 
-Tectonic and the built-in Typst compiler reach the network when a document needs a package that is not on your machine. **Compile offline** in **Settings → Editor → Compilation** stops both from doing so, and it is off by default. A compile that lacks a package then fails instead of fetching it. See [Choosing a compile engine](/getting-started/compile-engines/) for the engines.
+Tectonic and the built-in Typst compiler reach the network when a document needs a package that is not on your machine. **Compile offline** in **Settings → Compile & preview** stops both from doing so, and it is off by default. A compile that lacks a package then fails instead of fetching it. See [Choosing a compile engine](/getting-started/compile-engines/) for the engines.
 
 ## What never leaves your machine
 

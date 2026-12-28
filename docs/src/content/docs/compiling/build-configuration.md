@@ -13,7 +13,7 @@ This page lists every setting in the build menu, which holds one LaTeX project's
 | **Project latexmkrc** | Off, and shown only when the project has one | Lets `latexmk` run the project's own configuration file. |
 | **SyncTeX** | On | Generates the sync data forward and inverse search need. |
 | **Stop on first error** | The global setting, which ships on | Halts the compile at the first error. |
-| **Auto-compile on save** | The global setting, which ships off | Recompiles the project after every save. |
+| **Compile after autosave** | The global setting, which ships off | Recompiles the project each time autosave writes your changes. |
 
 The **Engine** pill in the sidebar opens the build menu, and so does the engine name in the status bar.
 
@@ -90,12 +90,12 @@ Typeward forgets both approvals when a project is deleted, and when a new projec
 
 **Stop on first error** follows the global setting, which ships on, so the compile halts at the first error. Turned off, LaTeX pushes past errors and collects every diagnostic in one pass, usually producing a best-effort PDF. **Tectonic** always halts at the first error, whatever this switch says.
 
-## Auto-compile on save
+## Compile after autosave
 
-**Auto-compile on save** follows the global setting, which ships off. On, every save recompiles the project. Autosave rides the same save path, so an autosave also recompiles. If you save while a compile is running, Typeward compiles once more when it ends, so the PDF catches up with your last edit.
+**Compile after autosave** follows the global setting, which ships off. On, an autosave recompiles the project. `Ctrl+S` (`Cmd+S` on macOS) compiles either way. If you save while a compile is running, Typeward compiles once more when it ends, so the PDF catches up with your last edit.
 
 :::note[The PDF toolbar changes the global values, not this project's]
-The **Compile options** popover in the PDF toolbar edits the global **Auto-compile on save** and **Stop on first error** settings. The per-project values live in the build menu and in the **Build** section of **Project settings…**.
+The **Compile options** popover in the PDF toolbar edits the global **Compile after autosave** and **Stop on first error** settings. The per-project values live in the build menu and in the **Build** section of **Project settings…**.
 :::
 
 ## Clean auxiliary files
@@ -119,13 +119,13 @@ The two locations coincide only when the main file sits at the top level, which 
 
 ## Strictly offline Tectonic builds
 
-Tectonic reaches the network for packages it has not cached yet. **Compile offline** in **Settings → Editor → Compilation** prevents that for every project by adding Tectonic's `--only-cached` flag.
+Tectonic reaches the network for packages it has not cached yet. **Compile offline** in **Settings → Compile & preview** prevents that for every project by adding Tectonic's `--only-cached` flag.
 
 The setting is off by default, because a first compile with a cold cache would fail instead of downloading. A normal online build warms the cache. The setting has no effect on the **System TeX** engines, which Typeward never tells to fetch anything.
 
 ## How these values are stored
 
-Typeward stores every value in the build menu per project, inside the project's `.typeward` folder, in `project.json` under `build`. A value set here wins over the matching global default under **Settings → Editor → Compilation**, and an unset value follows that default. **Reset to global defaults** at the bottom of the menu clears every override at once, which returns the project to the global settings.
+Typeward stores every value in the build menu per project, inside the project's `.typeward` folder, in `project.json` under `build`. A value set here wins over the matching global default under **Settings → Compile & preview**, and an unset value follows that default. **Reset to global defaults** at the bottom of the menu clears every override at once, which returns the project to the global settings.
 
 ## See also
 

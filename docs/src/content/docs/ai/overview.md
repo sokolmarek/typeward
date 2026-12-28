@@ -17,8 +17,6 @@ Compiling, preview, and navigation do not depend on the assistant.
 
 To turn it on, open **Settings → Integrations → AI providers** and turn on **AI assistant**. The card is titled **AI**, and the master switch is its first row. Its hint reads **Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below.** The provider rows appear once the switch is on.
 
-In-app messages name this card **Settings → Integrations → AI**, after the card title, while the settings nav item is labeled **AI providers**. Both point at the same place.
-
 Turning the switch back off takes effect at once. If the chat pane is open at that moment, the preview pane falls back to the PDF.
 
 ## Providers

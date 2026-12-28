@@ -64,12 +64,12 @@ The logs panel marks the card you are on. When the panel is not on screen, a toa
 
 ## Change how a compile behaves
 
-Two settings under **Settings → Editor → Compilation** change the compile loop for every project.
+Two settings under **Settings → Compile & preview** change the compile loop for every project.
 
-- **Auto-compile on save** is off by default. Turn it on and an autosave also triggers a recompile, so the preview pane tracks your edits with no keystroke at all. `Ctrl+S` compiles either way.
+- **Compile after autosave** is off by default. Turn it on and an autosave also triggers a recompile, so the preview pane tracks your edits with no keystroke at all. `Ctrl+S` compiles either way.
 - **Stop on first error** is on by default. The compile halts at the first error instead of pushing on to produce a partial PDF. Turn it off to get every diagnostic, and a best-effort PDF, from a single pass. Tectonic always halts at the first error, whatever this setting says.
 
-The caret beside the compile button opens the **Compile options** popover. It carries the same two switches, labeled **Compile on save** and **Stop on first error** there, plus a read-only line naming the global engine. Those switches edit the global settings, and the engine line does not reflect a per-project override. The status bar names the engine the project actually compiles with.
+The caret beside the compile button opens the **Compile options** popover. It carries the same two switches, plus a read-only line naming the global engine. Those switches edit the global settings, and the engine line does not reflect a per-project override. The status bar names the engine the project actually compiles with.
 
 To override either switch for a single project, along with the engine and the recipe, use the build menu. See [Per-project build configuration](/compiling/build-configuration/).
 

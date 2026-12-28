@@ -24,7 +24,7 @@ These features belong to the LaTeX side of the app, and a Typst project does not
 
 ## Choose the Typst compiler
 
-**Settings → Editor → Compilation** holds a **Typst compiler** setting that applies to every Typst project.
+**Settings → Compile & preview** holds a **Typst compiler** setting that applies to every Typst project.
 
 | Choice | What compiles |
 | --- | --- |
@@ -56,7 +56,7 @@ You can change the main file later in **Project settings…**, where the picker 
 
 `Ctrl+Enter` (`Cmd+Enter` on macOS) runs **Compile Typst**, the command the palette lists with the subtitle "Straight to PDF, no LaTeX engine needed". The compile button in the preview toolbar does the same thing. `Ctrl+S` (`Cmd+S` on macOS) runs **Save and compile**, which saves every dirty buffer and then compiles once. Every compile saves first, so the compiler always sees what is on screen.
 
-Typst projects follow the global **Auto-compile on save** setting in **Settings → Editor → Compilation**, which is off by default. Typst has no per-project build settings, so the global value is the only one in play. With it on, an autosave triggers a recompile as well. See [Per-project build configuration](/compiling/build-configuration/) for what a LaTeX project can override.
+Typst projects follow the global **Compile after autosave** setting in **Settings → Compile & preview**, which is off by default. Typst has no per-project build settings, so the global value is the only one in play. With it on, an autosave triggers a recompile as well. See [Per-project build configuration](/compiling/build-configuration/) for what a LaTeX project can override.
 
 The build log opens with the compiler that ran. For the built-in one, that line holds its version and the main file. For an installed `typst`, it is the command line:
 
@@ -71,7 +71,7 @@ The PDF lands beside the entry file as `<main file stem>.pdf`, so `main.typ` pro
 With the built-in compiler, `Ctrl+J` (`Cmd+J` on macOS) scrolls the preview pane to the text under the cursor. Double-click a page to go the other way. Both need a compile in the current session, because the compiler keeps the links in memory.
 
 :::caution[The Compile options popover is the LaTeX one]
-The **Compile options** popover next to the compile button belongs to the LaTeX build. Its **Compile on save** switch does apply. **Stop on first error** and the read-only **Engine:** line describe LaTeX compiles and change nothing about a Typst build.
+The **Compile options** popover next to the compile button belongs to the LaTeX build. Its **Compile after autosave** switch does apply. **Stop on first error** and the read-only **Engine:** line describe LaTeX compiles and change nothing about a Typst build.
 :::
 
 ## Typst diagnostics

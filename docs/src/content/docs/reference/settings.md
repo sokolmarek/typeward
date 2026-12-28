@@ -3,115 +3,13 @@ title: Settings reference
 description: Every section of Typeward's Settings, with exact labels, defaults, and where each value is stored on your machine.
 ---
 
-This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open Settings** in the command palette. It opens on **Appearance** unless a deep link sends you elsewhere, as the sync badge does for **Cloud storage**. The section list has a filter box, placeholder **Search settings**, that matches section names and a per-section keyword list. Typing `vim` finds **Editor**, typing `webdav` finds **Cloud storage**, and `Escape` clears the box.
+This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open Settings** in the command palette. It opens on the section you used last, and on **Appearance** the first time.
 
-## Application
+**Search settings** finds every setting by its name and by other words for it. Typing `vim` finds **Keybindings**, and typing `dark mode` finds **Theme**. Select a result, or press `Enter` for the first one, and **Settings** opens its section, scrolls to the row, and highlights it for a moment. The command palette finds the same settings from every screen.
 
-### Profile
-
-The card subtitle reads "Stored on this machine. Fills in new projects and signs your review comments."
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Picture** | None | **Change picture** opens a file dialog titled "Choose a profile picture". PNG, JPEG, WebP, or GIF up to 8 MB. **Remove** appears once a picture is set. |
-| **Display name** | Your computer account name | The author of new projects, and the name on your review comments. |
-| **Email** | Empty | Placeholder "e.g. you@example.com". |
-| **Affiliation** | Empty | Placeholder "e.g. Department of Physics". |
-
-Typeward copies the image into its app data folder, so moving or renaming the original does not break it. Only one avatar file is kept, so switching formats deletes the previous one. A file over 8 MB is refused with "image is too large (max 8 MB)".
-
-With no picture set, the circle shows up to two initials from your display name. It falls back to the local part of your email when the name is empty, and to a generic icon when both fields are empty.
-
-A footnote in the card says where the name goes: "The name and email pre-fill the author of new projects, and the name signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
-
-### Security
-
-**Security** holds one card, **Danger zone**, with one action.
-
-**Reset local app data** carries the hint "Restores default settings and clears local UI state. Your project files on disk are untouched; the app reloads afterwards." The **Reset** button asks first, in a dialog titled "Reset local app data" whose buttons are **Reset and reload** and **Cancel**. The dialog reads "Reset Typeward to its defaults? Settings, theme preferences, and local UI state are cleared; project files on disk are untouched. The app reloads afterwards."
-
-Confirming closes the open project first, and asks about unsaved edits if **Autosave** is off. It then resets `settings.json` to defaults, clears the app's local UI state, deletes the stored profile picture, and reloads the window. Projects, files, version history, and keyring credentials stay as they are.
-
-There are no crash-report, telemetry, analytics, or feedback settings in this section or anywhere else in the app. See [Privacy and network](/reference/privacy-and-network/).
-
-### About
-
-The **About Typeward** card carries the subtitle "The installed build and how updates are handled."
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Version** | Read-only | The version of the build you are running. |
-| **Check for updates** | Read-only | **Check now** looks for a newer release immediately. The hint is exact: "Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent." The button reads "Checking…" while it runs. |
-| **Check automatically** | On | "Shortly after launch, look for a newer release and prompt you to install it. The check is a plain HTTPS GET to GitHub with no identifiers, and updates never install without your confirmation." The check runs about ten seconds after launch. |
-
-Release builds carry an update signing key, so both controls are live: a newer release raises the **Update available** dialog, and nothing installs until you confirm it. You can also install new versions by hand from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases). A build made without the signing key, such as your own build from source, keeps the updater dormant and answers **Check now** with an information toast reading **Updates aren't configured yet**. See [How updates work](/reference/updates/).
+`Escape` clears the search first. Otherwise it closes **Settings** and returns to the editor or the projects library, wherever you came from.
 
 ## General
-
-### Editor
-
-**Editor** holds four cards: **Compilation**, **File history**, **Editing**, and **PDF preview**.
-
-![Screenshot of the Compilation card in Settings, where the engine, auto-compile, and autosave behavior are set.](../../../assets/screens/app/settings-editor.png)
-
-#### Compilation
-
-The card subtitle reads "How your project compiles to PDF when you write."
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." First-run onboarding picks **Tectonic** when it finds no TeX installation. |
-| **Auto-compile on save** | Off | Recompiles automatically after each save, including saves made by autosave. A LaTeX project with its own build settings overrides this, and Typst projects always follow the global setting. |
-| **Stop on first error** | On | "Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)." On passes `-halt-on-error`. |
-| **Autosave** | On | "Write changes to disk automatically after an idle pause." |
-| **Autosave delay** | 500 ms | 300, 500, 1000, or 2000 ms. "Idle time before changes are saved (crash-recovery snapshot when autosave is off)." A hand-edited value between 200 and 5000 ms is accepted on load even though the menu does not offer it. |
-
-The **Default engine** row carries a live status line reporting what the probe found for the engine you have selected, and a **Re-check** button runs the probe again. Every line it can show, and what each one means, is listed in [The engine status line in Settings](/getting-started/compile-engines/#the-engine-status-line-in-settings).
-
-See [Choosing a compile engine](/getting-started/compile-engines/), [Build configuration](/compiling/build-configuration/), [Compiling LaTeX](/compiling/compiling-latex/), and [Autosave and crash recovery](/projects/autosave-recovery/).
-
-#### File history
-
-The card subtitle reads "Every save keeps a local version of the file (at most one per five minutes), restorable from the editor's History tab. On this device only."
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Versions kept per file** | 50 | A slider from 10 to 200 in steps of 5. The bounds are enforced on load as well, so a hand-edited value outside them is clamped. |
-
-See [Version history](/projects/version-history/).
-
-#### Editing
-
-The card subtitle reads "Behaviour of the source pane." The app uses the British spelling there.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Font size** | 13 px | 10, 11, 12, 13, 14, 15, 16, 18, or 20 px. |
-| **Soft wrap long lines** | On | Wraps at the pane edge instead of scrolling sideways. |
-| **Line height** | **Normal** | **Compact**, **Normal**, or **Relaxed**. |
-| **Tab size** | 2 | "Indent width in spaces." 2, 4, or 8. |
-| **Line numbers** | On | Shows the line-number gutter. |
-| **Highlight active line** | On | Tints the line the cursor is on. |
-| **Autocomplete** | On | "Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing." |
-| **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
-| **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
-| **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
-| **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves." |
-| **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
-| **Spelling and grammar** | Off | The same switch as **Check spelling and grammar** under **Spelling and grammar**, where the dictionaries are. |
-
-See [Autocomplete and snippets](/editor/autocomplete-and-snippets/), [Focus mode and Vim](/editor/focus-and-vim/), [Visual editing](/editor/visual-editing/), and [Spelling and grammar](/editor/grammar-checking/).
-
-#### PDF preview
-
-The card subtitle reads "How the compiled output is displayed."
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Default zoom** | **Fit width** | "Zoom level the preview opens at." **Fit width**, **Fit page**, or 80, 90, 100, 125, or 150%. |
-| **Invert on dark themes** | Off | "Flip the white page to dark for night reading (only while a dark theme is active)." |
-
-See [PDF preview](/preview/pdf-preview/).
 
 ### Appearance
 
@@ -119,11 +17,11 @@ See [PDF preview](/preview/pdf-preview/).
 
 #### Theme
 
-The card subtitle reads "Built-in themes. Disabled while a custom theme is active."
+The card subtitle reads "System matches your computer: Daylight when it is light, Lamplight when it is dark."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Theme** | **Daylight** | Two groups of tiles. **Basic** holds **Light** and **Dark**; **Styled** holds **System**, **Daylight**, **Lamplight**, **Aurora**, and **Paper**. **System** follows the operating system appearance live, resolving to **Daylight** while the OS is light and **Lamplight** while it is dark. Arrow keys, `Home`, and `End` move between tiles. |
+| **Theme** | **Daylight** | Two groups of tiles. **Basic** holds **System**, **Light**, and **Dark**; **Styled** holds **Daylight**, **Lamplight**, **Aurora**, and **Paper**. **System** follows the operating system appearance live, resolving to **Daylight** while the OS is light and **Lamplight** while it is dark. Arrow keys, `Home`, and `End` move between tiles. |
 
 While a custom theme is active, this card dims and reads "Managed by your custom theme. Turn it off in Custom themes below to change these."
 
@@ -160,6 +58,92 @@ Four rows set spacing, scale, and motion.
 | **Ambient lights** | On | "Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop." Like **Glow**, this row appears only while a Styled theme is active. |
 
 The **Interface scale** slider is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zooms in, `Ctrl+-` zooms out, and `Ctrl+0` resets it to 100%. Typeward has no separate window zoom.
+
+### Editor
+
+**Editor** holds two cards: **Editing** and **Saving**.
+
+![Screenshot of the Editor section of Settings, where the source pane and saving are set up.](../../../assets/screens/app/settings-editor.png)
+
+#### Editing
+
+The card subtitle reads "How the source pane works."
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Font size** | 13 px | 10, 11, 12, 13, 14, 15, 16, 18, or 20 px. |
+| **Soft wrap long lines** | On | Wraps at the pane edge instead of scrolling sideways. |
+| **Line height** | **Normal** | **Compact**, **Normal**, or **Relaxed**. |
+| **Tab size** | 2 | "Indent width in spaces." 2, 4, or 8. |
+| **Line numbers** | On | Shows the line-number gutter. |
+| **Highlight active line** | On | Tints the line the cursor is on. |
+| **Autocomplete** | On | "Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing." |
+| **Bracket matching** | On | "Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX." |
+| **Auto-close brackets** | On | "Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other." |
+| **Math preview** | On | "Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only." |
+| **Keybindings** | **None** | **None**, **Vim**, or **Emacs**: "Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves." |
+| **Visual editing for LaTeX** | Off | Renders `.tex` files as a formatted document, with the markup hidden. One preference for every `.tex` file: `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) and the **Source** / **Visual** control in the format toolbar write this same setting. The shortcut is available only while the active file is `.tex`. |
+
+The last row, **Spelling and grammar**, has no switch of its own. Its **Open** button goes to the section with that name.
+
+See [Autocomplete and snippets](/editor/autocomplete-and-snippets/), [Focus mode and Vim](/editor/focus-and-vim/), [Visual editing](/editor/visual-editing/), and [Spelling and grammar](/editor/grammar-checking/).
+
+#### Saving
+
+The card subtitle reads "What happens to your changes while you write."
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Autosave** | On | "Write changes to disk automatically after an idle pause." |
+| **Autosave delay** | 500 ms | 300, 500, 1000, or 2000 ms. "Idle time before changes are saved (crash-recovery snapshot when autosave is off)." A hand-edited value between 200 and 5000 ms is accepted on load even though the menu does not offer it. |
+| **Versions kept per file** | 50 | How many versions Typeward keeps of each file, on this device only. A slider from 10 to 200 in steps of 5. The bounds are enforced on load as well, so a hand-edited value outside them is clamped. |
+
+See [Autosave and crash recovery](/projects/autosave-recovery/) and [Version history](/projects/version-history/).
+
+### Compile & preview
+
+**Compile & preview** holds two cards: **Compilation** and **PDF preview**.
+
+#### Compilation
+
+The card subtitle reads "How your project compiles to PDF when you write."
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." First-run onboarding picks **Tectonic** when it finds no TeX installation. |
+| **Typst compiler** | **Automatic** | **Automatic**, **Built in**, or **Installed typst**. The hint reads "Automatic uses the typst tool installed on this computer, or the built-in compiler when there is none. Jumping between source and PDF needs the built-in one." It ends with the version of the tool that was found. |
+| **Compile offline** | Off | "Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first." |
+| **Compile after autosave** | Off | Recompiles each time autosave writes your changes. **Save and compile** always does both, also with this off. A LaTeX project with its own build settings overrides it, and Typst projects always follow the global setting. |
+| **Stop on first error** | On | "Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)." On passes `-halt-on-error`. |
+
+The **Default engine** row carries a live status line reporting what the probe found for the engine you have selected, and a **Re-check** button runs the probe again. Every line it can show, and what each one means, is listed in [The engine status line in Settings](/getting-started/compile-engines/#the-engine-status-line-in-settings).
+
+See [Choosing a compile engine](/getting-started/compile-engines/), [Build configuration](/compiling/build-configuration/), and [Compiling LaTeX](/compiling/compiling-latex/).
+
+#### PDF preview
+
+The card subtitle reads "How the compiled output is displayed."
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Default zoom** | **Fit width** | "Zoom level the preview opens at." **Fit width**, **Fit page**, or 80, 90, 100, 125, or 150%. |
+| **Invert on dark themes** | Off | "Flip the white page to dark for night reading (only while a dark theme is active)." |
+
+See [PDF preview](/preview/pdf-preview/).
+
+### Spelling and grammar
+
+This card turns the check on and holds its dictionaries. The languages of a project are in its **Project settings**.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Check spelling and grammar** | Off | Underlines misspelled words in the language of your document, and grammar and style problems in English. The other rows appear once it is on. |
+| **English variety** | **American (en-US)** | **American (en-US)**, **British (en-GB)**, **Canadian (en-CA)**, **Australian (en-AU)**, or **Indian (en-IN)**, for documents that do not name one themselves. |
+| **Dictionaries** | None | **Add** lists the dictionaries on offer with their size and license. **Import from disk** takes a Hunspell dictionary you already have. |
+| **Personal dictionary** | 0 words | The words you added with **Add to dictionary**, which are right in every language. **Manage** lists the words and lets you remove them one at a time, and **Done** closes the list. |
+| **Ignored problems** | None | **Restore** shows every problem again that you dismissed with **Ignore**. |
+
+The dictionaries and the ignore list are plain files in the app data folder, beside `settings.json`. See [Spelling and grammar](/editor/grammar-checking/).
 
 ### Keyboard
 
@@ -263,19 +247,44 @@ While the daemon is not running, the row says so. **Re-check** looks again in ei
 
 **Settings** offers no cloud providers. The code that talks to them still ships, so a provider configured by an older build keeps answering, but it cannot be set up or changed here. See [AI assistant](/ai/overview/) for what the assistant sends, and when.
 
-### Spelling and grammar
+## Application
 
-This card turns the check on and holds its dictionaries. The languages of a project are in its **Project settings**.
+### Profile
+
+The card subtitle reads "Stored on this machine. Fills in new projects and signs your review comments."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Check spelling and grammar** | Off | Underlines misspelled words in the language of your document, and grammar and style problems in English. This is the same switch as **Spelling and grammar** in **Editor**. The other rows appear once it is on. |
-| **English variety** | **American (en-US)** | **American (en-US)**, **British (en-GB)**, **Canadian (en-CA)**, **Australian (en-AU)**, or **Indian (en-IN)**, for documents that do not name one themselves. |
-| **Dictionaries** | None | **Add** lists the dictionaries on offer with their size and license. **Import from disk** takes a Hunspell dictionary you already have. |
-| **Personal dictionary** | 0 words | The words you added with **Add to dictionary**, which are right in every language. **Manage** lists the words and lets you remove them one at a time, and **Done** closes the list. |
-| **Ignored problems** | None | **Restore** shows every problem again that you dismissed with **Ignore**. |
+| **Picture** | None | **Change picture** opens a file dialog titled "Choose a profile picture". PNG, JPEG, WebP, or GIF up to 8 MB. **Remove** appears once a picture is set. |
+| **Display name** | Your computer account name | The author of new projects, and the name on your review comments. |
+| **Email** | Empty | Placeholder "e.g. you@example.com". |
+| **Affiliation** | Empty | Placeholder "e.g. Department of Physics". |
 
-The dictionaries and the ignore list are plain files in the app data folder, beside `settings.json`. See [Spelling and grammar](/editor/grammar-checking/).
+Typeward copies the image into its app data folder, so moving or renaming the original does not break it. Only one avatar file is kept, so switching formats deletes the previous one. A file over 8 MB is refused with "image is too large (max 8 MB)".
+
+With no picture set, the circle shows up to two initials from your display name. It falls back to the local part of your email when the name is empty, and to a generic icon when both fields are empty.
+
+A footnote in the card says where the name goes: "The name and email pre-fill the author of new projects, and the name signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
+
+### Reset app data
+
+**Reset app data** holds one action, **Reset local app data**. Its card reads "Restores default settings and clears local UI state. Your project files on disk are untouched; the app reloads afterwards." The **Reset** button asks first, in a dialog titled "Reset local app data" whose buttons are **Reset and reload** and **Cancel**. The dialog reads "Reset Typeward to its defaults? Settings, theme preferences, and local UI state are cleared; project files on disk are untouched. The app reloads afterwards."
+
+Confirming closes the open project first, and asks about unsaved edits if **Autosave** is off. It then resets `settings.json` to defaults, clears the app's local UI state, deletes the stored profile picture, and reloads the window. Projects, files, version history, and keyring credentials stay as they are.
+
+There are no crash-report, telemetry, analytics, or feedback settings in this section or anywhere else in the app. See [Privacy and network](/reference/privacy-and-network/).
+
+### About
+
+The **About Typeward** card carries the subtitle "The installed build and how updates are handled."
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Version** | Read-only | The version of the build you are running. |
+| **Check for updates** | Read-only | **Check now** looks for a newer release immediately. The hint is exact: "Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent." The button reads "Checking…" while it runs. |
+| **Check automatically** | On | "Shortly after launch, look for a newer release and prompt you to install it. The check is a plain HTTPS GET to GitHub with no identifiers, and updates never install without your confirmation." The check runs about ten seconds after launch. |
+
+Release builds carry an update signing key, so both controls are live: a newer release raises the **Update available** dialog, and nothing installs until you confirm it. You can also install new versions by hand from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases). A build made without the signing key, such as your own build from source, keeps the updater dormant and answers **Check now** with an information toast reading **Updates aren't configured yet**. See [How updates work](/reference/updates/).
 
 ## How these values are stored
 

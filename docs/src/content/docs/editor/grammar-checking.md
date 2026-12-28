@@ -13,7 +13,7 @@ This guide shows you how to turn on the spelling and grammar check, get a dictio
 
 ## Turn on the check
 
-In **Settings → Integrations → Spelling and grammar**, turn on **Check spelling and grammar**. The **Spelling and grammar** switch in the **Editing** card of **Settings → Editor** is the same setting.
+In **Settings → Spelling and grammar**, turn on **Check spelling and grammar**.
 
 While it is off, the check never runs and shows nothing in the editor.
 
@@ -27,14 +27,14 @@ When Typeward finds that your document is in a language without a dictionary, it
 
 Typeward checks the open files again as soon as the dictionary is there. Nothing is downloaded until you select the button, and the check itself never needs a connection.
 
-You can also add dictionaries ahead of time. In **Settings → Integrations → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list: British and American English, Czech, Danish, Dutch, French, German, Hungarian, Italian, Norwegian Bokmål, Polish, European and Brazilian Portuguese, Slovak, Spanish, Swedish, and Ukrainian. The cross next to an installed dictionary removes it.
+You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list: British and American English, Czech, Danish, Dutch, French, German, Hungarian, Italian, Norwegian Bokmål, Polish, European and Brazilian Portuguese, Slovak, Spanish, Swedish, and Ukrainian. The cross next to an installed dictionary removes it.
 
 ### Import a dictionary from disk
 
 For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`, and the name is the language code, as in `hr_HR.aff` and `hr_HR.dic` for Croatian.
 
 1. Put both files in one folder.
-2. In **Settings → Integrations → Spelling and grammar**, select **Import from disk**.
+2. In **Settings → Spelling and grammar**, select **Import from disk**.
 3. Select either file of the pair.
 
 Typeward copies the files, so you can delete the originals. A file that is not a working dictionary is refused with the reason. Import is not available on tablets.
@@ -59,7 +59,7 @@ With several languages, a word is right if any of them knows it. That suits a th
 
 ### English varieties
 
-A document that names its variety is checked in that one, for example with the `british` option of `babel`. For every other English document, set **English variety** in **Settings → Integrations → Spelling and grammar** to American, British, Canadian, Australian, or Indian. American is the default.
+A document that names its variety is checked in that one, for example with the `british` option of `babel`. For every other English document, set **English variety** in **Settings → Spelling and grammar** to American, British, Canadian, Australian, or Indian. American is the default.
 
 ## Know what is checked
 
@@ -110,7 +110,7 @@ A correction changes the text, so a card offers it only for the file open in the
 
 ## Manage your words and ignored problems
 
-Both lists are under **Settings → Integrations → Spelling and grammar** and apply to all projects and all languages.
+Both lists are under **Settings → Spelling and grammar** and apply to all projects and all languages.
 
 - To see the words you added, or to remove one, select **Manage** next to **Personal dictionary**.
 - To see the problems you dismissed with **Ignore** again, select **Restore** next to **Ignored problems**.

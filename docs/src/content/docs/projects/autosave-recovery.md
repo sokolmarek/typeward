@@ -26,7 +26,7 @@ Snapshots older than their file never appear in the dialog. The file was saved a
 
 **Autosave** is the **Settings → Editor** toggle that writes the active file to disk after a short idle pause, and it is on by default. **Autosave delay** sets the length of that pause in the same place: 300, 500, 1000, or 2000 ms, with 500 ms as the default.
 
-An autosave is a real save, taking the same conflict-guarded write path as `Ctrl+S` (`Cmd+S` on macOS). Compiling is the one difference. `Ctrl+S` runs **Save and compile** and always compiles after saving, while an autosave compiles only when **Auto-compile on save** is on.
+An autosave is a real save, taking the same conflict-guarded write path as `Ctrl+S` (`Cmd+S` on macOS). Compiling is the one difference. `Ctrl+S` runs **Save and compile** and always compiles after saving, while an autosave compiles only when **Compile after autosave** is on.
 
 Autosave follows the file you are editing. If you switch tabs while an edit is still inside the idle pause, Typeward flushes that edit on the way out. A fast tab switch keeps the last few hundred milliseconds of typing.
 

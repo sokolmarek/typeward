@@ -15,7 +15,7 @@ Pick the engine that matches what your machine already has and what your documen
 - You want source and PDF jumping: install a TeX distribution, whichever engine you compile with day to day.
 - You want chapter drafts for a long document: install a TeX distribution and set the project's engine to **pdfLaTeX**, **XeLaTeX**, or **LuaLaTeX**.
 
-The global choice is the **Default engine** picker under **Settings → Editor → Compilation**, which offers **System TeX** and **Tectonic**. Its hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." Any project can override that choice from its build menu, and the per-project choice wins. See [Per-project build configuration](/compiling/build-configuration/).
+The global choice is the **Default engine** picker under **Settings → Compile & preview**, which offers **System TeX** and **Tectonic**. Its hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." Any project can override that choice from its build menu, and the per-project choice wins. See [Per-project build configuration](/compiling/build-configuration/).
 
 ## The default on your machine
 
@@ -103,7 +103,7 @@ Typeward drops the flag only for a project you have granted shell-escape on that
 
 ### Fully offline compiles
 
-Turn on **Compile offline** in **Settings → Editor → Compilation** to keep Tectonic off the network. It then runs with `--only-cached` and uses the packages it already has.
+Turn on **Compile offline** in **Settings → Compile & preview** to keep Tectonic off the network. It then runs with `--only-cached` and uses the packages it already has.
 
 The setting is off by default, because Tectonic downloads packages on first use. Compile the documents you care about at least once while online, then turn it on. It covers the built-in Typst compiler as well.
 
