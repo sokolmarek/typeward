@@ -25,6 +25,7 @@ describe("the size of the interface on a tablet", () => {
     applyInterfaceSize(125);
     expect(meta.content).toContain("initial-scale=1.25, minimum-scale=1.25");
     expect(pageScale()).toBe(1.25);
+    expect(root.style.getPropertyValue("--page-scale")).toBe("1.25");
     expect(root.style.getPropertyValue("--ui-scale")).toBe("");
   });
 

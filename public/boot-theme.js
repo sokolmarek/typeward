@@ -29,6 +29,7 @@
     if (/Android/i.test(navigator.userAgent) && size > 100 && size <= 150) {
       document.querySelector('meta[name="viewport"]').content =
         "width=device-width, initial-scale=" + size / 100 + ", minimum-scale=" + size / 100 + ", viewport-fit=cover";
+      document.documentElement.style.setProperty("--page-scale", String(size / 100));
     }
   } catch {
     // Starts at the normal size.

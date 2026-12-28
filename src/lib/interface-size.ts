@@ -53,6 +53,8 @@ export function applyInterfaceSize(percent: number): void {
   const content = viewportContent(size);
   if (meta && meta.content !== content) meta.content = content;
   setPageScale(size / 100);
+  // The bars of the system do not grow with the page.
+  root.setProperty("--page-scale", String(size / 100));
   try {
     localStorage.setItem(STORAGE_KEY, String(size));
   } catch {

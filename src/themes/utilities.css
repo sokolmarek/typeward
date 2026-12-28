@@ -18,11 +18,13 @@ svg {
 }
 
 /* Room for the status and gesture bars that tablets draw over the page; both
- * are 0 on desktop. These rules sit outside Tailwind's layers and win over the
+ * are 0 on desktop. The browser gives their size for a page at 100 %, and on a
+ * page that is drawn larger (interface-size.ts) fewer of its pixels cover them.
+ * These rules sit outside Tailwind's layers and win over the
  * p-* utility on the same element. */
 :root {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: calc(env(safe-area-inset-top, 0px) / var(--page-scale, 1));
+  --safe-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--page-scale, 1));
 }
 /* A bar at the top edge: its height utility stays the height of its content. */
 .safe-bar {
