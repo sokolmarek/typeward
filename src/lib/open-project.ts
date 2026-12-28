@@ -51,6 +51,7 @@ import {
 } from "~/stores/editor-view-store";
 import { clearProjectIndex, loadProjectIndex } from "~/stores/index-store";
 import { startSession, stopAllSessions } from "~/stores/lsp-store";
+import { markOpened } from "~/stores/projects-store";
 import { flushPendingReviewSave, loadThreads, resetThreads } from "~/stores/review-store";
 import { resetSearch } from "~/stores/search-store";
 import { editorSettings, profileLocalId } from "~/stores/settings-store";
@@ -378,11 +379,6 @@ async function findOrphanSnapshots(p: Project, isCurrent: () => boolean): Promis
   }
 }
 
-/** Stamp the project for the library's "Last opened" order. */
-const markOpened = (p: Project): void => {
-  void ipc.touchProjectOpened(p.rootPath).catch(() => {});
-};
-
 const session = createProjectSession({
   readProject: ipc.openProject,
   currentProject: project,
@@ -425,7 +421,7 @@ const session = createProjectSession({
     if (gotoSourceIntent()?.rootPath === project()?.rootPath) clearGotoSource();
   },
   start: (p, isCurrent) => {
-    markOpened(p);
+    markOpened(p.rootPath);
     void loadTabs(p, isCurrent);
     void loadThreads(isCurrent);
     void startWatching(p.rootPath, isCurrent, (relPaths) => {
@@ -439,7 +435,7 @@ const session = createProjectSession({
     void findOrphanSnapshots(p, isCurrent);
   },
   resume: (p, isCurrent) => {
-    markOpened(p);
+    markOpened(p.rootPath);
     setProject(p);
     // The server may have crashed, or been installed, while the user was away.
     startLanguageServer(p, isCurrent);

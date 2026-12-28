@@ -1,19 +1,15 @@
 import { useNavigate } from "@solidjs/router";
 import { ArrowLeft, ChevronDown, FolderOpen } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { project } from "~/stores/editor-store";
-import { isTrashed, projects } from "~/stores/projects-store";
+import { recentProjects } from "~/stores/projects-store";
 
 /**
  * Editor top-bar pill — shows the current project name, opens a dropdown of
  * recent projects on click. Bottom item routes back to /projects.
- *
- * "Recent" here is just the projects-store list (already sorted by Rust
- * listing), de-duped against the current project. A real most-recently-used
- * tracker lives in Phase 4 when sync metadata exists.
  */
 export const ProjectSwitcherMenu: Component<{
   onBack: () => void;
@@ -25,10 +21,7 @@ export const ProjectSwitcherMenu: Component<{
   useMenuOpenFocus(open, () => rootRef);
   const onTrigger = () => setOpen((v) => !v);
 
-  const others = () =>
-    projects()
-      .filter((p) => !isTrashed(p) && p.rootPath !== project()?.rootPath)
-      .slice(0, 6);
+  const others = createMemo(() => recentProjects(6, project()?.rootPath));
 
   const choose = (rootPath: string) => {
     setOpen(false);

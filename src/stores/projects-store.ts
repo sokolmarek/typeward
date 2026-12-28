@@ -14,6 +14,20 @@ export const isTrashed = (p: Project): boolean => p.trashedAt != null;
 export const isShared = (_p: Project): boolean => false;
 export const isYours = (p: Project): boolean => !isShared(p);
 
+/**
+ * The projects used last, newest first, for menus with room for a few. Those
+ * that were never opened here follow by the date they changed.
+ */
+export const recentProjects = (limit: number, except?: string): Project[] =>
+  projects()
+    .filter((p) => !isTrashed(p) && !p.archived && p.rootPath !== except)
+    .sort(
+      (a, b) =>
+        (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0) ||
+        (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0),
+    )
+    .slice(0, limit);
+
 /** Resolves once settings.json was read, or could not be. */
 function whenSettingsLoaded(): Promise<void> {
   return new Promise((resolve) => {
@@ -93,6 +107,13 @@ async function setDeadline(rootPath: string, deadline: string | null): Promise<v
   );
 }
 
+/** Stamp a project as opened now, here and in its own file. */
+function markOpened(rootPath: string): void {
+  void ipc.touchProjectOpened(rootPath).catch(() => {});
+  const lastOpenedAt = Date.now();
+  setProjects((prev) => prev.map((p) => (p.rootPath === rootPath ? { ...p, lastOpenedAt } : p)));
+}
+
 async function setTags(rootPath: string, tags: string[]): Promise<void> {
   patch(await ipc.setProjectTags(rootPath, tags));
 }
@@ -135,6 +156,7 @@ export {
   duplicate,
   error,
   loading,
+  markOpened,
   projects,
   refresh,
   remove,
