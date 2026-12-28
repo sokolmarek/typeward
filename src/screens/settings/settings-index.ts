@@ -1,4 +1,4 @@
-import { matchTier } from "~/lib/fuzzy";
+import { TIER_SUBSTRING, TIER_WORD_PREFIX, matchTier } from "~/lib/fuzzy";
 import { isTauriMobile } from "~/lib/platform";
 
 /**
@@ -366,9 +366,11 @@ const hasWord = (text: string, part: string): boolean => ` ${plain(text)}`.inclu
  * only happen to come in the right order would find something for anything.
  */
 function score(query: string, label: string, words: string, section: string): number | null {
-  const tier = matchTier(query, label);
+  const tier = matchTier(query, label) ?? 0;
   // A short query inside of a word is chance, a longer one is a part of a name.
-  if (tier === 100 || (tier === 60 && query.length > 2)) return tier - label.length * 0.05;
+  if (tier >= (query.length > 2 ? TIER_SUBSTRING : TIER_WORD_PREFIX)) {
+    return tier - label.length * 0.05;
+  }
   const asked = plain(query);
   if (!asked) return null;
   if (hasWord(words, asked)) return 55 - label.length * 0.05;

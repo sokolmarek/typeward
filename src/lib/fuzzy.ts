@@ -20,8 +20,8 @@ export interface FuzzyField {
 }
 
 const TIER_EXACT = 120;
-const TIER_WORD_PREFIX = 100;
-const TIER_SUBSTRING = 60;
+export const TIER_WORD_PREFIX = 100;
+export const TIER_SUBSTRING = 60;
 const TIER_WORDS = 45;
 const TIER_SUBSEQUENCE = 30;
 

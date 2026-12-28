@@ -18,7 +18,7 @@ import type { Component } from "solid-js";
 import { For, Show, createMemo } from "solid-js";
 import { commandCatalog } from "~/commands/catalog";
 import { TextField } from "~/components/forms/TextField";
-import { matchTier } from "~/lib/fuzzy";
+import { TIER_SUBSTRING, TIER_WORD_PREFIX, matchTier } from "~/lib/fuzzy";
 import { touchAffordances } from "~/stores/viewport-store";
 import type { SettingsTarget } from "./reveal";
 import {
@@ -57,7 +57,10 @@ interface Item {
 const findCommands = (text: string): Item[] => {
   const query = text.trim();
   return commandCatalog()
-    .filter((c) => (matchTier(query, c.title) ?? 0) >= (query.length > 2 ? 60 : 100))
+    .filter(
+      (c) =>
+        (matchTier(query, c.title) ?? 0) >= (query.length > 2 ? TIER_SUBSTRING : TIER_WORD_PREFIX),
+    )
     .sort((a, b) => a.title.localeCompare(b.title))
     .map((c) => ({
       label: c.title,

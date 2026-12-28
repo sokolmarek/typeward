@@ -231,6 +231,13 @@ describe("finding a setting", () => {
     expect(searchSettings(query)[0]?.id).toBe(id);
   });
 
+  it("puts what is called exactly that first", () => {
+    for (const id of settingsHere()) {
+      const { label } = SETTINGS[id];
+      expect(searchSettings(label)[0]?.label, label).toBe(label);
+    }
+  });
+
   it("does not find something for anything", () => {
     expect(searchSettings("xyzzy")).toEqual([]);
     expect(searchSettings("  ")).toEqual([]);
