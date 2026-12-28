@@ -128,7 +128,7 @@ The file tree hides two groups of files, and every one of them still exists on d
 | Hidden from the tree | Why |
 | --- | --- |
 | Dotfiles and dot-folders, such as `.git`, `.typeward`, and `.DS_Store` | Configuration noise |
-| `.aux`, `.fdb_latexmk`, `.fls`, `.out`, `.toc`, `.log`, `.synctex.gz` | Auxiliary files from a LaTeX compile |
+| `.aux`, `.bcf`, `.blg`, `.fdb_latexmk`, `.fls`, `.lof`, `.log`, `.lot`, `.nav`, `.out`, `.run.xml`, `.snm`, `.synctex.gz`, `.toc`, `.vrb` | Auxiliary files from a LaTeX compile |
 
 To list them, right-click the empty space below the tree and select **Show hidden files**. The same switch is in **Settings → Projects & files**, and it applies to every project. Files in `.git` and `.typeward` can then be opened and read, but the tree does not rename, move, or delete them.
 

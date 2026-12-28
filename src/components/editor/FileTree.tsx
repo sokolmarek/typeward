@@ -12,6 +12,7 @@ import {
   onMount,
   untrack,
 } from "solid-js";
+import { isHiddenInTree } from "~/lib/file-kinds";
 import {
   anchoredMenuEvent,
   isMenuKey,
@@ -58,7 +59,7 @@ async function readChildren(
 ): Promise<FileNode[]> {
   const entries: DirEntry[] = await readDir(absPath);
   return entries
-    .filter((e) => showHidden || !isHidden(e.name))
+    .filter((e) => showHidden || !isHiddenInTree(e.name))
     .map((e) => ({
       name: e.name,
       path: joinPath(absPath, e.name),
@@ -70,10 +71,6 @@ async function readChildren(
       return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
     });
 }
-
-/** Dot files, Typeward's own folder included, and what a LaTeX compile leaves. */
-const isHidden = (name: string): boolean =>
-  name.startsWith(".") || /\.(aux|fdb_latexmk|fls|out|toc|log|synctex\.gz)$/.test(name);
 
 function joinPath(parent: string, name: string): string {
   if (parent.endsWith("/") || parent.endsWith("\\")) return parent + name;
