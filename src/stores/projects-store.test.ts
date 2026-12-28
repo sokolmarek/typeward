@@ -70,4 +70,16 @@ describe("the projects used last", () => {
     expect(names(2)).toEqual(["Book", "Draft"]);
     expect(spies.touchProjectOpened).toHaveBeenCalledWith("/p/Book");
   });
+
+  it("include one that was opened while the library was being read", async () => {
+    const { markOpened, recentProjects, refresh } = await import("~/stores/projects-store");
+    // A new project is opened at once, and the list still knows it as never opened.
+    let answer: (list: Project[]) => void = () => {};
+    spies.listProjects.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const reading = refresh();
+    markOpened("/p/New");
+    answer([listed("Essay", { lastOpenedAt: 20 }), listed("New")]);
+    await reading;
+    expect(recentProjects(2).map((p) => p.name)).toEqual(["New", "Essay"]);
+  });
 });

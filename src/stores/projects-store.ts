@@ -24,6 +24,12 @@ export const recentProjects = (limit: number, except?: string): Project[] =>
     )
     .slice(0, limit);
 
+/**
+ * When projects were opened since the start of the app. A project is often opened
+ * while the library is still being read, and that list then lacks the stamp.
+ */
+const openedHere = new Map<string, number>();
+
 /** Resolves once settings.json was read, or could not be. */
 function whenSettingsLoaded(): Promise<void> {
   return new Promise((resolve) => {
@@ -46,7 +52,12 @@ async function refresh() {
     if (!settingsLoaded()) await whenSettingsLoaded();
     const root = projectsRoot() || undefined;
     const list = await ipc.listProjects(root);
-    setProjects(list);
+    setProjects(
+      list.map((p) => {
+        const opened = openedHere.get(p.rootPath) ?? 0;
+        return opened > (p.lastOpenedAt ?? 0) ? { ...p, lastOpenedAt: opened } : p;
+      }),
+    );
   } catch (e) {
     setError(describeIpcError(e));
     setProjects([]);
@@ -107,6 +118,7 @@ async function setDeadline(rootPath: string, deadline: string | null): Promise<v
 function markOpened(rootPath: string): void {
   void ipc.touchProjectOpened(rootPath).catch(() => {});
   const lastOpenedAt = Date.now();
+  openedHere.set(rootPath, lastOpenedAt);
   setProjects((prev) => prev.map((p) => (p.rootPath === rootPath ? { ...p, lastOpenedAt } : p)));
 }
 
@@ -133,6 +145,7 @@ async function rename(rootPath: string, name: string): Promise<void> {
 /** Trash a project and drop it from the store. */
 async function remove(rootPath: string): Promise<void> {
   await ipc.deleteProject(rootPath);
+  openedHere.delete(rootPath);
   setProjects((prev) => prev.filter((p) => p.rootPath !== rootPath));
 }
 
