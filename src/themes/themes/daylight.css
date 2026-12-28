@@ -6,6 +6,7 @@
  * of the chrome — blue lives only in code syntax. */
 
 [data-theme="daylight"] {
+  color-scheme: light;
   --color-bg-base: #f8f4ea;
 
   --color-fg-1: #22211e;
@@ -27,7 +28,7 @@
   --color-control-stroke: #d8d0c2;
   --color-overlay-dim: rgb(34 33 30 / 0.03);
   --color-overlay-scrim: rgb(34 33 30 / 0.40);
-  --color-popover-bg: rgb(253 251 244 / 0.98);
+  --color-popover-bg: rgb(253 251 244);
   --color-topbar-bg: rgb(248 244 234 / 0.85);
   --color-selection-bg: rgb(183 154 92 / 0.16);
   --color-text-selection: rgb(183 154 92 / 0.45);

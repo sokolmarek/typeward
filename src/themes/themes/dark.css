@@ -23,7 +23,7 @@
   --color-control-stroke: rgb(255 255 255 / 0.12);
   --color-overlay-dim: rgb(0 0 0 / 0.2);
   --color-overlay-scrim: rgb(0 0 0 / 0.55);
-  --color-popover-bg: rgb(30 30 30 / 0.98);
+  --color-popover-bg: rgb(30 30 30);
   --color-topbar-bg: rgb(30 30 30 / 0.85);
   --color-selection-bg: rgb(90 162 247 / 0.14);
   --color-text-selection: rgb(90 162 247 / 0.3);

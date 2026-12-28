@@ -38,14 +38,15 @@
    * - control-stroke: 1px outline used with control-fill
    * - overlay-dim: faint inner darkening (PDF viewport, LogsView, AiView)
    * - overlay-scrim: full-screen modal backdrop (command palette)
-   * - popover-bg: near-opaque backdrop used by dropdown menus / palette
+   * - popover-bg: opaque, because menus lie over the white page of the PDF,
+   *   whose text shows through at 97 percent already
    */
   --color-control-fill: rgb(255 255 255 / 0.04);
   --color-control-fill-hover: rgb(255 255 255 / 0.06);
   --color-control-stroke: rgb(255 255 255 / 0.06);
   --color-overlay-dim: rgb(0 0 0 / 0.18);
   --color-overlay-scrim: rgb(8 9 12 / 0.65);
-  --color-popover-bg: rgb(15 17 22 / 0.95);
+  --color-popover-bg: rgb(15 17 22);
 
   /*
    * .glass-inset surface — the inset/sunken affordance used by composer
@@ -211,6 +212,10 @@
 /* Disabled-state opacity — components previously improvised 30/40/45/50/60. */
 :root {
   --ui-disabled-opacity: 0.5;
+
+  /* What the browser draws itself: radio buttons, selects, scrollbars. A light
+   * theme says so in its own file. */
+  color-scheme: dark;
 }
 
 :root {

@@ -387,7 +387,7 @@ function formatSize(bytes: number): string {
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, {
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   });
 }

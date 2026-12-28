@@ -62,7 +62,7 @@ select:focus-visible {
  * surface read as a flat washed-out gray rectangle. Kill the property
  * wholesale there — !important so inline styles and Tailwind
  * backdrop-blur-* utilities are covered too. Legibility survives by
- * design: floating surfaces carry near-opaque --color-popover-bg fills,
+ * design: floating surfaces carry an opaque --color-popover-bg,
  * and in-flow glass shows the ambient through its translucent fill.
  * The [data-platform] stamp comes from public/boot-theme.js.
  */

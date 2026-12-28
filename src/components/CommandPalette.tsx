@@ -437,7 +437,7 @@ export const CommandPalette: Component = () => {
         // Dim only, no blur: the palette card is this scrim's child, and a
         // backdrop-filtered ancestor is a backdrop-root boundary Chromium and
         // WebKit resolve differently (nested backdrop-filters are a WebKit
-        // flicker/no-op zone). The card's near-opaque popover-bg carries the
+        // flicker/no-op zone). The card's opaque popover-bg carries the
         // legibility either way.
         style={{ background: "var(--color-overlay-scrim)" }}
         onClick={() => closePalette()}
@@ -468,7 +468,7 @@ export const CommandPalette: Component = () => {
                 setQuery(e.currentTarget.value);
                 setSelectedIdx(0);
               }}
-              class="min-w-0 flex-1 rounded-md bg-transparent text-base text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
+              class="-ml-1.5 h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-base text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
             />
             <Show
               when={!touchAffordances()}

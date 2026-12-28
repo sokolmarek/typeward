@@ -228,6 +228,7 @@ export const NewProjectDialog: Component<{
               Clone repository
             </Button>
           </Show>
+          <span class="text-xs text-fg-3">·</span>
           <Button variant="ghost" size="sm" onClick={() => inBackground(importOverleafZip())}>
             Overleaf zip
           </Button>
@@ -235,7 +236,7 @@ export const NewProjectDialog: Component<{
 
         <Show when={cloudAccounts().length > 0}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">Where</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">Where</legend>
             <div class="grid grid-cols-2 gap-2">
               <For each={[{ id: "local" as const, label: "Local", sub: "Folder under your projects root" }, { id: "cloud" as const, label: "Cloud", sub: "Sync with a connected WebDAV server" }]}>
                 {(opt) => (
@@ -267,7 +268,7 @@ export const NewProjectDialog: Component<{
 
         <Show when={location() === "cloud"}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">WebDAV server</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">WebDAV server</legend>
             <div class="flex flex-col gap-1">
               <For each={cloudAccounts()}>
                 {(acc) => (
@@ -312,7 +313,7 @@ export const NewProjectDialog: Component<{
 
         <Show when={location() === "cloud" && account()}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">Remote folder</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">Remote folder</legend>
             <div class="text-xs leading-relaxed text-fg-3">
               Every cloud project lives in one{" "}
               <span class="mono text-fg-2">{CLOUD_PROJECTS_FOLDER}</span> folder on
@@ -390,7 +391,7 @@ export const NewProjectDialog: Component<{
           />
 
           <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">Format</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">Format</legend>
             <div class="grid grid-cols-2 gap-2">
               <For each={FORMATS}>
                 {(f) => (

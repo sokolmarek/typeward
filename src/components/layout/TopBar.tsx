@@ -15,7 +15,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import { GitStatusBar } from "~/components/vcs/GitStatusBar";
 import { notifOpen } from "~/stores/notifications-store";
-import { touchAffordances } from "~/stores/viewport-store";
+import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 
 interface TopBarProps {
   /** Triggered when the user clicks the gear. */
@@ -100,8 +100,12 @@ export const TopBar: Component<TopBarProps> = (props) => {
                   touchAffordances() ? "h-9 min-w-11" : "h-6 min-w-6"
                 }`}
               >
-                <Command class="ui-icon-menu" style={{ opacity: 0.8 }} />
-                <KbdHint shortcut={shortcutOf("core.togglePalette")} />
+                <Show
+                  when={hasKeyboard() && shortcutOf("core.togglePalette")}
+                  fallback={<Command class="ui-icon-menu" style={{ opacity: 0.8 }} />}
+                >
+                  {(keys) => <KbdHint shortcut={keys()} />}
+                </Show>
               </button>
             </div>
           )}
