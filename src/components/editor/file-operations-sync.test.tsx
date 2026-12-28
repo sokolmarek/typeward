@@ -132,7 +132,7 @@ afterEach(async () => {
 });
 
 const serverHas = (...files: string[]) =>
-  until(() => String(remote.list()) === String(files.sort()), `the server has ${files}`);
+  until(() => String(remote.list()) === String(files.sort()), `the server has ${files.join(", ")}`);
 
 /** The new name must be on the server before the old one is taken away. */
 function expectNoGapBetween(uploaded: string, deleted: string) {

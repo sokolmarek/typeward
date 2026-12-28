@@ -256,7 +256,7 @@ describe("render engine", () => {
     pdf.docs[1]!.gate!.resolve();
     await pending;
     expect(sizes).toEqual([]);
-    expect(pdf.destroyed.sort()).toEqual([0, 1]);
+    expect(pdf.destroyed.sort((a, b) => a - b)).toEqual([0, 1]);
   });
 
   it("keeps the last good pages when a recompiled PDF cannot be read", async () => {

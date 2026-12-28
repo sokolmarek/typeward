@@ -465,9 +465,10 @@ describe("review-store persistence", () => {
     // The next merge reads what was written, so that is what has to be right.
     serveShards({ [ALICE_SHARD]: aliceFile, [MY_SHARD]: JSON.stringify(lastWrittenShard()) });
     await loadThreads();
-    expect(allThreads().map((t) => [t.id, t.status]).sort()).toEqual(
-      [[mine.id, "open"], [hers.id, "resolved"]].sort(),
-    );
+    expect(Object.fromEntries(allThreads().map((t) => [t.id, t.status]))).toEqual({
+      [mine.id]: "open",
+      [hers.id]: "resolved",
+    });
   });
 
   it("undoing a deletion does nothing in another project", async () => {

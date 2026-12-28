@@ -469,7 +469,7 @@ describe("files that change while they are transferred", () => {
     await settle(engine);
 
     expect(local.text("notes.tex")).toBe("mine");
-    expect(local.list().map((rel) => local.text(rel)).sort()).toEqual(["base", "mine", "theirs"]);
+    expect(local.list().map((rel) => local.text(rel)!).sort()).toEqual(["base", "mine", "theirs"]);
     expect(status().conflicts).toHaveLength(1);
   });
 
@@ -608,7 +608,7 @@ describe("a write that reached the server although its answer was lost", () => {
     await engine.pullNow();
     await settle(engine, 20_000);
 
-    const kept = local.list().map((rel) => local.text(rel));
+    const kept = local.list().map((rel) => local.text(rel)!);
     expect(kept.sort()).toEqual(["base", "their edit"]);
     expect(status().conflicts).toHaveLength(1);
   });
