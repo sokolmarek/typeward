@@ -46,6 +46,7 @@ import {
   notificationsPanelDefault,
   spaces,
 } from "~/stores/workspace-store";
+import { DeadlinePopover } from "./DeadlinePopover";
 import { DeleteConfirmDialog, NameDialog, RestorePromptDialog } from "./dialogs";
 import { EmptyFilterState, SharedComingSoonState, TrashEmptyState } from "./EmptyStates";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -125,11 +126,13 @@ const ProjectsScreen: Component = () => {
     }
   });
 
-  // Context menu, tag editor, and the rename/duplicate/delete dialogs are all
-  // driven from screen-level signals so a single instance serves every card.
+  // Context menu, tag and deadline popovers, and the rename/duplicate/delete
+  // dialogs are all driven from screen-level signals so a single instance serves every card.
   const [menu, setMenu] =
     createSignal<{ project: Project; x: number; y: number } | null>(null);
   const [tagEditor, setTagEditor] =
+    createSignal<{ project: Project; x: number; y: number } | null>(null);
+  const [deadlineEditor, setDeadlineEditor] =
     createSignal<{ project: Project; x: number; y: number } | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<Project | null>(null);
   const [duplicateTarget, setDuplicateTarget] = createSignal<Project | null>(null);
@@ -315,6 +318,11 @@ const ProjectsScreen: Component = () => {
 
   const openMenu = (project: Project, x: number, y: number) =>
     setMenu({ project, x, y });
+  /** The same button again closes it. */
+  const toggleDeadline = (project: Project, x: number, y: number) =>
+    setDeadlineEditor((open) =>
+      open?.project.rootPath === project.rootPath ? null : { project, x, y },
+    );
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
@@ -422,6 +430,7 @@ const ProjectsScreen: Component = () => {
                             onOpen={handleOpen}
                             onNew={() => setDialogOpen(true)}
                             onMenu={openMenu}
+                            onDeadline={toggleDeadline}
                           />
                         }
                       >
@@ -432,6 +441,7 @@ const ProjectsScreen: Component = () => {
                           onOpen={handleOpen}
                           onNew={() => setDialogOpen(true)}
                           onMenu={openMenu}
+                          onDeadline={toggleDeadline}
                         />
                       </Show>
                       <Show when={visibleProjects().length > 0}>
@@ -566,6 +576,17 @@ const ProjectsScreen: Component = () => {
             y={t().y}
             suggestions={knownTags()}
             onClose={() => setTagEditor(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={deadlineEditor()} keyed>
+        {(d) => (
+          <DeadlinePopover
+            project={d.project}
+            x={d.x}
+            y={d.y}
+            onClose={() => setDeadlineEditor(null)}
           />
         )}
       </Show>

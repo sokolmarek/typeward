@@ -16,6 +16,7 @@ interface CardCollectionProps {
   onOpen: (p: Project) => void;
   onNew: () => void;
   onMenu: (p: Project, x: number, y: number) => void;
+  onDeadline: (p: Project, x: number, y: number) => void;
 }
 
 export const ProjectGrid: Component<CardCollectionProps> = (props) => (
@@ -45,6 +46,7 @@ export const ProjectGrid: Component<CardCollectionProps> = (props) => (
           trash={props.trash}
           onOpen={() => props.onOpen(p)}
           onMenu={(x, y) => props.onMenu(p, x, y)}
+          onDeadline={(x, y) => props.onDeadline(p, x, y)}
         />
       )}
     </For>
@@ -80,6 +82,7 @@ export const ProjectList: Component<CardCollectionProps> = (props) => (
           trash={props.trash}
           onOpen={() => props.onOpen(p)}
           onMenu={(x, y) => props.onMenu(p, x, y)}
+          onDeadline={(x, y) => props.onDeadline(p, x, y)}
         />
       )}
     </For>

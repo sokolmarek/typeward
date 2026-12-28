@@ -8,7 +8,11 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
 /** The library on disk, kept by a stand-in for the Rust commands. */
-const h = vi.hoisted(() => ({ projects: [] as Project[] }));
+const h = vi.hoisted(() => ({
+  projects: [] as Project[],
+  deadlines: [] as (string | null)[],
+  refuseDeadline: null as string | null,
+}));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
   const patch = (rootPath: string, change: Partial<Project>): Project => {
@@ -20,7 +24,11 @@ vi.mock("~/ipc", async () => {
     gitAvailable: () => false,
     listProjects: async () => h.projects,
     setProjectTrashed: async (root, trashed) => patch(root, { trashedAt: trashed ? 1 : undefined }),
-    setProjectDeadline: async (root, deadline) => patch(root, { deadline: deadline ?? undefined }),
+    setProjectDeadline: async (root, deadline) => {
+      if (h.refuseDeadline) throw h.refuseDeadline;
+      h.deadlines.push(deadline);
+      return patch(root, { deadline: deadline ?? undefined });
+    },
     importProjectFolder: async (rootPath, name) => {
       h.projects = [...h.projects, { rootPath, name: name!, rootFile: "main.tex", format: "latex" }];
       return h.projects.at(-1)!;
@@ -36,6 +44,7 @@ import {
   setIntegrationsSettings,
   setProjectsRoot,
 } from "~/stores/settings-store";
+import { setDefaultView } from "~/stores/workspace-store";
 import { memoryDav } from "~/test/memory-dav";
 import { memoryFs } from "~/test/memory-fs";
 import { boundAccount } from "~/test/sync-harness";
@@ -47,6 +56,8 @@ const connect = (accounts = [boundAccount]) =>
 
 beforeEach(() => {
   h.projects = [];
+  h.deadlines = [];
+  h.refuseDeadline = null;
   memoryFs.reset();
   memoryDav.reset();
   setProjectsRoot("/projects");
@@ -190,5 +201,120 @@ describe("a new cloud project", () => {
 
     await vi.waitFor(() => expect(opened()).toBe(thesis.rootPath));
     expect(h.projects.map((p) => p.trashedAt)).toEqual([undefined]);
+  });
+});
+
+describe("the deadline of a project", () => {
+  const paper = (change: Partial<Project> = {}): Project => ({
+    name: "Paper",
+    rootPath: "/projects/Paper",
+    rootFile: "main.tex",
+    format: "latex",
+    ...change,
+  });
+  const dateField = () => document.querySelector<HTMLInputElement>('input[type="date"]');
+  /** What Chromium reports while a year is typed into a date field. */
+  const typeDate = (...values: string[]) => {
+    for (const value of values) {
+      fireEvent.input(dateField()!, { target: { value } });
+      fireEvent.change(dateField()!, { target: { value } });
+    }
+  };
+  const lastToast = () => {
+    const toast = pendingToasts().at(-1);
+    return `${toast?.title}: ${toast?.description}`;
+  };
+
+  beforeEach(() => setDefaultView("cards"));
+
+  it("is saved once the whole date is typed", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await press("Change deadline");
+    typeDate("0002-05-20", "0020-05-20", "0202-05-20");
+    await Promise.resolve();
+    expect(h.deadlines).toEqual([]);
+    expect(dateField()!.value).toBe("0202-05-20");
+
+    typeDate("2027-05-20");
+    fireEvent.blur(dateField()!);
+    await vi.waitFor(() => expect(h.deadlines).toEqual(["2027-05-20"]));
+    expect(dateField()).not.toBeNull();
+  });
+
+  it("is saved when the popover closes, by Enter or by a click elsewhere", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await press("Change deadline");
+    typeDate("2027-05-20");
+    fireEvent.keyDown(dateField()!, { key: "Enter" });
+    await vi.waitFor(() => expect(h.deadlines).toEqual(["2027-05-20"]));
+    expect(dateField()).toBeNull();
+
+    await press("Change deadline");
+    typeDate("2027-05-21");
+    fireEvent.mouseDown(document.body);
+    await vi.waitFor(() => expect(h.deadlines).toEqual(["2027-05-20", "2027-05-21"]));
+    expect(dateField()).toBeNull();
+  });
+
+  it("keeps the old date when the typed one cannot be meant", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await press("Change deadline");
+    typeDate("0202-05-20");
+    fireEvent.blur(dateField()!);
+    await vi.waitFor(() => expect(page()).toContain("Enter a year from 2000 to 2099."));
+    fireEvent.mouseDown(document.body);
+    await vi.waitFor(() => expect(dateField()).toBeNull());
+    expect(h.deadlines).toEqual([]);
+    expect(lastToast()).toMatch(/^Deadline not changed: Paper is still due on .*2027/);
+  });
+
+  it("can be set in the list, outside of the row that would cut it off", async () => {
+    setDefaultView("list");
+    h.projects = [paper()];
+    showLibrary();
+    await press("Set a deadline");
+    fireEvent.click(document.querySelector('[role="switch"]')!);
+    await vi.waitFor(() => expect(dateField()).not.toBeNull());
+    expect(dateField()!.closest(".overflow-hidden")).toBeNull();
+    typeDate("2027-05-20");
+    fireEvent.blur(dateField()!);
+    await vi.waitFor(() => expect(h.projects[0].deadline).toBe("2027-05-20"));
+  });
+
+  it("is taken away with the switch", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await press("Change deadline");
+    fireEvent.click(document.querySelector('[role="switch"]')!);
+    await vi.waitFor(() => expect(h.deadlines).toEqual([null]));
+  });
+
+  it("says so when it could not be saved", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    h.refuseDeadline = "the disk is full";
+    showLibrary();
+    await press("Change deadline");
+    typeDate("2027-05-20");
+    fireEvent.blur(dateField()!);
+    await vi.waitFor(() =>
+      expect(lastToast()).toBe("Couldn't save the deadline: the disk is full"),
+    );
+    expect(h.projects[0].deadline).toBe("2027-06-01");
+  });
+
+  it("has to be a real one for a new project too", async () => {
+    showLibrary();
+    await press("New project");
+    await vi.waitFor(() => expect(dateField()).not.toBeNull());
+    fireEvent.input(document.querySelector('[placeholder="My thesis"]')!, {
+      target: { value: "Thesis" },
+    });
+    typeDate("0202-05-20");
+    await press("Create");
+    await vi.waitFor(() => expect(page()).toContain("Enter a year from 2000 to 2099"));
+    expect(h.projects).toEqual([]);
   });
 });

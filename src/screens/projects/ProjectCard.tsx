@@ -8,11 +8,10 @@ import * as ipc from "~/ipc";
 import type { SpaceDef } from "~/ipc";
 import { absoluteStamp, relativeTime } from "~/lib/time";
 import { ProjectWords } from "~/lib/word-count";
-import { setDeadline } from "~/stores/projects-store";
 import { integrationsSettings } from "~/stores/settings-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { projectCardWords, spaces } from "~/stores/workspace-store";
-import { DeadlineEditor } from "./DeadlineEditor";
+import { DeadlineButton, type OpenDeadline } from "./DeadlinePopover";
 
 const FORMAT_LABEL: Record<ProjectFormat, string> = {
   latex: "LaTeX",
@@ -138,6 +137,7 @@ interface CardProps {
   trash: boolean;
   onOpen: () => void;
   onMenu: (x: number, y: number) => void;
+  onDeadline: OpenDeadline;
 }
 
 export const ProjectCard: Component<CardProps> = (props) => {
@@ -193,10 +193,7 @@ export const ProjectCard: Component<CardProps> = (props) => {
         </Show>
         <div class="ml-auto flex items-center gap-0.5">
           <Show when={!props.trash}>
-            <DeadlineEditor
-              deadline={props.project.deadline}
-              onChange={(d) => void setDeadline(props.project.rootPath, d)}
-            />
+            <DeadlineButton deadline={props.project.deadline} onOpen={props.onDeadline} />
           </Show>
           <OverflowButton onOpen={props.onMenu} />
         </div>
@@ -349,10 +346,7 @@ export const ProjectRow: Component<CardProps> = (props) => {
         </span>
         <SyncChips project={props.project} />
         <Show when={!props.trash}>
-          <DeadlineEditor
-            deadline={props.project.deadline}
-            onChange={(d) => void setDeadline(props.project.rootPath, d)}
-          />
+          <DeadlineButton deadline={props.project.deadline} onOpen={props.onDeadline} />
         </Show>
         <OverflowButton onOpen={props.onMenu} />
       </span>

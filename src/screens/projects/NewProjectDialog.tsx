@@ -15,9 +15,12 @@ import {
   type CloudAccountRef,
 } from "~/integrations/cloud/registry";
 import * as ipc from "~/ipc";
+import { isPlausibleDeadline } from "~/lib/deadlines";
 import { describeIpcError } from "~/lib/errors";
+import { notifyError } from "~/lib/toast";
 import { create, isTrashed, projects, setTrashed } from "~/stores/projects-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
+import { DateField } from "./DateField";
 
 const FORMATS: Array<{ id: ProjectFormat; label: string; sub: string }> = [
   { id: "latex", label: "LaTeX", sub: "main.tex + bib + figures" },
@@ -32,6 +35,7 @@ export const NewProjectDialog: Component<{
   const [name, setName] = createSignal("");
   const [format, setFormat] = createSignal<ProjectFormat>("latex");
   const [deadlineInput, setDeadlineInput] = createSignal("");
+  let deadlineField: HTMLInputElement | undefined;
   const [submitting, setSubmitting] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const [location, setLocation] = createSignal<"local" | "cloud">("local");
@@ -141,6 +145,16 @@ export const NewProjectDialog: Component<{
       setErr("Name is required");
       return;
     }
+    const dl = localCopy() ? "" : deadlineInput();
+    // A half-typed date reads as empty.
+    if (!localCopy() && deadlineField?.validity.badInput) {
+      setErr("Enter the whole date of the deadline, or leave it empty.");
+      return;
+    }
+    if (dl && !isPlausibleDeadline(dl)) {
+      setErr("Enter a year from 2000 to 2099 for the deadline, or leave it empty.");
+      return;
+    }
     setSubmitting(true);
     setErr(null);
     try {
@@ -165,13 +179,13 @@ export const NewProjectDialog: Component<{
       } else {
         project = await create({ name: name().trim(), format: format() });
       }
-      const dl = deadlineInput().trim();
       if (dl && !existing) {
         try {
           await ipc.setProjectDeadline(project.rootPath, dl);
           project = { ...project, deadline: dl };
-        } catch {
-          // Non-fatal — the project exists; the deadline just didn't stick.
+        } catch (e) {
+          // The project exists, so it opens all the same.
+          notifyError("Couldn't save the deadline", describeIpcError(e));
         }
       }
       reset();
@@ -377,12 +391,11 @@ export const NewProjectDialog: Component<{
         </Show>
 
         <Show when={!localCopy()}>
-          <TextField
+          <DateField
+            ref={(el: HTMLInputElement) => (deadlineField = el)}
             label="Deadline (optional)"
-            type="date"
             value={deadlineInput()}
             onInput={(e) => setDeadlineInput(e.currentTarget.value)}
-            class="w-fit"
           />
 
           <fieldset class="flex flex-col gap-2">
