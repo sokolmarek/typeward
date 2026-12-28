@@ -412,6 +412,7 @@ export const CommitPanel: Component = () => {
                   size="sm"
                   class="flex-1"
                   leadingIcon={<Check class="ui-icon-sm" />}
+                  loading={busy() === "commit"}
                   disabled={
                     stagedFiles().length === 0 || !message().trim() || busy() !== ""
                   }
