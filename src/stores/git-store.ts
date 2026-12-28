@@ -18,8 +18,8 @@ export { gitStateVersion };
  * Whether the open project is a git repository. `.git` can be a folder or, in a
  * worktree, a file; `exists` covers both. Without the native side there is none.
  */
-export const isGitRepo = createRoot(() => {
-  const [found] = createResource(
+const [isGitRepo, { refetch }] = createRoot(() =>
+  createResource(
     () => [project()?.rootPath ?? null, gitStateVersion()] as const,
     async ([root]) => {
       if (!root) return false;
@@ -30,9 +30,13 @@ export const isGitRepo = createRoot(() => {
       }
     },
     { initialValue: false },
-  );
-  return found;
-});
+  ),
+);
+
+export { isGitRepo };
+
+/** Look again, for a repository that was made or removed outside the app. */
+export const recheckGitRepo = (): void => void refetch();
 
 export const bumpGitState = (): void => {
   setGitStateVersion((v) => v + 1);

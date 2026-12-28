@@ -86,7 +86,7 @@ import {
 } from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { touchAffordances } from "~/stores/viewport-store";
-import { isGitRepo } from "~/stores/git-store";
+import { isGitRepo, recheckGitRepo } from "~/stores/git-store";
 
 /**
  * Shared left sidebar for the editor's TextShell.
@@ -198,6 +198,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   // Mobile has no git IPC at all (the commands are cfg-gated off), so the tab
   // never appears there rather than offering actions that cannot run.
   const showScm = () => ipc.gitAvailable() && isGitRepo();
+  onMount(recheckGitRepo);
 
   // If SCM was active and the project switched to a non-repo, the tab strip
   // no longer shows it — bounce to Files.
