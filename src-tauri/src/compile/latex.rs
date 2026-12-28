@@ -411,8 +411,6 @@ pub(super) async fn run_tectonic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compile::options::BuildRecipe;
-    use crate::compile::passes::run_engine_recipe;
     use crate::compile::test_dir;
 
     fn build(root_file: &str) -> LatexBuild {
@@ -592,6 +590,9 @@ mod tests {
     #[tokio::test]
     async fn a_pdf_that_could_not_be_written_is_a_failed_build() {
         use std::os::windows::fs::OpenOptionsExt;
+
+        use crate::compile::options::BuildRecipe;
+        use crate::compile::passes::run_engine_recipe;
 
         if crate::detect::resolve_program("xelatex").is_err() {
             eprintln!("xelatex is not installed; skipping");
