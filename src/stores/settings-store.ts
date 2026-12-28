@@ -1,5 +1,6 @@
 import { batch, createEffect, createRoot, createSignal } from "solid-js";
 import type { ZoomMode } from "~/components/pdf/zoom";
+import { isLanguageSetting, languageSetting, setLanguage } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -417,6 +418,17 @@ const FIELDS: FieldSpec[] = [
     },
   }),
   // --- ui ---
+  field<string>({
+    key: "ui.language",
+    // Without one in the file, the choice this device remembers stays.
+    read: (s) => s.ui.language ?? languageSetting(),
+    value: languageSetting,
+    apply: (v) => inBackground(setLanguage(v)),
+    write: (out, v) => {
+      out.ui.language = v;
+    },
+    validate: (raw) => (isLanguageSetting(raw) ? raw : "system"),
+  }),
   field<Density>({
     key: "ui.density",
     read: (s) => s.ui.density as Density,

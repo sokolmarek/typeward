@@ -25,7 +25,16 @@ export const TIER_SUBSTRING = 60;
 const TIER_WORDS = 45;
 const TIER_SUBSEQUENCE = 30;
 
-const isWordChar = (ch: string): boolean => /[a-z0-9]/i.test(ch);
+const isWordChar = (ch: string): boolean => /[\p{L}\p{N}]/u.test(ch);
+
+/** Without capitals and accents, so that "pismo" finds "Písmo". */
+export const folded = (text: string): string => {
+  const lower = text.toLowerCase();
+  // Most of what is searched is file names, by the thousand.
+  return /^[\x00-\x7f]*$/.test(lower)
+    ? lower
+    : lower.normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ł", "l").replaceAll("ß", "ss");
+};
 
 const isSubsequence = (q: string, t: string): boolean => {
   let i = 0;
@@ -41,8 +50,8 @@ const isSubsequence = (q: string, t: string): boolean => {
  */
 export function matchTier(query: string, text: string): number | null {
   if (!query) return 0;
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
+  const q = folded(query);
+  const t = folded(text);
   if (q === t) return TIER_EXACT;
   const idx = t.indexOf(q);
   if (idx === 0) return TIER_WORD_PREFIX;

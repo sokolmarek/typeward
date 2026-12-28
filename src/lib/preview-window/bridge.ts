@@ -30,6 +30,8 @@ export interface PreviewState {
   compiling: boolean;
   /** The PDF is older than a build that failed since. */
   stale: boolean;
+  /** The choice in the settings. */
+  language: string;
   theme: string;
   accent: string;
   annotations: PdfAnnotation[];

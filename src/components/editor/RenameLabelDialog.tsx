@@ -12,6 +12,7 @@ import * as ipc from "~/ipc";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
+import { rich, t, tn } from "~/i18n";
 
 /**
  * Project-wide `\label` rename. Mounted once at the App root; opened by the
@@ -36,20 +37,20 @@ export const RenameLabelDialog: Component = () => {
         const p = project();
         const view = getActiveEditorView();
         if (!p || !view) {
-          notifyInfo("Open a LaTeX file to rename a label.");
+          notifyInfo(t("Open a LaTeX file to rename a label."));
           return;
         }
         const doc = view.state.doc.toString();
         const k = labelKeyAtCursor(doc, view.state.selection.main.head);
         if (!k) {
-          notifyInfo("Place the cursor on a \\label or \\ref to rename it.");
+          notifyInfo(t("Place the cursor on a \\label or \\ref to rename it."));
           return;
         }
         setKey(k);
         setName(k);
         setError(null);
         setBusy(false);
-        setSummary("Scanning references…");
+        setSummary(t("Scanning references…"));
         setOpen(true);
         // rAF, not queueMicrotask: this command is usually run from the command
         // palette, whose close-handler restores focus to the editor
@@ -63,7 +64,10 @@ export const RenameLabelDialog: Component = () => {
           .then(({ references: refs }) => {
             const files = new Set(refs.map((r) => r.file)).size;
             setSummary(
-              `${refs.length} occurrence${refs.length === 1 ? "" : "s"} in ${files} file${files === 1 ? "" : "s"}`,
+              t("{places} {files}", {
+                places: tn(refs.length, "{n} occurrence", "{n} occurrences"),
+                files: tn(files, "in {n} file", "in {n} files"),
+              }),
             );
           })
           .catch(() => setSummary(""));
@@ -79,7 +83,7 @@ export const RenameLabelDialog: Component = () => {
     if (!p || busy()) return;
     const newKey = name().trim();
     if (!newKey) {
-      setError("Enter a new label key.");
+      setError(t("Enter a new label key."));
       return;
     }
     if (newKey === key()) {
@@ -91,24 +95,27 @@ export const RenameLabelDialog: Component = () => {
     try {
       const result = await renameLabelWorkflow(p.rootPath, key(), newKey);
       notifySuccess(
-        `Renamed "${key()}" to "${newKey}" across ${result.filesChanged.length} file${
-          result.filesChanged.length === 1 ? "" : "s"
-        }.`,
+        tn(
+          result.filesChanged.length,
+          'Renamed "{from}" to "{to}" in {n} file.',
+          'Renamed "{from}" to "{to}" in {n} files.',
+          { from: key(), to: newKey },
+        ),
       );
       const missed = [
         ...result.unread,
-        ...(result.truncated ? ["the files beyond the first 2000"] : []),
+        ...(result.truncated ? [t("the files beyond the first 2000")] : []),
       ];
       if (missed.length > 0) {
         notifyInfo(
-          "Some files were not checked",
-          `They may still use "${key()}": ${missed.join(", ")}.`,
+          t("Some files were not checked"),
+          t('They may still use "{label}": {files}.', { label: key(), files: missed.join(", ") }),
         );
       }
       setOpen(false);
     } catch (e) {
       setError(describeIpcError(e));
-      notifyError("Couldn't rename the label", describeIpcError(e));
+      notifyError(t("Couldn't rename the label"), describeIpcError(e));
     } finally {
       setBusy(false);
     }
@@ -118,12 +125,12 @@ export const RenameLabelDialog: Component = () => {
     <Dialog
       open={open()}
       onOpenChange={setOpen}
-      title="Rename label"
+      title={t("Rename label")}
       widthClass="w-[440px]"
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -131,14 +138,16 @@ export const RenameLabelDialog: Component = () => {
             loading={busy()}
             onClick={() => inBackground(submit())}
           >
-            Rename
+            {t("Rename")}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-2">
         <p class="text-xs text-fg-2">
-          Renaming <span class="font-mono text-fg-1">{key()}</span>
+          {rich("Renaming <a>{label}</a>", {
+            a: (text) => <span class="font-mono text-fg-1">{text}</span>,
+          }, { label: key() })}
           <Show when={summary()}> ({summary()})</Show>
         </p>
         <input
@@ -152,8 +161,8 @@ export const RenameLabelDialog: Component = () => {
               inBackground(submit());
             }
           }}
-          placeholder="New label"
-          aria-label="New label"
+          placeholder={t("New label")}
+          aria-label={t("New label")}
           aria-invalid={error() !== null}
           class="glass-inset w-full rounded-md px-2.5 py-2 text-sm text-fg-1 placeholder:text-fg-2 focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-1)]"
         />

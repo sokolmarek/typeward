@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
+import { languageSetting, setLanguage } from "~/i18n";
 import type { PdfAnnotation } from "~/lib/pdf-annotations/types";
 import {
   ACCENTS,
@@ -20,6 +21,7 @@ import {
   sendPreviewUp,
   type PreviewScroll,
 } from "~/lib/preview-window/bridge";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 
 // theme-store applies data-theme/data-accent from localStorage on import; the
@@ -48,6 +50,7 @@ export const PreviewWindowApp: Component = () => {
         setCompiling(s.compiling);
         setStale(s.stale);
         setAnnotations(s.annotations);
+        if (s.language !== languageSetting()) inBackground(setLanguage(s.language));
         if ((THEMES as readonly string[]).includes(s.theme)) setTheme(s.theme as Theme);
         if ((ACCENTS as readonly string[]).includes(s.accent)) setAccent(s.accent as Accent);
       }),

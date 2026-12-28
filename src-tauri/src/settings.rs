@@ -229,6 +229,9 @@ fn default_pdf_zoom() -> PdfZoom {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiSettings {
+    /// "system", or the id of a language of the interface. The frontend knows
+    /// which there are.
+    pub language: String,
     pub density: String,
     /// Interface scale in percent (100 = 1.0). The frontend owns the 90–150
     /// step-5 clamp at its load boundary; Rust only round-trips the value.
@@ -532,6 +535,7 @@ impl Default for EditorSettings {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
+            language: "system".into(),
             density: "cozy".into(),
             ui_scale: 100,
             animations: true,

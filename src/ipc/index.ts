@@ -760,6 +760,8 @@ export interface ProfileSettings {
 }
 
 export interface UiSettings {
+  /** "system", or an id of `i18n/languages.ts`. Missing in older files. */
+  language?: string;
   density: string; // "compact" | "cozy" | "comfortable"
   /** Interface scale in percent (90–150, step 5). Optional: settings.json
    *  files predating the field lack it; absent = 100. */

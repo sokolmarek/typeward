@@ -1,4 +1,5 @@
 import type { Component } from "solid-js";
+import { languageSetting } from "~/i18n";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import {
   adoptExistingPreview,
@@ -59,6 +60,7 @@ export const PreviewBridge: Component = () => {
     pdfVersion: pdfVersion(),
     compiling: compileState() === "compiling",
     stale: compileState() === "error" && !!lastResult()?.outputPath,
+    language: languageSetting(),
     theme: theme(),
     accent: accent(),
     annotations: annotations(),

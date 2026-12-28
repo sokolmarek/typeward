@@ -18,6 +18,7 @@ import type { Component } from "solid-js";
 import { For, Show, createMemo } from "solid-js";
 import { commandCatalog } from "~/commands/catalog";
 import { TextField } from "~/components/forms/TextField";
+import { t, tn, tr } from "~/i18n";
 import { TIER_SUBSTRING, TIER_WORD_PREFIX, matchTier } from "~/lib/fuzzy";
 import { touchAffordances } from "~/stores/viewport-store";
 import type { SettingsTarget } from "./reveal";
@@ -88,7 +89,7 @@ export const SettingsNav: Component<{
     if (!searching()) {
       const here = new Set(sectionsHere());
       return SECTION_GROUPS.map((g) => ({
-        label: g.label,
+        label: tr(g.label),
         items: g.sections
           .filter((id) => here.has(id))
           .map((id) => ({ label: SECTIONS[id].label, target: { section: id } })),
@@ -96,14 +97,14 @@ export const SettingsNav: Component<{
     }
     return [
       {
-        label: "Settings",
+        label: t("Settings"),
         items: searchSettings(props.query).map(({ id, label, section }) =>
           isSection(id)
             ? { label, target: { section } }
             : { label, within: SECTIONS[section].label, target: { section, setting: id } },
         ),
       },
-      { label: "Shortcuts", items: findCommands(props.query) },
+      { label: t("Shortcuts"), items: findCommands(props.query) },
     ].filter((g) => g.items.length > 0);
   });
   const found = () => groups().reduce((n, g) => n + g.items.length, 0);
@@ -122,11 +123,11 @@ export const SettingsNav: Component<{
     <div ref={root} class="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <div class="p-2 pb-0">
         <TextField
-          label="Search settings"
+          label={t("Search settings")}
           hideLabel
           size="sm"
           type="search"
-          placeholder="Search settings"
+          placeholder={t("Search settings")}
           value={props.query}
           onInput={(e) => props.onQuery(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -136,18 +137,20 @@ export const SettingsNav: Component<{
           }}
         />
         <div role="status" class="sr-only">
-          {searching() ? `${found()} found` : ""}
+          {searching() ? tn(found(), "{n} found", "{n} found") : ""}
         </div>
       </div>
       <nav
         ref={props.listRef}
-        aria-label="Settings"
+        aria-label={t("Settings")}
         class="scroll flex-1 space-y-3.5 overflow-auto p-2 pt-3"
       >
         <For
           each={groups()}
           fallback={
-            <p class="px-2 py-3 text-sm text-fg-2">No setting matches "{props.query.trim()}".</p>
+            <p class="px-2 py-3 text-sm text-fg-2">
+              {t('No setting matches "{query}".', { query: props.query.trim() })}
+            </p>
           }
         >
           {(group) => (

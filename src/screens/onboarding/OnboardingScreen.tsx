@@ -22,6 +22,8 @@ import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { openSample } from "~/lib/sample-project";
 import { compileEngine, setCompileEngine, setOnboarded } from "~/stores/settings-store";
+import { LanguagePicker } from "~/components/forms/LanguagePicker";
+import { type Msg, msg, rich, t, tr } from "~/i18n";
 
 const TEX_LIVE = "https://tug.org/texlive/";
 const TECTONIC = "https://tectonic-typesetting.github.io/";
@@ -107,17 +109,19 @@ const OnboardingScreen: Component = () => {
               <BrandMark size={44} class="mt-0.5 flex-shrink-0" />
               <div class="min-w-0">
                 <h1 class="m-0 text-2xl font-semibold tracking-tight text-fg-1">
-                  Welcome to Typeward
+                  {t("Welcome to Typeward")}
                 </h1>
                 <p class="m-0 mt-1.5 text-base leading-relaxed text-fg-2">
-                  An editor for LaTeX and Typst. Your documents are written, compiled and kept
-                  on this {isTauriMobile() ? "tablet" : "computer"}.
+                  {isTauriMobile()
+                    ? t("An editor for LaTeX and Typst. Your documents are written, compiled and kept on this tablet.")
+                    : t("An editor for LaTeX and Typst. Your documents are written, compiled and kept on this computer.")}
                 </p>
               </div>
+              <LanguagePicker class="ml-auto flex-shrink-0" />
             </div>
 
             <section
-              aria-label="What compiles here"
+              aria-label={t("What compiles here")}
               class="rounded-xl border border-glass-stroke bg-[var(--color-glass-soft-fill)] p-4"
             >
               <Verdict findings={findings()} onRetry={lookForEngines} />
@@ -139,7 +143,7 @@ const OnboardingScreen: Component = () => {
           >
             <span class="flex items-center gap-1.5 text-sm text-fg-2">
               <Shield size={13} aria-hidden="true" />
-              No account needed
+              {t("No account needed")}
             </span>
             <div class="ml-auto flex items-center gap-2">
               <Button
@@ -149,7 +153,7 @@ const OnboardingScreen: Component = () => {
                 disabled={leaving() !== null}
                 onClick={() => inBackground(toLibrary())}
               >
-                Go to the library
+                {t("Go to the library")}
               </Button>
               <Button
                 variant="primary"
@@ -159,7 +163,7 @@ const OnboardingScreen: Component = () => {
                 onClick={() => inBackground(toSample())}
                 trailingIcon={<ArrowRight size={14} stroke-width={2.2} />}
               >
-                Open the sample
+                {t("Open the sample")}
               </Button>
             </div>
           </div>
@@ -208,44 +212,46 @@ const Verdict: Component<{ findings: Findings; onRetry: () => void }> = (props) 
       <div class="min-w-0 flex-1">
         <div role="status">
           <h2 class="m-0 text-lg font-semibold tracking-tight text-fg-1">
-            <Switch fallback="Ready for Typst. LaTeX needs one more thing.">
-              <Match when={checking()}>Checking what this computer can compile…</Match>
+            <Switch fallback={t("Ready for Typst. LaTeX needs one more thing.")}>
+              <Match when={checking()}>{t("Checking what this computer can compile…")}</Match>
               <Match when={ready()}>
-                {compilesTypst() ? "Ready to compile LaTeX and Typst" : "Ready to compile LaTeX"}
+                {compilesTypst()
+                  ? t("Ready to compile LaTeX and Typst")
+                  : t("Ready to compile LaTeX")}
               </Match>
-              <Match when={failure()}>Ready for Typst. LaTeX could not be checked.</Match>
+              <Match when={failure()}>{t("Ready for Typst. LaTeX could not be checked.")}</Match>
             </Switch>
           </h2>
         </div>
         <p class="m-0 mt-1 text-sm leading-relaxed text-fg-2">
           <Switch
-            fallback={
-              <>
-                This build comes without a LaTeX engine. Install{" "}
-                <TextLink url={TEX_LIVE}>TeX Live</TextLink> or{" "}
-                <TextLink url={TECTONIC}>Tectonic</TextLink>, then check again. If it is not found,
-                restart Typeward. Typst is built in.
-              </>
-            }
+            fallback={rich(
+              "This build comes without a LaTeX engine. Install <a>TeX Live</a> or <b>Tectonic</b>, then check again. If it is not found, restart Typeward. Typst is built in.",
+              {
+                a: (text) => <TextLink url={TEX_LIVE}>{text}</TextLink>,
+                b: (text) => <TextLink url={TECTONIC}>{text}</TextLink>,
+              },
+            )}
           >
             <Match when={isTauriMobile()}>
-              {compilesTypst() ? "Both come" : "It comes"} with the app. There is nothing to
-              install.
+              {compilesTypst()
+                ? t("Both come with the app. There is nothing to install.")
+                : t("It comes with the app. There is nothing to install.")}
             </Match>
-            <Match when={checking()}>This takes a few seconds at most.</Match>
+            <Match when={checking()}>{t("This takes a few seconds at most.")}</Match>
             <Match when={failure()}>
-              Typst is built in. The search for LaTeX failed:{" "}
-              <span class="select-text">{failure()}</span>
+              {rich("Typst is built in. The search for LaTeX failed: <a>{reason}</a>", {
+                a: (text) => <span class="select-text">{text}</span>,
+              }, { reason: failure()! })}
             </Match>
             <Match when={latex() === "system-tex"}>
-              LaTeX uses the TeX installation on this computer. Typst is built in.
+              {t("LaTeX uses the TeX installation on this computer. Typst is built in.")}
             </Match>
             <Match when={latex() === "tectonic"}>
               {probe()!.tectonicBundled
-                ? "LaTeX uses Tectonic, which comes with Typeward."
-                : "LaTeX uses the Tectonic on this computer."}{" "}
-              It downloads the packages of a document the first time, which needs the internet.
-              Typst is built in and works offline.
+                ? t("LaTeX uses Tectonic, which comes with Typeward.")
+                : t("LaTeX uses the Tectonic on this computer.")}{" "}
+              {t("It downloads the packages of a document the first time, which needs the internet. Typst is built in and works offline.")}
             </Match>
           </Switch>
         </p>
@@ -257,7 +263,7 @@ const Verdict: Component<{ findings: Findings; onRetry: () => void }> = (props) 
             onClick={() => props.onRetry()}
             leadingIcon={<RefreshCw size={12} />}
           >
-            Check again
+            {t("Check again")}
           </Button>
         </Show>
       </div>
@@ -265,13 +271,13 @@ const Verdict: Component<{ findings: Findings; onRetry: () => void }> = (props) 
   );
 };
 
-const ENGINES: Record<string, { label: string; use: string }> = {
-  pdflatex: { label: "pdfLaTeX", use: "Compiles LaTeX, the usual choice" },
-  xelatex: { label: "XeLaTeX", use: "Compiles LaTeX with the fonts of this computer" },
-  lualatex: { label: "LuaLaTeX", use: "Compiles LaTeX that contains Lua" },
-  latexmk: { label: "latexmk", use: "Runs a LaTeX engine as often as it takes" },
-  tectonic: { label: "Tectonic", use: "Compiles LaTeX without a TeX installation" },
-  typst: { label: "Typst", use: "Compiles Typst" },
+const ENGINES: Record<string, { label: string; use: Msg }> = {
+  pdflatex: { label: "pdfLaTeX", use: msg("Compiles LaTeX, the usual choice") },
+  xelatex: { label: "XeLaTeX", use: msg("Compiles LaTeX with the fonts of this computer") },
+  lualatex: { label: "LuaLaTeX", use: msg("Compiles LaTeX that contains Lua") },
+  latexmk: { label: "latexmk", use: msg("Runs a LaTeX engine as often as it takes") },
+  tectonic: { label: "Tectonic", use: msg("Compiles LaTeX without a TeX installation") },
+  typst: { label: "Typst", use: msg("Compiles Typst") },
 };
 
 /** Everything that was looked for, for those who want to know. */
@@ -279,9 +285,11 @@ const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
   // The probe also reports pandoc, which no project compiles with.
   const engines = () => props.probe.engines.filter((e) => e.name in ENGINES);
   const status = (e: ipc.TexEngine) => {
-    if (!e.installed) return e.name === "typst" ? "Built in" : "Not installed";
+    if (!e.installed) return e.name === "typst" ? t("Built in") : t("Not installed");
     // The latexmk of MiKTeX is there without the Perl it needs, for example.
-    return e.version === null ? "Does not run" : (shortToolVersion(e.version) ?? "Installed");
+    return e.version === null
+      ? t("Does not run")
+      : (shortToolVersion(e.version) ?? t("Installed"));
   };
   return (
     <Collapsible class="mt-3 border-t border-glass-stroke pt-2.5">
@@ -291,7 +299,7 @@ const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
           class="transition-transform group-data-[expanded]:rotate-90"
           aria-hidden="true"
         />
-        Details
+        {t("Details")}
       </Collapsible.Trigger>
       <Collapsible.Content>
         <ul class="m-0 mt-2 list-none p-0">
@@ -301,7 +309,7 @@ const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
                 <span class="w-[76px] flex-shrink-0 font-medium text-fg-1">
                   {ENGINES[e.name].label}
                 </span>
-                <span class="min-w-0 text-fg-2">{ENGINES[e.name].use}</span>
+                <span class="min-w-0 text-fg-2">{tr(ENGINES[e.name].use)}</span>
                 <span class="ml-auto flex-shrink-0 text-fg-1" title={e.version ?? undefined}>
                   {status(e)}
                 </span>
@@ -310,10 +318,12 @@ const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
           </For>
         </ul>
         <p class="m-0 mt-2 text-sm leading-relaxed text-fg-2">
-          You can change the engine later in Settings → Compile & preview.
+          {t("You can change the engine later in Settings → Compile & preview.")}
           <Show when={!props.probe.anyLatexAvailable}>
-            {" "}A full TeX installation is available from{" "}
-            <TextLink url={TEX_LIVE}>tug.org</TextLink>.
+            {" "}
+            {rich("A full TeX installation is available from <a>tug.org</a>.", {
+              a: (text) => <TextLink url={TEX_LIVE}>{text}</TextLink>,
+            })}
           </Show>
         </p>
       </Collapsible.Content>
@@ -330,11 +340,11 @@ const SampleChoice: Component<{
   downloads: boolean;
 }> = (props) => {
   const latexNote = () => {
-    if (props.checking) return "Checking…";
-    if (props.lacksLatex) return "Needs a LaTeX engine first";
+    if (props.checking) return t("Checking…");
+    if (props.lacksLatex) return t("Needs a LaTeX engine first");
     return props.downloads
-      ? "Downloads about 40 MB the first time, which can take a minute or two"
-      : "The language of most scientific papers";
+      ? t("Downloads about 40 MB the first time, which can take a minute or two")
+      : t("The language of most scientific papers");
   };
   return (
     <RadioGroup
@@ -342,10 +352,10 @@ const SampleChoice: Component<{
       onChange={(value) => props.onChange(value as ProjectFormat)}
     >
       <RadioGroup.Label class="text-base font-semibold text-fg-1">
-        Start with a sample
+        {t("Start with a sample")}
       </RadioGroup.Label>
       <RadioGroup.Description class="m-0 mt-0.5 text-sm text-fg-2">
-        One page with a figure, an equation, a citation and a cross-reference, ready to change.
+        {t("One page with a figure, an equation, a citation and a cross-reference, ready to change.")}
       </RadioGroup.Description>
       <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <SampleOption
@@ -355,7 +365,7 @@ const SampleChoice: Component<{
           disabled={props.checking || props.lacksLatex}
         />
         <Show when={compilesTypst()}>
-          <SampleOption id="typst" label="Typst" note="A newer language that compiles at once" />
+          <SampleOption id="typst" label="Typst" note={t("A newer language that compiles at once")} />
         </Show>
       </div>
     </RadioGroup>

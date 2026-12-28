@@ -1,4 +1,5 @@
-import { TIER_SUBSTRING, TIER_WORD_PREFIX, matchTier } from "~/lib/fuzzy";
+import { TIER_SUBSTRING, TIER_WORD_PREFIX, folded, matchTier } from "~/lib/fuzzy";
+import { type Msg, language, msg, tr } from "~/i18n";
 import { isTauriMobile } from "~/lib/platform";
 
 /**
@@ -11,36 +12,57 @@ import { isTauriMobile } from "~/lib/platform";
 type Device = "desktop" | "mobile";
 
 interface Section {
-  label: string;
-  /** What else people call it. */
-  words: string;
+  label: Msg;
+  /** What else people call it. A translation has the words of its own language. */
+  words: Msg;
   only?: Device;
 }
 
-const defineSections = <Id extends string>(sections: Record<Id, Section>) => sections;
+type Named<T> = Omit<T, "label"> & {
+  /** In the language of the user. */
+  readonly label: string;
+  /** The names in English, which the search knows in every language. */
+  english: { label: Msg; words?: Msg };
+};
+
+/** Lets `label` answer in the language of the user, wherever it is read. */
+function named<Id extends string, T extends { label: Msg; words?: Msg }>(
+  table: Record<Id, T>,
+): Record<Id, Named<T>> {
+  for (const entry of Object.values<T>(table)) {
+    const english = { label: entry.label, words: entry.words };
+    Object.defineProperties(entry, {
+      label: { get: () => tr(english.label), enumerable: true },
+      english: { value: english },
+    });
+  }
+  return table as unknown as Record<Id, Named<T>>;
+}
+
+const defineSections = <Id extends string>(sections: Record<Id, Section>) => named(sections);
 
 export const SECTIONS = defineSections({
-  appearance: { label: "Appearance", words: "look colors display" },
-  editor: { label: "Editor", words: "source text typing" },
-  compile: { label: "Compile & preview", words: "build engine compilation pdf" },
-  "int-grammar": { label: "Spelling and grammar", words: "spell check proofreading language" },
-  shortcuts: { label: "Keyboard", words: "keybinding hotkeys keys remap" },
-  snippets: { label: "Snippets", words: "text expansion macros" },
-  "projects-files": { label: "Projects & files", words: "library workspace storage" },
-  "int-references": { label: "References", words: "citations bibliography bibtex doi arxiv" },
-  "int-cloud": { label: "Cloud storage", words: "sync backup nextcloud owncloud" },
+  appearance: { label: msg("Appearance"), words: msg("look colors display") },
+  editor: { label: msg("Editor"), words: msg("source text typing") },
+  compile: { label: msg("Compile & preview"), words: msg("build engine compilation pdf") },
+  "int-grammar": { label: msg("Spelling and grammar"), words: msg("spell check proofreading language") },
+  shortcuts: { label: msg("Keyboard"), words: msg("keybinding hotkeys keys remap") },
+  snippets: { label: msg("Snippets"), words: msg("text expansion macros") },
+  "projects-files": { label: msg("Projects & files"), words: msg("library workspace storage") },
+  "int-references": { label: msg("References"), words: msg("citations bibliography bibtex doi arxiv") },
+  "int-cloud": { label: msg("Cloud storage"), words: msg("sync backup nextcloud owncloud") },
   // The one provider on offer is a program on the same machine.
-  "int-ai": { label: "AI providers", words: "artificial intelligence chat models", only: "desktop" },
-  profile: { label: "Profile", words: "identity author account me" },
-  reset: { label: "Reset app data", words: "defaults clear danger zone" },
-  about: { label: "About", words: "release" },
+  "int-ai": { label: msg("AI providers"), words: msg("artificial intelligence chat models"), only: "desktop" },
+  profile: { label: msg("Profile"), words: msg("identity author account me") },
+  reset: { label: msg("Reset app data"), words: msg("defaults clear danger zone") },
+  about: { label: msg("About"), words: msg("release") },
 });
 export type SectionId = keyof typeof SECTIONS;
 
 /** The list of sections. What people change most comes first. */
-export const SECTION_GROUPS: { label: string; sections: SectionId[] }[] = [
+export const SECTION_GROUPS: { label: Msg; sections: SectionId[] }[] = [
   {
-    label: "General",
+    label: msg("General"),
     sections: [
       "appearance",
       "editor",
@@ -51,284 +73,289 @@ export const SECTION_GROUPS: { label: string; sections: SectionId[] }[] = [
       "projects-files",
     ],
   },
-  { label: "Integrations", sections: ["int-references", "int-cloud", "int-ai"] },
-  { label: "Application", sections: ["profile", "reset", "about"] },
+  { label: msg("Integrations"), sections: ["int-references", "int-cloud", "int-ai"] },
+  { label: msg("Application"), sections: ["profile", "reset", "about"] },
 ];
 
 interface Setting {
   section: SectionId;
-  label: string;
+  label: Msg;
   /** What else people call it. */
-  words?: string;
+  words?: Msg;
   only?: Device;
   /** The row that brings this one up, for while it is not on screen. */
   under?: string;
 }
 
-const defineSettings = <Id extends string>(settings: Record<Id, Setting>) => settings;
+const defineSettings = <Id extends string>(settings: Record<Id, Setting>) => named(settings);
 
 export const SETTINGS = defineSettings({
+  language: {
+    section: "appearance",
+    label: msg("Language"),
+    words: msg("translation locale english czech cestina interface"),
+  },
   theme: {
     section: "appearance",
-    label: "Theme",
-    words: "dark mode light mode night system daylight lamplight aurora paper color scheme",
+    label: msg("Theme"),
+    words: msg("dark mode light mode night system daylight lamplight aurora paper color scheme"),
   },
-  accent: { section: "appearance", label: "Accent", words: "color ember tide orchid" },
-  "accent-gradient": { section: "appearance", label: "Gradient", words: "accent solid color" },
-  glow: { section: "appearance", label: "Glow", words: "accent shadow", under: "accent-gradient" },
+  accent: { section: "appearance", label: msg("Accent"), words: msg("color ember tide orchid") },
+  "accent-gradient": { section: "appearance", label: msg("Gradient"), words: msg("accent solid color") },
+  glow: { section: "appearance", label: msg("Glow"), words: msg("accent shadow"), under: "accent-gradient" },
   "custom-themes": {
     section: "appearance",
-    label: "Enable custom themes",
-    words: "own theme json",
+    label: msg("Enable custom themes"),
+    words: msg("own theme json"),
     only: "desktop",
   },
   "custom-theme": {
     section: "appearance",
-    label: "Custom theme",
-    words: "own colors",
+    label: msg("Custom theme"),
+    words: msg("own colors"),
     only: "desktop",
     under: "custom-themes",
   },
   "theme-files": {
     section: "appearance",
-    label: "Theme files",
-    words: "custom theme folder sample reload json",
+    label: msg("Theme files"),
+    words: msg("custom theme folder sample reload json"),
     only: "desktop",
     under: "custom-themes",
   },
   density: {
     section: "appearance",
-    label: "UI density",
-    words: "compact cozy comfortable spacing row height",
+    label: msg("UI density"),
+    words: msg("compact cozy comfortable spacing row height"),
   },
   layout: {
     section: "appearance",
-    label: "Layout",
-    words: "tablet desktop touch bottom bar interface",
+    label: msg("Layout"),
+    words: msg("tablet desktop touch bottom bar interface"),
     only: "mobile",
   },
   "ui-scale": {
     section: "appearance",
-    label: "Interface scale",
-    words: "zoom size larger smaller text",
+    label: msg("Interface scale"),
+    words: msg("zoom size larger smaller text"),
   },
-  animations: { section: "appearance", label: "Animations", words: "reduce motion transitions" },
+  animations: { section: "appearance", label: msg("Animations"), words: msg("reduce motion transitions") },
   "ambient-lights": {
     section: "appearance",
-    label: "Ambient lights",
-    words: "background blobs backdrop",
+    label: msg("Ambient lights"),
+    words: msg("background blobs backdrop"),
     under: "animations",
   },
 
-  "font-size": { section: "editor", label: "Font size", words: "text larger smaller" },
-  "line-wrap": { section: "editor", label: "Soft wrap long lines", words: "word wrap line break" },
-  "line-height": { section: "editor", label: "Line height", words: "spacing leading" },
-  "tab-size": { section: "editor", label: "Tab size", words: "indent spaces indentation" },
-  "line-numbers": { section: "editor", label: "Line numbers", words: "gutter" },
+  "font-size": { section: "editor", label: msg("Font size"), words: msg("text larger smaller") },
+  "line-wrap": { section: "editor", label: msg("Soft wrap long lines"), words: msg("word wrap line break") },
+  "line-height": { section: "editor", label: msg("Line height"), words: msg("spacing leading") },
+  "tab-size": { section: "editor", label: msg("Tab size"), words: msg("indent spaces indentation") },
+  "line-numbers": { section: "editor", label: msg("Line numbers"), words: msg("gutter") },
   "active-line": {
     section: "editor",
-    label: "Highlight active line",
-    words: "current line cursor",
+    label: msg("Highlight active line"),
+    words: msg("current line cursor"),
   },
   autocomplete: {
     section: "editor",
-    label: "Autocomplete",
-    words: "completion suggestions snippets intellisense",
+    label: msg("Autocomplete"),
+    words: msg("completion suggestions snippets intellisense"),
   },
-  "bracket-matching": { section: "editor", label: "Bracket matching", words: "parentheses begin end" },
+  "bracket-matching": { section: "editor", label: msg("Bracket matching"), words: msg("parentheses begin end") },
   "auto-close": {
     section: "editor",
-    label: "Auto-close brackets",
-    words: "quotes parentheses environment",
+    label: msg("Auto-close brackets"),
+    words: msg("quotes parentheses environment"),
   },
-  "math-preview": { section: "editor", label: "Math preview", words: "formula equation hover" },
-  keybindings: { section: "editor", label: "Keybindings", words: "vim emacs modal editing" },
+  "math-preview": { section: "editor", label: msg("Math preview"), words: msg("formula equation hover") },
+  keybindings: { section: "editor", label: msg("Keybindings"), words: msg("vim emacs modal editing") },
   "visual-latex": {
     section: "editor",
-    label: "Visual editing for LaTeX",
-    words: "wysiwyg rich text formatted",
+    label: msg("Visual editing for LaTeX"),
+    words: msg("wysiwyg rich text formatted"),
   },
-  autosave: { section: "editor", label: "Autosave", words: "save automatically" },
+  autosave: { section: "editor", label: msg("Autosave"), words: msg("save automatically") },
   "autosave-delay": {
     section: "editor",
-    label: "Autosave delay",
-    words: "save time milliseconds idle",
+    label: msg("Autosave delay"),
+    words: msg("save time milliseconds idle"),
   },
   "history-versions": {
     section: "editor",
-    label: "Versions kept per file",
-    words: "file history restore backup",
+    label: msg("Versions kept per file"),
+    words: msg("file history restore backup"),
   },
 
   "latex-engine": {
     section: "compile",
-    label: "Default engine",
-    words: "latex tectonic system tex latexmk pdflatex texlive miktex compiler",
+    label: msg("Default engine"),
+    words: msg("latex tectonic system tex latexmk pdflatex texlive miktex compiler"),
     only: "desktop",
   },
   "typst-compiler": {
     section: "compile",
-    label: "Typst compiler",
-    words: "engine built in cli",
+    label: msg("Typst compiler"),
+    words: msg("engine built in cli"),
     only: "desktop",
   },
   "compile-offline": {
     section: "compile",
-    label: "Compile offline",
-    words: "network packages download internet",
+    label: msg("Compile offline"),
+    words: msg("network packages download internet"),
   },
   "builtin-latex": {
     section: "compile",
-    label: "LaTeX engine",
-    words: "pdflatex bibtex biber compiler",
+    label: msg("LaTeX engine"),
+    words: msg("pdflatex bibtex biber compiler"),
     only: "mobile",
   },
   "latex-packages": {
     section: "compile",
-    label: "All LaTeX packages",
-    words: "tex live download beamer biblatex tikz fonts texlive",
+    label: msg("All LaTeX packages"),
+    words: msg("tex live download beamer biblatex tikz fonts texlive"),
     only: "mobile",
   },
   "auto-compile": {
     section: "compile",
-    label: "Compile after autosave",
-    words: "auto-compile on save automatic recompile",
+    label: msg("Compile after autosave"),
+    words: msg("auto-compile on save automatic recompile"),
   },
   "stop-on-error": {
     section: "compile",
-    label: "Stop on first error",
-    words: "halt problems",
+    label: msg("Stop on first error"),
+    words: msg("halt problems"),
   },
-  "pdf-zoom": { section: "compile", label: "Default zoom", words: "pdf preview fit width page" },
+  "pdf-zoom": { section: "compile", label: msg("Default zoom"), words: msg("pdf preview fit width page") },
   "pdf-invert": {
     section: "compile",
-    label: "Invert on dark themes",
-    words: "pdf preview dark night reading",
+    label: msg("Invert on dark themes"),
+    words: msg("pdf preview dark night reading"),
   },
 
   "check-spelling": {
     section: "int-grammar",
-    label: "Check spelling and grammar",
-    words: "spell checker harper hunspell typos",
+    label: msg("Check spelling and grammar"),
+    words: msg("spell checker harper hunspell typos"),
   },
   "english-variety": {
     section: "int-grammar",
-    label: "English variety",
-    words: "dialect american british canadian australian indian language",
+    label: msg("English variety"),
+    words: msg("dialect american british canadian australian indian language"),
     under: "check-spelling",
   },
   dictionaries: {
     section: "int-grammar",
-    label: "Dictionaries",
-    words: "language download import hunspell",
+    label: msg("Dictionaries"),
+    words: msg("language download import hunspell"),
     under: "check-spelling",
   },
   "personal-dictionary": {
     section: "int-grammar",
-    label: "Personal dictionary",
-    words: "custom words added",
+    label: msg("Personal dictionary"),
+    words: msg("custom words added"),
     under: "check-spelling",
   },
   "ignored-problems": {
     section: "int-grammar",
-    label: "Ignored problems",
-    words: "dismissed restore",
+    label: msg("Ignored problems"),
+    words: msg("dismissed restore"),
     under: "check-spelling",
   },
 
   shortcuts: {
     section: "shortcuts",
-    label: "Keyboard shortcuts",
-    words: "hotkeys keybindings commands reset",
+    label: msg("Keyboard shortcuts"),
+    words: msg("hotkeys keybindings commands reset"),
   },
   "mouse-keys": {
     section: "shortcuts",
-    label: "With the mouse",
-    words: "click modifier multiple cursors column jump to source",
+    label: msg("With the mouse"),
+    words: msg("click modifier multiple cursors column jump to source"),
   },
 
   "own-snippets": {
     section: "snippets",
-    label: "Your snippets",
-    words: "trigger expand import export new",
+    label: msg("Your snippets"),
+    words: msg("trigger expand import export new"),
   },
-  "builtin-snippets": { section: "snippets", label: "Built-in snippets", words: "trigger copy" },
+  "builtin-snippets": { section: "snippets", label: msg("Built-in snippets"), words: msg("trigger copy") },
 
   "projects-folder": {
     section: "projects-files",
-    label: "Projects folder",
-    words: "location path directory storage root",
+    label: msg("Projects folder"),
+    words: msg("location path directory storage root"),
     only: "desktop",
   },
   "hidden-files": {
     section: "projects-files",
-    label: "Show hidden files",
-    words: "dotfiles auxiliary file tree",
+    label: msg("Show hidden files"),
+    words: msg("dotfiles auxiliary file tree"),
   },
-  spaces: { section: "projects-files", label: "Enable Spaces", words: "library groups folders" },
-  tags: { section: "projects-files", label: "Enable Tags", words: "library labels" },
+  spaces: { section: "projects-files", label: msg("Enable Spaces"), words: msg("library groups folders") },
+  tags: { section: "projects-files", label: msg("Enable Tags"), words: msg("library labels") },
   "notifications-default": {
     section: "projects-files",
-    label: "Notifications panel default",
-    words: "drawer library open",
+    label: msg("Notifications panel default"),
+    words: msg("drawer library open"),
   },
   "card-words": {
     section: "projects-files",
-    label: "Word count on project cards",
-    words: "library statistics",
+    label: msg("Word count on project cards"),
+    words: msg("library statistics"),
   },
 
   "zotero-local": {
     section: "int-references",
-    label: "Zotero (local)",
-    words: "better bibtex library",
+    label: msg("Zotero (local)"),
+    words: msg("better bibtex library"),
     only: "desktop",
   },
   "zotero-web": {
     section: "int-references",
-    label: "Zotero Web API",
-    words: "key user id online library",
+    label: msg("Zotero Web API"),
+    words: msg("key user id online library"),
   },
-  mendeley: { section: "int-references", label: "Mendeley", words: "sign in client id secret" },
+  mendeley: { section: "int-references", label: msg("Mendeley"), words: msg("sign in client id secret") },
   webdav: {
     section: "int-cloud",
-    label: "WebDAV",
-    words: "nextcloud owncloud fastmail nas server sync account",
+    label: msg("WebDAV"),
+    words: msg("nextcloud owncloud fastmail nas server sync account"),
   },
   "ai-assistant": {
     section: "int-ai",
-    label: "AI assistant",
-    words: "chat panel",
+    label: msg("AI assistant"),
+    words: msg("chat panel"),
     only: "desktop",
   },
   ollama: {
     section: "int-ai",
-    label: "Ollama (local)",
-    words: "model address port",
+    label: msg("Ollama (local)"),
+    words: msg("model address port"),
     only: "desktop",
     under: "ai-assistant",
   },
 
-  picture: { section: "profile", label: "Picture", words: "avatar photo image" },
-  "display-name": { section: "profile", label: "Display name", words: "author" },
-  email: { section: "profile", label: "Email", words: "address author" },
-  affiliation: { section: "profile", label: "Affiliation", words: "university department" },
+  picture: { section: "profile", label: msg("Picture"), words: msg("avatar photo image") },
+  "display-name": { section: "profile", label: msg("Display name"), words: msg("author") },
+  email: { section: "profile", label: msg("Email"), words: msg("address author") },
+  affiliation: { section: "profile", label: msg("Affiliation"), words: msg("university department") },
   "reset-app-data": {
     section: "reset",
-    label: "Reset local app data",
-    words: "defaults clear settings delete",
+    label: msg("Reset local app data"),
+    words: msg("defaults clear settings delete"),
   },
-  version: { section: "about", label: "Version", words: "build number" },
+  version: { section: "about", label: msg("Version"), words: msg("build number") },
   "check-updates": {
     section: "about",
-    label: "Check for updates",
-    words: "new release upgrade",
+    label: msg("Check for updates"),
+    words: msg("new release upgrade"),
     only: "desktop",
   },
   "auto-updates": {
     section: "about",
-    label: "Check automatically",
-    words: "updates new release upgrade",
+    label: msg("Check automatically"),
+    words: msg("updates new release upgrade"),
     only: "desktop",
   },
 });
@@ -349,7 +376,7 @@ export const settingsHere = (): SettingId[] =>
 
 /** The row to show instead of one that is not on screen. */
 export const rowAbove = (id: SettingId): SettingId | undefined =>
-  (SETTINGS[id] as Setting).under as SettingId | undefined;
+  (SETTINGS[id] as Named<Setting>).under as SettingId | undefined;
 
 export interface SettingsHit {
   /** What `openSettings` takes. */
@@ -362,7 +389,7 @@ export interface SettingsHit {
 
 /** Only the words, so that "auto-save" and "auto save" are the same. */
 const plain = (text: string): string =>
-  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  folded(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Whether `text` has a word that starts with `part`. */
 const hasWord = (text: string, part: string): boolean => ` ${plain(text)}`.includes(` ${part}`);
@@ -394,14 +421,17 @@ export function searchSettings(text: string): SettingsHit[] {
   const query = text.trim().toLowerCase();
   if (!query) return [];
   const hits: SettingsHit[] = [];
-  const add = (id: SettingsHit["id"], section: SectionId, label: string, words = "") => {
-    const found = score(query, label, words, SECTIONS[section].label);
-    if (found !== null) hits.push({ id, label, section, score: found });
+  const add = (id: SettingsHit["id"], section: SectionId, entry: Named<Section | Setting>) => {
+    const { label, words = msg("") } = entry.english;
+    const within = SECTIONS[section];
+    // Somebody may know a setting from an English guide, whatever language it has here.
+    const found = [
+      score(query, label, words, within.english.label),
+      language() === "en" ? null : score(query, entry.label, tr(words), within.label),
+    ].filter((n) => n !== null);
+    if (found.length > 0) hits.push({ id, label: entry.label, section, score: Math.max(...found) });
   };
-  for (const id of sectionsHere()) add(id, id, SECTIONS[id].label, SECTIONS[id].words);
-  for (const id of settingsHere()) {
-    const { section, label, words } = SETTINGS[id] as Setting;
-    add(id, section, label, words);
-  }
+  for (const id of sectionsHere()) add(id, id, SECTIONS[id]);
+  for (const id of settingsHere()) add(id, SETTINGS[id].section, SETTINGS[id]);
   return hits.sort((a, b) => b.score - a.score);
 }

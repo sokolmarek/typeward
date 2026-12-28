@@ -2,6 +2,10 @@ import { Check } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import { withShortcut } from "~/commands/registry";
+import { languageOptions } from "~/components/forms/LanguagePicker";
+import { type Msg, language, languageSetting, msg, setLanguage, t, tr } from "~/i18n";
+import { languageOf } from "~/i18n/languages";
+import { inBackground } from "~/lib/in-background";
 import { scalesPage } from "~/lib/interface-size";
 import { isTauriMobile } from "~/lib/platform";
 import { handleRadiogroupKeydown } from "~/lib/radiogroup-nav";
@@ -56,14 +60,14 @@ prefersReducedMotionQuery?.addEventListener("change", (e) => {
 
 // Picker sections: plain "Basic" (System/Light/Dark) then the stylized "Styled"
 // set. System is not a look of its own, so it stands first, with the plain ones.
-const THEME_GROUPS: { label: string; themes: Theme[] }[] = [
-  { label: "Basic", themes: THEMES.filter((t) => THEME_ROSTER[t].category === "basic") },
-  { label: "Styled", themes: THEMES.filter((t) => THEME_ROSTER[t].category === "styled") },
+const THEME_GROUPS: { label: Msg; themes: Theme[] }[] = [
+  { label: msg("Basic"), themes: THEMES.filter((t) => THEME_ROSTER[t].category === "basic") },
+  { label: msg("Styled"), themes: THEMES.filter((t) => THEME_ROSTER[t].category === "styled") },
 ];
 
 interface AccentMeta {
   id: Accent;
-  label: string;
+  label: Msg;
 }
 
 // Preview swatch colors are read straight off the CSS tokens via a detached
@@ -103,10 +107,10 @@ const ACCENT_META: Record<Accent, AccentMeta> = {
   // "violet-cyan" is the stored id for "no data-accent" — the active theme's
   // native accent. Swatch colors for every entry are read from the CSS tokens
   // at render time (see probeAccentPair), so nothing here can drift.
-  "violet-cyan": { id: "violet-cyan", label: "Theme default" },
-  "amber-rose": { id: "amber-rose", label: "Ember" },
-  "emerald-teal": { id: "emerald-teal", label: "Tide" },
-  "indigo-pink": { id: "indigo-pink", label: "Orchid" },
+  "violet-cyan": { id: "violet-cyan", label: msg("Theme default") },
+  "amber-rose": { id: "amber-rose", label: msg("Ember") },
+  "emerald-teal": { id: "emerald-teal", label: msg("Tide") },
+  "indigo-pink": { id: "indigo-pink", label: msg("Orchid") },
 };
 
 // A custom theme only takes over once the switch is on AND a theme is
@@ -120,44 +124,61 @@ const customThemeActive = (): boolean =>
 // AT users learn WHY the pickers are inert, not just that they look faded.
 const CustomThemeOverrideNote: Component = () => (
   <div class="px-5 pt-4 text-xs leading-relaxed text-fg-3">
-    Managed by your custom theme. Turn it off in Custom themes below to
-    change these.
+    {t("Managed by your custom theme. Turn it off in Custom themes below to change these.")}
   </div>
 );
+
+const DENSITY_NAMES: Record<Density, Msg> = {
+  compact: msg("Compact"),
+  cozy: msg("Cozy"),
+  comfortable: msg("Comfortable"),
+};
 
 export const AppearancePanel: Component = () => {
   return (
     <div class="space-y-3">
+      <Card title={t("Language##of the interface")}>
+        <SelectRow
+          setting="language"
+          hint={
+            languageOf(language()).draft
+              ? t("No native speaker has read this translation yet. Where it reads badly, tell us.")
+              : t("Of the menus and messages. The language of a document is set in its project.")
+          }
+          options={languageOptions()}
+          value={languageSetting()}
+          onChange={(value) => inBackground(setLanguage(value))}
+        />
+      </Card>
       <Show when={layoutIsOffered()}>
-        <Card title="Layout" subtitle="Only for this tablet. Other devices keep their own.">
+        <Card title={t("Layout")} subtitle={t("Only for this tablet. Other devices keep their own.")}>
           <SelectRow
             setting="layout"
             hint={
               layoutChoice() === "automatic"
-                ? "The tablet layout, with one bar at the bottom."
-                : "You chose this layout. It does not change by itself."
+                ? t("The tablet layout, with one bar at the bottom.")
+                : t("You chose this layout. It does not change by itself.")
             }
             value={layoutChoice()}
             options={[
-              { value: "automatic", label: "Automatic" },
-              { value: "tablet", label: "Tablet" },
-              { value: "desktop", label: "Desktop" },
+              { value: "automatic", label: t("Automatic") },
+              { value: "tablet", label: t("Tablet") },
+              { value: "desktop", label: t("Desktop") },
             ]}
             onChange={setLayoutChoice}
           />
         </Card>
       </Show>
-
       <Card
         setting="theme"
-        subtitle="System matches your device: Daylight when it is light, Lamplight when it is dark."
+        subtitle={t("System matches your device: Daylight when it is light, Lamplight when it is dark.")}
       >
         <Show when={customThemeActive()}>
           <CustomThemeOverrideNote />
         </Show>
         <div
           role="radiogroup"
-          aria-label="Theme"
+          aria-label={t("Theme")}
           onKeyDown={handleRadiogroupKeydown}
           class="space-y-4 p-5"
           style={
@@ -169,11 +190,11 @@ export const AppearancePanel: Component = () => {
           <For each={THEME_GROUPS}>
             {(group) => (
               <div class="space-y-2">
-                <div class="label-xs text-fg-3">{group.label}</div>
+                <div class="label-xs text-fg-3">{tr(group.label)}</div>
                 <div class="grid grid-cols-4 gap-3">
                   <Show when={group.label === "Basic"}>
                     <ThemeChoice
-                      name="System"
+                      name={t("System")}
                       active={themeSetting() === "system"}
                       disabled={customThemeActive()}
                       onClick={() => setTheme("system")}
@@ -202,14 +223,14 @@ export const AppearancePanel: Component = () => {
 
       <Card
         setting="accent"
-        subtitle="The signature gradient on buttons, active items, and highlights."
+        subtitle={t("The signature gradient on buttons, active items, and highlights.")}
       >
         <Show when={customThemeActive()}>
           <CustomThemeOverrideNote />
         </Show>
         <div
           role="radiogroup"
-          aria-label="Accent"
+          aria-label={t("Accent")}
           onKeyDown={handleRadiogroupKeydown}
           class="flex flex-wrap items-center gap-2 p-5"
           style={
@@ -246,7 +267,7 @@ export const AppearancePanel: Component = () => {
                     }}
                   />
                   <span class="text-sm font-medium text-fg-1">
-                    {meta.label}
+                    {tr(meta.label)}
                   </span>
                   <Show when={active()}>
                     <Check
@@ -262,14 +283,14 @@ export const AppearancePanel: Component = () => {
         </div>
         <ToggleRow
           setting="accent-gradient"
-          hint="Blend both accent stops across buttons, active items, and highlights. Off uses the solid accent color."
+          hint={t("Blend both accent stops across buttons, active items, and highlights. Off uses the solid accent color.")}
           checked={accentGradient()}
           onChange={setAccentGradient}
         />
         <Show when={THEME_ROSTER[theme()].category === "styled"}>
           <ToggleRow
             setting="glow"
-            hint="Soft accent glow behind primary buttons and card hovers."
+            hint={t("Soft accent glow behind primary buttons and card hovers.")}
             checked={glowEffects()}
             onChange={setGlowEffects}
           />
@@ -281,11 +302,11 @@ export const AppearancePanel: Component = () => {
         <CustomThemesCard />
       </Show>
 
-      <Card title="Density & motion">
-        <Row setting="density" hint="Affects padding and row heights across the app.">
+      <Card title={t("Density & motion")}>
+        <Row setting="density" hint={t("Affects padding and row heights across the app.")}>
           <div
             role="radiogroup"
-            aria-label="UI density"
+            aria-label={t("UI density")}
             onKeyDown={handleRadiogroupKeydown}
             class="glass-inset flex items-center gap-1 rounded-md p-0.5"
           >
@@ -304,13 +325,13 @@ export const AppearancePanel: Component = () => {
                       // device out of the coarse-pointer auto-default.
                       latchDensityChoice();
                     }}
-                    class={`h-7 pointer-coarse:min-h-11 rounded px-3 text-xs capitalize ${
+                    class={`h-7 pointer-coarse:min-h-11 rounded px-3 text-xs ${
                       active()
                         ? "accent-grad font-semibold"
                         : "text-fg-2 hover:bg-[var(--color-control-fill)]"
                     }`}
                   >
-                    {d}
+                    {tr(DENSITY_NAMES[d])}
                   </button>
                 );
               }}
@@ -326,19 +347,19 @@ export const AppearancePanel: Component = () => {
           step={5}
           unit="%"
           hint={
-            <>
-              Scales text and controls together. From anywhere:{" "}
-              {withShortcut("Zoom in", "core.zoomIn")}, {withShortcut("Zoom out", "core.zoomOut")},
-              and {withShortcut("Reset zoom", "core.zoomReset")}.
-            </>
+            t("Scales text and controls together. From anywhere: {zoomIn}, {zoomOut}, and {reset}.", {
+              zoomIn: withShortcut(t("Zoom in"), "core.zoomIn"),
+              zoomOut: withShortcut(t("Zoom out"), "core.zoomOut"),
+              reset: withShortcut(t("Reset zoom"), "core.zoomReset"),
+            })
           }
         />
         <ToggleRow
           setting="animations"
           hint={
             osPrefersReducedMotion()
-              ? "Your system's Reduce Motion setting is on, so animations stay off regardless of this toggle."
-              : "Toggles transitions, easings, and ambient motion across the app."
+              ? t("Your system's Reduce Motion setting is on, so animations stay off regardless of this toggle.")
+              : t("Toggles transitions, easings, and ambient motion across the app.")
           }
           checked={animations()}
           onChange={setAnimations}
@@ -348,7 +369,7 @@ export const AppearancePanel: Component = () => {
         <Show when={THEME_ROSTER[theme()].category === "styled"}>
           <ToggleRow
             setting="ambient-lights"
-            hint="Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop."
+            hint={t("Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop.")}
             checked={ambientLights()}
             onChange={setAmbientLights}
           />

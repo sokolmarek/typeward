@@ -183,6 +183,10 @@ const clickButton = (label) =>
   })()`);
 
 async function seedProject() {
+  // The buttons are found by their names in English.
+  await evaluate(`localStorage.setItem("typeward.language", "en")`);
+  await evaluate(`location.reload()`);
+  await sleep(2000);
   if (await waitFor(`location.pathname === "/onboarding"`, 5000)) {
     if (!(await clickButton("Go to the library"))) throw new Error("no Go to the library button on the first-run screen");
     if (!(await waitFor(`location.pathname !== "/onboarding"`))) throw new Error("first-run screen did not close");

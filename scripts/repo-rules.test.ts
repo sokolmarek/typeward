@@ -32,6 +32,7 @@ const TEMPLATES = filesIn("src-tauri/resources/templates", [".tex", ".typ", ".bi
 const PAGES: Piece[] = [
   ...["README.md", "SECURITY.md", "THIRD-PARTY-NOTICES.md", "package.json", ...TEMPLATES],
   ...filesIn("docs/src/content", [".md", ".mdx"]),
+  ...filesIn("src/i18n/catalogs", [".json"]),
   ...filesIn("src-tauri", [".json"]).filter((f) => /^src-tauri\/tauri\.[\w.-]*conf\.json$/.test(f)),
 ].flatMap((f) => plainPieces(f, read(f)));
 
