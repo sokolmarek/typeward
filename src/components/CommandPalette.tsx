@@ -194,6 +194,10 @@ export const CommandPalette: Component = () => {
   );
 
   const rows = createMemo<PaletteRow[]>(() => {
+    // Whether a command can run depends on the text of the open file, which
+    // changes with every key, and on the page, which nothing here follows. So
+    // it is asked while the palette is open, and again each time it opens.
+    if (!paletteOpen_()) return [];
     const raw = query().trim();
     // "file:" prefix = quick-open mode (what Mod+P seeds): files only,
     // matched against the remainder of the query.
@@ -487,7 +491,10 @@ export const CommandPalette: Component = () => {
                             // scrolls under a resting pointer would change what
                             // Enter runs.
                             onPointerMove={(e) => {
-                              if (e.pointerType !== "touch") setSelectedIdx(idx);
+                              // WebKit also reports a move, by nothing, when
+                              // the row under the pointer is another one.
+                              const still = e.movementX === 0 && e.movementY === 0;
+                              if (e.pointerType !== "touch" && !still) setSelectedIdx(idx);
                             }}
                             class={`flex ${touchAffordances() ? "h-12" : "h-10"} w-full items-center gap-3 rounded-lg px-2.5 text-left ${
                               active()

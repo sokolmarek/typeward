@@ -23,10 +23,12 @@ import { _resetForTests, registerCommand } from "~/commands/registry";
 import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
 import { TopBar } from "~/components/layout/TopBar";
 import {
+  activeFile,
   openFile,
   resetTabs,
   setLastResult,
   setProject,
+  updateFileContentByPath,
 } from "~/stores/editor-store";
 import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 import { CommandPalette } from "./CommandPalette";
@@ -62,7 +64,14 @@ describe("the selected row", () => {
     fireEvent.mouseEnter(second);
     fireEvent.mouseOver(second);
     expect(selected()).toBe(first.textContent);
-    fireEvent.pointerMove(second);
+    // Some browsers report a move for a pointer that did not move.
+    const move = (by: number) => {
+      const event = new Event("pointermove", { bubbles: true });
+      second.dispatchEvent(Object.assign(event, { movementX: by, movementY: 0 }));
+    };
+    move(0);
+    expect(selected()).toBe(first.textContent);
+    move(1);
     expect(selected()).toBe(second.textContent);
   });
 });
@@ -103,6 +112,25 @@ describe("the list of commands", () => {
     expect(first("save build log")).toMatch(/^Save build log/);
     resetTabs();
     setLastResult(null);
+  });
+
+  it("asks what can run when it opens, and not while somebody types", () => {
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "a", dirty: false });
+    let possible = false;
+    const when = vi.fn(() => activeFile() !== null && possible);
+    add("test.third", "Stop", { when });
+    render(() => <CommandPalette />);
+    when.mockClear();
+    for (const text of ["ab", "abc"]) updateFileContentByPath("/A/main.tex", text);
+    expect(when).not.toHaveBeenCalled();
+    setPaletteOpen(true);
+    expect(titles()).not.toContain("Stop");
+    setPaletteOpen(false);
+    // Much of what is asked is not a signal, for example what is on the page.
+    possible = true;
+    setPaletteOpen(true);
+    expect(titles()).toContain("Stop");
+    resetTabs();
   });
 
   it("names keys only where there are some", () => {
