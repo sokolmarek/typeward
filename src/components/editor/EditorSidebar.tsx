@@ -54,11 +54,11 @@ import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
 import { deletePathAndCloseTabs } from "~/commands/actions";
 import * as ipc from "~/ipc";
+import { copyRelPath, revealInFileManager } from "~/commands/file-actions";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { refsAvailability } from "~/integrations/references/availability";
-import { citationProviders } from "~/integrations/references/registry";
+import { showRefs } from "~/integrations/references/availability";
 import {
   activeFile,
   project,
@@ -80,7 +80,7 @@ import { todoCount } from "~/stores/todo-store";
 import { setShowHiddenFiles, showHiddenFiles } from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { touchAffordances } from "~/stores/viewport-store";
-import { gitStateVersion } from "~/stores/git-store";
+import { isGitRepo } from "~/stores/git-store";
 
 /**
  * Shared left sidebar for the editor's TextShell.
@@ -189,22 +189,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   let naturalWidth = 0;
   let measureStripRef: HTMLDivElement | undefined;
 
-  // The SCM tab is meaningless outside a git repo — `.git` can be a dir or
-  // (worktrees) a file; `exists` covers both. Non-Tauri contexts resolve
-  // false and simply hide the tab.
-  const [isGitRepo] = createResource(
-    () => [project()?.rootPath ?? null, gitStateVersion()] as const,
-    async ([root]) => {
-      if (!root) return false;
-      try {
-        return await exists(`${root}/.git`);
-      } catch {
-        return false;
-      }
-    },
-    { initialValue: false },
-  );
-
   // Mobile has no git IPC at all (the commands are cfg-gated off), so the tab
   // never appears there rather than offering actions that cannot run.
   const showScm = () => ipc.gitAvailable() && isGitRepo();
@@ -215,12 +199,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!showScm() && props.tab === "scm") props.setTab("files");
   });
 
-  // Refs earns a tab once at least one citation provider is registered
-  // (configured) AND the reachability probe hasn't proven every provider
-  // unreachable. Configured-but-unknown still shows the tab; it only drops out
-  // after a definitive all-unreachable result (e.g. Zotero enabled but closed).
-  const showRefs = () =>
-    citationProviders().length > 0 && refsAvailability() !== "none-ready";
   createEffect(() => {
     if (!showRefs() && props.tab === "references") props.setTab("files");
   });
@@ -460,27 +438,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (failed.length > 0) notifyError("Couldn't delete", failed.join("\n"));
   };
 
-  const copyRelPath = async (node: FileNode) => {
-    try {
-      // The Tauri clipboard plugin, not navigator.clipboard: the latter needs a
-      // secure context + user-gesture and is unreliable under WebKitGTK (Linux).
-      const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-      await writeText(node.relPath);
-    } catch (e) {
-      notifyError("Couldn't copy path", describeIpcError(e));
-    }
-  };
-
-  const revealInFileManager = async (node: FileNode) => {
-    const p = project();
-    if (!p) return;
-    try {
-      await ipc.revealProjectPath(p.rootPath, node.relPath);
-    } catch (e) {
-      notifyError("Couldn't reveal file", describeIpcError(e));
-    }
-  };
-
   // The tabs shown, in order. Files always; Review/TODO carry live counters.
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
@@ -593,14 +550,14 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         <ContextMenuItem
           icon={ClipboardCopy}
           label="Copy relative path"
-          onClick={menu.act(() => void copyRelPath(node))}
+          onClick={menu.act(() => void copyRelPath(node.relPath))}
         />
         <Show when={!isProtectedPath(node.relPath)}>
           <Show when={ipc.isDesktop()}>
             <ContextMenuItem
               icon={ExternalLink}
               label={fileManagerLabel()}
-              onClick={menu.act(() => void revealInFileManager(node))}
+              onClick={menu.act(() => void revealInFileManager(node.relPath))}
             />
           </Show>
           <ContextMenuSeparator />

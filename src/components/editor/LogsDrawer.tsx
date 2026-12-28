@@ -39,9 +39,9 @@ import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
 import { currentProblem } from "~/lib/problem-nav";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
+import { copyLog, saveLog } from "~/lib/build-log";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { formatDuration } from "~/lib/time";
-import { errorText, notifyError, notifySuccess } from "~/lib/toast";
 import { touchAffordances } from "~/stores/viewport-store";
 import { GrammarProblemsPanel } from "./GrammarProblemsPanel";
 
@@ -279,31 +279,6 @@ const TabBody: Component<{ tab: LogsTabId }> = (props) => (
  *  `lastResult().log`; a verbose build must degrade to a tail, not a frozen
  *  pane (one giant text node re-laid-out per update). */
 const MAX_LOG_LINES = 5000;
-
-async function copyLog(): Promise<void> {
-  try {
-    const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-    await writeText(lastResult()?.log ?? "");
-    notifySuccess("Log copied");
-  } catch (e) {
-    notifyError("Couldn't copy the log", errorText(e));
-  }
-}
-
-async function saveLog(): Promise<void> {
-  const text = lastResult()?.log ?? "";
-  try {
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const { writeFile } = await import("@tauri-apps/plugin-fs");
-    const dest = await save({
-      defaultPath: `${project()?.name ?? "project"}-build.log`,
-      filters: [{ name: "Log file", extensions: ["log", "txt"] }],
-    });
-    if (dest) await writeFile(dest, new TextEncoder().encode(text));
-  } catch (e) {
-    notifyError("Couldn't save the log", errorText(e));
-  }
-}
 
 const LogsTabBody: Component = () => {
   // While a build runs, show the live stream (Rust LogSink chunks); after it

@@ -1,4 +1,6 @@
-import { createSignal } from "solid-js";
+import { exists } from "@tauri-apps/plugin-fs";
+import { createResource, createRoot, createSignal } from "solid-js";
+import { project } from "~/stores/editor-store";
 
 /**
  * Monotonic version bumped after every in-app git operation. Presence checks
@@ -11,6 +13,26 @@ import { createSignal } from "solid-js";
 const [gitStateVersion, setGitStateVersion] = createSignal(0);
 
 export { gitStateVersion };
+
+/**
+ * Whether the open project is a git repository. `.git` can be a folder or, in a
+ * worktree, a file; `exists` covers both. Without the native side there is none.
+ */
+export const isGitRepo = createRoot(() => {
+  const [found] = createResource(
+    () => [project()?.rootPath ?? null, gitStateVersion()] as const,
+    async ([root]) => {
+      if (!root) return false;
+      try {
+        return await exists(`${root}/.git`);
+      } catch {
+        return false;
+      }
+    },
+    { initialValue: false },
+  );
+  return found;
+});
 
 export const bumpGitState = (): void => {
   setGitStateVersion((v) => v + 1);
