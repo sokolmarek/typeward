@@ -206,7 +206,8 @@ export class PreambleWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const chip = el("div", "cm-vis-preamble");
     if (this.selected) chip.classList.add("cm-vis-card-selected");
-    chip.appendChild(el("span", "cm-vis-preamble-icon", "⚙"));
+    // The gear with the selector for text, or a tablet draws it as an emoji.
+    chip.appendChild(el("span", "cm-vis-preamble-icon", "\u2699\uFE0E"));
     chip.appendChild(el("span", "cm-vis-preamble-text", this.summary));
     chip.title = "Document settings. Click to view the preamble.";
     return chip;

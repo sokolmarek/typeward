@@ -58,7 +58,11 @@ const EM_DASH = /[\u2014\u2015]|\\u\{?2014|&(?:mdash|#8212|#x2014);/i;
 const emDashes = (pieces: Piece[]): string[] =>
   pieces.filter((p) => EM_DASH.test(p.text) && (p.shown || p.text.length > 1)).map(at);
 
-const EMOJI = /[\p{Emoji_Presentation}\u{FE0F}\u{1F000}-\u{1FAFF}]/u;
+/**
+ * Signs that some systems draw as an emoji count too, unless the selector for
+ * text (FE0E) follows. Arrows and the marks of law are ordinary characters.
+ */
+const EMOJI = /\uFE0F|(?![\u00A9\u00AE\u2122\u2190-\u21FF])\p{Extended_Pictographic}(?!\uFE0E)/u;
 const emoji = (pieces: Piece[]): string[] => pieces.filter((p) => EMOJI.test(p.text)).map(at);
 
 const KEYS_ONLY = /^(?:[A-Za-z]+\+)+\S+$/;
@@ -183,8 +187,8 @@ describe("text that a person can see", () => {
   });
 
   it("has no emoji", () => {
-    const sample = plainPieces("a.md", "Done \u2705\nWarning \u26A0\uFE0F\n\u00A9 2026 \u2713 \u2192 \u2660");
-    expect(emoji(sample)).toEqual(["a.md:1  Done \u2705", "a.md:2  Warning \u26A0\uFE0F"]);
+    const sample = plainPieces("a.md", "Done \u2705\nWarning \u26A0\n\u00A9 2026 \u2713 \u2194 \u26A0\uFE0E");
+    expect(emoji(sample)).toEqual(["a.md:1  Done \u2705", "a.md:2  Warning \u26A0"]);
     expect(emoji(EVERYTHING)).toEqual([]);
   });
 
