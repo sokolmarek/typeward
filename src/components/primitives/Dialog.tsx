@@ -1,7 +1,7 @@
 import { Dialog as KDialog } from "@kobalte/core/dialog";
 import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { createEffect, createRenderEffect } from "solid-js";
+import { createEffect, createRenderEffect, on } from "solid-js";
 
 interface DialogProps {
   open: boolean;
@@ -48,10 +48,17 @@ export const Dialog: Component<DialogProps> = (props) => {
     if (props.open) dirty = false;
   });
   // Kobalte gives the focus back to the trigger, and these dialogs have none.
+  // `open` is often an expression that runs again while the dialog stays open,
+  // when the focus is inside it.
   let cameFrom: Element | null = null;
-  createRenderEffect(() => {
-    if (props.open) cameFrom = document.activeElement;
-  });
+  createRenderEffect(
+    on(
+      () => props.open,
+      (open, wasOpen) => {
+        if (open && !wasOpen) cameFrom = document.activeElement;
+      },
+    ),
+  );
   return (
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
       <KDialog.Portal>
