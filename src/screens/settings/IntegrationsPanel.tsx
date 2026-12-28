@@ -130,7 +130,7 @@ const BetterBibTexRow: Component = () => {
               variant="ghost"
               size="sm"
               class="h-8"
-              disabled={probe.loading}
+              loading={probe.loading}
               onClick={() => void recheck()}
             >
               {probe.loading ? "Checking…" : "Re-check"}
@@ -285,7 +285,7 @@ const ZoteroWebRow: Component = () => {
                 onInput={(e) => setApiKeyInput(e.currentTarget.value)}
               />
             </div>
-            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} disabled={busy()}>
+            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} loading={busy()}>
               {busy() ? "Testing…" : "Connect"}
             </Button>
           </div>
@@ -399,7 +399,7 @@ const MendeleyRow: Component = () => {
                 size="sm"
                 class="h-8"
                 onClick={handleConnect}
-                disabled={busy()}
+                loading={busy()}
               >
                 {busy() ? "Connecting…" : "Sign in"}
               </Button>
@@ -661,7 +661,7 @@ const WebdavRow: Component = () => {
                 cloud-metadata addresses stay blocked.
               </label>
               <div>
-                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} disabled={busy()}>
+                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} loading={busy()}>
                   {busy() ? "Connecting…" : "Connect"}
                 </Button>
               </div>
@@ -955,7 +955,7 @@ const AiProviderRow: Component<{
               onInput={(e) => setApiKeyInput(e.currentTarget.value)}
             />
           </div>
-          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} disabled={busy()}>
+          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} loading={busy()}>
             {busy() ? "Testing…" : "Save"}
           </Button>
         </div>
@@ -1023,7 +1023,7 @@ const AiProviderRow: Component<{
                 variant="ghost"
                 size="sm"
                 class="h-8 flex-shrink-0"
-                disabled={ollamaProbe.loading}
+                loading={ollamaProbe.loading}
                 onClick={() => {
                   if (probe().models.length === 0) props.onSetUp();
                   void refetchOllama();

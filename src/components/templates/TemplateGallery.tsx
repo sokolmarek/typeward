@@ -135,7 +135,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
             >
               Back
             </Button>
-            <Button variant="primary" disabled={busy()} onClick={handleInstantiate}>
+            <Button variant="primary" loading={busy()} onClick={handleInstantiate}>
               {busy() ? "Creating…" : "Create"}
             </Button>
           </>

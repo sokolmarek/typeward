@@ -86,7 +86,8 @@ export const SaveTemplateDialog: Component = () => {
             <Button
               variant="primary"
               leadingIcon={<Save class="ui-icon-sm" />}
-              disabled={busy() || !name().trim()}
+              loading={busy()}
+              disabled={!name().trim()}
               onClick={handleSave}
             >
               {busy() ? "Saving…" : "Save template"}

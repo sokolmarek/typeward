@@ -67,7 +67,7 @@ export const ProfileSection: Component = () => {
       filters: [{ name: "Image", extensions: PICTURE_EXTENSIONS }],
       title: "Choose a profile picture",
     });
-    if (typeof picked !== "string" || picked.length === 0) return;
+    if (typeof picked !== "string" || picked.length === 0 || busy()) return;
     setBusy(true);
     try {
       noteProfileAvatar(await ipc.setProfileAvatar(picked));
@@ -80,6 +80,7 @@ export const ProfileSection: Component = () => {
   };
 
   const removePicture = async () => {
+    if (busy()) return;
     setBusy(true);
     try {
       await ipc.clearProfileAvatar();
@@ -130,7 +131,6 @@ export const ProfileSection: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              disabled={busy()}
               onClick={() => void changePicture()}
             >
               Change picture
@@ -140,7 +140,6 @@ export const ProfileSection: Component = () => {
                 variant="ghost"
                 size="sm"
                 class="h-8"
-                disabled={busy()}
                 onClick={() => void removePicture()}
               >
                 Remove

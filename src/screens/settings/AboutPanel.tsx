@@ -39,7 +39,7 @@ export const AboutPanel: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              disabled={checking()}
+              loading={checking()}
               onClick={() => void check()}
             >
               {checking() ? "Checking…" : "Check now"}

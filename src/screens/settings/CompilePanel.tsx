@@ -187,7 +187,7 @@ export const CompilePanel: Component = () => {
               variant="ghost"
               size="sm"
               class="ml-auto h-7"
-              disabled={texProbe.loading}
+              loading={texProbe.loading}
               onClick={() => void refetchTexProbe()}
             >
               Re-check

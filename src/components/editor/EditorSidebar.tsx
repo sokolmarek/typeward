@@ -998,7 +998,7 @@ const NamePromptDialog: Component<{
           <Button variant="ghost" size="sm" onClick={props.onClose}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" disabled={busy()} onClick={() => void submit()}>
+          <Button variant="primary" size="sm" loading={busy()} onClick={() => void submit()}>
             {props.request?.confirmLabel ?? "OK"}
           </Button>
         </>

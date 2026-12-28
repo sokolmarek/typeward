@@ -26,6 +26,7 @@ export const CustomThemesCard: Component = () => {
   const [note, setNote] = createSignal<string | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
+    if (busy()) return;
     setBusy(true);
     setNote(null);
     try {
@@ -157,7 +158,6 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              disabled={busy()}
               onClick={() => void run(() => ipc.customThemesOpenDir())}
             >
               Open folder
@@ -166,7 +166,6 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              disabled={busy()}
               onClick={() => void createSample()}
             >
               Create sample
@@ -175,7 +174,6 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              disabled={busy()}
               onClick={() => void run(() => reloadCustomThemes())}
             >
               Reload

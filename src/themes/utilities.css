@@ -163,18 +163,18 @@ html[data-platform="macos"] .glass {
     box-shadow 200ms ease-out;
 }
 
-.lift:hover:not(:disabled) {
+.lift:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.18);
 }
 
 /* Pressed feedback — after the hover rule so the active dim wins mid-press. */
-.lift:active:not(:disabled) {
+.lift:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.94);
 }
 
 /* Brightness alone is imperceptible on Daylight's near-black accent fill —
  * layer an accent-fg wash over the gradient so primaries always respond. */
-.lift.accent-grad:hover:not(:disabled) {
+.lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
@@ -185,7 +185,7 @@ html[data-platform="macos"] .glass {
 
 /* Pressed needs the same wash treatment, stronger, after hover so it wins
  * mid-press — brightness(0.94) alone is invisible on the near-black fill. */
-.lift.accent-grad:active:not(:disabled) {
+.lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
@@ -430,14 +430,14 @@ body {
 :root[data-accent-gradient="off"] .side-active::before {
   background: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent)
   );
   background-color: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent)

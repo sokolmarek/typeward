@@ -79,6 +79,8 @@ const FAILED: Record<GitAction, string> = {
   file: "Couldn't change the file",
 };
 
+const RUNNING = { fetch: "Fetching…", pull: "Pulling…", push: "Pushing…" };
+
 const commits = (n: number): string => `${n} commit${n === 1 ? "" : "s"}`;
 
 export const CommitPanel: Component = () => {
@@ -472,16 +474,25 @@ const distance = (s: ipc.GitStatusSummary | null): string | null => {
 
 const RemoteButton: ParentComponent<{
   label: string;
-  action: GitAction;
+  action: keyof typeof RUNNING;
   busy: "" | GitAction;
   onClick: () => void;
-}> = (props) => (
-  <IconButton label={props.label} onClick={props.onClick} disabled={props.busy !== ""}>
-    <Show when={props.busy === props.action} fallback={props.children}>
-      <Loader2 class="ui-icon-sm animate-spin" />
-    </Show>
-  </IconButton>
-);
+}> = (props) => {
+  const running = () => props.busy === props.action;
+  return (
+    <IconButton
+      label={running() ? RUNNING[props.action] : props.label}
+      onClick={props.onClick}
+      // The one that runs keeps the focus. Pressing it again does nothing.
+      disabled={props.busy !== "" && !running()}
+      aria-busy={running() || undefined}
+    >
+      <Show when={running()} fallback={props.children}>
+        <Loader2 class="ui-icon-sm animate-spin" />
+      </Show>
+    </IconButton>
+  );
+};
 
 const FileSection: Component<{
   title: string;
