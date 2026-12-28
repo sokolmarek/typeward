@@ -10,6 +10,7 @@ import {
 import { activeProvider, type AiProviderId } from "~/integrations/ai/registry";
 import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import * as ipc from "~/ipc";
 import { project } from "~/stores/editor-store";
@@ -165,7 +166,7 @@ function pruneOldConversations(): void {
   setConversations(sorted.slice(0, MAX_CONVERSATIONS));
   const proj = project();
   if (!proj) return;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { remove } = await import("@tauri-apps/plugin-fs");
       for (const conv of pruned) {
@@ -175,7 +176,7 @@ function pruneOldConversations(): void {
     } catch {
       /* best-effort */
     }
-  })();
+  });
 }
 
 function appendTurn(conversationId: string, turn: ChatTurn): void {
@@ -217,7 +218,7 @@ function scheduleSave(conversationId: string): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void flushPendingAiChatSaves();
+    inBackground(flushPendingAiChatSaves());
   }, SAVE_DEBOUNCE_MS);
 }
 
@@ -436,7 +437,7 @@ createRoot(() => {
         abortActiveAiStream();
         // Flush captures payloads synchronously, so resetting right after is
         // safe — the writes still land in the previous project's sidecar.
-        void flushPendingAiChatSaves();
+        inBackground(flushPendingAiChatSaves());
         resetChatState();
       },
     ),

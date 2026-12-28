@@ -5,6 +5,7 @@ import { Dialog } from "~/components/primitives/Dialog";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { openProjectFile } from "~/lib/open-project";
 import { notifySuccess } from "~/lib/toast";
 
@@ -66,7 +67,7 @@ export const ConvertEncodingDialog: Component<{
         latest++;
         setShown(null);
         setError(null);
-        if (relPath) void preview(relPath);
+        if (relPath) inBackground(preview(relPath));
       },
     ),
   );
@@ -119,7 +120,7 @@ export const ConvertEncodingDialog: Component<{
             size="sm"
             disabled={!shown()?.fits}
             loading={saving()}
-            onClick={() => void convert()}
+            onClick={() => inBackground(convert())}
           >
             Save a UTF-8 copy
           </Button>
@@ -133,7 +134,7 @@ export const ConvertEncodingDialog: Component<{
           value={encoding()}
           onChange={(e) => {
             setEncoding(e.currentTarget.value);
-            if (props.relPath) void preview(props.relPath, e.currentTarget.value);
+            if (props.relPath) inBackground(preview(props.relPath, e.currentTarget.value));
           }}
           class="glass-inset h-8 max-w-full rounded-md px-2.5 text-sm font-normal text-fg-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
         >

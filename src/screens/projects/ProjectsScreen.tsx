@@ -97,6 +97,7 @@ import {
   DEADLINE_TONE_COLOR,
   deadlineStatus,
 } from "~/lib/deadlines";
+import { inBackground } from "~/lib/in-background";
 import { closeProject } from "~/lib/open-project";
 import { project as editorProject } from "~/stores/editor-store";
 import { setPreviousRoute } from "~/stores/nav-store";
@@ -214,7 +215,7 @@ const ProjectsScreen: Component = () => {
     dismissBootSplash();
     // AppShell prefetches the library as soon as settings resolve — don't
     // stack a second list_projects on top of one already in flight.
-    if (!loading()) void refresh();
+    if (!loading()) inBackground(refresh());
   });
 
   // Import an EXISTING folder (a manually-copied repo / unzipped project) as a
@@ -282,7 +283,7 @@ const ProjectsScreen: Component = () => {
         : p.name;
       notifySuccess("Moved to trash", what, {
         label: "Undo",
-        run: () => void restoreProject(p),
+        run: () => inBackground(restoreProject(p)),
       });
     } catch (e) {
       notifyError("Couldn't move to trash", describeIpcError(e));
@@ -419,7 +420,7 @@ const ProjectsScreen: Component = () => {
               selection={selection()}
               onSelect={setSelection}
               onNewProject={() => setDialogOpen(true)}
-              onImport={() => void importFolder()}
+              onImport={() => inBackground(importFolder())}
             />
           </Show>
 
@@ -585,7 +586,7 @@ const ProjectsScreen: Component = () => {
                 }}
                 onImport={() => {
                   setLibraryOpen(false);
-                  void importFolder();
+                  inBackground(importFolder());
                 }}
               />
             </div>
@@ -620,12 +621,12 @@ const ProjectsScreen: Component = () => {
             onTrash={() => {
               const p = m().project;
               setMenu(null);
-              void trashProject(p);
+              inBackground(trashProject(p));
             }}
             onRestore={() => {
               const p = m().project;
               setMenu(null);
-              void restoreProject(p);
+              inBackground(restoreProject(p));
             }}
             onEditTags={() => {
               setTagEditor({ project: m().project, x: m().x, y: m().y });
@@ -707,7 +708,7 @@ const ProjectsScreen: Component = () => {
           setDialogOpen(false);
           // Not every way of making a project adds it to the library, which the
           // project switcher lists as well.
-          void refresh();
+          inBackground(refresh());
           openProject(p);
         }}
       />
@@ -1054,7 +1055,7 @@ const ProjectCard: Component<CardProps> = (props) => {
           <Show when={!props.trash}>
             <DeadlineEditor
               deadline={props.project.deadline}
-              onChange={(d) => void setDeadline(props.project.rootPath, d)}
+              onChange={(d) => inBackground(setDeadline(props.project.rootPath, d))}
             />
           </Show>
           <OverflowButton onOpen={props.onMenu} />
@@ -1210,7 +1211,7 @@ const ProjectRow: Component<CardProps> = (props) => {
         <Show when={!props.trash}>
           <DeadlineEditor
             deadline={props.project.deadline}
-            onChange={(d) => void setDeadline(props.project.rootPath, d)}
+            onChange={(d) => inBackground(setDeadline(props.project.rootPath, d))}
           />
         </Show>
         <OverflowButton onOpen={props.onMenu} />
@@ -1368,7 +1369,7 @@ const NameDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy()}>
+          <Button variant="primary" onClick={() => inBackground(submit())} disabled={busy()}>
             {busy() ? "Working…" : props.confirmLabel}
           </Button>
         </>
@@ -1382,7 +1383,7 @@ const NameDialog: Component<{
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy()) void submit();
+            if (e.key === "Enter" && !e.isComposing && !busy()) inBackground(submit());
           }}
           autofocus
           error={err() ?? undefined}
@@ -1438,7 +1439,7 @@ const DeleteConfirmDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={() => void confirm()} disabled={busy()}>
+          <Button variant="danger" onClick={() => inBackground(confirm())} disabled={busy()}>
             {busy() ? "Deleting…" : "Delete permanently"}
           </Button>
         </>
@@ -1526,7 +1527,7 @@ const RestorePromptDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void confirm()} disabled={busy()}>
+          <Button variant="primary" onClick={() => inBackground(confirm())} disabled={busy()}>
             {busy() ? "Restoring…" : "Restore & open"}
           </Button>
         </>
@@ -1733,7 +1734,7 @@ export const NewProjectDialog: Component<{
           </Button>
           <Button
             variant="primary"
-            onClick={() => void submit()}
+            onClick={() => inBackground(submit())}
             disabled={submitting()}
           >
             {submitLabel()}
@@ -1753,7 +1754,7 @@ export const NewProjectDialog: Component<{
               Clone repository
             </Button>
           </Show>
-          <Button variant="ghost" size="sm" onClick={() => void importOverleafZip()}>
+          <Button variant="ghost" size="sm" onClick={() => inBackground(importOverleafZip())}>
             Overleaf zip
           </Button>
         </div>
@@ -1830,7 +1831,7 @@ export const NewProjectDialog: Component<{
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !submitting()) void submit();
+            if (e.key === "Enter" && !e.isComposing && !submitting()) inBackground(submit());
           }}
           placeholder="My thesis"
         />

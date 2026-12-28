@@ -11,6 +11,7 @@ import { renameLabelWorkflow } from "~/lib/rename-label";
 import * as ipc from "~/ipc";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 
 /**
  * Project-wide `\label` rename. Mounted once at the App root; opened by the
@@ -128,7 +129,7 @@ export const RenameLabelDialog: Component = () => {
             variant="primary"
             size="sm"
             disabled={busy()}
-            onClick={() => void submit()}
+            onClick={() => inBackground(submit())}
           >
             Rename
           </Button>
@@ -148,7 +149,7 @@ export const RenameLabelDialog: Component = () => {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.isComposing) {
               e.preventDefault();
-              void submit();
+              inBackground(submit());
             }
           }}
           placeholder="new label key"

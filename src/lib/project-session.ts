@@ -4,6 +4,7 @@ import {
   createAsyncGenerationGuard,
   type AsyncGenerationToken,
 } from "~/lib/async-generation";
+import { inBackground } from "~/lib/in-background";
 
 /**
  * The order in which one open project gives way to the next.
@@ -141,7 +142,7 @@ export function createProjectSession(deps: ProjectSessionDeps): ProjectSession {
         if (result === "superseded") return { status: "superseded" };
         if (result === "stay") return { status: "kept", project: current };
       }
-      void replaceWith(next);
+      inBackground(replaceWith(next));
       run = runs.next();
       deps.start(next, run.isCurrent);
       return { status: "open", project: next };

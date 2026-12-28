@@ -16,6 +16,7 @@ import {
   type PagePoint,
 } from "~/components/pdf/page-links";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { perfMeasure } from "~/lib/perf-marks";
 
 type RenderTask = ReturnType<Pdfjs.PDFPageProxy["render"]>;
@@ -134,6 +135,11 @@ const isCancellation = (e: unknown): boolean =>
   !!e &&
   typeof e === "object" &&
   (e as { name?: string }).name === "RenderingCancelledException";
+
+/** A document that is let go of has nobody left who could use the reason. */
+const discard = (task: Pdfjs.PDFDocumentLoadingTask | null | undefined): void => {
+  task?.destroy().catch(() => {});
+};
 
 const releaseCanvas = (canvas: HTMLCanvasElement) => {
   canvas.width = 0;
@@ -448,12 +454,12 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     for (const pageNum of [...visible]) {
       if (!slots.has(pageNum)) continue;
       renders.push(renderPage(pageNum));
-      void renderTextLayer(pageNum);
+      inBackground(renderTextLayer(pageNum));
     }
-    void Promise.allSettled(renders).then(() => {
+    inBackground(Promise.allSettled(renders).then(() => {
       if (gen !== loadGen) return;
       perfMeasure("pdf-reload-to-rendered", "pdf-reload", `pages=${renders.length}`);
-    });
+    }));
   };
 
   const setPages = (sizes: PageSize[], change: PagesChange) => {
@@ -486,7 +492,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       handedOver = true;
       return { task, doc, proxies };
     } finally {
-      if (!handedOver) void task.destroy();
+      if (!handedOver) discard(task);
     }
   };
 
@@ -541,7 +547,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     perfMeasure("compile-to-pdf-doc", "compile", `pages=${dims.length}`, 900_000);
     lastLoadedPath = path;
     opts.onDocument();
-    void prevTask?.destroy();
+    discard(prevTask);
   };
 
   /** Let go of the document and its pages. */
@@ -552,7 +558,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     textContentCache.clear();
     destinations.clear();
     docRef = null;
-    void taskRef?.destroy();
+    discard(taskRef);
     taskRef = null;
     setPages([], "replaced");
     opts.onDocument();
@@ -628,14 +634,14 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       const slot = slots.get(pageNum);
       if (!slot) return;
       slot.textHost = el;
-      if (visible.has(pageNum)) void renderTextLayer(pageNum);
+      if (visible.has(pageNum)) inBackground(renderTextLayer(pageNum));
     },
     setVisible(pageNum, isVisible) {
       if (!slots.has(pageNum)) return;
       if (isVisible) {
         visible.add(pageNum);
-        void renderPage(pageNum);
-        void renderTextLayer(pageNum);
+        inBackground(renderPage(pageNum));
+        inBackground(renderTextLayer(pageNum));
       } else {
         visible.delete(pageNum);
         unrenderPage(pageNum);
@@ -643,8 +649,8 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
     },
     rescale() {
       for (const pageNum of [...visible]) {
-        void renderPage(pageNum);
-        void renderTextLayer(pageNum);
+        inBackground(renderPage(pageNum));
+        inBackground(renderTextLayer(pageNum));
       }
     },
     textContent,
@@ -658,7 +664,7 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
         slot.task?.cancel();
         slot.textLayer?.cancel();
       }
-      void taskRef?.destroy();
+      discard(taskRef);
     },
   };
 }

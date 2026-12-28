@@ -13,6 +13,7 @@ import { IconButton } from "~/components/primitives/IconButton";
 import type { PtRect } from "~/components/pdf/annotation-rects";
 import * as ipc from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { offsetToLine } from "~/lib/reviews/lines";
 import { notifyInfo, notifySuccess } from "~/lib/toast";
@@ -287,7 +288,7 @@ export const ExportMenu: Component<{
             icon={<FileDown size={13} />}
             disabled={!props.pdfPath || busy()}
             spinning={busyKey() === "pdf"}
-            onSelect={() => void exportPdf()}
+            onSelect={() => inBackground(exportPdf())}
           />
           <OptionRow
             label="Source bundle (.zip)"
@@ -295,7 +296,7 @@ export const ExportMenu: Component<{
             icon={<Package size={13} />}
             disabled={!project() || busy()}
             spinning={busyKey() === "zip"}
-            onSelect={() => void exportZip()}
+            onSelect={() => inBackground(exportZip())}
           />
           {/* Pandoc and annotated-PDF exports are desktop-only Rust commands
               (#[cfg(desktop)]); on mobile they don't exist, so hide the rows
@@ -307,7 +308,7 @@ export const ExportMenu: Component<{
               icon={<MessageSquare size={13} />}
               disabled={!annEnabled()}
               spinning={busyKey() === "annotated"}
-              onSelect={() => void exportAnnotated()}
+              onSelect={() => inBackground(exportAnnotated())}
             />
             <OptionRow
               label="Word (.docx)"
@@ -315,7 +316,7 @@ export const ExportMenu: Component<{
               icon={<FileType2 size={13} />}
               disabled={!project() || busy()}
               spinning={busyKey() === "docx"}
-              onSelect={() => void exportViaPandoc("docx")}
+              onSelect={() => inBackground(exportViaPandoc("docx"))}
             />
             <OptionRow
               label="HTML"
@@ -323,7 +324,7 @@ export const ExportMenu: Component<{
               icon={<FileCode size={13} />}
               disabled={!project() || busy()}
               spinning={busyKey() === "html"}
-              onSelect={() => void exportViaPandoc("html")}
+              onSelect={() => inBackground(exportViaPandoc("html"))}
             />
           </Show>
           <Show when={error()}>

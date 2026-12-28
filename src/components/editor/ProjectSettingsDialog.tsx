@@ -15,6 +15,7 @@ import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
 import { languagesChanged } from "~/lib/grammar/issues";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import {
   dictionaries,
@@ -157,7 +158,7 @@ export const ProjectSettingsDialog: Component = () => {
                   return (
                     <button
                       type="button"
-                      onClick={() => void pickRoot(rel)}
+                      onClick={() => inBackground(pickRoot(rel))}
                       class={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm ${
                         isRoot()
                           ? "bg-[var(--color-control-fill)] text-fg-1"
@@ -189,7 +190,7 @@ export const ProjectSettingsDialog: Component = () => {
               <h3 class="label-xs text-fg-3">Build</h3>
               <button
                 type="button"
-                onClick={() => void reset()}
+                onClick={() => inBackground(reset())}
                 class="lift -my-0.5 flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <RotateCcw size={11} />
@@ -207,7 +208,7 @@ export const ProjectSettingsDialog: Component = () => {
                       <Chip
                         label={en.label}
                         pressed={activeEngine()}
-                        onClick={() => void patch({ engine: en.id })}
+                        onClick={() => inBackground(patch({ engine: en.id }))}
                       />
                     );
                   }}
@@ -233,7 +234,7 @@ export const ProjectSettingsDialog: Component = () => {
                       return (
                         <button
                           type="button"
-                          onClick={() => void patch({ recipe: rc.id })}
+                          onClick={() => inBackground(patch({ recipe: rc.id }))}
                           aria-pressed={activeRecipe()}
                           class="glass-soft flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--color-control-fill)]"
                           style={
@@ -270,7 +271,7 @@ export const ProjectSettingsDialog: Component = () => {
                     : "Lets the document run programs (needs approval)"
                 }
                 checked={eff()!.shellEscape}
-                onChange={(v) => void onToggleShellEscape(v)}
+                onChange={(v) => inBackground(onToggleShellEscape(v))}
               />
               <Show when={rcTrust()}>
                 {(state) => (
@@ -278,7 +279,7 @@ export const ProjectSettingsDialog: Component = () => {
                     label="Project latexmkrc"
                     hint={latexmkrcHint(state())}
                     checked={state() === "granted"}
-                    onChange={(v) => void onToggleLatexmkrc(v)}
+                    onChange={(v) => inBackground(onToggleLatexmkrc(v))}
                   />
                 )}
               </Show>
@@ -286,18 +287,18 @@ export const ProjectSettingsDialog: Component = () => {
                 label="SyncTeX"
                 hint="Forward/inverse search between source and PDF"
                 checked={eff()!.synctex}
-                onChange={(v) => void patch({ synctex: v })}
+                onChange={(v) => inBackground(patch({ synctex: v }))}
               />
               <DialogToggle
                 label="Stop on first error"
                 hint="Halt at the first error instead of collecting all"
                 checked={eff()!.stopOnFirstError}
-                onChange={(v) => void patch({ stopOnFirstError: v })}
+                onChange={(v) => inBackground(patch({ stopOnFirstError: v }))}
               />
               <DialogToggle
                 label="Auto-compile on save"
                 checked={eff()!.autoCompile}
-                onChange={(v) => void patch({ autoCompile: v })}
+                onChange={(v) => inBackground(patch({ autoCompile: v }))}
               />
             </div>
           </section>
@@ -311,7 +312,7 @@ const MAX_LANGUAGES = 8;
 
 /** Which languages spelling is checked in: read from the main file, or chosen. */
 const LanguagesSection: Component = () => {
-  onMount(() => void refreshDictionaries());
+  onMount(() => inBackground(refreshDictionaries()));
 
   const chosen = () => project()?.languages ?? [];
   const detected = createMemo(() => {
@@ -357,7 +358,7 @@ const LanguagesSection: Component = () => {
         <Chip
           label="Automatic"
           pressed={chosen().length === 0}
-          onClick={() => void choose([])}
+          onClick={() => inBackground(choose([]))}
         />
         <For each={choices()}>
           {(tag) => (
@@ -365,7 +366,7 @@ const LanguagesSection: Component = () => {
               label={languageName(tag)}
               pressed={chosen().includes(tag)}
               disabled={chosen().length >= MAX_LANGUAGES && !chosen().includes(tag)}
-              onClick={() => void toggle(tag)}
+              onClick={() => inBackground(toggle(tag))}
             />
           )}
         </For>

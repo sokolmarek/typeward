@@ -1,6 +1,7 @@
 import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import { compileQuery, findMatches, foldPage, type TextMatch } from "~/components/pdf/page-text";
 import type { TextContent, TextItem } from "~/components/pdf/render-engine";
+import { inBackground } from "~/lib/in-background";
 
 export interface PdfSearchOptions {
   pageCount: () => number;
@@ -179,7 +180,7 @@ export function createPdfSearch(opts: PdfSearchOptions) {
     // Waiting for the next letter is not yet an answer.
     if (count() === 0) setScanning(query().trim() !== "");
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => void run(jump), delay);
+    timer = window.setTimeout(() => inBackground(run(jump)), delay);
   };
 
   onCleanup(() => {
@@ -245,7 +246,7 @@ export function createPdfSearch(opts: PdfSearchOptions) {
     step(direction: 1 | -1) {
       // Enter right after typing means "find this", not "skip the first one".
       if (timer !== undefined) {
-        void run(true);
+        inBackground(run(true));
         return;
       }
       const cur = current();

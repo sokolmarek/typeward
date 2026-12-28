@@ -13,6 +13,7 @@ import * as ipc from "~/ipc";
 import { describeIpcError, isNotFoundError, isNotUtf8Error } from "~/lib/errors";
 import { isBinaryFile } from "~/lib/file-kinds";
 import { sha256Hex } from "~/lib/hash";
+import { inBackground } from "~/lib/in-background";
 import { joinProjectPath } from "~/lib/project-paths";
 import {
   createProjectSession,
@@ -347,7 +348,7 @@ async function stopCompile(): Promise<void> {
 function startLanguageServer(p: Project, isCurrent: () => boolean): void {
   const language = asLspLanguage(adapterFor(p).languageId);
   // Does nothing when one is running or the server is not installed.
-  if (language) void startSession(language, p, isCurrent);
+  if (language) inBackground(startSession(language, p, isCurrent));
 }
 
 /** Show the PDF of an earlier build until there is a new one. */
@@ -392,7 +393,7 @@ const session = createProjectSession({
   saveUnsavedText: async () => {
     await trySaveAll();
   },
-  discardUnsavedText: () => void discardUnsavedText(),
+  discardUnsavedText: () => inBackground(discardUnsavedText()),
   flushSideData: async () => {
     try {
       await flushPendingReviewSave();
@@ -410,8 +411,8 @@ const session = createProjectSession({
     flushSavedTabs();
     // Both only matter for a comment or an autosaved build that came in after
     // the waiting part. They pick up what they need before their first await.
-    void flushPendingReviewSave();
-    void cancelActiveCompile();
+    inBackground(flushPendingReviewSave());
+    inBackground(cancelActiveCompile());
     setTabsReady(false);
     resetTabs();
     forgetCursors();
@@ -426,17 +427,19 @@ const session = createProjectSession({
   },
   start: (p, isCurrent) => {
     markOpened(p);
-    void loadTabs(p, isCurrent);
-    void loadThreads(isCurrent);
-    void startWatching(p.rootPath, isCurrent, (relPaths) => {
-      void reconcileOpenFilesWithDisk(p.rootPath, relPaths);
+    inBackground(loadTabs(p, isCurrent));
+    inBackground(loadThreads(isCurrent));
+    inBackground(startWatching(p.rootPath, isCurrent, (relPaths) => {
+      void reconcileOpenFilesWithDisk(p.rootPath, relPaths).catch((e: unknown) =>
+        recordError("reconcile", "comparing the open tabs with the disk failed", e),
+      );
       notifyDiskChange(p.rootPath, relPaths);
-    });
+    }));
     // Labels and citations for local \ref and \cite completion.
     if (p.format === "latex") loadProjectIndex(p.rootPath);
     startLanguageServer(p, isCurrent);
-    void showLastBuild(p, isCurrent);
-    void findOrphanSnapshots(p, isCurrent);
+    inBackground(showLastBuild(p, isCurrent));
+    inBackground(findOrphanSnapshots(p, isCurrent));
   },
   resume: (p, isCurrent) => {
     markOpened(p);
@@ -444,7 +447,9 @@ const session = createProjectSession({
     // The server may have crashed, or been installed, while the user was away.
     startLanguageServer(p, isCurrent);
     // Other programs, or a sync, may have changed files meanwhile.
-    void reconcileOpenFilesWithDisk(p.rootPath);
+    void reconcileOpenFilesWithDisk(p.rootPath).catch((e: unknown) =>
+      recordError("reconcile", "comparing the open tabs with the disk failed", e),
+    );
   },
 });
 
@@ -456,7 +461,7 @@ createRoot(() => {
       profileLocalId,
       () => {
         const root = project()?.rootPath;
-        if (root) void loadThreads(() => project()?.rootPath === root);
+        if (root) inBackground(loadThreads(() => project()?.rootPath === root));
       },
       { defer: true },
     ),

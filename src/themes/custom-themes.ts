@@ -10,6 +10,7 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { activeCustomTheme, customThemesEnabled } from "~/stores/ui-store";
 import { THEMES, type Theme, setTheme } from "~/themes/theme-store";
 
@@ -76,7 +77,7 @@ function applyTheme(active: ipc.CustomTheme | null): void {
 
 /** Mounted once from App.tsx alongside the other init chains. */
 export function initCustomThemes(): void {
-  void reloadCustomThemes();
+  inBackground(reloadCustomThemes());
   createRoot(() => {
     createEffect(() => {
       if (!customThemesLoaded()) return;

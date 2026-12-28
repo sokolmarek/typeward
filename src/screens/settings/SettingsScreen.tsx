@@ -39,6 +39,7 @@ import { SoonBadge } from "~/components/primitives/SoonBadge";
 import { withShortcut } from "~/commands/registry";
 import * as ipc from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { IntegrationsPanel } from "./IntegrationsPanel";
 import { ProfileSection } from "./ProfileSection";
@@ -1021,7 +1022,7 @@ const ProjectsFilesPanel: Component = () => {
                 variant="secondary"
                 size="sm"
                 class="h-8"
-                onClick={() => void changeProjectsRoot()}
+                onClick={() => inBackground(changeProjectsRoot())}
               >
                 Change…
               </Button>
@@ -1211,7 +1212,7 @@ const CustomThemesCard: Component = () => {
               size="sm"
               class="h-8"
               disabled={busy()}
-              onClick={() => void run(() => ipc.customThemesOpenDir())}
+              onClick={() => inBackground(run(() => ipc.customThemesOpenDir()))}
             >
               Open folder
             </Button>
@@ -1220,7 +1221,7 @@ const CustomThemesCard: Component = () => {
               size="sm"
               class="h-8"
               disabled={busy()}
-              onClick={() => void createSample()}
+              onClick={() => inBackground(createSample())}
             >
               Create sample
             </Button>
@@ -1229,7 +1230,7 @@ const CustomThemesCard: Component = () => {
               size="sm"
               class="h-8"
               disabled={busy()}
-              onClick={() => void run(() => reloadCustomThemes())}
+              onClick={() => inBackground(run(() => reloadCustomThemes()))}
             >
               Reload
             </Button>
@@ -1547,7 +1548,7 @@ const EditorPanel: Component = () => {
               size="sm"
               class="ml-auto h-7"
               disabled={texProbe.loading}
-              onClick={() => void refetchTexProbe()}
+              onClick={() => inBackground(refetchTexProbe())}
             >
               Re-check
             </Button>
@@ -1964,7 +1965,7 @@ const SecurityPanel: Component = () => {
             variant="danger"
             size="sm"
             class="h-8"
-            onClick={() => void resetAppData()}
+            onClick={() => inBackground(resetAppData())}
           >
             Reset
           </Button>
@@ -2012,7 +2013,7 @@ const AboutPanel: Component = () => {
               size="sm"
               class="h-8"
               disabled={checking()}
-              onClick={() => void check()}
+              onClick={() => inBackground(check())}
             >
               {checking() ? "Checking…" : "Check now"}
             </Button>

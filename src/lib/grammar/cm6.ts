@@ -19,6 +19,7 @@ import type { Extension, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import {
   grammarReports,
@@ -122,7 +123,9 @@ export function harperLinter(opts: GrammarLinterOptions): Extension {
         if (!marks || number !== checks || view.state.doc !== doc) return;
         found = { doc, marks };
         recheckView(view);
-      });
+      }).catch((e: unknown) =>
+        recordError("grammar", "showing the problems failed", e),
+      );
       // CodeMirror waits 200 ms for a linter once another one is done, and then
       // draws without it. A long file takes more, so its marks would go out with
       // every check. They stay until there are new ones.
@@ -150,9 +153,9 @@ function buildActions(d: ipc.GrammarDiagnostic): Action[] {
     apply: (v, from, to) => applyReplacement(v, from, to, replacement),
   }));
   if (word) {
-    actions.push({ name: "Add to dictionary", apply: () => void addToDictionary(word) });
+    actions.push({ name: "Add to dictionary", apply: () => inBackground(addToDictionary(word)) });
   }
-  actions.push({ name: "Ignore", apply: () => void ignoreIssue(d) });
+  actions.push({ name: "Ignore", apply: () => inBackground(ignoreIssue(d)) });
   return actions;
 }
 
@@ -174,7 +177,7 @@ function renderMessage(view: EditorView, d: ipc.GrammarDiagnostic): Node {
 function renderSuggestions(view: EditorView, d: ipc.GrammarDiagnostic): Node {
   const row = document.createElement("div");
   row.textContent = "Looking for suggestions…";
-  void suggestionsFor(d).then((suggestions) => {
+  inBackground(suggestionsFor(d).then((suggestions) => {
     if (suggestions.length === 0) {
       row.textContent = "No suggestions";
       return;
@@ -193,7 +196,7 @@ function renderSuggestions(view: EditorView, d: ipc.GrammarDiagnostic): Node {
         return button;
       }),
     );
-  });
+  }));
   return row;
 }
 

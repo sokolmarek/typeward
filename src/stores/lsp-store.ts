@@ -6,6 +6,7 @@ import { pathToFileUri } from "~/lib/lsp/protocol";
 import type { Project } from "~/adapters/types";
 import type { LspLanguage } from "~/adapters/languages";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 
 export type { LspLanguage };
@@ -201,14 +202,14 @@ function restartAfterCrash(language: LspLanguage): void {
     notifyError(
       `${SERVER_NAMES[language]} keeps stopping`,
       "Its completion and checks are off for now. Editing and compiling work as before.",
-      { label: "Restart", run: () => void restartServer(language) },
+      { label: "Restart", run: () => inBackground(restartServer(language)) },
     );
     return;
   }
   noteTrouble(language, "restarting");
   restartTimers.set(
     language,
-    setTimeout(() => void startSession(language, launch.project, launch.isCurrent), delay),
+    setTimeout(() => inBackground(startSession(language, launch.project, launch.isCurrent)), delay),
   );
 }
 

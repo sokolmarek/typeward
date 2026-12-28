@@ -1,5 +1,6 @@
 import { navigateTo } from "~/commands/palette-store";
 import { takePendingOpen } from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { relPathWithin } from "~/lib/project-paths";
 import { requestOpenFile } from "~/stores/editor-store";
 import { projects, refresh as refreshProjects } from "~/stores/projects-store";
@@ -51,11 +52,11 @@ const handleOpenPath = async (rawPath: string): Promise<void> => {
 export function installOpenWith(): () => void {
   let unlisten: (() => void) | undefined;
   let disposed = false;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlisten = await listen<string>("open-with:path", (event) => {
-        void handleOpenPath(event.payload);
+        inBackground(handleOpenPath(event.payload));
       });
       if (disposed) {
         unlisten();
@@ -66,11 +67,11 @@ export function installOpenWith(): () => void {
       // a listener exists, so doing it in this order cannot drop an open that
       // arrives in between.
       const pending = await takePendingOpen();
-      if (pending && !disposed) void handleOpenPath(pending);
+      if (pending && !disposed) inBackground(handleOpenPath(pending));
     } catch {
       /* non-Tauri context */
     }
-  })();
+  });
   return () => {
     disposed = true;
     unlisten?.();

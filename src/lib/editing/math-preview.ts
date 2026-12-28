@@ -14,6 +14,7 @@ import {
   type Tooltip,
   type ViewUpdate,
 } from "@codemirror/view";
+import { recordError } from "~/lib/telemetry";
 import { findMathClose, MAX_MATH_SPAN } from "~/lib/visual/parse/scan-inline";
 import { macrosIn, projectMacros } from "./project-macros";
 import { inVerbatim, latexStructure } from "./structure";
@@ -176,7 +177,11 @@ const followCursor = ViewPlugin.fromClass(
       if (update.docChanged || update.selectionSet || update.focusChanged) {
         this.wanted++;
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => void this.refresh(), PAUSE_MS);
+        this.timer = setTimeout(() => {
+          this.refresh().catch((e: unknown) =>
+            recordError("math-preview", "showing a formula failed", e),
+          );
+        }, PAUSE_MS);
       }
     }
 

@@ -10,6 +10,7 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import type { Component } from "solid-js";
 import { Show, createMemo, createSignal } from "solid-js";
 
@@ -115,7 +116,7 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) void handleClone();
+            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) inBackground(handleClone());
           }}
           placeholder="https://github.com/sokolmarek/typeward.git"
           autofocus
@@ -127,7 +128,7 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) void handleClone();
+            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) inBackground(handleClone());
           }}
           placeholder={inferredName() || "my-thesis"}
         />

@@ -2,6 +2,7 @@ import type { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { formattingLanguageForPath } from "~/commands/format-actions";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { activeFile, project } from "~/stores/editor-store";
@@ -108,13 +109,13 @@ function offerTable(view: EditorView, rows: string[][], text: string, from: numb
     label: "Paste as table",
     run: () => {
       if (getActiveEditorView() !== view) return;
-      void insertTable(view, rows, () => {
+      inBackground(insertTable(view, rows, () => {
         const { place } = plugin;
         // Replace the plain cells only while they are what was pasted.
         if (place && view.state.sliceDoc(place.from, place.to) === text) return place;
         const { head } = view.state.selection.main;
         return { from: head, to: head };
-      });
+      }));
     },
   });
 }
@@ -135,7 +136,7 @@ export function richPaste(): Extension {
         // Spreadsheets and word processors add a picture of what is also text.
         if (pictures.length > 0 && !text.trim()) {
           event.preventDefault();
-          void pastePictures(view, pictures);
+          inBackground(pastePictures(view, pictures));
           return true;
         }
         const rows = cellsIn(text, data.getData("text/html"));

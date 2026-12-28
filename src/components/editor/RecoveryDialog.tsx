@@ -4,6 +4,7 @@ import { For } from "solid-js";
 import * as ipc from "~/ipc";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { inBackground } from "~/lib/in-background";
 
 interface RecoveryDialogProps {
   /** Project root absolute path. */
@@ -65,10 +66,10 @@ export const RecoveryDialog: Component<RecoveryDialogProps> = (props) => {
       widthClass="w-[520px]"
       footer={
         <>
-          <Button variant="danger" onClick={() => void discardAll()} leadingIcon={<Trash2 size={14} />}>
+          <Button variant="danger" onClick={() => inBackground(discardAll())} leadingIcon={<Trash2 size={14} />}>
             Discard all
           </Button>
-          <Button variant="primary" onClick={() => void restoreAll()} leadingIcon={<History size={14} />}>
+          <Button variant="primary" onClick={() => inBackground(restoreAll())} leadingIcon={<History size={14} />}>
             Restore all
           </Button>
         </>

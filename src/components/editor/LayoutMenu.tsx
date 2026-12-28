@@ -10,6 +10,7 @@ import type { Component, JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
 import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { detachPreview, getPreviewWindow } from "~/lib/preview-window/bridge";
 import { isTabletViewport } from "~/stores/viewport-store";
@@ -71,21 +72,21 @@ export const LayoutMenu: Component = () => {
           <Section label="Pane layout">
             <LayoutOption
               active={editorLayout() === "split" && !previewDetached()}
-              onChoose={() => void chooseLayout("split")}
+              onChoose={() => inBackground(chooseLayout("split"))}
               icon={<Columns3 size={13} />}
               label="Split view"
               hint="Files + Editor + Preview"
             />
             <LayoutOption
               active={editorLayout() === "editor" && !previewDetached()}
-              onChoose={() => void chooseLayout("editor")}
+              onChoose={() => inBackground(chooseLayout("editor"))}
               icon={<FileType2 size={13} />}
               label="Editor only"
               hint="Hide preview"
             />
             <LayoutOption
               active={editorLayout() === "preview" && !previewDetached()}
-              onChoose={() => void chooseLayout("preview")}
+              onChoose={() => inBackground(chooseLayout("preview"))}
               icon={<FileText size={13} />}
               label="PDF only"
               hint="Hide editor"
@@ -95,7 +96,7 @@ export const LayoutMenu: Component = () => {
             <Show when={!isTabletViewport() && isDesktop()}>
               <LayoutOption
                 active={previewDetached()}
-                onChoose={() => void detachPreview()}
+                onChoose={() => inBackground(detachPreview())}
                 icon={<SquareArrowOutUpRight size={13} />}
                 label="Detached preview"
                 hint="PDF in its own window"

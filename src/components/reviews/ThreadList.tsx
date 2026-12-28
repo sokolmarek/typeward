@@ -3,6 +3,7 @@ import { For, Show, createMemo } from "solid-js";
 
 import { ThreadCard } from "./ThreadCard";
 import { Button } from "~/components/primitives/Button";
+import { inBackground } from "~/lib/in-background";
 import { getCurrentRanges } from "~/lib/reviews/cm6";
 import { localAuthor } from "~/lib/reviews/identity";
 import { lineLookup, toLF } from "~/lib/reviews/lines";
@@ -166,7 +167,7 @@ export const ReviewsReadOnlyNotice: Component = () => (
         <div class="mt-0.5 select-text break-words">{WHY_READ_ONLY[reason()]()}</div>
         {/* Settings that load later start this over by themselves. */}
         <Show when={reason() !== "no-identity"}>
-          <Button size="sm" class="mt-1.5" onClick={() => void retryLoadThreads()}>
+          <Button size="sm" class="mt-1.5" onClick={() => inBackground(retryLoadThreads())}>
             Try again
           </Button>
         </Show>

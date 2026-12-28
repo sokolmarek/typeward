@@ -22,6 +22,7 @@ import {
 import { formatBytes } from "~/integrations/ai/attachments";
 import type { SyncConflict } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { absoluteStamp } from "~/lib/time";
 import { activateFileByRelPath, openFile, project } from "~/stores/editor-store";
@@ -134,8 +135,8 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
                 conflict={conflict}
                 busy={busy()}
                 failures={failures()}
-                onChoose={(choice, shown) => void choose(conflict, choice, shown)}
-                onOpenBoth={() => void openBoth(conflict)}
+                onChoose={(choice, shown) => inBackground(choose(conflict, choice, shown))}
+                onOpenBoth={() => inBackground(openBoth(conflict))}
               />
             )}
           </For>
@@ -236,7 +237,7 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
           </Button>
         </Show>
         <Show when={state() === "unreadable"}>
-          <Button variant="ghost" size="sm" onClick={() => void refetch()}>
+          <Button variant="ghost" size="sm" onClick={() => inBackground(refetch())}>
             Try again
           </Button>
         </Show>

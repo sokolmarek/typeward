@@ -1,4 +1,5 @@
 import { cancelActiveCompile } from "~/commands/actions";
+import { inBackground } from "~/lib/in-background";
 import { flushSavedTabs, settleBeforeWindowCloses } from "~/lib/open-project";
 import { recordError } from "~/lib/telemetry";
 import { abortActiveAiStream, flushPendingAiChatSaves } from "~/stores/ai-chat-store";
@@ -27,7 +28,7 @@ async function finishPendingWork(): Promise<void> {
 export function installWindowCloseGuard(): () => void {
   let unlisten: (() => void) | undefined;
   let disposed = false;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
@@ -36,14 +37,14 @@ export function installWindowCloseGuard(): () => void {
         if (!(await settleBeforeWindowCloses())) return;
         await finishPendingWork();
         // destroy(), not close(): close() would come straight back here.
-        void win.destroy();
+        inBackground(win.destroy());
       });
       // The cleanup can win the race against the listen() roundtrip.
       if (disposed) unlisten();
     } catch {
       /* non-Tauri context: no window close to guard */
     }
-  })();
+  });
   return () => {
     disposed = true;
     unlisten?.();

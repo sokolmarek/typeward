@@ -12,11 +12,12 @@ if (!root) throw new Error("Root element #root not found");
 // (autosave, watcher, cloud/AI init, keyboard router) at module scope, none of
 // which belong in the slim preview window. The splash + boot-theme.js run
 // identically for both windows.
+const failedToStart = (e: unknown) => console.error("Typeward could not start", e);
 if (isPreviewWindow) {
   void import("./screens/preview/PreviewWindowApp").then(({ PreviewWindowApp }) => {
     render(() => <PreviewWindowApp />, root);
     window.setTimeout(dismissBootSplash, 4000);
-  });
+  }).catch(failedToStart);
 } else {
   void import("./App").then(({ default: App }) => {
     // The splash stays painted (it sits above the app) until the first screen
@@ -24,5 +25,5 @@ if (isPreviewWindow) {
     // safety net guarantees it never strands if a screen fails to mount.
     render(() => <App />, root);
     window.setTimeout(dismissBootSplash, 4000);
-  });
+  }).catch(failedToStart);
 }

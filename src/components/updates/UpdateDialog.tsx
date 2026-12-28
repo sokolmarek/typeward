@@ -5,6 +5,7 @@ import { For, Show, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 import {
   discardPendingUpdate,
@@ -98,7 +99,7 @@ export const UpdateDialog: Component = () => {
                 <Button
                   variant="primary"
                   leadingIcon={<Download class="ui-icon-sm" />}
-                  onClick={() => void install()}
+                  onClick={() => inBackground(install())}
                 >
                   Install and relaunch
                 </Button>
@@ -108,7 +109,7 @@ export const UpdateDialog: Component = () => {
             <Button variant="ghost" onClick={() => setUnsaved(null)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void install()}>
+            <Button variant="danger" onClick={() => inBackground(install())}>
               Install anyway
             </Button>
           </Show>

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import * as ipc from "~/ipc";
 import type { IndexEntry, ProjectIndexResult } from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 
 /**
@@ -53,7 +54,7 @@ async function runRefresh(root: string, refresh: boolean): Promise<void> {
       // The request that queued may have come from a project switch, so scan
       // whatever is open now rather than the root this run started with.
       const next = indexRoot();
-      if (next) void runRefresh(next, true);
+      if (next) inBackground(runRefresh(next, true));
     }
   }
 }
@@ -63,7 +64,7 @@ export function loadProjectIndex(root: string): void {
   setIndexRoot(root);
   setProjectIndex(EMPTY);
   setIndexLoaded(false);
-  void runRefresh(root, false);
+  inBackground(runRefresh(root, false));
 }
 
 /** Called on project close — clears the store and the Rust cache. */
@@ -85,5 +86,5 @@ export function noteProjectFilesChanged(): void {
   const root = indexRoot();
   if (!root) return;
   if (refreshTimer) clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => void runRefresh(root, true), 400);
+  refreshTimer = setTimeout(() => inBackground(runRefresh(root, true)), 400);
 }

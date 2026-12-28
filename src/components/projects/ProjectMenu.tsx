@@ -20,6 +20,7 @@ import {
   ContextMenuSeparator,
 } from "~/components/primitives/ContextMenu";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 import { setArchived, setSpace } from "~/stores/projects-store";
 import { tintColor } from "./tints";
@@ -102,7 +103,7 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
                   <SpaceItem
                     label="None"
                     active={!p().space}
-                    onClick={() => void run("move", () => setSpace(p().rootPath, null))}
+                    onClick={() => inBackground(run("move", () => setSpace(p().rootPath, null)))}
                   />
                   <For each={props.spaces}>
                     {(s) => (
@@ -110,7 +111,7 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
                         label={s.name}
                         dot={tintColor(s.tint)}
                         active={p().space === s.id}
-                        onClick={() => void run("move", () => setSpace(p().rootPath, s.id))}
+                        onClick={() => inBackground(run("move", () => setSpace(p().rootPath, s.id)))}
                       />
                     )}
                   </For>
@@ -128,9 +129,9 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
               icon={p().archived ? ArchiveRestore : Archive}
               label={p().archived ? "Unarchive" : "Archive"}
               onClick={() =>
-                void run(p().archived ? "unarchive" : "archive", () =>
+                inBackground(run(p().archived ? "unarchive" : "archive", () =>
                   setArchived(p().rootPath, !p().archived),
-                )
+                ))
               }
             />
 

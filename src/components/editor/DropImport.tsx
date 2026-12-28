@@ -16,6 +16,7 @@ import {
   insertBlock,
   reportFigures,
 } from "~/lib/editing/figures";
+import { inBackground } from "~/lib/in-background";
 import { activeFile, project } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 
@@ -103,7 +104,7 @@ export const DropImport: Component = () => {
           setHovering(null);
         } else if (payload.type === "drop") {
           setHovering(null);
-          void importDropped(payload.paths, payload.position);
+          inBackground(importDropped(payload.paths, payload.position));
         }
       })
       .then((fn) => {

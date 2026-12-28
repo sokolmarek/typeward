@@ -176,6 +176,7 @@ import {
 } from "~/commands/actions";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { installSwipeListener } from "~/lib/gestures";
+import { inBackground } from "~/lib/in-background";
 import { pathToFileUri } from "~/lib/lsp/protocol";
 import { createUserResize } from "~/lib/user-resize";
 import { refCiteCompletionExtension } from "~/lib/lsp/ref-cite-completion";
@@ -231,7 +232,7 @@ export const TextShell: Component<{
     void saveActiveFile().catch((e) =>
       notifyError("Couldn't save file", errorText(e)),
     );
-  const compile = () => void compileActiveProject();
+  const compile = () => inBackground(compileActiveProject());
 
   // Surface diagnostics on compile failure. When the console lives in the
   // PDF pane, the stale PDF would otherwise keep showing with no hint that
@@ -454,7 +455,7 @@ const PreviewPane: Component<{
             version={pdfVersion()}
             onCompile={props.onCompile}
             compiling={compileState() === "compiling"}
-            onCancelCompile={() => void cancelActiveCompile()}
+            onCancelCompile={() => inBackground(cancelActiveCompile())}
             compileStartedAt={compileStartedAt()}
             stale={compileState() === "error" && props.pdfPath !== null}
             fromLastBuild={lastResult()?.seeded === true}
@@ -473,9 +474,9 @@ const PreviewPane: Component<{
               return loc ? { page: loc.page, y: loc.y } : null;
             }}
             onPageClick={(page, x, y, selectedText) => {
-              void syncInverseFromPdfClick(page, x, y, selectedText);
+              inBackground(syncInverseFromPdfClick(page, x, y, selectedText));
             }}
-            onCreateThread={(input) => void createThreadFromPdfSelection(input)}
+            onCreateThread={(input) => inBackground(createThreadFromPdfSelection(input))}
             onOpenThread={(threadId) => requestThreadPanel(threadId)}
             annotations={annotations()}
           />
@@ -1144,7 +1145,7 @@ const CenterPane: Component<{
     const count = openFiles().length;
     if (count === 0) return;
     if (intent.action === "close") {
-      void requestCloseFile(activeIndex());
+      inBackground(requestCloseFile(activeIndex()));
     } else {
       const delta = intent.action === "next" ? 1 : -1;
       setActiveIndex((activeIndex() + delta + count) % count);
@@ -1276,7 +1277,7 @@ const CenterPane: Component<{
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      void requestCloseFile(i);
+                      inBackground(requestCloseFile(i));
                     }}
                     class={`-mr-1 flex items-center justify-center rounded opacity-60 hover:bg-[var(--color-control-fill-hover)] hover:opacity-100 ${
                       touchAffordances() ? "h-11 w-11" : "h-6 w-6"
@@ -1523,7 +1524,7 @@ const CenterPane: Component<{
               label="Close"
               onClick={() => {
                 tabMenu.close();
-                void requestCloseFile(m().payload);
+                inBackground(requestCloseFile(m().payload));
               }}
             />
             <ContextMenuItem
@@ -1532,7 +1533,7 @@ const CenterPane: Component<{
               disabled={openFiles().length < 2}
               onClick={() => {
                 tabMenu.close();
-                void closeOtherTabs(m().payload);
+                inBackground(closeOtherTabs(m().payload));
               }}
             />
             <ContextMenuItem
@@ -1616,7 +1617,7 @@ const LanguageServerIndicator: Component = () => {
       <Match when={trouble() === "stopped"}>
         <button
           type="button"
-          onClick={() => void restartServer(server()!)}
+          onClick={() => inBackground(restartServer(server()!))}
           title="Completion and checks from it are off. Select to start it again."
           class="lift inline-flex items-center gap-1.5 text-fg-3 hover:text-fg-2"
         >
@@ -1670,7 +1671,7 @@ const CompileIndicator: Component = () => {
   // absorbs clicks while a build is already running.
   const onClick = () => {
     if (compileState() === "error") revealCompileErrors();
-    else void compileActiveProject();
+    else inBackground(compileActiveProject());
   };
   // A PDF left from an earlier session and a compile that never got to run
   // have no duration to show.

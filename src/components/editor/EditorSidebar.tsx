@@ -76,6 +76,7 @@ import {
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { installDismiss } from "~/lib/dismiss";
 import { isTextFile } from "~/lib/file-kinds";
+import { inBackground } from "~/lib/in-background";
 import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { fileManagerLabel } from "~/lib/platform-nouns";
@@ -559,7 +560,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <ContextMenuItem
             icon={FolderOpen}
             label="Open"
-            onClick={menu.act(() => void props.onSelectFile(node.relPath))}
+            onClick={menu.act(() => inBackground(props.onSelectFile(node.relPath)))}
           />
         </Show>
         <Show when={!isProtectedPath(node.relPath)}>
@@ -573,7 +574,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             <ContextMenuItem
               icon={Copy}
               label="Duplicate"
-              onClick={menu.act(() => void duplicateFile(node))}
+              onClick={menu.act(() => inBackground(duplicateFile(node)))}
             />
           </Show>
           <ContextMenuItem
@@ -595,21 +596,21 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <ContextMenuItem
             icon={Import}
             label="Add files here…"
-            onClick={menu.act(() => void addFiles(dir))}
+            onClick={menu.act(() => inBackground(addFiles(dir)))}
           />
           <ContextMenuSeparator />
         </Show>
         <ContextMenuItem
           icon={ClipboardCopy}
           label="Copy relative path"
-          onClick={menu.act(() => void copyRelPath(node))}
+          onClick={menu.act(() => inBackground(copyRelPath(node)))}
         />
         <Show when={!isProtectedPath(node.relPath)}>
           <Show when={ipc.isDesktop()}>
             <ContextMenuItem
               icon={ExternalLink}
               label={fileManagerLabel()}
-              onClick={menu.act(() => void revealInFileManager(node))}
+              onClick={menu.act(() => inBackground(revealInFileManager(node)))}
             />
           </Show>
           <ContextMenuSeparator />
@@ -618,7 +619,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             label="Delete…"
             danger
             shortcut={DELETE_KEY}
-            onClick={menu.act(() => void deletePaths([node]))}
+            onClick={menu.act(() => inBackground(deletePaths([node])))}
           />
         </Show>
       </>
@@ -640,7 +641,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         danger
         disabled={menu.nodes.length === 0}
         shortcut={DELETE_KEY}
-        onClick={menu.act(() => void deletePaths(menu.nodes))}
+        onClick={menu.act(() => inBackground(deletePaths(menu.nodes)))}
       />
     </>
   );
@@ -660,7 +661,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       <ContextMenuItem
         icon={Import}
         label="Add files…"
-        onClick={menu.act(() => void addFiles(""))}
+        onClick={menu.act(() => inBackground(addFiles("")))}
       />
       <ContextMenuSeparator />
       <ContextMenuItem
@@ -826,13 +827,13 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <FileTree
             rootPath={project()!.rootPath}
             activeRelPath={activeFile()?.relPath ?? null}
-            onOpen={(relPath) => void props.onSelectFile(relPath)}
+            onOpen={(relPath) => inBackground(props.onSelectFile(relPath))}
             onMenu={(nodes, e) => fileMenu.openAt(e, { nodes })}
             onEmptyMenu={(e) => fileMenu.openAt(e, "empty")}
             onRename={(node) => {
               if (!isProtectedPath(node.relPath)) openRenamePrompt(node);
             }}
-            onDelete={(nodes) => void deletePaths(changeable(nodes))}
+            onDelete={(nodes) => inBackground(deletePaths(changeable(nodes)))}
             collapseGeneration={collapseGen()}
             focusNext={focusNext()}
           />
@@ -923,7 +924,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             {(dest) => (
               <button
                 type="button"
-                onClick={() => void doMove(dest)}
+                onClick={() => inBackground(doMove(dest))}
                 class="lift flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <Folder class="ui-icon-menu flex-shrink-0 text-fg-3" />
@@ -998,7 +999,7 @@ const NamePromptDialog: Component<{
           <Button variant="ghost" size="sm" onClick={props.onClose}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" disabled={busy()} onClick={() => void submit()}>
+          <Button variant="primary" size="sm" disabled={busy()} onClick={() => inBackground(submit())}>
             {props.request?.confirmLabel ?? "OK"}
           </Button>
         </>
@@ -1019,7 +1020,7 @@ const NamePromptDialog: Component<{
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) {
             e.preventDefault();
-            void submit();
+            inBackground(submit());
           }
         }}
         placeholder={props.request?.placeholder}

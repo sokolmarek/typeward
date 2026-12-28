@@ -15,6 +15,7 @@ import { chosenShortcut, commandCatalog } from "~/commands/catalog";
 import { COMPILE_COMMAND_IDS, getCommand } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { isMac } from "~/lib/shortcuts";
 import { recordError } from "~/lib/telemetry";
@@ -76,7 +77,7 @@ export function dispatchMenuCommand(id: string): void {
   // preview window could emit an arbitrary registry id into the main window.
   if (!MENU_COMMAND_IDS.includes(id)) return;
   if (id === MENU_STOP_COMPILE_ID) {
-    void cancelActiveCompile();
+    inBackground(cancelActiveCompile());
     return;
   }
   const cmd = resolveMenuCommand(id);
@@ -137,7 +138,7 @@ export function installMenuBridge(): () => void {
   const unfollow = followShortcuts();
   let disposed = false;
   let unlisten: (() => void) | undefined;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       const un = await listen<string>("menu:command", (e) => {
@@ -148,7 +149,7 @@ export function installMenuBridge(): () => void {
     } catch {
       /* non-Tauri context (vitest / plain-browser dev) — no native menu to bridge */
     }
-  })();
+  });
   return () => {
     disposed = true;
     unfollow();

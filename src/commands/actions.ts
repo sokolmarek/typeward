@@ -29,6 +29,7 @@ import {
   noteWritten,
   queueOnFile,
 } from "~/lib/autosave/save-queue";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -478,7 +479,7 @@ export async function closeTabs(
       const index = openFiles().findIndex((f) => f.tabId === tabId);
       if (index < 0) continue;
       const file = openFiles()[index];
-      if (file.dirty) void discardOpenFile(file.path);
+      if (file.dirty) inBackground(discardOpenFile(file.path));
       else closeFile(index);
     }
   } finally {
@@ -646,7 +647,7 @@ let compileRun: { missedText: boolean; again: boolean } | null = null;
 
 /** Compile what is on disk, now or right after the running compile. */
 function compileSavedText(): void {
-  if (compileState() !== "compiling") void compileActiveProject();
+  if (compileState() !== "compiling") inBackground(compileActiveProject());
   else if (compileRun?.missedText) compileRun.again = true;
 }
 
@@ -775,7 +776,7 @@ export async function compileActiveProject(opts?: {
     const again = run.again && isCurrent();
     endCompileAttempt(compileId);
     if (compileRun === run) compileRun = null;
-    if (again) void compileActiveProject();
+    if (again) inBackground(compileActiveProject());
   }
 }
 

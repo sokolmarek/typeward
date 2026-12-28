@@ -1,4 +1,5 @@
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { Plus } from "lucide-solid";
 import type { Component } from "solid-js";
@@ -139,7 +140,7 @@ export const DoiLookupDialog: Component = () => {
           placeholder="10.1145/3290605.3300479 or 2403.04132"
           autofocus
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy()) handleAdd();
+            if (e.key === "Enter" && !e.isComposing && !busy()) inBackground(handleAdd());
           }}
         />
 

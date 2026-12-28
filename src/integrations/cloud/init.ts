@@ -9,6 +9,7 @@
 import { createEffect, createRoot } from "solid-js";
 
 import type { Project } from "~/adapters/types";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { project } from "~/stores/editor-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
@@ -161,7 +162,7 @@ async function reconcile(
     rootId: target.rootId,
     cacheRoot: target.cacheRoot,
   };
-  void engine.start();
+  inBackground(engine.start());
 }
 
 /**
@@ -189,7 +190,7 @@ export function notifyLocalSave(cacheRoot: string, relPaths: string[]): void {
  */
 export function notifyLocalPathsChanged(rootPath: string, change: LocalPathChange): void {
   if (!active || active.cacheRoot !== rootPath) return;
-  void active.engine.queueLocalChanges(change);
+  inBackground(active.engine.queueLocalChanges(change));
 }
 
 /**

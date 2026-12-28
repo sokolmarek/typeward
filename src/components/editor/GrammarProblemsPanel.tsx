@@ -43,6 +43,7 @@ import {
   humanizeKind,
   type GrammarFamily,
 } from "~/lib/grammar/kinds";
+import { inBackground } from "~/lib/in-background";
 import { activeFile, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { languageNames } from "~/stores/dictionary-store";
@@ -368,7 +369,7 @@ const IssueRow: Component<{
               {(word) => (
                 <button
                   type="button"
-                  onClick={() => void addToDictionary(word())}
+                  onClick={() => inBackground(addToDictionary(word()))}
                   class="lift rounded-md px-2 py-0.5 text-xs font-medium hover:bg-[var(--color-control-fill-hover)]"
                   style={{
                     border: "1px solid var(--color-control-stroke)",
@@ -381,7 +382,7 @@ const IssueRow: Component<{
             </Show>
             <button
               type="button"
-              onClick={() => void ignoreIssue(diag())}
+              onClick={() => inBackground(ignoreIssue(diag()))}
               title="Ignore this issue everywhere"
               class="lift rounded-md px-2 py-0.5 text-xs font-medium hover:bg-[var(--color-control-fill-hover)]"
               style={{

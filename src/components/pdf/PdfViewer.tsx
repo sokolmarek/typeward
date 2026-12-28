@@ -45,6 +45,7 @@ import { computeFitScale, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { openDocumentLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import { matches as matchesShortcut } from "~/lib/shortcuts";
 import { editorSettings } from "~/stores/settings-store";
 import { isTabletViewport } from "~/stores/viewport-store";
@@ -54,6 +55,7 @@ import { animations, previewMode, setPreviewMode } from "~/stores/ui-store";
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 import type { PdfAnnotation, CreateThreadInput } from "~/lib/pdf-annotations/types";
+import { recordError } from "~/lib/telemetry";
 export type { PdfAnnotation, CreateThreadInput };
 
 export interface PdfViewerProps {
@@ -655,7 +657,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             `anchored ${anchor.relPath}:${anchor.line} p${before.page}->p${settled.page}`,
           );
         }
-      });
+      }).catch((e: unknown) => recordError("pdf-scroll", "following the text failed", e));
     });
   };
 
@@ -669,7 +671,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           engine.clear();
           return;
         }
-        void engine.load(path);
+        inBackground(engine.load(path));
       },
     ),
   );
@@ -966,7 +968,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     pageCount: () => pageSizes().length,
     readText: engine.readText,
     viewPage: currentPage,
-    onJump: (page, match) => void showMatch(page, match),
+    onJump: (page, match) => inBackground(showMatch(page, match)),
   });
   const [findFocus, setFindFocus] = createSignal(0);
   let focusAfterSearch: HTMLElement | null = null;
@@ -1089,7 +1091,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       }
       if (gen !== engine.generation()) return;
       setPlacements(next);
-    })();
+    })().catch((e: unknown) => recordError("pdf-comments", "placing the comments failed", e));
   });
 
   /** Falls back to the SyncTeX hbox, then to a band across the page. */

@@ -19,6 +19,7 @@ import { getCommand } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
 import { formattingLanguageForPath } from "~/commands/format-actions";
 import { pasteAsTable } from "~/lib/editing/paste";
+import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyError } from "~/lib/toast";
 import { activeFile, lastResult, project } from "~/stores/editor-store";
@@ -161,7 +162,7 @@ export function registerBaseEditorMenuActions(): void {
     group: "review",
     order: 0,
     enabled: (ctx) => ctx.hasSelection,
-    run: () => void getCommand("review.addComment")?.run(),
+    run: () => inBackground(getCommand("review.addComment")?.run()),
   });
   registerEditorMenuAction({
     id: "editor.addTodo",
@@ -170,7 +171,7 @@ export function registerBaseEditorMenuActions(): void {
     group: "review",
     order: 1,
     enabled: (ctx) => ctx.hasSelection,
-    run: () => void getCommand("review.addTodo")?.run(),
+    run: () => inBackground(getCommand("review.addTodo")?.run()),
   });
 
   registerEditorMenuAction({
@@ -192,6 +193,6 @@ export function registerBaseEditorMenuActions(): void {
     // Forward search needs a source file of the project's own format and a
     // compiled PDF to point into.
     when: (ctx) => ctx.language === project()?.format && !!lastResult()?.outputPath,
-    run: () => void syncForwardFromCursor(),
+    run: () => inBackground(syncForwardFromCursor()),
   });
 }

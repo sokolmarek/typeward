@@ -16,6 +16,7 @@ import {
 import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { syncProjectNow } from "~/integrations/cloud/commands";
@@ -184,7 +185,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     scope: "global",
     when: () => gitAvailable() && project() !== null,
     run: () => {
-      void initializeRepository();
+      inBackground(initializeRepository());
     },
   },
   {

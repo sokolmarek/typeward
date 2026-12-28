@@ -37,6 +37,7 @@ import {
 } from "~/commands/palette-store";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
 import { installBackgroundSave } from "~/lib/background-save";
+import { inBackground } from "~/lib/in-background";
 import { installMenuBridge } from "~/lib/menu-bridge";
 import { unsavedPrompt } from "~/lib/open-project";
 import { installOpenWith } from "~/lib/open-with";
@@ -106,20 +107,24 @@ const AiActionDialog = lazy(() =>
 // Overlap the boot waterfall: fetch/parse the ProjectsScreen chunk while the
 // load_settings IPC is still in flight (the RootRoute render gate only needs
 // to hold RENDERING, not the chunk fetch).
-void ProjectsScreen.preload();
+ProjectsScreen.preload().catch(() => {
+  /* the screen asks for it again and shows the failure */
+});
 
 setupAutosave();
 bootCoreCommands();
 initReferenceProviders();
 initCloudSync();
 setCloudPullListener((rootPath, relPath) => {
-  void reconcileOpenFilesWithDisk(rootPath, [relPath]);
+  void reconcileOpenFilesWithDisk(rootPath, [relPath]).catch((e: unknown) =>
+    recordError("reconcile", "comparing the open tabs with the disk failed", e),
+  );
 });
 initAiProviders();
 registerAiEditorActions();
 initCustomThemes();
 // Off the boot path: nothing on the first screen has a use for them.
-void import("~/commands/snippet-commands").then((m) => m.installSnippetCommands());
+inBackground(import("~/commands/snippet-commands").then((m) => m.installSnippetCommands()));
 
 /**
  * Recoverable fallback for a render/effect throw anywhere under the app shell.
@@ -208,12 +213,12 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // the same mount marker the keyboard router scopes on.
   let unlistenMenuCloseTab: (() => void) | undefined;
   let menuCloseTabDisposed = false;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenMenuCloseTab = await listen("menu:close-tab", () => {
         if (document.querySelector("[data-editor-shell]") !== null) return;
-        void (async () => {
+        inBackground(async () => {
           try {
             const { getCurrentWindow } = await import("@tauri-apps/api/window");
             // close(), not destroy() — onCloseRequested must get its prompt.
@@ -221,7 +226,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
           } catch {
             /* non-Tauri context */
           }
-        })();
+        });
       });
       if (menuCloseTabDisposed) {
         unlistenMenuCloseTab();
@@ -230,7 +235,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
     } catch {
       /* non-Tauri context */
     }
-  })();
+  });
   onCleanup(() => {
     menuCloseTabDisposed = true;
     unlistenMenuCloseTab?.();
@@ -245,7 +250,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
   const uninstallCloseGuard = installWindowCloseGuard();
   if (isTauriMobile()) onCleanup(installBackgroundSave());
   if (isTauriAndroid()) {
-    void import("~/lib/android-shell").then((m) => m.installAndroidShell());
+    inBackground(import("~/lib/android-shell").then((m) => m.installAndroidShell()));
   }
   onCleanup(() => {
     uninstallMenuBridge();
@@ -284,7 +289,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // library is read then instead.
   createEffect(() => {
     if (settingsLoaded() && !settingsLoadFailed()) {
-      untrack(() => void refreshProjects());
+      untrack(() => inBackground(refreshProjects()));
     }
   });
 

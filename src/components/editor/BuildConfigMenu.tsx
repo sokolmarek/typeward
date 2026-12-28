@@ -8,6 +8,7 @@ import { ensureShellEscapeTrust } from "~/adapters/latex/LatexAdapter";
 import { Switch } from "~/components/forms/Switch";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown } from "~/lib/listbox-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { project, updateProject } from "~/stores/editor-store";
@@ -120,7 +121,7 @@ export function usePerProjectBuild(active: () => boolean) {
     // first compile isn't surprising. Toggling off just clears the flag.
     if (on && p) {
       await ensureShellEscapeTrust(p);
-      void refetchTrust();
+      inBackground(refetchTrust());
     }
   };
 
@@ -136,7 +137,7 @@ export function usePerProjectBuild(active: () => boolean) {
       return;
     }
     await ensureShellEscapeTrust(p);
-    void refetchTrust();
+    inBackground(refetchTrust());
   };
 
   const onToggleLatexmkrc = async (on: boolean) => {
@@ -150,7 +151,7 @@ export function usePerProjectBuild(active: () => boolean) {
     } catch (e) {
       notifyError("Couldn't change the latexmkrc approval", describeIpcError(e));
     }
-    void refetchRcTrust();
+    inBackground(refetchRcTrust());
   };
 
   return {
@@ -267,7 +268,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
                   role="option"
                   aria-selected={activeEngine()}
                   tabindex={-1}
-                  onClick={() => void patch({ engine: en.id })}
+                  onClick={() => inBackground(patch({ engine: en.id }))}
                   class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
                 >
                   <span class={activeEngine() ? "font-medium text-fg-1" : "text-fg-2"}>
@@ -304,7 +305,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
                     role="option"
                     aria-selected={activeRecipe()}
                     tabindex={-1}
-                    onClick={() => void patch({ recipe: rc.id })}
+                    onClick={() => inBackground(patch({ recipe: rc.id }))}
                     title={rc.hint}
                     class="flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)]"
                   >
@@ -332,7 +333,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             >
               <button
                 type="button"
-                onClick={() => void reapproveShellEscape()}
+                onClick={() => inBackground(reapproveShellEscape())}
                 class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
               >
                 Blocked on this machine. Re-approve…
@@ -340,7 +341,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             </Show>
           }
           checked={eff()!.shellEscape}
-          onChange={(v) => void onToggleShellEscape(v)}
+          onChange={(v) => inBackground(onToggleShellEscape(v))}
         />
         <Show when={rcTrust()}>
           {(state) => (
@@ -348,7 +349,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
               label="Project latexmkrc"
               hint={latexmkrcHint(state())}
               checked={state() === "granted"}
-              onChange={(v) => void onToggleLatexmkrc(v)}
+              onChange={(v) => inBackground(onToggleLatexmkrc(v))}
             />
           )}
         </Show>
@@ -356,24 +357,24 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           label="SyncTeX"
           hint="Forward/inverse search between source and PDF"
           checked={eff()!.synctex}
-          onChange={(v) => void patch({ synctex: v })}
+          onChange={(v) => inBackground(patch({ synctex: v }))}
         />
         <BuildToggle
           label="Stop on first error"
           hint="Halt at the first error instead of collecting all"
           checked={eff()!.stopOnFirstError}
-          onChange={(v) => void patch({ stopOnFirstError: v })}
+          onChange={(v) => inBackground(patch({ stopOnFirstError: v }))}
         />
         <BuildToggle
           label="Auto-compile on save"
           checked={eff()!.autoCompile}
-          onChange={(v) => void patch({ autoCompile: v })}
+          onChange={(v) => inBackground(patch({ autoCompile: v }))}
         />
 
         <div class="mt-1 flex items-center justify-between border-t border-glass-stroke px-3 pt-1.5">
           <button
             type="button"
-            onClick={() => void doClean()}
+            onClick={() => inBackground(doClean())}
             title="Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)"
             class="lift flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
           >
@@ -396,7 +397,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
         <div class="flex items-center justify-start px-3 pb-0.5 pt-1">
           <button
             type="button"
-            onClick={() => void doReset()}
+            onClick={() => inBackground(doReset())}
             class="text-xs text-fg-3 hover:text-fg-1"
           >
             Reset to global defaults

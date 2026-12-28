@@ -19,6 +19,7 @@ import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { BrandMark } from "~/components/primitives/BrandMark";
 import { Button } from "~/components/primitives/Button";
 import { dismissBootSplash } from "~/lib/boot-splash";
+import { inBackground } from "~/lib/in-background";
 import * as ipc from "~/ipc";
 import { isTauriMobile } from "~/lib/platform";
 import { setCompileEngine, setOnboarded } from "~/stores/settings-store";
@@ -71,7 +72,7 @@ const OnboardingScreen: Component = () => {
   };
 
   const finish = (path = "/projects") => {
-    void (async () => {
+    inBackground(async () => {
       // The engine probe normally runs on step 2 — but the welcome step's
       // skip button calls finish() directly, and defaulting to Tectonic on a
       // machine with a full TeX Live install would be wrong. Probe first.
@@ -90,7 +91,7 @@ const OnboardingScreen: Component = () => {
       }
       setOnboarded(true);
       navigate(path);
-    })();
+    });
   };
 
   return (
@@ -118,9 +119,9 @@ const OnboardingScreen: Component = () => {
                   probe={probe()}
                   probing={probing()}
                   error={probeError()}
-                  onProbe={() => void runProbe()}
+                  onProbe={() => inBackground(runProbe())}
                   onMount={() => {
-                    if (!probe() && !probing()) void runProbe();
+                    if (!probe() && !probing()) inBackground(runProbe());
                   }}
                 />
               </Match>

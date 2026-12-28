@@ -3,6 +3,7 @@ import type { Project } from "~/adapters/types";
 import { saveOpenFile } from "~/commands/actions";
 import { shortcutOf } from "~/commands/registry";
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { relPathWithin } from "~/lib/project-paths";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { notifyError } from "~/lib/toast";
@@ -195,7 +196,7 @@ export function setupAutosave(): void {
           }
 
           timer = setTimeout(() => {
-            void persist(state);
+            inBackground(persist(state));
           }, editorSettings().autosaveDelayMs);
         },
       ),
@@ -210,7 +211,7 @@ export function setupAutosave(): void {
           const p = project();
           if (held || !p) return;
           for (const file of openFiles()) {
-            if (file.dirty && file !== activeFile()) void persist({ project: p, file });
+            if (file.dirty && file !== activeFile()) inBackground(persist({ project: p, file }));
           }
         },
         { defer: true },
