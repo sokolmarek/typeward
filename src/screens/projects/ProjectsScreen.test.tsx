@@ -110,11 +110,7 @@ const radio = (label: RegExp) =>
     .querySelector("input")!;
 
 async function chooseCloud() {
-  await vi.waitFor(() => expect(page()).toContain("New project"));
-  const tile = [...document.querySelectorAll("button")].find((b) =>
-    b.textContent?.includes("template, import, or compose"),
-  )!;
-  fireEvent.click(tile);
+  await press("New project");
   await vi.waitFor(() => expect(page()).toContain("Sync with a connected WebDAV server"));
   fireEvent.click(radio(/^Cloud/));
 }

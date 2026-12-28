@@ -9,7 +9,7 @@ The projects library lists every project in your projects root, and it is where 
 
 ## Cards and list views
 
-The **Cards** and **List** buttons switch the library between a grid of cards, which is the default, and a compact list. Both views lead with a **New project** tile, except in the trash.
+The **Cards** and **List** buttons switch the library between a grid of cards, which is the default, and a compact list. Both views lead with a **New project** tile, except in the trash and when the view is empty.
 
 A card carries the project's format chip (**LaTeX** or **Typst**), up to three tag chips with a `+N` overflow marker, the root file name, and a relative **Modified** time. Holding the pointer over a card shows the full **Created**, **Modified**, and **Last opened** stamps, prefixed with the space the project belongs to.
 
@@ -27,7 +27,23 @@ The search field in the top bar, placeholder **Search projects…**, filters cas
 
 The **Sort:** dropdown holds seven orders: **Last opened**, **Name (A–Z)**, **Name (Z–A)**, **Date created**, **Last modified**, **Deadline**, and **Format**. **Last opened** is the default, and projects you have never opened sink to the bottom of it. **Deadline** puts the soonest first and leaves undated projects last.
 
-When a filter or a search leaves nothing to show, the library reads **No projects match** and offers a **Clear filters** button.
+## Empty library and empty views
+
+A library with no projects reads **Your documents will be here** and offers four ways to start.
+
+| Button | What it does |
+| --- | --- |
+| **Open the sample** | Creates a finished one-page document, opens it, and compiles it. The sample is in LaTeX when your **Default engine** is **System TeX** and a TeX distribution is installed, and in Typst otherwise. |
+| **New project** | Opens the new-project dialog. |
+| **Start from a template** | Opens the [template gallery](/projects/templates/). |
+| **Open a folder** | Does the same as **Import folder** in the sidebar. |
+
+A view with nothing in it says why:
+
+- A search without a result reads `No results for "<text>"` and offers **Clear search**. Within a space, a tag, the archive, or the trash, it names the part that was searched and adds **Search all projects**.
+- An empty space reads `No projects in "<space>"`. To fill it, use **Move to space** in the context menu of a project.
+- An archive without projects reads **No archived projects**.
+- A library whose projects are all archived reads **All your projects are archived** and offers **Show archived projects**.
 
 ## Library sidebar
 
@@ -68,7 +84,7 @@ Import works only for folders inside your projects root. Anywhere else, the app 
 
 **Edit tags…** in a project's context menu opens the tag editor, headed **Tags** with the project name. It holds removable chips, an **Add a tag…** field where `Enter` commits, and suggestions drawn from the tags on your other projects. A project holds up to 32 tags of up to 48 characters each, and duplicates that differ only in case collapse into one.
 
-Each project carries at most one deadline, a date with no time. Set it in the **Deadline (optional)** field when you create the project, or later from the calendar button on the card or row. That button stays hidden until you point at a project that has no deadline. The popover holds a date field and a **Clear** button.
+Each project carries at most one deadline, a date with no time. Set it in the **Deadline (optional)** field when you create the project, or later from the calendar button on the card or row. That button stays hidden until you point at a project that has no deadline. The popover holds a **Deadline** switch and a date field. Turning the switch off removes the deadline.
 
 An overdue deadline shows in the error color, and a deadline due within seven days shows in the warning color. Sorting by **Deadline** brings the next thing due to the top of the library.
 

@@ -2,7 +2,7 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "@solidjs/router";
 import { PanelLeft, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Match, Show, Switch, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { openPalette } from "~/commands/actions";
 import { requestNewProject_, setRequestNewProject } from "~/commands/palette-store";
@@ -14,13 +14,17 @@ import { LibraryViewControls } from "~/components/projects/LibraryViewControls";
 import { ProjectMenu } from "~/components/projects/ProjectMenu";
 import { TagEditorPopover } from "~/components/projects/TagEditorPopover";
 import type { LibrarySelection } from "~/components/projects/library-selection";
+import { TemplateGallery } from "~/components/templates/TemplateGallery";
 import { syncStopped } from "~/integrations/cloud/init";
 import { readCloudOrigin } from "~/integrations/cloud/registry";
 import * as ipc from "~/ipc";
 import { dismissBootSplash } from "~/lib/boot-splash";
+import { sampleFormat } from "~/lib/compile-readiness";
 import { installDismiss } from "~/lib/dismiss";
 import { describeIpcError } from "~/lib/errors";
 import { closeProject } from "~/lib/open-project";
+import { isTauriMobile } from "~/lib/platform";
+import { openSample } from "~/lib/sample-project";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { project as editorProject } from "~/stores/editor-store";
 import { setPreviousRoute } from "~/stores/nav-store";
@@ -36,7 +40,7 @@ import {
   rename,
   setTrashed,
 } from "~/stores/projects-store";
-import { projectsRoot } from "~/stores/settings-store";
+import { compileEngine, projectsRoot } from "~/stores/settings-store";
 import { isTabletViewport } from "~/stores/viewport-store";
 import {
   defaultSort,
@@ -46,7 +50,7 @@ import {
 } from "~/stores/workspace-store";
 import { DeadlinePopover } from "./DeadlinePopover";
 import { DeleteConfirmDialog, NameDialog, RestorePromptDialog } from "./dialogs";
-import { EmptyFilterState, TrashEmptyState } from "./EmptyStates";
+import { EmptyLibrary } from "./EmptyStates";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { ProjectGrid, ProjectList } from "./ProjectCollection";
 
@@ -56,6 +60,8 @@ const isCloud = (p: Project | null): boolean => p !== null && readCloudOrigin(p)
 const ProjectsScreen: Component = () => {
   const navigate = useNavigate();
   const [dialogOpen, setDialogOpen] = createSignal(false);
+  const [galleryOpen, setGalleryOpen] = createSignal(false);
+  const [openingSample, setOpeningSample] = createSignal(false);
   const [importError, setImportError] = createSignal<string | null>(null);
   // The drawer itself lives at the App root now; entering the library with
   // the persisted default-open preference still opens it.
@@ -183,6 +189,13 @@ const ProjectsScreen: Component = () => {
     navigate(`/editor?path=${encodeURIComponent(project.rootPath)}`);
   };
 
+  const openNew = (project: Project) => {
+    // Not every way of making a project adds it to the library, which the
+    // project switcher lists as well.
+    void refresh();
+    openProject(project);
+  };
+
   // A trashed project can't be opened — clicking one prompts to restore first.
   const handleOpen = (project: Project) => {
     if (isTrashed(project)) setRestoreTarget(project);
@@ -293,22 +306,11 @@ const ProjectsScreen: Component = () => {
     }
   });
 
-  const filtersActive = () =>
-    selection().kind !== "all" || search().trim() !== "";
-
-  // Which empty state (if any) to render in place of the grid/list. Trash falls
-  // back to the filter state when a search is active so "Clear filters" stays
-  // reachable.
-  const emptyMode = (): "none" | "filter" | "trash" => {
-    const sel = selection();
-    if (visibleProjects().length > 0) return "none";
-    if (sel.kind === "trash") return search().trim() !== "" ? "filter" : "trash";
-    return filtersActive() ? "filter" : "none";
-  };
-
-  const clearFilters = () => {
-    setSelection({ kind: "all" });
-    setSearch("");
+  const toSample = async () => {
+    setOpeningSample(true);
+    const probe = isTauriMobile() ? null : await ipc.detectTex().catch(() => null);
+    await openSample(sampleFormat(probe, compileEngine()), navigate);
+    setOpeningSample(false);
   };
 
   const openMenu = (project: Project, x: number, y: number) =>
@@ -363,7 +365,7 @@ const ProjectsScreen: Component = () => {
                 <h1 class="text-xl font-semibold tracking-tight text-fg-1">
                   Library
                 </h1>
-                <div class="mono mt-0.5 text-xs text-fg-3">
+                <div class="mono mt-0.5 text-xs text-fg-2">
                   {untrashedCount()} project{untrashedCount() === 1 ? "" : "s"} ·
                   local-first
                 </div>
@@ -412,7 +414,9 @@ const ProjectsScreen: Component = () => {
                   </div>
                 }
               >
-                <Switch
+                <Show
+                  // A list that could not be read is not an empty library.
+                  when={visibleProjects().length === 0 && !projectsError()}
                   fallback={
                     <>
                       <Show
@@ -448,13 +452,21 @@ const ProjectsScreen: Component = () => {
                     </>
                   }
                 >
-                  <Match when={emptyMode() === "trash"}>
-                    <TrashEmptyState />
-                  </Match>
-                  <Match when={emptyMode() === "filter"}>
-                    <EmptyFilterState onClear={clearFilters} />
-                  </Match>
-                </Switch>
+                  <EmptyLibrary
+                    projects={projects()}
+                    selection={selection()}
+                    search={search()}
+                    onSelect={setSelection}
+                    onClearSearch={() => setSearch("")}
+                    start={{
+                      onSample: () => void toSample(),
+                      openingSample: openingSample(),
+                      onNew: () => setDialogOpen(true),
+                      onTemplate: () => setGalleryOpen(true),
+                      onImport: () => void importFolder(),
+                    }}
+                  />
+                </Show>
               </Show>
             </div>
           </div>
@@ -641,12 +653,10 @@ const ProjectsScreen: Component = () => {
         onClose={() => setDialogOpen(false)}
         onCreated={(p) => {
           setDialogOpen(false);
-          // Not every way of making a project adds it to the library, which the
-          // project switcher lists as well.
-          void refresh();
-          openProject(p);
+          openNew(p);
         }}
       />
+      <TemplateGallery open={galleryOpen()} onOpenChange={setGalleryOpen} onCreated={openNew} />
     </div>
   );
 };
