@@ -18,6 +18,7 @@ import type { SpaceDef } from "~/ipc";
 import { TextField } from "~/components/forms/TextField";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
+import { usePopoverFocus } from "~/lib/popover-focus";
 import { setPreviousRoute } from "~/stores/nav-store";
 import { isTrashed, isYours } from "~/stores/projects-store";
 import { touchAffordances } from "~/stores/viewport-store";
@@ -239,6 +240,7 @@ const SidebarRow: Component<{
     <button
       type="button"
       onClick={props.onSelect}
+      aria-current={props.active ? "page" : undefined}
       class={`lift relative flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-base ${
         props.active
           ? "side-active bg-[var(--color-selection-bg)] text-fg-1"
@@ -285,6 +287,7 @@ const AddSpaceButton: Component = () => {
   const [tint, setTint] = createSignal<SpaceTint>("accent");
   let rootRef: HTMLDivElement | undefined;
   installDismiss(() => rootRef, open, () => setOpen(false));
+  usePopoverFocus(open, () => rootRef, (root) => root.querySelector("input"));
 
   const submit = () => {
     const n = name().trim();
@@ -300,6 +303,7 @@ const AddSpaceButton: Component = () => {
       <button
         type="button"
         aria-label="Add space"
+        aria-expanded={open()}
         onClick={() => {
           setName("");
           setTint("accent");
@@ -335,8 +339,6 @@ const AddSpaceButton: Component = () => {
                 setOpen(false);
               }
             }}
-            /* eslint-disable-next-line jsx-a11y/no-autofocus */
-            autofocus
           />
           <TintSwatches value={tint()} onChange={setTint} />
           <div class="flex items-center justify-end gap-1.5">
@@ -375,6 +377,7 @@ const SpaceRow: Component<{
   );
   let rootRef: HTMLDivElement | undefined;
   installDismiss(() => rootRef, menuOpen, () => setMenuOpen(false));
+  usePopoverFocus(menuOpen, () => rootRef, (root) => root.querySelector("input"));
 
   const openMenu = () => {
     setName(props.space.name);
@@ -410,6 +413,7 @@ const SpaceRow: Component<{
           <button
             type="button"
             aria-label={`Space options for ${props.space.name}`}
+            aria-expanded={menuOpen()}
             onClick={(e) => {
               e.stopPropagation();
               menuOpen() ? setMenuOpen(false) : openMenu();
@@ -490,6 +494,7 @@ const TintSwatches: Component<{
         <button
           type="button"
           aria-label={`Color ${t}`}
+          aria-pressed={props.value === t}
           onClick={() => props.onChange(t)}
           // The 24px hit box wraps a 20px visual swatch so the circles keep
           // their size while the target meets WCAG 2.5.8.

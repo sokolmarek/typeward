@@ -7,6 +7,7 @@ import {
 } from "~/commands/palette-store";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
 import { installDismiss } from "~/lib/dismiss";
+import { usePopoverFocus } from "~/lib/popover-focus";
 
 /**
  * Project-history popover in the editor top bar (moved out of the left sidebar
@@ -20,7 +21,9 @@ export const HistoryMenu: Component = () => {
   // press on its buttons would close both before the click arrives.
   const [comparing, setComparing] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
+  let panelRef: HTMLDivElement | undefined;
   installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false));
+  usePopoverFocus(open, () => panelRef, (panel) => panel);
 
   createEffect(() => {
     if (!requestHistoryPanel_()) return;
@@ -42,10 +45,11 @@ export const HistoryMenu: Component = () => {
       </button>
       <Show when={open()}>
         <div
+          ref={panelRef}
           tabindex={-1}
           role="group"
           aria-label="Project history"
-          class="glass absolute right-0 top-full z-50 mt-1 flex w-[480px] max-w-[92vw] flex-col overflow-hidden rounded-xl"
+          class="glass absolute right-0 top-full z-50 mt-1 flex w-[480px] max-w-[92vw] flex-col overflow-hidden rounded-xl outline-none"
           style={{
             background: "var(--color-popover-bg)",
             "max-height": "min(70vh, 560px)",

@@ -373,7 +373,7 @@ describe("after creating or duplicating a file", () => {
     const button = screen.getByRole("button", { name: "New file" });
     button.focus();
     fireEvent.click(button);
-    fireEvent.input(await screen.findByRole("textbox", { name: "" }), {
+    fireEvent.input(await screen.findByRole("textbox", { name: "New file" }), {
       target: { value: "new.tex" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

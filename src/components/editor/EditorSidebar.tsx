@@ -1023,6 +1023,7 @@ const NamePromptDialog: Component<{
           }
         }}
         placeholder={props.request?.placeholder}
+        aria-label={props.request?.title}
         aria-invalid={error() !== null}
         aria-describedby={error() ? "name-prompt-error" : undefined}
         class="glass-inset w-full rounded-md px-2.5 py-2 text-sm text-fg-1 placeholder:text-fg-2 focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-1)]"

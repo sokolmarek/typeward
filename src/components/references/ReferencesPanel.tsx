@@ -385,6 +385,7 @@ export const ReferencesPanel: Component = () => {
               <input
                 type="search"
                 placeholder="Search references…"
+                aria-label="Search references"
                 value={query()}
                 onInput={(e) => updateQuery(e.currentTarget.value)}
                 class="h-full min-w-0 flex-1 bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none"

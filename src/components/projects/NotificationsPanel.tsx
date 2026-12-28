@@ -2,6 +2,7 @@ import { Bell, CheckCircle2, Info, AlertTriangle, X as XIcon } from "lucide-soli
 import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
+import { usePopoverFocus } from "~/lib/popover-focus";
 import type { Notification } from "~/stores/notifications-store";
 import {
   clearNotifications,
@@ -32,18 +33,28 @@ function ago(ts: number): string {
   return days === 1 ? "yesterday" : `${days}d ago`;
 }
 
+const HEADER_ACTION =
+  "rounded px-1.5 py-1 text-xs text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1";
+
 export const NotificationsPanel: Component = () => {
   let panelRef: HTMLDivElement | undefined;
   // Close when clicking anywhere outside the drawer, except the bell toggle
-  // (its own handler closes it — otherwise the two would fight and reopen).
+  // (its own handler closes it, otherwise the two would fight and reopen).
   installDismiss(() => panelRef, () => notifOpen(), () => closeNotifications(), {
     ignoreSelector: "[data-notif-toggle]",
   });
+  usePopoverFocus(notifOpen, () => panelRef, (panel) => panel);
+
+  /** The button that was pressed goes away with what it removes. */
+  const keepFocus = () => panelRef?.focus();
 
   return (
     <div
       ref={panelRef}
-      class="glass fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
+      role="region"
+      aria-label="Notifications"
+      tabindex={-1}
+      class="glass outline-none fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
       style={{
         top: "calc(60px + var(--safe-top))",
         bottom: "max(0.5rem, var(--safe-bottom))",
@@ -77,23 +88,23 @@ export const NotificationsPanel: Component = () => {
           style={{ background: "var(--color-control-fill)" }}>
           {notifications().length}
         </span>
-        <button
-          type="button"
-          onClick={markAllNotificationsRead}
-          class="mono ml-auto text-xs text-fg-2 hover:text-fg-1"
-        >
-          mark all read
-        </button>
-        <Show when={notifications().length > 0}>
-          <span class="mono text-xs text-fg-3">·</span>
-          <button
-            type="button"
-            onClick={clearNotifications}
-            class="mono text-xs text-fg-2 hover:text-fg-1"
-          >
-            clear
-          </button>
-        </Show>
+        <div class="ml-auto flex items-center gap-0.5">
+          <Show when={notifications().length > 0}>
+            <button type="button" onClick={markAllNotificationsRead} class={HEADER_ACTION}>
+              Mark all read
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearNotifications();
+                keepFocus();
+              }}
+              class={HEADER_ACTION}
+            >
+              Clear
+            </button>
+          </Show>
+        </div>
         <button
           type="button"
           onClick={closeNotifications}
@@ -109,7 +120,7 @@ export const NotificationsPanel: Component = () => {
           when={notifications().length > 0}
           fallback={
             <div class="grid h-full place-items-center text-sm text-fg-3">
-              nothing here yet
+              Nothing here yet
             </div>
           }
         >
@@ -138,8 +149,11 @@ export const NotificationsPanel: Component = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => dismissNotification(n.id)}
-                  aria-label="Dismiss"
+                  onClick={() => {
+                    dismissNotification(n.id);
+                    keepFocus();
+                  }}
+                  aria-label={`Dismiss "${n.title}"`}
                   class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
                 >
                   <XIcon size={10} class="text-fg-3" />

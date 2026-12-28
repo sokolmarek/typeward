@@ -28,6 +28,7 @@ import { KbdHint } from "~/components/primitives/KbdHint";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
+import { usePopoverFocus } from "~/lib/popover-focus";
 import { chatStreaming } from "~/stores/ai-chat-store";
 import { compileEngine, editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { consolePosition, previewMode, setPreviewMode } from "~/stores/ui-store";
@@ -191,6 +192,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
   let compileMenuRef: HTMLDivElement | undefined;
   const [compileMenuOpen, setCompileMenuOpen] = createSignal(false);
   installDismiss(() => compileMenuRef, compileMenuOpen, () => setCompileMenuOpen(false));
+  usePopoverFocus(compileMenuOpen, () => compileMenuRef, (menu) => menu.querySelector("input"));
 
   let zoomRef: HTMLDivElement | undefined;
   const [zoomOpen, setZoomOpen] = createSignal(false);
