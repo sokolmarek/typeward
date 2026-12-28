@@ -74,8 +74,16 @@ describe("diagnosticHelp", () => {
     const message = "LaTeX Error: File `tikz-cd.sty' not found.";
     expect(help(message)).toContain("install it with your TeX distribution");
     expect(diagnosticHelp({ message }, true)).toBe(
-      "Tectonic could not get the package tikz-cd: check its name and the internet connection, or add tikz-cd.sty to the project.",
+      "Tectonic could not get the package tikz-cd: check its name, the internet connection, and that Compile offline is off in Settings, or add tikz-cd.sty to the project.",
     );
+  });
+
+  it("says that a font is not on the computer yet", () => {
+    expect(
+      help(
+        'something bad happened inside xdvipdfmx; its output follows:, caused by: Cannot proceed without .vf or "physical" font for PDF output...',
+      ),
+    ).toContain("turn off Compile offline in Settings");
   });
 
   it("stays quiet when it has nothing to add", () => {

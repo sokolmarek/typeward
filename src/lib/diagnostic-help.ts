@@ -111,7 +111,7 @@ function missingFile(name: string, tectonic: boolean): string {
     const what = `${ext === "sty" ? "package" : "document class"} ${stem}`;
     // Tectonic has already looked for a download, so there is none to install.
     return tectonic
-      ? `Tectonic could not get the ${what}: check its name and the internet connection, or add ${name} to the project.`
+      ? `Tectonic could not get the ${what}: check its name, the internet connection, and that Compile offline is off in Settings, or add ${name} to the project.`
       : `The ${what} is missing: check its name, install it with your TeX distribution, or add ${name} to the project.`;
   }
   return `There is no file ${name} at that path: check the name, its capital letters and its folder.`;
@@ -150,6 +150,12 @@ const RULES: Rule[] = [
     /Tectonic failed to download/,
     () =>
       "Tectonic downloads a package the first time a document needs it: check the internet connection, and that Compile offline is off in Settings.",
+  ],
+  [
+    // What Tectonic says about a font that it may not download.
+    /without \.vf or "physical" font/,
+    () =>
+      "A font of this document is not on this computer yet: connect to the internet, turn off Compile offline in Settings, and compile again.",
   ],
   [
     /invoke LaTeX with the -shell-escape flag/,
