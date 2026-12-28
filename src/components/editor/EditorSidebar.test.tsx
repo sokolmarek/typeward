@@ -216,6 +216,23 @@ describe("the tree and the keyboard", () => {
     await waitFor(async () => expect(document.activeElement).toBe(await row("books.bib")));
   });
 
+  it("goes to the neighbour of a deleted file, not back to one renamed before", async () => {
+    sidebar();
+    (await row("main.tex")).focus();
+    press("F2");
+    fireEvent.input(await screen.findByRole("textbox"), { target: { value: "a.tex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(async () => expect(document.activeElement).toBe(await row("main.tex")));
+    refresh();
+    await waitFor(async () => expect(document.activeElement).toBe(await row("a.tex")));
+    press("End");
+    press("Delete");
+    await waitFor(() => expect(files()).not.toContain("refs.bib"));
+    refresh();
+    await waitFor(async () => expect(document.activeElement).toBe(await row("plot.png")));
+  });
+
   it("deletes the focused file after asking, and moves on to the next one", async () => {
     sidebar();
     (await row("main.tex")).focus();

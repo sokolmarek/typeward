@@ -465,6 +465,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
     );
     if (!ok) return;
+    // On to the neighbour, not back to the row that was renamed last.
+    setFocusNext(null);
     const failed: string[] = [];
     for (const node of nodes) {
       try {
