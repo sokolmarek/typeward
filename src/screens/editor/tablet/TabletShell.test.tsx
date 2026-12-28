@@ -59,7 +59,12 @@ import {
   setEditorLayout,
   setFocusMode,
 } from "~/stores/ui-store";
-import { logsSheetOpen, setLogsSheetOpen, setSoftKeyboardOpen } from "~/stores/viewport-store";
+import {
+  __setCoarsePointerForTest,
+  logsSheetOpen,
+  setLogsSheetOpen,
+  setSoftKeyboardOpen,
+} from "~/stores/viewport-store";
 import { TextShell } from "../shells/text-shell";
 import { startFind } from "./find-state";
 import { showPanel } from "./state";
@@ -282,6 +287,20 @@ describe("the More sheet", () => {
     fireEvent.click(within(dialog("More")!).getByRole("button", { name: /^Build log/ }));
     expect(dialog("Logs")).toBeTruthy();
   });
+});
+
+it("does not bring back a keyboard that was put away", async () => {
+  __setCoarsePointerForTest(true);
+  await show();
+  // Only what keeps the focus in the text opens the keyboard.
+  const keepsFocus = () => !fireEvent.mouseDown(bar().getByRole("button", { name: "Compile" }));
+  setSoftKeyboardOpen(true);
+  expect(keepsFocus()).toBe(true);
+  setSoftKeyboardOpen(false);
+  expect(keepsFocus()).toBe(false);
+  // A floating keyboard covers nothing and is not reported.
+  expect(keepsFocus()).toBe(true);
+  __setCoarsePointerForTest(false);
 });
 
 it("ends the focus mode of the desktop layout", async () => {
