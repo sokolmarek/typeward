@@ -18,7 +18,7 @@
     if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "")) {
       document.documentElement.setAttribute("data-platform", "macos");
     }
-  } catch (e) {
+  } catch {
     // Leave the attribute off — the default rendering applies.
   }
 
@@ -52,7 +52,7 @@
       style.setProperty("--boot-dim", palette[2]);
       style.setProperty("--boot-ring", palette[3]);
     }
-  } catch (e) {
+  } catch {
     // No storage / corrupt JSON — the Daylight defaults in index.html apply.
   }
 })();
