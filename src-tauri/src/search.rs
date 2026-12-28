@@ -25,9 +25,12 @@ const MAX_FILES: usize = 5_000;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_MATCHES: usize = 2_000;
 const MAX_QUERY_BYTES: usize = 4_000;
-/// Memory for a compiled expression. Matching takes linear time whatever the
-/// expression is, but the factor grows with its size.
+/// Memory for a compiled expression. Finding one match takes linear time whatever
+/// the expression is, but the factor grows with its size.
 const MAX_PATTERN_BYTES: usize = 4 * 1024 * 1024;
+/// Finding all of them does not: an expression that can match nothing may read to
+/// the end of a line again from every character in it.
+const MAX_FILE_TIME: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
 const CHARS_BEFORE: usize = 30;
 const CHARS_FOUND: usize = 200;
@@ -276,23 +279,28 @@ fn to_lf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// `None` when it takes too long.
 fn matches_in(
     text: &str,
     pattern: &Regex,
     replacement: Option<&str>,
     limit: usize,
     stop: &AtomicBool,
-) -> Vec<Match> {
+) -> Option<Vec<Match>> {
+    let started = Instant::now();
     let mut out = Vec::new();
     // Where the last match ended, in bytes, UTF-16 units and lines.
     let (mut at, mut units, mut line) = (0, 0, 1);
     for found in pattern.captures_iter(text) {
         let m = found.get(0).expect("group 0 is the match");
-        if m.is_empty() {
-            continue;
-        }
         if out.len() >= limit || stop.load(Ordering::Relaxed) {
             break;
+        }
+        if started.elapsed() > MAX_FILE_TIME {
+            return None;
+        }
+        if m.is_empty() {
+            continue;
         }
         let skipped = &text[at..m.start()];
         let from = units + skipped.encode_utf16().count();
@@ -313,7 +321,7 @@ fn matches_in(
         line += m.as_str().matches('\n').count();
         (at, units) = (m.end(), to);
     }
-    out
+    Some(out)
 }
 
 /// The end of the line in front of a match, so that the match itself is in view
@@ -394,7 +402,11 @@ fn search(
         };
         let lf = to_lf(&text);
         // One more than there is room for tells whether anything is left out.
-        let mut matches = matches_in(&lf, &pattern, query.replacement.as_deref(), left + 1, stop);
+        let found = matches_in(&lf, &pattern, query.replacement.as_deref(), left + 1, stop);
+        let Some(mut matches) = found else {
+            summary.unread.push(rel);
+            continue;
+        };
         if matches.len() > left {
             matches.truncate(left);
             summary.more_matches = true;
@@ -937,6 +949,35 @@ mod tests {
         })
         .unwrap();
         assert_eq!(paths(&found), ["a.tex"]);
+    }
+
+    #[test]
+    fn a_file_that_takes_too_long_is_named_and_the_others_are_searched() {
+        let hostile = "\\cite{".repeat(200_000);
+        let dir = project(&[("a.tex", hostile.as_str()), ("b.tex", "\\cite{one}")]);
+        let query = SearchQuery {
+            regex: true,
+            ..plain(r"\\cite\{.*\}|")
+        };
+        let run = |stop: bool| {
+            let started = Instant::now();
+            let mut found = Vec::new();
+            let stop = AtomicBool::new(stop);
+            let summary = search(&dir, &query, &BTreeMap::new(), &stop, &mut |files| {
+                found.extend(files)
+            });
+            assert!(started.elapsed() < Duration::from_secs(20));
+            (found, summary.unwrap())
+        };
+        let (found, summary) = run(false);
+        assert_eq!(paths(&found), ["b.tex"]);
+        assert_eq!(summary.unread, ["a.tex"]);
+
+        let pattern = pattern(&query).unwrap();
+        let started = Instant::now();
+        matches_in(&hostile, &pattern, None, 10, &AtomicBool::new(true));
+        assert!(started.elapsed() < MAX_FILE_TIME);
+        assert!(run(true).0.is_empty());
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -20,6 +20,13 @@ const MAX_FOLDER_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FOLDERS_BYTES: u64 = 48 * 1024 * 1024;
 /// Nothing that TeX reads as text is longer, apart from data tables.
 const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
+/// Names to look for in the project folder. Each costs a few looks at the disk,
+/// and one file has any number of spellings.
+const MAX_PROJECT_NAMES: usize = 20_000;
+/// Every family is looked up in every encoding. TeX Live has about a hundred
+/// encodings, and a document uses a few.
+const MAX_ENCODINGS: usize = 200;
+const MAX_FAMILIES: usize = 2_000;
 
 pub(super) fn needed(
     library: &Library,
@@ -33,6 +40,7 @@ pub(super) fn needed(
         root,
         contents: File::open(&library.contents).map_err(|e| e.to_string())?,
         queue: VecDeque::new(),
+        project_names: HashMap::new(),
         project_files: HashSet::new(),
         found: HashSet::new(),
         read: HashSet::new(),
@@ -61,7 +69,7 @@ pub(super) fn needed(
 }
 
 enum Source {
-    Project(String),
+    Project(PathBuf),
     Package(String),
 }
 
@@ -70,7 +78,9 @@ struct Walk<'a> {
     root: &'a Path,
     contents: File,
     queue: VecDeque<Source>,
-    project_files: HashSet<String>,
+    /// Every name asked for so far, with whether the project has it.
+    project_names: HashMap<String, bool>,
+    project_files: HashSet<PathBuf>,
     found: HashSet<String>,
     /// The part of `found` that something asks for by name.
     read: HashSet<String>,
@@ -82,6 +92,9 @@ struct Walk<'a> {
     font_map: Option<HashMap<String, Vec<String>>>,
 }
 
+/// The commands that name a file or a font. Their arguments are read by hand: a
+/// pattern that looks for the end of one would read an unclosed bracket to the
+/// end of the file, again for every command in front of it.
 fn commands() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -97,8 +110,6 @@ fn commands() -> &'static Regex {
                 | fontfamily | DeclareFontFamily | DeclareSymbolFont | DeclareMathAlphabet
                 | DeclareFixedFont | DeclareFontEncoding
             )\*?
-            (?P<args>(?:\s*(?:\[[^\]]*\]|\{[^{}]*\}))+)
-            | \\input\s+(?P<plain>[A-Za-z0-9_./-]+)
             | \\(?:rm|sf|tt|normal|family|encoding)default\}?\s*\{(?P<default>[A-Za-z0-9-]+)\}
             | \\(?:font\s*\\[A-Za-z@]+|newfont\s*\{?\\[A-Za-z@]+\}?)\s*[={]?\s*(?P<font>[A-Za-z0-9-]+)
             ",
@@ -107,9 +118,31 @@ fn commands() -> &'static Regex {
     })
 }
 
-fn arguments() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\[([^\]]*)\]|\{([^{}]*)\}").expect("a valid pattern"))
+/// The arguments at the start of `text`, and where they end. `brackets_end` is
+/// how much of the text is left behind the last `]` in it.
+fn arguments(text: &str, brackets_end: usize) -> (Vec<&str>, Vec<&str>, usize) {
+    let (mut options, mut braces, mut end) = (Vec::new(), Vec::new(), 0);
+    loop {
+        let rest = text[end..].trim_start();
+        let start = text.len() - rest.len() + 1;
+        if rest.starts_with('[') && rest.len() > brackets_end {
+            let Some(length) = text[start..].find(']') else {
+                break;
+            };
+            options.push(&text[start..start + length]);
+            end = start + length + 1;
+        } else if rest.starts_with('{') {
+            let length = text[start..].find(['{', '}']).unwrap_or(0);
+            if !text[start + length..].starts_with('}') {
+                break;
+            }
+            braces.push(&text[start..start + length]);
+            end = start + length + 1;
+        } else {
+            break;
+        }
+    }
+    (options, braces, end)
 }
 
 /// The names in a comma-separated argument. One that TeX puts together at run
@@ -140,10 +173,20 @@ fn without_comments(text: &str) -> String {
     out
 }
 
+/// The name behind `\input` in the form without braces, or nothing.
+fn plain_name(text: &str) -> &str {
+    let name = text.trim_start();
+    if name.len() == text.len() {
+        return "";
+    }
+    let part = |c: char| c.is_ascii_alphanumeric() || "_./-".contains(c);
+    name.split(|c| !part(c)).next().unwrap_or("")
+}
+
 impl Walk<'_> {
     fn scan(&mut self, source: &Source) -> Result<(), String> {
         let bytes = match source {
-            Source::Project(rel) => fs::read(self.root.join(rel)).unwrap_or_default(),
+            Source::Project(path) => fs::read(path).unwrap_or_default(),
             Source::Package(path) => self.library.read(&mut self.contents, path)?,
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -153,25 +196,22 @@ impl Walk<'_> {
             return self.scan_font_definitions(&text);
         }
         let text = without_comments(&text);
-        for found in commands().captures_iter(&text) {
-            if let Some(name) = found.name("plain") {
-                self.file(name.as_str());
-            } else if let Some(name) = found.name("default") {
+        let brackets_end = text.rfind(']').map_or(text.len(), |at| text.len() - at - 1);
+        let mut at = 0;
+        while let Some(found) = commands().captures_at(&text, at) {
+            at = found.get(0).map_or(text.len(), |whole| whole.end());
+            if let Some(name) = found.name("default") {
                 self.family(name.as_str());
             } else if let Some(name) = found.name("font") {
                 self.font(name.as_str())?;
-            } else if let (Some(command), Some(args)) = (found.name("command"), found.name("args"))
-            {
-                let mut options = Vec::new();
-                let mut braces = Vec::new();
-                for arg in arguments().captures_iter(args.as_str()) {
-                    if let Some(option) = arg.get(1) {
-                        options.push(option.as_str());
-                    } else if let Some(brace) = arg.get(2) {
-                        braces.push(brace.as_str());
-                    }
+            } else if let Some(command) = found.name("command") {
+                let (options, braces, end) = arguments(&text[at..], brackets_end);
+                if end == 0 && command.as_str() == "input" {
+                    self.file(plain_name(&text[at..]));
+                } else {
+                    self.command(command.as_str(), &options, &braces);
                 }
-                self.command(command.as_str(), &options, &braces);
+                at += end;
             }
         }
         Ok(())
@@ -292,6 +332,9 @@ impl Walk<'_> {
     /// it does in TeX.
     fn file(&mut self, name: &str) {
         let name = name.trim().trim_start_matches("./");
+        if name.is_empty() {
+            return;
+        }
         let has_extension = file_name(name).contains('.');
         let candidates = [name.to_string(), format!("{name}.tex")];
         for candidate in candidates.iter().skip(usize::from(!has_extension)) {
@@ -305,23 +348,26 @@ impl Walk<'_> {
     }
 
     fn project_file(&mut self, rel: &str) -> bool {
-        if self.project_files.contains(rel) {
-            return true;
+        if let Some(is_there) = self.project_names.get(rel) {
+            return *is_there;
         }
-        let Ok(path) = crate::project::resolve_existing_project_path(self.root, rel) else {
-            return false;
-        };
-        let Ok(meta) = fs::metadata(path) else {
-            return false;
-        };
-        if !meta.is_file() {
+        if self.project_names.len() >= MAX_PROJECT_NAMES {
             return false;
         }
-        self.project_files.insert(rel.to_string());
-        if meta.len() <= MAX_SOURCE_BYTES {
-            self.queue.push_back(Source::Project(rel.to_string()));
+        let path = crate::project::resolve_existing_project_path(self.root, rel).ok();
+        let size = path
+            .as_ref()
+            .and_then(|path| fs::metadata(path).ok())
+            .filter(fs::Metadata::is_file)
+            .map(|meta| meta.len());
+        self.project_names.insert(rel.to_string(), size.is_some());
+        if let (Some(path), Some(size)) = (path, size)
+            && size <= MAX_SOURCE_BYTES
+            && self.project_files.insert(path.clone())
+        {
+            self.queue.push_back(Source::Project(path));
         }
-        true
+        size.is_some()
     }
 
     /// Takes the file with this name, or with this end of its path, and the
@@ -379,7 +425,7 @@ impl Walk<'_> {
 
     fn encoding(&mut self, encoding: &str) {
         let encoding = encoding.trim().to_ascii_lowercase();
-        if self.encodings.insert(encoding.clone()) {
+        if self.encodings.len() < MAX_ENCODINGS && self.encodings.insert(encoding.clone()) {
             for family in self.families.clone() {
                 self.package_file(&format!("{encoding}{family}.fd"));
             }
@@ -388,7 +434,10 @@ impl Walk<'_> {
 
     fn family(&mut self, family: &str) {
         let family = family.trim().to_ascii_lowercase();
-        if !family.is_empty() && self.families.insert(family.clone()) {
+        if !family.is_empty()
+            && self.families.len() < MAX_FAMILIES
+            && self.families.insert(family.clone())
+        {
             for encoding in self.encodings.clone() {
                 self.package_file(&format!("{encoding}{family}.fd"));
             }
@@ -537,6 +586,51 @@ mod tests {
                 "tex/latex/two/two.sty",
             ]
         );
+    }
+
+    #[test]
+    fn a_hostile_file_takes_no_longer_than_its_size() {
+        let (library, project) = library("hostile", &[("texmf/tex/latex/one/one.sty", b"")]);
+        let started = std::time::Instant::now();
+        let many = |text: &str| text.repeat(MAX_SOURCE_BYTES as usize / text.len() - 100);
+        let families: String = (0..60_000)
+            .map(|n| format!("\\fontfamily{{f{n}}}\\DeclareFontEncoding{{e{n}}}{{}}{{}}"))
+            .collect();
+        for text in [
+            many("\\input{a}["),
+            many("\\input{"),
+            many("\\input "),
+            families,
+        ] {
+            let main = format!("\\usepackage{{one}}{text}");
+            let found = paths(&library, &project, &main, &[]);
+            assert_eq!(found, ["tex/latex/one/one.sty"]);
+        }
+        // The same file under many names is read once.
+        let names: String = (1..15_000)
+            .map(|n| {
+                format!(
+                    "\\input{{{}main}}",
+                    "./x/../".repeat(n % 3) + &"/".repeat(n % 97)
+                )
+            })
+            .collect();
+        paths(&library, &project, &names, &[]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn reads_arguments_as_tex_does() {
+        let read = |text: &'static str| arguments(text, 0);
+        assert_eq!(
+            read(" [a,\nb] {c}{}\n[2020] text"),
+            (vec!["a,\nb", "2020"], vec!["c", ""], 20)
+        );
+        assert_eq!(read("{a{b}}"), (vec![], vec![], 0));
+        assert_eq!(read("{a}[b"), (vec![], vec!["a"], 3));
+        assert_eq!(read("encoding{utf8}"), (vec![], vec![], 0));
+        assert_eq!(plain_name(" parts/one.tex\n"), "parts/one.tex");
+        assert_eq!(plain_name("encoding x"), "");
     }
 
     #[test]

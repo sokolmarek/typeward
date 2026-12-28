@@ -5,10 +5,11 @@
 //! the source line it came from. Boxes carry the line where their paragraph
 //! ends, so the words inside decide which line is where.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use super::ForwardLocation;
 
@@ -18,6 +19,15 @@ use super::ForwardLocation;
 const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_LINE_BYTES: u64 = 16 * 1024;
 const MAX_HELD: usize = 500_000;
+/// Boxes inside boxes. TeX itself gives up long before.
+const MAX_DEPTH: usize = 10_000;
+const MAX_NAME_BYTES: usize = 4 * 1024;
+const MAX_NAMES_BYTES: usize = 8 * 1024 * 1024;
+/// Nobody waits longer for a jump, and nothing else ends the thread.
+const MAX_TIME: Duration = Duration::from_secs(20);
+/// Files of the project that may be behind one page. Each costs a look at the
+/// disk.
+const MAX_LOOKUPS: usize = 2_000;
 /// TeX's scaled points in one PDF point.
 const SCALED_PER_POINT: f64 = 65_781.76;
 
@@ -46,25 +56,33 @@ impl Record {
 }
 
 /// Calls `visit` with the page, the horizontal box around it, and the record,
-/// for everything that is printed directly on a page.
+/// for everything that is printed directly on a page. Returns the inputs that
+/// are in the project, or `None` when the file takes too long.
 fn read(
     path: &Path,
-    inputs: &mut HashMap<u32, String>,
+    roots: &Roots,
     mut visit: impl FnMut(u32, Option<&Record>, &Record),
-) -> std::io::Result<()> {
+) -> std::io::Result<Option<HashMap<u32, String>>> {
+    let started = Instant::now();
+    let mut inputs = HashMap::new();
+    let mut names_bytes = 0;
     let file = flate2::read::GzDecoder::new(File::open(path)?).take(MAX_UNPACKED_BYTES);
     let mut reader = BufReader::with_capacity(1 << 16, file);
     let (mut unit, mut magnification, mut left, mut top) = (1.0, 1000.0, 0.0, 0.0);
     let mut page = 0;
     let mut in_form = false;
-    let mut boxes: Vec<(bool, Record)> = Vec::new();
+    // For every open box, the horizontal one that its contents are in.
+    let mut boxes: Vec<Option<Record>> = Vec::new();
     let mut last_y = 0.0;
     let mut raw = Vec::new();
-    loop {
+    for count in 0_u32.. {
         raw.clear();
         let mut start = reader.by_ref().take(MAX_LINE_BYTES);
         if start.read_until(b'\n', &mut raw)? == 0 {
-            return Ok(());
+            break;
+        }
+        if count % 1024 == 0 && started.elapsed() > MAX_TIME {
+            return Ok(None);
         }
         let line = String::from_utf8_lossy(&raw);
         let line = line.trim_end();
@@ -78,10 +96,14 @@ fn read(
                 if let Some((tag, name)) = line
                     .strip_prefix("Input:")
                     .and_then(|input| input.split_once(':'))
+                    && name.len() <= MAX_NAME_BYTES
                     && let Ok(tag) = tag.parse()
-                    && inputs.len() < MAX_HELD
+                    && let Some(name) = roots.inside(name)
+                    && names_bytes < MAX_NAMES_BYTES
                 {
-                    inputs.insert(tag, name.to_string());
+                    // With what the map needs for an entry.
+                    names_bytes += name.len() + 64;
+                    inputs.insert(tag, name);
                 }
             }
             'U' | 'M' | 'X' | 'Y' => {
@@ -131,15 +153,16 @@ fn read(
                     y: (y + top) * scale,
                     size,
                 };
-                let around = boxes.iter().rev().find(|(horizontal, _)| *horizontal);
-                visit(page, around.map(|(_, record)| record), &record);
-                if matches!(kind, '[' | '(') && boxes.len() < MAX_HELD {
-                    boxes.push((kind == '(', record));
+                let around = boxes.last().copied().flatten();
+                visit(page, around.as_ref(), &record);
+                if matches!(kind, '[' | '(') && boxes.len() < MAX_DEPTH {
+                    boxes.push(if kind == '(' { Some(record) } else { around });
                 }
             }
             _ => {}
         }
     }
+    Ok(Some(inputs))
 }
 
 /// Where the engine on tablets finds the project.
@@ -206,11 +229,10 @@ pub(super) fn forward(
     source: &str,
     line: u32,
 ) -> std::io::Result<Option<ForwardLocation>> {
-    let mut inputs = HashMap::new();
     // Per input, because a file read twice gets two numbers, and its name can
     // come after the pages it is on.
     let mut best: HashMap<u32, (u32, bool, ForwardLocation)> = HashMap::new();
-    read(path, &mut inputs, |page, around, record| {
+    let inputs = read(path, roots, |page, around, record| {
         // The exact line, then the closest one, then words before boxes.
         let rank = (record.line.abs_diff(line), record.size.is_some());
         let better = match best.get(&record.tag) {
@@ -233,14 +255,12 @@ pub(super) fn forward(
         };
         best.insert(record.tag, (rank.0, rank.1, at));
     })?;
+    let Some(inputs) = inputs else {
+        return Ok(None);
+    };
     Ok(best
         .into_iter()
-        .filter(|(tag, _)| {
-            inputs
-                .get(tag)
-                .and_then(|name| roots.inside(name))
-                .is_some_and(|name| same_name(&name, source))
-        })
+        .filter(|(tag, _)| inputs.get(tag).is_some_and(|name| same_name(name, source)))
         .min_by_key(|(tag, (distance, is_box, at))| (*distance, *is_box, at.page, *tag))
         .map(|(_, (_, _, at))| at))
 }
@@ -253,11 +273,10 @@ pub(super) fn inverse(
     y: f64,
     is_source: impl Fn(&str) -> bool,
 ) -> std::io::Result<Option<(String, u32)>> {
-    let mut inputs = HashMap::new();
     // Every line of text on the page with the points inside it.
     let mut lines: Vec<(Record, Vec<Record>)> = Vec::new();
     let mut held = 0;
-    read(path, &mut inputs, |at, around, record| {
+    let inputs = read(path, roots, |at, around, record| {
         let wanted = at == page && record.line > 0 && held < MAX_HELD;
         let Some(around) = around.filter(|_| wanted) else {
             return;
@@ -275,11 +294,21 @@ pub(super) fn inverse(
             None => lines.push((*around, vec![*record])),
         }
     })?;
-    let sources: HashSet<u32> = inputs
-        .iter()
-        .filter(|(_, name)| roots.inside(name).is_some_and(|name| is_source(&name)))
-        .map(|(tag, _)| *tag)
-        .collect();
+    let Some(inputs) = inputs else {
+        return Ok(None);
+    };
+    let mut answers: HashMap<&str, bool> = HashMap::new();
+    let mut in_source = |point: &Record| {
+        let Some(name) = inputs.get(&point.tag) else {
+            return false;
+        };
+        if let Some(answer) = answers.get(name.as_str()) {
+            return *answer;
+        }
+        let answer = answers.len() < MAX_LOOKUPS && is_source(name);
+        answers.insert(name, answer);
+        answer
+    };
     let from_edge = |low: f64, high: f64, at: f64| (low - at).max(at - high).max(0.0);
     let distance = |line: &Record| {
         let (width, height, depth) = line.size.unwrap_or_default();
@@ -287,7 +316,7 @@ pub(super) fn inverse(
         from_edge(line.y - height, line.y + depth, y) * 4.0 + from_edge(line.x, line.x + width, x)
     };
     for (line, points) in &mut lines {
-        points.retain(|point| sources.contains(&point.tag));
+        points.retain(&mut in_source);
         // TeX gives the first word of a line the source line where the paragraph
         // ends, like the box around it.
         if points.iter().any(|point| point.line != line.line) {
@@ -310,7 +339,7 @@ pub(super) fn inverse(
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
         });
-    Ok(hit.and_then(|point| Some((roots.inside(inputs.get(&point.tag)?)?, point.line))))
+    Ok(hit.and_then(|point| Some((inputs.get(&point.tag)?.clone(), point.line))))
 }
 
 #[cfg(test)]
@@ -430,6 +459,46 @@ Input:4:/project/./chapters/one.tex
             inverse(&path, &Roots::of(&[]), 1, 0.0, 0.0, |_| true).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_hostile_file_takes_no_longer_than_its_size() {
+        let started = Instant::now();
+        let boxes = "[1,1:0,0:1,1,1\n".repeat(300_000);
+        let records = "x1,1:0,0\n".repeat(300_000);
+        let path = sample("deep", &format!("Input:1:main.tex\n{{1\n{boxes}{records}"));
+        assert!(
+            forward(&path, &Roots::of(&[]), "main.tex", 1)
+                .unwrap()
+                .is_some()
+        );
+
+        // Every point on the page is from another file.
+        let inputs: String = (1..20_000)
+            .map(|n| format!("Input:{n}:{n}.tex\n"))
+            .collect();
+        let points: String = (1..20_000).map(|n| format!("x{n},1:0,0\n")).collect();
+        let text = format!("{inputs}{{1\n(1,1:0,0:9,9,9\n{points})\n");
+        let path = sample("lookups", &text);
+        let asked = std::cell::Cell::new(0);
+        let found = inverse(&path, &Roots::of(&[]), 1, 0.0, 0.0, |_| {
+            asked.set(asked.get() + 1);
+            false
+        });
+        assert_eq!(found.unwrap(), None);
+        assert_eq!(asked.get(), MAX_LOOKUPS);
+        assert!(started.elapsed() < MAX_TIME);
+    }
+
+    #[test]
+    fn names_that_cannot_be_files_of_the_project_are_not_kept() {
+        let long = "a".repeat(MAX_NAME_BYTES + 1);
+        let path = sample(
+            "names",
+            &format!("Input:1:{long}\nInput:2:/usr/a.sty\nInput:3:a.tex\n"),
+        );
+        let inputs = read(&path, &Roots::of(&[]), |_, _, _| {}).unwrap().unwrap();
+        assert_eq!(inputs, HashMap::from([(3, "a.tex".to_string())]));
     }
 
     #[test]

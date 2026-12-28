@@ -69,6 +69,10 @@ pub fn read_for_scan(path: &Path) -> io::Result<String> {
     }
 }
 
+/// A document names its encoding in the preamble. Looking further would let a
+/// file that names one everywhere take a search of the rest for each.
+const MAX_DECLARED_AT: usize = 64 * 1024;
+
 /// The encoding a document names itself: a byte order mark, the `inputenc`
 /// option, or the comment that TeXShop and TeXworks write.
 fn declared(bytes: &[u8]) -> Option<&'static Encoding> {
@@ -78,13 +82,17 @@ fn declared(bytes: &[u8]) -> Option<&'static Encoding> {
     }
     let named = NAMED.get_or_init(|| {
         Regex::new(concat!(
-            r"(?m)^[^%\r\n]*?\\usepackage\s*\[([^\]]*)\]\s*\{[^}]*\binputenc\b[^}]*\}",
-            r"|^[^%\r\n]*?\\inputencoding\s*\{([^}]*)\}",
-            r"|(?i:^\s*%\s*!\s*TEX\s+encoding\s*=\s*([^\r\n]+))",
+            // Bytes, not characters: the text around it is in the encoding that
+            // is not known yet.
+            r"(?m-u)^[^%\r\n]*?\\usepackage\s*\[([^\]]{0,200})\]",
+            r"\s*\{[^}]{0,200}\binputenc\b[^}]{0,200}\}",
+            r"|^[^%\r\n]*?\\inputencoding\s*\{([^}]{0,200})\}",
+            r"|(?i:^\s*%\s*!\s*TEX\s+encoding\s*=\s*([^\r\n]{1,200}))",
         ))
         .expect("valid pattern")
     });
-    named.captures_iter(bytes).find_map(|found| {
+    let start = &bytes[..bytes.len().min(MAX_DECLARED_AT)];
+    named.captures_iter(start).find_map(|found| {
         let options = found.iter().skip(1).flatten().next()?;
         // The last option is the one inputenc applies.
         let name = String::from_utf8_lossy(options.as_bytes());
@@ -249,6 +257,28 @@ mod tests {
         assert_eq!(read("wide.tex").unwrap_err(), NOT_UTF8);
         assert_eq!(read("image.tex").unwrap_err(), NOT_TEXT);
         assert_eq!(read("new.tex").unwrap(), "\u{feff}caf\u{e9}");
+    }
+
+    #[test]
+    fn a_hostile_file_takes_no_longer_than_its_size() {
+        let mut text = b"\\usepackage[\n\\inputencoding{q}\n".repeat(200_000);
+        text.push(0xe9);
+        let root = project(&[("a.tex", &text)]);
+        let started = std::time::Instant::now();
+        assert!(
+            read_for_scan(&root.join("a.tex"))
+                .unwrap()
+                .ends_with('\u{e9}')
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_declaration_is_found_after_text_in_the_same_encoding() {
+        let text = b"{\xf8} \\usepackage[T1]{fontenc} \\usepackage[\nlatin2]{\n inputenc}\n\xb9";
+        let root = project(&[("a.tex", text)]);
+        let read = read_for_scan(&root.join("a.tex")).unwrap();
+        assert!(read.starts_with("{\u{159}}") && read.ends_with('\u{161}'));
     }
 
     #[test]

@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -378,7 +379,21 @@ fn cites_from_library(file: &Path) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| ["tex", "ltx", "typ", "sty", "cls"].contains(&e));
-    is_source && fs::read(file).is_ok_and(|bytes| bytes.windows(NEEDLE.len()).any(|w| w == NEEDLE))
+    // In pieces, because a source file can have any size.
+    let Some(mut file) = is_source.then(|| fs::File::open(file).ok()).flatten() else {
+        return false;
+    };
+    let mut buffer = vec![0; 64 * 1024];
+    let mut kept = 0;
+    while let Ok(read @ 1..) = file.read(&mut buffer[kept..]) {
+        let filled = kept + read;
+        if buffer[..filled].windows(NEEDLE.len()).any(|w| w == NEEDLE) {
+            return true;
+        }
+        kept = filled.min(NEEDLE.len() - 1);
+        buffer.copy_within(filled - kept..filled, 0);
+    }
+    false
 }
 
 /// Recursion ceiling for the project walk. A hostile clone can materialize an
