@@ -14,7 +14,7 @@ import { installDismiss } from "~/lib/dismiss";
 import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { detachPreview } from "~/lib/preview-window/bridge";
-import { paneTier } from "~/stores/viewport-store";
+import { panesAreChosen } from "~/stores/viewport-store";
 import {
   type ConsolePosition,
   consolePosition,
@@ -65,7 +65,7 @@ export const LayoutMenu: Component = () => {
           {/* Each single-select group is its own listbox — one listbox with
               two always-selected options would announce as multi-select. */}
           <Show
-            when={paneTier() === "three"}
+            when={panesAreChosen()}
             fallback={
               <Show when={previewDetached()}>
                 <Section label="Preview">

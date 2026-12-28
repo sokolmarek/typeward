@@ -2,10 +2,11 @@ import { paletteOpen_ } from "~/commands/palette-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { focusMode } from "~/stores/ui-store";
 import {
-  paneTier,
+  onePaneAtATime,
   setActivePane,
   setFilesDrawerOpen,
   setLogsSheetOpen,
+  sidebarIsDrawer,
 } from "~/stores/viewport-store";
 
 /** The parts of the editor screen, in the order they are gone through. Each has
@@ -13,8 +14,11 @@ import {
 const PANES = ["sidebar", "editor", "preview", "logs"] as const;
 export type PaneName = (typeof PANES)[number];
 
-const paneElement = (name: PaneName): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`[data-pane="${name}"]`);
+/** A pane that is mounted but not on screen has `data-pane-hidden` around it. */
+const paneElement = (name: PaneName): HTMLElement | null => {
+  const pane = document.querySelector<HTMLElement>(`[data-pane="${name}"]`);
+  return pane?.closest("[data-pane-hidden]") ? null : pane;
+};
 
 /** What takes the keyboard in each pane, in order of preference. */
 const ENTRY: Record<PaneName, string[]> = {
@@ -29,13 +33,10 @@ const shown = (el: HTMLElement): boolean => el.getClientRects().length > 0;
 
 /** Put the keyboard focus into a pane, after bringing it on screen. */
 export function focusPane(name: PaneName): void {
-  const tier = paneTier();
-  if (tier === "two") setFilesDrawerOpen(name === "sidebar");
-  else if (tier === "one") {
-    if (name !== "logs") {
-      setLogsSheetOpen(false);
-      setActivePane(name);
-    }
+  if (sidebarIsDrawer()) setFilesDrawerOpen(name === "sidebar");
+  else if (onePaneAtATime() && name !== "logs") {
+    setLogsSheetOpen(false);
+    setActivePane(name);
   }
   const pane = paneElement(name);
   if (!pane) return;
@@ -64,11 +65,10 @@ const dialogOpen = (): boolean =>
 /** The panes that can be gone to. In a narrow window some are not on screen: all
  *  but one of them, or the sidebar, which is in a drawer. */
 const reachable = (): PaneName[] => {
-  const tier = paneTier();
   return PANES.filter((name) => {
     if (paneElement(name)) return true;
-    if (name === "sidebar") return tier !== "three" && !focusMode();
-    return tier === "one" && name !== "logs";
+    if (name === "sidebar") return (sidebarIsDrawer() || onePaneAtATime()) && !focusMode();
+    return onePaneAtATime() && name !== "logs";
   });
 };
 

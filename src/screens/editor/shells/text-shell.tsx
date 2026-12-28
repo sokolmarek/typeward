@@ -27,10 +27,13 @@ import {
   sidebarIntent,
 } from "~/stores/ui-store";
 import {
+  logsAreSheet,
+  onePaneAtATime,
   paneTier,
   setActivePane,
   setFilesDrawerOpen,
   setLogsSheetOpen,
+  sidebarIsDrawer,
 } from "~/stores/viewport-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
 import { DesktopLayout, TabletLayout, TwoPaneLayout } from "./layouts";
@@ -60,15 +63,14 @@ export const TextShell: Component<{
     }),
   );
 
-  // The sidebar is docked on three panes, an overlay drawer on two, and a
-  // swappable pane on one. Focus mode has none.
+  // The sidebar is docked, an overlay drawer, or one pane of several that take
+  // turns. Focus mode has none.
   const showSidebar = (tab: LeftTab) => {
     setFocusMode(false);
     setLeftTab(tab);
-    if (paneTier() === "one") {
-      setLogsSheetOpen(false);
-      setActivePane("sidebar");
-    } else if (paneTier() === "two") setFilesDrawerOpen(true);
+    if (logsAreSheet()) setLogsSheetOpen(false);
+    if (onePaneAtATime()) setActivePane("sidebar");
+    else if (sidebarIsDrawer()) setFilesDrawerOpen(true);
   };
 
   // `review.togglePanel` (command palette) and the editor's review-gutter

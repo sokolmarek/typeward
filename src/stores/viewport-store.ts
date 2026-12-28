@@ -1,4 +1,5 @@
 import { createEffect, createRoot, createSignal, untrack } from "solid-js";
+import { isTabletLayout } from "~/stores/layout-mode";
 
 /**
  * Responsive layout state. Desktop keeps the 3-pane corvu Resizable;
@@ -78,6 +79,24 @@ export const paneTier = (): PaneTier => {
   return w >= TWO_PANE_MIN ? "two" : "one";
 };
 
+/*
+ * What the layout does with the parts of the editor screen. The tablet layout
+ * mixes the answers of the three tiers, whatever its width: the sidebar is a
+ * drawer, the logs are a sheet, and the user chooses the panes.
+ */
+
+/** Only one of sidebar, editor and preview is on screen, and `activePane` says which. */
+export const onePaneAtATime = (): boolean => !isTabletLayout() && paneTier() === "one";
+
+/** The sidebar lies over the panes, and `filesDrawerOpen` brings it up. */
+export const sidebarIsDrawer = (): boolean => isTabletLayout() || paneTier() === "two";
+
+/** The logs lie over the panes, and `logsSheetOpen` brings them up. */
+export const logsAreSheet = (): boolean => isTabletLayout() || paneTier() === "one";
+
+/** `editorLayout` says which of editor and preview are on screen. */
+export const panesAreChosen = (): boolean => isTabletLayout() || paneTier() === "three";
+
 export const setActivePane = (p: Pane): void => {
   setActivePaneSig(p);
 };
@@ -143,13 +162,13 @@ if (typeof window !== "undefined") {
       // Track only viewport transitions; untrack the open state so the
       // effect doesn't fire when the user toggles the sheet itself.
       const mode = viewportMode();
-      if (mode === "desktop" && untrack(logsSheetOpen)) {
+      if (mode === "desktop" && !logsAreSheet() && untrack(logsSheetOpen)) {
         setLogsSheetOpenSig(false);
       }
     });
-    // The same for the drawer, which only the two-pane tier has.
+    // The same for the drawer.
     createEffect(() => {
-      if (paneTier() !== "two") setFilesDrawerOpen(false);
+      if (!sidebarIsDrawer()) setFilesDrawerOpen(false);
     });
   });
 }

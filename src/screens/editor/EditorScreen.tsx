@@ -70,6 +70,7 @@ import {
   touchAffordances,
 } from "~/stores/viewport-store";
 import { isTauriMobile } from "~/lib/platform";
+import { isTabletLayout } from "~/stores/layout-mode";
 import { TextShell } from "./shells/text-shell";
 import { DropImport } from "~/components/editor/DropImport";
 import { previewKindForFile } from "~/adapters/languages";
@@ -277,7 +278,7 @@ const EditorScreen: Component = () => {
               owns its own listeners + overlay). */}
           <DropImport />
           <div class="relative z-10 flex h-full flex-col">
-            <Show when={!focusMode()}>
+            <Show when={!focusMode() && !isTabletLayout()}>
               {/* The tablet LogsSheet is aria-modal; the bar above it must
                   leave the tab order while the sheet is open (layout-neutral
                   wrapper — the flex column has no gap). */}

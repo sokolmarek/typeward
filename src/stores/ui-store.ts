@@ -1,14 +1,18 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 import type { LeftTab } from "~/components/editor/EditorSidebar";
 import { THEME_ROSTER, theme } from "~/themes/theme-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import {
   activePane,
   filesDrawerOpen,
+  logsAreSheet,
   logsSheetOpen,
-  paneTier,
+  onePaneAtATime,
+  panesAreChosen,
   setActivePane,
   setFilesDrawerOpen,
   setLogsSheetOpen,
+  sidebarIsDrawer,
 } from "~/stores/viewport-store";
 
 export type Density = "compact" | "cozy" | "comfortable";
@@ -40,6 +44,9 @@ const [consolePosition, setConsolePosition] =
   createSignal<ConsolePosition>("pdf-tab");
 const [previewMode, setPreviewModeInternal] = createSignal<PreviewMode>("pdf");
 
+/** Whether the console is a tab of the preview. The tablet layout has a sheet. */
+const consoleInPreview = (): boolean => consolePosition() === "pdf-tab" && !isTabletLayout();
+
 /** What the pane showed before errors took it over, while they still have it. */
 let modeBeforeErrors: PreviewMode | null = null;
 
@@ -51,7 +58,7 @@ const setPreviewMode = (mode: PreviewMode): void => {
 
 /** Give the pane to the console because of errors, until a build succeeds. */
 const showConsoleForErrors = (): void => {
-  if (consolePosition() !== "pdf-tab") return;
+  if (!consoleInPreview()) return;
   if (previewMode() !== "console") {
     modeBeforeErrors = previewMode();
     setPreviewModeInternal("console");
@@ -125,10 +132,9 @@ const requestLogsTab = (tab: string): void => {
  */
 const revealLogs = (tab: string): void => {
   setFocusMode(false);
-  const inPreview = consolePosition() === "pdf-tab";
+  const inPreview = consoleInPreview();
   if (inPreview) showPreviewPane();
-  // On one pane the drawer only exists inside the (closed) sheet.
-  else if (paneTier() === "one") setLogsSheetOpen(true);
+  else if (logsAreSheet()) setLogsSheetOpen(true);
   if (inPreview && tab === "errors") {
     // Gives the pane back after the next good build, and asks for the tab.
     showConsoleForErrors();
@@ -144,12 +150,10 @@ const revealCompileErrors = (): void => revealLogs("errors");
 /** Bring the pane of the preview on screen, back from a window of its own. */
 function showPreviewPane(): void {
   setPreviewDetached(false);
-  const tier = paneTier();
-  if (tier === "one") {
-    setLogsSheetOpen(false);
-    setActivePane("preview");
-  } else if (tier === "two") setFilesDrawerOpen(false);
-  else if (editorLayout() === "editor") setEditorLayout("split");
+  if (logsAreSheet()) setLogsSheetOpen(false);
+  if (sidebarIsDrawer()) setFilesDrawerOpen(false);
+  if (onePaneAtATime()) setActivePane("preview");
+  if (panesAreChosen() && editorLayout() === "editor") setEditorLayout("split");
 }
 
 /** Show the PDF or the AI chat, whatever is on screen right now. */
@@ -161,14 +165,10 @@ const revealPreview = (mode: Exclude<PreviewMode, "console">): void => {
 
 /** Whether the source editor is on screen with nothing over it. */
 const editorShown = (): boolean => {
-  switch (paneTier()) {
-    case "one":
-      return activePane() === "editor" && !logsSheetOpen();
-    case "two":
-      return !filesDrawerOpen();
-    default:
-      return editorLayout() !== "preview" || previewDetached();
-  }
+  if (logsAreSheet() && logsSheetOpen()) return false;
+  if (sidebarIsDrawer() && filesDrawerOpen()) return false;
+  if (onePaneAtATime()) return activePane() === "editor";
+  return !panesAreChosen() || editorLayout() !== "preview" || previewDetached();
 };
 
 /** Choose the panes of the main window. A preview in its own window comes back. */
@@ -183,7 +183,7 @@ const revealEditor = (): void => {
   setLogsSheetOpen(false);
   setFilesDrawerOpen(false);
   setActivePane("editor");
-  if (paneTier() === "three") setEditorLayout("split");
+  if (panesAreChosen() && editorLayout() === "preview") setEditorLayout("split");
 };
 
 /** Whether the outline below the sidebar is folded to its title. */

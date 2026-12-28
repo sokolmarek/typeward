@@ -70,9 +70,11 @@ import {
 } from "~/stores/ui-store";
 import {
   activePane,
-  paneTier,
+  logsAreSheet,
+  onePaneAtATime,
   setLogsSheetOpen,
 } from "~/stores/viewport-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import {
   navigateTo,
   setPaletteOpen,
@@ -561,6 +563,8 @@ export async function cancelActiveCompile(): Promise<void> {
  * intent the status-bar indicators use.
  */
 function notifyCompileFailureIfHidden(errorCount: number): void {
+  // Its bar shows the number of errors at all times.
+  if (isTabletLayout()) return;
   // Every layout where the console cannot currently paint: focus mode hides
   // the drawer; editor-only layout unmounts the preview pane (home of the
   // pdf-tab console) — as does a DETACHED preview, whose window is PDF-only;
@@ -568,7 +572,7 @@ function notifyCompileFailureIfHidden(errorCount: number): void {
   // Tier semantics: only the ONE-pane tier hosts the drawer in a LogsSheet;
   // the two-pane tier (800-1023px) always renders the preview pane (pdf-tab
   // console works like desktop) and mounts the bottom drawer like desktop.
-  const onePane = paneTier() === "one";
+  const onePane = onePaneAtATime();
   const pdfTabHidden =
     consolePosition() === "pdf-tab" &&
     (editorLayout() === "editor" ||
@@ -593,7 +597,7 @@ function notifyCompileFailureIfHidden(errorCount: number): void {
     label: "View errors",
     run: () => {
       if (focusMode()) setFocusMode(false);
-      if (paneTier() === "one") {
+      if (logsAreSheet()) {
         setLogsSheetOpen(true);
         queueMicrotask(() => requestLogsTab("errors"));
         return;

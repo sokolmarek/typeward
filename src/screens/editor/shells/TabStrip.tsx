@@ -1,7 +1,6 @@
 import { ListX, SquareX, X as XIcon } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { Index, Show, createEffect } from "solid-js";
-import { closeTabs } from "~/commands/actions";
 import {
   ContextMenu,
   ContextMenuItem,
@@ -9,14 +8,15 @@ import {
 } from "~/components/primitives/ContextMenu";
 import { inBackground } from "~/lib/in-background";
 import { anchoredMenuEvent } from "~/lib/menu-position";
-import {
-  activeIndex,
-  closeFile,
-  openFiles,
-  setActiveIndex,
-} from "~/stores/editor-store";
-import { focusMode, setTabActionIntent, tabActionIntent } from "~/stores/ui-store";
+import { activeIndex, openFiles, setActiveIndex } from "~/stores/editor-store";
+import { focusMode } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
+import {
+  answerTabCommands,
+  closeOtherTabs,
+  closeSavedTabs,
+  requestCloseFile,
+} from "./tab-actions";
 
 /**
  * The open files, and everything that closes one or goes to another. It stays
@@ -34,75 +34,9 @@ export const TabStrip: Component<{
   const tabHeight = () => (touchAffordances() ? "h-12" : "h-9");
   const tabRowHeight = () => (touchAffordances() ? "h-11" : "h-7");
 
-  // Closing a dirty buffer silently discards it (the autosave snapshot only
-  // resurfaces on the next project open), so any close that drops unsaved work
-  // funnels through one confirm. Falls back to window.confirm when the Tauri
-  // dialog plugin isn't reachable (dev/webview edge cases).
-  const confirmDiscard = async (message: string): Promise<boolean> => {
-    try {
-      const { ask } = await import("@tauri-apps/plugin-dialog");
-      return await ask(message, {
-        title: "Unsaved changes",
-        kind: "warning",
-        okLabel: "Discard changes",
-        cancelLabel: "Keep open",
-      });
-    } catch {
-      return window.confirm(message);
-    }
-  };
-
-  const requestCloseFile = (index: number) => {
-    const f = openFiles()[index];
-    return closeTabs(
-      f ? [f] : [],
-      `"${f?.relPath}" has unsaved changes. Close it and discard them?`,
-      confirmDiscard,
-    );
-  };
-
   const tabMenu = createContextMenuState<number>();
 
-  const closeOtherTabs = (keepIndex: number) =>
-    closeTabs(
-      openFiles().filter((_, i) => i !== keepIndex),
-      "Some of the other tabs have unsaved changes. Close them and discard?",
-      confirmDiscard,
-    );
-
-  // Walks from the highest index down so each closeFile() can't reindex a tab
-  // we're about to close.
-  const closeSavedTabs = () => {
-    const files = openFiles();
-    for (let i = files.length - 1; i >= 0; i--) {
-      if (!files[i].dirty) closeFile(i);
-    }
-  };
-
-  // editor.closeTab / nextTab / prevTab (palette, Mod+W, Ctrl+Tab, macOS File
-  // menu) arrive as one-shot intents so close funnels through the same
-  // dirty-confirm as the tab strip's own close buttons. Any intent raised
-  // while no CenterPane was mounted (preview-only layout, tablet pane
-  // switched away) is dropped at mount — honoring it minutes later would
-  // close a tab the user no longer means.
-  setTabActionIntent(null);
-  createEffect(() => {
-    const intent = tabActionIntent();
-    if (!intent) return;
-    setTabActionIntent(null);
-    const count = openFiles().length;
-    if (count === 0) return;
-    if (intent.action === "close") {
-      inBackground(requestCloseFile(activeIndex()));
-    } else if (intent.action === "closeOthers") {
-      inBackground(closeOtherTabs(activeIndex()));
-    } else if (intent.action === "closeSaved") {
-      closeSavedTabs();
-    } else {
-      const delta = intent.action === "next" ? 1 : -1;
-      setActiveIndex((activeIndex() + delta + count) % count);
-    }
-  });
+  answerTabCommands();
 
   return (
     <>

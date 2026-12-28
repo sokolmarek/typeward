@@ -3,7 +3,7 @@ import type { Diagnostic } from "~/adapters/types";
 import { activeFile, lastResult, requestGotoProblem } from "~/stores/editor-store";
 import { currentCursorLine, currentProblemLine } from "~/stores/editor-view-store";
 import { requestLogsTab, revealCompileErrors } from "~/stores/ui-store";
-import { paneTier, setActivePane } from "~/stores/viewport-store";
+import { onePaneAtATime, setActivePane } from "~/stores/viewport-store";
 import { notifyChoice } from "~/lib/toast";
 
 /** The problem a step last went to. The logs panel marks its card. */
@@ -70,7 +70,7 @@ export function stepToProblem(direction: 1 | -1): void {
   const shownLine = problem.file === file ? currentProblemLine(problem) : problem.line;
   setCurrentProblem(problem);
   requestLogsTab(problem.severity === "error" ? "errors" : "warnings");
-  if (paneTier() === "one") setActivePane("editor");
+  if (onePaneAtATime()) setActivePane("editor");
   requestGotoProblem(problem);
 
   const card = document.querySelector("[data-current-problem]");

@@ -26,7 +26,7 @@ import {
   setShowHiddenFiles,
   showLayout,
 } from "~/stores/ui-store";
-import { paneTier } from "~/stores/viewport-store";
+import { panesAreChosen } from "~/stores/viewport-store";
 import { cancelActiveCompile, cleanAuxiliaryFiles } from "./actions";
 import { copyRelPath, revealInFileManager } from "./file-actions";
 import { canCyclePanes, cyclePaneFocus, focusPane } from "./pane-focus";
@@ -71,7 +71,7 @@ const layoutCommand = (
   aliases: ["layout", "panes", ...aliases],
   group: "View",
   // A narrower window has an arrangement of its own.
-  when: () => paneTier() === "three" && (editorLayout() !== layout || previewDetached()),
+  when: () => panesAreChosen() && (editorLayout() !== layout || previewDetached()),
   run: () => showLayout(layout),
 });
 
@@ -273,7 +273,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     group: "View",
     when: () =>
       !previewDetached() &&
-      (previewMode() !== "pdf" || paneTier() !== "three" || editorLayout() === "editor"),
+      (previewMode() !== "pdf" || !panesAreChosen() || editorLayout() === "editor"),
     run: () => revealPreview("pdf"),
   },
   {
