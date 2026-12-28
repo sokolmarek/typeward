@@ -14,6 +14,7 @@ npm run build                # tsc + vite build (hermetic, no network)
 npm run tauri build          # native bundle
 npm test                     # vitest; one file: npx vitest run <path>
 npm run typecheck            # app, then the benchmark and script tests
+npm run lint                 # oxlint with type-aware and Solid rules (.oxlintrc.json)
 cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its name
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)

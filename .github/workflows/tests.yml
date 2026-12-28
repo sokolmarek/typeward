@@ -76,6 +76,12 @@ jobs:
         working-directory: app
         run: npm run typecheck
 
+      # Finds what the compiler lets through, above all a promise whose failure
+      # nobody would see. The rules and their reasons are in .oxlintrc.json.
+      - name: Lint
+        working-directory: app
+        run: npm run lint
+
       - name: Vitest
         working-directory: app
         run: npm test

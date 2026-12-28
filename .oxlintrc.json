@@ -1,0 +1,68 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
+  "jsPlugins": ["eslint-plugin-solid"],
+  "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["design_files/**", "docs/**", "public/texlive-wasm/**"],
+  "rules": {
+    // A click whose work fails must say so. "void" would only hide it: use
+    // inBackground() from src/lib/in-background.ts, or a .catch.
+    "typescript/no-floating-promises": ["error", { "ignoreVoid": false }],
+    "typescript/no-misused-promises": "error",
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
+    "import/no-cycle": "error",
+    "eslint/array-callback-return": "error",
+    "eslint/eqeqeq": ["error", "smart"],
+    "eslint/no-empty": "error",
+    "eslint/no-fallthrough": "error",
+    "eslint/no-self-compare": "error",
+    "eslint/no-unmodified-loop-condition": "error",
+    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+
+    // solid/reactivity is off: it cannot tell a value that is read once on
+    // purpose, such as the first text of a form, from one that should follow.
+    "solid/components-return-once": "error",
+    "solid/event-handlers": "error",
+    "solid/no-destructure": "error",
+    "solid/no-react-deps": "error",
+    "solid/no-react-specific-props": "error",
+    "solid/no-unassigned-vars": "error",
+    "solid/style-prop": "error",
+
+    // solid/no-unassigned-vars does this one and knows "ref={x}".
+    "eslint/no-unassigned-vars": "off",
+    // The import of a worker's address with "?url" has no file to look into.
+    "import/default": "off",
+    // "void x" marks a signal that an effect reads only to follow it.
+    "typescript/no-meaningless-void-operator": "off",
+    // Nearly all it finds are methods of mocks that a test hands around.
+    "typescript/unbound-method": "off",
+    // File names and PDF text are cleaned of control characters on purpose.
+    "eslint/no-control-regex": "off",
+    // A copy in front of a loop that deletes from the original is not useless.
+    "unicorn/no-useless-spread": "off",
+    // Matters of taste.
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "unicorn/prefer-string-starts-ends-with": "off"
+  },
+  "overrides": [
+    {
+      // Vitest and Node both stop at a promise that fails unhandled.
+      "files": ["**/*.test.*", "src/test/**", "**/*.mjs"],
+      "rules": { "typescript/no-floating-promises": "error" }
+    },
+    {
+      "files": ["**/*.mjs", "**/*.js"],
+      "rules": {
+        "typescript/require-array-sort-compare": "off",
+        "typescript/restrict-template-expressions": "off"
+      }
+    }
+  ]
+}

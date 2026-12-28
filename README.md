@@ -232,6 +232,7 @@ These must pass before a change lands, and CI runs all of them:
 
 ```sh
 npm run typecheck
+npm run lint
 npm test
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
