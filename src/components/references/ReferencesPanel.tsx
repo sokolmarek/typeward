@@ -527,7 +527,7 @@ const FlatSelect: Component<{
   const label = () => {
     const sel = props.items.find((p) => p.id === props.selectedId)?.name ?? props.selectedName;
     if (sel) return sel;
-    if (props.items.length === 0) return props.loading ? "Loading…" : "Nothing available";
+    if (props.items.length === 0) return props.loading ? "Looking for managers…" : "Nothing available";
     return props.placeholder ?? "Select…";
   };
 

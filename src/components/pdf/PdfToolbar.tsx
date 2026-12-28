@@ -344,9 +344,11 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       </Show>
 
       <Show when={props.loading && pdfMode()}>
-        <Loader2 size={12} class="ml-1 flex-shrink-0 animate-spin text-fg-3" />
+        <span class="ml-1 flex flex-shrink-0 text-fg-3" role="img" aria-label="Loading the PDF" title="Loading the PDF">
+          <Loader2 size={12} class="animate-spin" />
+        </span>
       </Show>
-      <Show when={fileName() && !props.loading && pdfMode()}>
+      <Show when={fileName() && pdfMode()}>
         <span
           class="mono ml-1 min-w-16 truncate text-xs text-fg-3"
           style={hiddenFrom(STEP.hints)}

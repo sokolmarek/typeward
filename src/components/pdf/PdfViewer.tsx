@@ -1431,7 +1431,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     </Show>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" />
+                  <span class="flex items-center gap-2" role="status">
+                    <Loader2 size={14} class="animate-spin" />
+                    Loading the PDF…
+                  </span>
                 </Show>
               </div>
             }

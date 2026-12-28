@@ -82,7 +82,7 @@ export const FindReferencesDialog: Component = () => {
       <div class="flex flex-col gap-2">
         <p class="text-xs text-fg-2">
           <span class="font-mono text-fg-1">{key()}</span>
-          <Show when={loading()}>, scanning…</Show>
+          <Show when={loading()}>, looking for its uses…</Show>
           <Show when={!loading()}>
             , {refs().length} occurrence{refs().length === 1 ? "" : "s"} in{" "}
             {grouped().length} file{grouped().length === 1 ? "" : "s"}
