@@ -37,7 +37,8 @@ export const Switch: Component<SwitchProps> = (props) => {
       checked={props.checked}
       onChange={props.onChange}
       disabled={props.disabled}
-      class="flex items-center gap-3"
+      // Holds the hidden input, which the browser scrolls to when it has the focus.
+      class="relative flex items-center gap-3"
     >
       <KSwitch.Input class="peer sr-only" aria-label={props["aria-label"]} />
       <div class="flex flex-1 flex-col">

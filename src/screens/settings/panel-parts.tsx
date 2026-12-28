@@ -82,7 +82,8 @@ export const ToggleRow: Component<{
   <KSwitch
     checked={props.checked}
     onChange={props.onChange}
-    class={ROW}
+    // Holds the hidden input, which the browser scrolls to when it has the focus.
+    class={`relative ${ROW}`}
     data-setting={props.setting}
   >
     <KSwitch.Input class="peer sr-only" />

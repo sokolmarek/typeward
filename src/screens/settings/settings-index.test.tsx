@@ -175,6 +175,22 @@ describe.each([
       expect(problems).toEqual([]);
     });
 
+    // The real control of a switch is invisible and absolute. When it is placed
+    // by something around the panel, Tab scrolls the whole screen away.
+    it("keeps the hidden control of a switch in its row", async () => {
+      const loose: string[] = [];
+      for (const section of sectionsHere()) {
+        show(section);
+        await settle();
+        for (const input of panel().querySelectorAll("input.sr-only")) {
+          const row = input.closest("[data-setting]");
+          if (!row?.contains(input.closest(".relative"))) loose.push(`${section}: ${input.id}`);
+        }
+        cleanup();
+      }
+      expect(loose).toEqual([]);
+    });
+
     it("leads to a row that is there", async () => {
       const missing: string[] = [];
       for (const section of sectionsHere()) {
