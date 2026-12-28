@@ -57,13 +57,14 @@ const STRUCTURE_GROUP: ToolBtn[] = [
   { kind: "quote", label: "Block quote", icon: (s) => <Quote size={s} /> },
 ];
 
+// Only what is inserted says so: the others wrap or convert the selection.
 const INSERT_GROUP: ToolBtn[] = [
-  { kind: "inlineMath", label: "Inline math", icon: (s) => <Pi size={s} /> },
-  { kind: "equation", label: "Equation", icon: (s) => <Sigma size={s} /> },
-  { kind: "figure", label: "Figure", icon: (s) => <ImageIcon size={s} /> },
-  { kind: "table", label: "Table", icon: (s) => <Table2 size={s} /> },
-  { kind: "link", label: "Link", icon: (s) => <LinkIcon size={s} /> },
-  { kind: "citation", label: "Citation", icon: (s) => <AtSign size={s} /> },
+  { kind: "inlineMath", label: "Insert inline math", icon: (s) => <Pi size={s} /> },
+  { kind: "equation", label: "Insert equation", icon: (s) => <Sigma size={s} /> },
+  { kind: "figure", label: "Insert figure", icon: (s) => <ImageIcon size={s} /> },
+  { kind: "table", label: "Insert table", icon: (s) => <Table2 size={s} /> },
+  { kind: "link", label: "Insert link", icon: (s) => <LinkIcon size={s} /> },
+  { kind: "citation", label: "Insert citation", icon: (s) => <AtSign size={s} /> },
 ];
 
 /**
@@ -90,10 +91,7 @@ export const FormatToolbar: Component = () => {
             <Divider />
             <ToolGroup buttons={STRUCTURE_GROUP} lang={lang()} />
             <Divider />
-            {/* Only true insertions get the "Insert" prefix — style/structure
-                actions wrap or convert the selection, so their bare names are the
-                accurate tooltip copy. */}
-            <ToolGroup buttons={INSERT_GROUP} lang={lang()} labelPrefix="Insert " />
+            <ToolGroup buttons={INSERT_GROUP} lang={lang()} />
             <IconButton
               label="Insert symbol"
               shortcut={shortcutOf("editor.insertSymbol")}
@@ -190,14 +188,13 @@ const VisualModeToggle: Component = () => {
 const ToolGroup: Component<{
   buttons: ToolBtn[];
   lang: FormattingLanguage;
-  labelPrefix?: string;
 }> = (props) => (
   <For each={props.buttons.filter((b) => supportsFormat(props.lang, b.kind))}>
     {(b) => (
       // touchTarget: this toolbar is the surface the 44px touch bump was
       // designed for (the container grows to h-12 alongside it).
       <IconButton
-        label={`${props.labelPrefix ?? ""}${b.label}`}
+        label={b.label}
         shortcut={shortcutOf(`format.${b.kind}`)}
         size="md"
         touchTarget
