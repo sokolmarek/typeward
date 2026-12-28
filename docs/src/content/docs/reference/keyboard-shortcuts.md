@@ -13,9 +13,10 @@ These shortcuts fire anywhere in the app, including while you are typing in a fo
 | --- | --- | --- | --- |
 | Toggle command palette | `Ctrl+K` | `Cmd+K` | Anywhere |
 | Go to file | `Ctrl+P` | `Cmd+P` | A project is open in the editor screen |
+| Search in project | `Ctrl+Shift+F` | `Cmd+Shift+F` | A project is open in the editor screen |
 | New project | `Ctrl+N` | `Cmd+N` | Anywhere |
 | Open Settings | `Ctrl+,` | `Cmd+,` | Anywhere |
-| Toggle Focus Mode | `Ctrl+Shift+F` | `Cmd+Shift+F` | A project is open |
+| Toggle Focus Mode | `Ctrl+Shift+D` | `Cmd+Shift+D` | A project is open |
 | Toggle Visual Editing | `Ctrl+Shift+V` | `Cmd+Shift+V` | The active file is `.tex` |
 | Zoom In | `Ctrl+=` | `Cmd+=` | Anywhere |
 | Zoom Out | `Ctrl+-` | `Cmd+-` | Anywhere |
@@ -25,7 +26,7 @@ These shortcuts fire anywhere in the app, including while you are typing in a fo
 Three of these commands behave in ways the columns cannot show:
 
 - **Go to file** needs the editor screen. From the projects library or **Settings**, the key does nothing. The palette still opens with `Ctrl+K` and lists commands and recent projects, but no files.
-- `Esc` never leaves focus mode. Press `Ctrl+Shift+F` again, or select the **Exit focus** pill. See [Focus mode and keybindings](/editor/focus-and-vim/).
+- `Esc` never leaves focus mode. Press `Ctrl+Shift+D` again, or select the **Exit focus** pill. See [Focus mode and keybindings](/editor/focus-and-vim/).
 - **Toggle Visual Editing** is LaTeX only, and it writes the persisted setting shared with the **Source | Visual** control in the format toolbar. See [Visual editing for LaTeX](/editor/visual-editing/).
 
 ### Zoom
@@ -118,10 +119,27 @@ These shortcuts move between tabs and within a file.
 Tabs, search, and jumps each carry a condition:
 
 - The tab keys are registered only while a project is open. Tab switching uses the literal `Ctrl` key on macOS as well, because `Cmd+Tab` belongs to the macOS app switcher.
-- Search runs on the open file. **Go to file**, `Ctrl+P` (`Cmd+P` on macOS), moves between files by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
+- The find keys run on the open file. **Search in project**, `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS), covers all files, and **Go to file**, `Ctrl+P` (`Cmd+P` on macOS), moves between files by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
 - The problem keys step through the errors of the last build, or its warnings when it has no errors. See [Step through the problems](/compiling/compiling-latex/#step-through-the-problems).
 - **Go to definition** works on `\ref`-family and `\cite` keys in LaTeX files, and on whatever else a running language server knows. `Ctrl+click` (`Cmd+click` on macOS) does the same thing, and a click that resolves nothing keeps its normal behavior. See [Labels, references, and navigation](/editor/latex-navigation/).
 - In visual editing mode, `Ctrl+F` opens a simplified find panel over the rendered text, because the standard panel searches raw source you can no longer see. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` closes it. A counter shows the position, and visual mode has no replace. Typing `$` in visual mode opens the math popover rather than inserting a dollar sign.
+
+## File tree
+
+These shortcuts apply while the focus is on an entry in the **Files** tab.
+
+| Command | Windows/Linux | macOS |
+| --- | --- | --- |
+| Open a file, or open or close a folder | `Enter` | `Enter` |
+| Open or close a folder | `Right` / `Left` | `Right` / `Left` |
+| Rename | `F2` | `F2` |
+| Delete | `Del` | `Cmd+Backspace` |
+| Select or deselect an entry | `Space` or `Ctrl+click` | `Space` or `Cmd+click` |
+| Extend the selection | `Shift+Up` / `Shift+Down` or `Shift+click` | `Shift+Up` / `Shift+Down` or `Shift+click` |
+| Select all entries | `Ctrl+A` | `Cmd+A` |
+| Back to a single entry | `Esc` | `Esc` |
+
+Typing the first letters of a name moves to the next entry that starts with them. See [Files and folders](/projects/files-and-folders/#rename-move-or-delete-a-file).
 
 ## Compile and preview
 
@@ -179,7 +197,7 @@ On macOS, Typeward installs a native menu bar. Its items use the same keys as th
 | File → Save | `Cmd+S` |
 | File → Close Tab | `Cmd+W` |
 | File → Close Window | `Cmd+Shift+W` |
-| View → Focus Mode | `Cmd+Shift+F` |
+| View → Focus Mode | `Cmd+Shift+D` |
 | Compile → Compile | `Cmd+Enter` |
 | Compile → Stop Compile | None |
 | Compile → Jump to PDF | `Cmd+J` |

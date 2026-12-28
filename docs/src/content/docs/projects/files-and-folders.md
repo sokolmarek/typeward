@@ -12,6 +12,8 @@ The **Files** tab in the sidebar shows the project folder, with directories sort
 1. In the **Files** tab, select **New file** or **New folder** in the **File tree** header row.
 2. Type the name and select **Create**. A nested name such as `chapters/intro.tex` creates the missing parent folders on the way.
 
+A new file opens with the cursor in it, so you can start to type.
+
 ## Add existing files to a project
 
 Two routes copy files into the project, and both leave your originals where they are.
@@ -38,12 +40,15 @@ Every file operation lives in the file tree context menu, and what the menu offe
 | --- | --- |
 | A file | **Open**, **Rename…**, **Duplicate**, **Move to…**, **New file here**, **New folder here**, **Add files here…**, **Copy relative path**, the reveal item for your platform, **Delete…** |
 | A folder | The same items, minus **Open** and **Duplicate** |
-| The empty space below the tree | **New file**, **New folder**, **Add files…**, **Collapse all** |
+| Several selected items | **Move *N* items to…**, **Delete *N* items…** |
+| The empty space below the tree | **New file**, **New folder**, **Add files…**, **Collapse all**, **Show hidden files** |
 
 To rename a file or folder:
 
-1. In the **Files** tab, right-click the item and select **Rename…**.
-2. Type the new name and select **Rename**. Open tabs, review comment and TODO threads, and the project's main-file pointer stay attached to the file.
+1. In the **Files** tab, right-click the item and select **Rename…**, or press `F2`.
+2. Type the new name and select **Rename**. Open tabs, review comment and TODO threads, version history, and the project's main-file pointer stay attached to the file.
+
+A rename that changes only the letter case, such as `intro.tex` to `Intro.tex`, works on every platform. References to the file in your document stay as they are, so correct those too.
 
 To move an item into another folder:
 
@@ -54,8 +59,10 @@ That dialog lists the project's folders minus the item's current folder and, for
 
 To delete an item:
 
-1. In the **Files** tab, right-click the item and select **Delete…**.
+1. In the **Files** tab, right-click the item and select **Delete…**, or press `Del` (`Cmd+Backspace` on macOS).
 2. In the **Delete** dialog, select **Move to trash**. The item goes to your system trash, where it stays recoverable, and tabs showing it close.
+
+To move or delete several items at once, select them first. `Ctrl+click` (`Cmd+click` on macOS) adds or removes one item, and `Shift+click` selects everything up to the item. Then use the menu or the key on any of them. An item inside a closed folder is never included.
 
 Renaming and moving never overwrite an existing file, and a folder cannot move into itself. **Copy relative path** puts the path as written from the project root on your clipboard, ready to paste into an include command.
 
@@ -79,6 +86,18 @@ Split a long document across several files and keep one entry point. In LaTeX, p
 The compile always runs on the main file, and the engine reads the children from disk. Before every compile, Typeward saves every open file with unsaved changes, not only the active tab. `Ctrl+Enter` (`Cmd+Enter` on macOS) and `Ctrl+S` (`Cmd+S` on macOS) therefore compile exactly what you see across all open files.
 
 With many files open, `Ctrl+P` (`Cmd+P` on macOS) jumps between them by name. See [Search, replace, and navigation](/editor/search-and-navigation/).
+
+## Open a file in an older text encoding
+
+Typeward edits UTF-8 text only. Older LaTeX documents and exported `.bib` files are often saved in another encoding, such as Latin-1 or Windows-1250. When you open one, the **This file is not UTF-8** dialog offers to convert a copy.
+
+1. Read the lines under **Encoding of the original**. They come from your file and contain accented letters.
+2. If a letter is wrong, select another encoding until the lines read correctly.
+3. Select **Save a UTF-8 copy**. Typeward writes the copy beside the original, for example `intro-utf8.tex`, and opens it.
+
+The original file never changes. To use the copy in your document, change `\input` or `\include` to the new name, or rename both files. If the document sets an encoding, as in `\usepackage[latin1]{inputenc}`, change the option to `utf8`.
+
+The TODO scan and the label and citation index read such files without a conversion. Version history and label renames leave them out.
 
 ## Work with changes made outside Typeward
 
@@ -108,10 +127,12 @@ The file tree hides two groups of files, and every one of them still exists on d
 
 | Hidden from the tree | Why |
 | --- | --- |
-| Dotfiles and dot-folders, such as `.git` and `.DS_Store` | Configuration noise |
+| Dotfiles and dot-folders, such as `.git`, `.typeward`, and `.DS_Store` | Configuration noise |
 | `.aux`, `.fdb_latexmk`, `.fls`, `.out`, `.toc`, `.log`, `.synctex.gz` | Auxiliary files from a LaTeX compile |
 
-To reach them, right-click any file in the **Files** tab and select the reveal item for your platform.
+To list them, right-click the empty space below the tree and select **Show hidden files**. The same switch is in **Settings → Projects & files**, and it applies to every project. Files in `.git` and `.typeward` can then be opened and read, but the tree does not rename, move, or delete them.
+
+To reach a file outside Typeward, right-click any file in the **Files** tab and select the reveal item for your platform.
 
 | Platform | Menu item |
 | --- | --- |
@@ -119,7 +140,6 @@ To reach them, right-click any file in the **Files** tab and select the reveal i
 | Windows | **Show in Explorer** |
 | Linux and everything else | **Show in file manager** |
 
-The `.typeward` folder is the one exception to the hiding rule: the file tree shows it, de-emphasized, rather than hiding it.
 
 ## Look inside the project's .typeward folder
 
@@ -136,7 +156,7 @@ Typeward keeps its bookkeeping for the project in a `.typeward` folder inside th
 | `.typeward/integrations/` | [Cloud sync](/projects/cloud-sync/) bookkeeping (sync cursor, `sync-state.json`, `idmap.json`), in cloud-backed projects only |
 | `.typeward/build/` | Staged [export artifacts](/projects/exports/); compile output itself lands next to your sources |
 
-`library.bib` opens like any other file, but Typeward generates it, and its header says so. Never edit it by hand: the next library refresh overwrites whatever you typed into it.
+Turn on **Show hidden files** to see the folder in the file tree. `library.bib` then opens like any other file, but Typeward generates it, and its header says so. Never edit it by hand: the next library refresh overwrites whatever you typed into it.
 
 The folder stays machine-local. In a git repository, Typeward adds `.typeward/` to `.git/info/exclude`, so it never lands in a commit. Typeward also leaves the folder out of cloud sync, out of [source bundle exports](/projects/exports/), and out of [project templates](/projects/templates/) saved from a project. A copy of the project on another machine has no `.typeward` folder until Typeward rebuilds one there. See [Data locations, credentials, and uninstall](/reference/data-locations/) for the full map, including what Typeward writes outside the project folder.
 

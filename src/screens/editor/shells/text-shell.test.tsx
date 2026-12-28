@@ -29,7 +29,20 @@ vi.mock("~/components/pdf/PdfViewer", async () => {
   return { PdfViewer: () => () => (previewMode() === "console" ? LogsView({}) : null) };
 });
 vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }));
-vi.mock("~/components/editor/EditorSidebar", () => ({ EditorSidebar: () => null }));
+vi.mock("~/components/editor/EditorSidebar", async () => {
+  const { SearchPanel } = await import("~/components/editor/SearchPanel");
+  return {
+    EditorSidebar: (props: { tab: string }) => {
+      const tab = document.createElement("button");
+      tab.setAttribute("role", "tab");
+      return [
+        tab,
+        () => `sidebar: ${props.tab}`,
+        () => props.tab === "search" && SearchPanel({ onSelectFile: async () => false }),
+      ];
+    },
+  };
+});
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -55,7 +68,9 @@ import {
 import type { GrammarDiagnostic } from "~/ipc";
 import { setGrammarFileReport } from "~/stores/grammar-store";
 import { setIntegrationsSettings } from "~/stores/settings-store";
+import { openProjectSearch } from "~/stores/search-store";
 import {
+  focusMode,
   logsTabIntent,
   previewMode,
   resetProjectUi,
@@ -69,7 +84,7 @@ import { getActiveEditorView } from "~/stores/editor-view-store";
 import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
 
-const show = () => render(() => <TextShell onSelectFile={() => {}} />);
+const show = () => render(() => <TextShell onSelectFile={async () => false} />);
 const failBuild = () => {
   setCompileState("compiling");
   setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 1 });
@@ -91,6 +106,31 @@ beforeEach(() => {
   setPreviewMode("pdf");
 });
 afterEach(cleanup);
+
+it("shows the sidebar for a search in the project, out of focus mode too", () => {
+  const { container } = show();
+  expect(container.textContent).not.toContain("sidebar:");
+  openProjectSearch();
+  expect(focusMode()).toBe(false);
+  expect(container.textContent).toContain("sidebar: search");
+});
+
+describe("in a narrow window", () => {
+  const resize = (width: number) => {
+    window.innerWidth = width;
+    window.dispatchEvent(new Event("resize"));
+  };
+  afterEach(() => resize(1024));
+
+  it("a search in the project opens the drawer with the cursor in its field", async () => {
+    resize(900);
+    show();
+    openProjectSearch();
+    // The drawer takes the focus one frame after it opens.
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Search the project");
+  });
+});
 
 describe("the console after a failed build", () => {
   it("opens for every failure, and stays closed on the way back from Settings", () => {

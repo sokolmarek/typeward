@@ -98,6 +98,16 @@ describe("where a dialog starts", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
+  it("passes over a field that cannot be used yet", async () => {
+    open(() => (
+      <select aria-label="Encoding" autofocus disabled>
+        <option>UTF-8</option>
+      </select>
+    ));
+    const close = await screen.findByLabelText("Close dialog");
+    await waitFor(() => expect(document.activeElement).toBe(close));
+  });
+
   it("leaves a dialog without a text field on its first control", async () => {
     open(() => <p>Are you sure?</p>);
     const close = await screen.findByLabelText("Close dialog");
@@ -106,11 +116,35 @@ describe("where a dialog starts", () => {
 });
 
 describe("where a dialog leaves the keyboard", () => {
-  it("goes back to the control that opened it", async () => {
+  it("gives the focus back to where it was", async () => {
     open(() => <input type="text" aria-label="Name" />);
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    const field = await screen.findByLabelText("Name");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    fireEvent.keyDown(field, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Open")));
+  });
+
+  it("gives the focus back after what it is about has changed while it was open", async () => {
+    const [files, setFiles] = createSignal<string[]>([]);
+    render(() => (
+      <>
+        <button type="button" onClick={() => setFiles(["a", "b"])}>
+          Restore
+        </button>
+        <Dialog open={files().length > 0} onOpenChange={() => setFiles([])} title="Files">
+          <input type="text" aria-label="Name" />
+        </Dialog>
+      </>
+    ));
+    const trigger = screen.getByText("Restore");
+    trigger.focus();
+    fireEvent.click(trigger);
+    const field = await screen.findByLabelText("Name");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    setFiles(["b"]);
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });

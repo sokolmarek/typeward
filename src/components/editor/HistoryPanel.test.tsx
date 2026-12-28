@@ -103,7 +103,10 @@ const V_FIRST = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  spies.historyListProject.mockResolvedValue([V_NEW, V_MID, V_OLD, V_FIRST]);
+  spies.historyListProject.mockResolvedValue({
+    versions: [V_NEW, V_MID, V_OLD, V_FIRST],
+    setAside: null,
+  });
   spies.readProjectTextFile.mockResolvedValue("disk content");
   spies.historyReadVersion.mockResolvedValue("old content");
   spies.historyRestore.mockResolvedValue("old content");
@@ -354,8 +357,27 @@ describe("HistoryPanel", () => {
   });
 
   it("shows the empty state for a project with no history", async () => {
-    spies.historyListProject.mockResolvedValue([]);
+    spies.historyListProject.mockResolvedValue({ versions: [], setAside: null });
     const { findByText } = render(() => <HistoryPanel />);
     await findByText(/No versions yet/);
+  });
+
+  it("says that loading failed instead of that there is nothing", async () => {
+    spies.historyListProject.mockRejectedValueOnce("io error: the file is locked");
+    const { findByRole, findByText, queryByText } = render(() => <HistoryPanel />);
+    expect((await findByRole("alert")).textContent).toContain("the file is locked");
+    expect(queryByText(/No versions yet/)).toBeNull();
+
+    (await findByRole("button", { name: "Try again" })).click();
+    await findByText("Today");
+  });
+
+  it("says where the versions of a damaged history went", async () => {
+    spies.historyListProject.mockResolvedValue({
+      versions: [],
+      setAside: "/data/history/abc/damaged-17",
+    });
+    const { findByText } = render(() => <HistoryPanel />);
+    await findByText("/data/history/abc/damaged-17");
   });
 });

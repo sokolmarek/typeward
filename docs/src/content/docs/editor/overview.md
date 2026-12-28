@@ -22,9 +22,10 @@ The rest of the top bar holds these controls:
 
 ## Sidebar
 
-The sidebar is tabbed. **Files**, **Review**, and **TODO** are always present, and **Refs** and **SCM** appear when they have something to show.
+The sidebar is tabbed. **Files**, **Search**, **Review**, and **TODO** are always present, and **Refs** and **SCM** appear when they have something to show.
 
 - **Files** is the file tree, headed **File tree** with **New folder** and **New file** buttons. Create, rename, move, and import files from this tab. See [Files and folders](/projects/files-and-folders/).
+- **Search** finds and replaces text in all files of the project. `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) opens it. See [Search the whole project](/editor/search-and-navigation/#search-the-whole-project).
 - **Refs** appears once a reference manager is configured, and lists your reference entries. See [How references work](/references/how-references-work/).
 - **SCM** appears when the project folder is a git repository, and holds your changes, the commits so far, and the branches. See [Git in Typeward](/projects/git/).
 - **Review** and **TODO** carry live counters: open comment threads on **Review**, and scanned markers plus open TODO threads on **TODO**. See [Review comments and TODOs](/editor/review-comments/).
@@ -33,7 +34,7 @@ The sidebar footer holds a **Project settings** gear and live word counts. **Wor
 
 ## Outline
 
-The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses. A file with no headings reads **No headings in this file.**, and a file type with no heading structure, such as `.bib`, `.txt`, or `.json`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
+The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses, and it is hidden while the **Search** tab is open. A file with no headings reads **No headings in this file.**, and a file type with no heading structure, such as `.bib`, `.txt`, or `.json`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
 
 ## File tabs
 
@@ -56,7 +57,7 @@ The source pane is the text editor itself. Each part of it has its own guide:
 - [Search, replace, and navigation](/editor/search-and-navigation/): find and replace with `Ctrl+F` (`Cmd+F` on macOS), go to file with `Ctrl+P` (`Cmd+P` on macOS), the command palette with `Ctrl+K` (`Cmd+K` on macOS), and the **Outline**.
 - [Spelling and grammar](/editor/grammar-checking/): a check on your own machine in the language of your document, off until you turn it on.
 - [Editor context menu](/editor/context-menu/): what right-clicking offers in the source pane.
-- [Focus mode and keybindings](/editor/focus-and-vim/): `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) hides the surrounding regions, and the **Keybindings** setting switches the source pane to Vim or Emacs bindings.
+- [Focus mode and keybindings](/editor/focus-and-vim/): `Ctrl+Shift+D` (`Cmd+Shift+D` on macOS) hides the surrounding regions, and the **Keybindings** setting switches the source pane to Vim or Emacs bindings.
 - [Themes and appearance](/editor/themes/): how the editor looks.
 
 ## Preview pane

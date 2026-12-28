@@ -114,6 +114,7 @@ import {
   setFocusedThreadId,
   requestThreadPanel,
 } from "~/stores/review-store";
+import { searchPanelWanted, setSearchPanelWanted } from "~/stores/search-store";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import { closeHoverTooltips, type EditorView } from "@codemirror/view";
 import {
@@ -144,6 +145,7 @@ import {
   revealLogs,
   setCenterSplit,
   hideConsoleAfterErrors,
+  setFocusMode,
   showConsoleForErrors,
   setSidebarPx,
   setTabActionIntent,
@@ -203,7 +205,7 @@ const grammarActive = () => integrationsSettings().grammar.enabled;
 let shownFailure: CompileResult | null = null;
 
 export const TextShell: Component<{
-  onSelectFile: (relPath: string) => void;
+  onSelectFile: (relPath: string) => Promise<boolean>;
 }> = (props) => {
   const [leftTab, setLeftTab] = createSignal<LeftTab>("files");
   const [outlineCollapsed, setOutlineCollapsed] = createSignal(false);
@@ -260,6 +262,15 @@ export const TextShell: Component<{
     setReviewPanelIntent(null);
   });
 
+  createEffect(() => {
+    if (!searchPanelWanted()) return;
+    setSearchPanelWanted(false);
+    setFocusMode(false);
+    setLeftTab("search");
+    if (paneTier() === "one") setActivePane("sidebar");
+    else if (paneTier() === "two") setFilesDrawerOpen(true);
+  });
+
   // `core.fileHistory` now opens the top-bar HistoryMenu popover — the
   // intent is consumed there (components/editor/HistoryMenu.tsx).
 
@@ -294,13 +305,14 @@ export const TextShell: Component<{
     (LIGHT_THEMES as readonly string[]).includes(theme()) ? "light" : "dark"
   );
 
-  const handleSelectFile = (rel: string) => {
-    props.onSelectFile(rel);
+  const handleSelectFile = (rel: string): Promise<boolean> => {
+    const opened = props.onSelectFile(rel);
     // On the single-pane tier, picking a file should swap to the editor pane —
     // keeping the sidebar mounted would just hide the file the user just
     // opened. The two-pane files drawer closes for the same reason.
     if (paneTier() === "one") setActivePane("editor");
     setFilesDrawerOpen(false);
+    return opened;
   };
 
   return (
@@ -376,7 +388,7 @@ interface ShellProps {
   setLeftTab: (t: LeftTab) => void;
   outlineCollapsed: boolean;
   setOutlineCollapsed: (fn: (v: boolean) => boolean) => void;
-  onSelectFile: (relPath: string) => void;
+  onSelectFile: (relPath: string) => Promise<boolean>;
   onSave: () => void;
   onCompile: () => void;
   onEditorChange: (v: string) => void;
@@ -798,7 +810,7 @@ const FilesDrawer: Component<{
   setLeftTab: (t: LeftTab) => void;
   outlineCollapsed: boolean;
   setOutlineCollapsed: (fn: (v: boolean) => boolean) => void;
-  onSelectFile: (relPath: string) => void;
+  onSelectFile: (relPath: string) => Promise<boolean>;
 }> = (props) => {
   let drawerRef: HTMLDivElement | undefined;
   // Escape closes the drawer for keyboard users.
@@ -837,6 +849,8 @@ const FilesDrawer: Component<{
     }
     wasOpen = true;
     requestAnimationFrame(() => {
+      // A search in the project has put it in the search field already.
+      if (drawerRef?.contains(document.activeElement)) return;
       drawerRef?.querySelector<HTMLElement>('[role="tab"]')?.focus();
     });
   });

@@ -149,7 +149,7 @@ fn scan(root: &Path) -> ProjectIndex {
             Ok(meta) if meta.len() <= MAX_FILE_BYTES => {}
             _ => continue,
         }
-        let content = match std::fs::read_to_string(&path) {
+        let content = match crate::text_encoding::read_for_scan(&path) {
             Ok(c) => c,
             Err(_) => continue,
         };

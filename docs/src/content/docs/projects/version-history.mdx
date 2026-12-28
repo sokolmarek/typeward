@@ -55,13 +55,15 @@ A **Version restored** toast names the file and the time of the version you rest
 
 If the version you expected is missing from the panel, work through these checks in order.
 
-1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. Other text files get a version only when you replace them with an older one from git. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder.
+1. Check the file's extension. Typeward versions `.tex`, `.typ`, `.bib`, `.md`, `.txt`, and the support files `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`. It never versions binaries such as figures and PDFs, or anything inside the project's `.typeward` folder. Other text files get a version only when [a replacement in the whole project](/editor/search-and-navigation/#replace-in-the-whole-project) changes them, or when you replace them with an older one from git.
 2. Check that the save changed something. Saving a file whose content has not changed records nothing.
-3. Check the clock. Typeward records at most one version per file every five minutes and skips the saves inside that window, so the next save after the window records again.
+3. Check the clock. Typeward records at most one version per file every five minutes and skips the saves inside that window, so the next save after the window records again. A replacement in the whole project records one at any time.
 4. Check the file's size. Ordinary saves skip files over 2 MiB.
 5. Check that the edits reached disk. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
 A save always completes even when Typeward cannot record a version for it.
+
+If the panel says that the recorded versions could not be loaded, select **Try again**. A list that is damaged beyond reading is set aside instead: Typeward starts a new one, and the panel shows the folder that holds the older versions.
 
 ## Choose how many versions to keep
 
@@ -89,10 +91,11 @@ Typeward stores versions compressed, per project, in its app data folder, never 
 
 Each project gets a subfolder keyed to its root path. Typeward stores each version as a gzip-compressed blob named after the SHA-256 of its contents, and one `index.json` maps files to their ordered versions. Typeward stores identical content once, however many versions share it. [Data locations, credentials, and uninstall](/reference/data-locations/) lists this folder alongside everything else Typeward writes.
 
-That location has four consequences:
+That location has five consequences:
 
 - History stays on your machine. There is no account and no server to send it to, and history never appears in a project export, in your project folder, or in your commits.
 - History is per machine. Copying a project folder to another computer does not carry its history along.
+- History follows a file or folder that you rename or move in the file tree. Doing the same outside Typeward leaves the versions under the old name, still listed in the panel.
 - History survives the project folder. If you delete or clobber the folder, the recorded versions are still in app data, which is the scenario history exists for.
 - History is keyed to the project folder's path. Renaming a project inside Typeward keeps its history, but moving or renaming the folder outside the app starts a fresh history at the new location.
 

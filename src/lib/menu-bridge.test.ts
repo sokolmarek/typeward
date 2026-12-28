@@ -107,7 +107,7 @@ describe("the shortcuts in the macOS menu bar", () => {
       "core.newProject": "Mod+N",
       "core.save": "Mod+S",
       "close-tab": "Mod+W",
-      "core.toggleFocusMode": "Mod+Shift+F",
+      "core.toggleFocusMode": "Mod+Shift+D",
       "editor.compile": "Mod+Enter",
       "latex.syncForward": "Mod+J",
     });

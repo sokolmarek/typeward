@@ -72,6 +72,9 @@ const hideConsoleAfterErrors = (): void => {
 const [sidebarPx, setSidebarPx] = createSignal<number | null>(null);
 const [centerSplit, setCenterSplit] = createSignal<number>(0.55);
 
+/** Show dot files and LaTeX auxiliary files in the file tree. Persisted. */
+const [showHiddenFiles, setShowHiddenFiles] = createSignal(false);
+
 /**
  * Whether the PDF preview is showing in a separate OS window (E11). Session-
  * scoped: a restart brings the preview back into the split rather than
@@ -165,6 +168,10 @@ const requestTabAction = (action: TabActionIntent["action"]): void => {
   setTabActionIntent({ action, generation: _tabActionGen });
 };
 
+/** Folders open in the file tree, by full path, which another tab of the
+ *  sidebar or the Settings screen would otherwise close. */
+const openFolders = new Set<string>();
+
 /**
  * Forget what the panes were showing of the project being left. Without this a
  * project opened after a failed build elsewhere starts on an empty console.
@@ -175,6 +182,7 @@ const resetProjectUi = (): void => {
   setLogsTabIntentInternal(null);
   setTabActionIntent(null);
   setLogsSheetOpen(false);
+  openFolders.clear();
 };
 
 if (typeof document !== "undefined") {
@@ -217,6 +225,7 @@ export {
   glowEffects,
   hideConsoleAfterErrors,
   logsTabIntent,
+  openFolders,
   previewDetached,
   previewMode,
   requestLogsTab,
@@ -238,9 +247,11 @@ export {
   setGlowEffects,
   setPreviewDetached,
   setPreviewMode,
+  setShowHiddenFiles,
   setSidebarPx,
   setTabActionIntent,
   showConsoleForErrors,
+  showHiddenFiles,
   sidebarPx,
   tabActionIntent,
   toggleFocusMode,

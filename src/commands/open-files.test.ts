@@ -437,6 +437,32 @@ describe("files that change on disk under an open tab", () => {
     expect(tab("main.tex").diskConflict).toBeUndefined();
   });
 
+  it("keeps a copy of a file that is no longer UTF-8 when it saves over it", async () => {
+    fakeDisk.reset({ "main.tex": "old" });
+    await openFromDisk("main.tex");
+    type("main.tex", "mine");
+    fakeDisk.notUtf8.set("main.tex", "bytes in latin1");
+
+    await saveActiveFile();
+
+    expect(fakeDisk.files.get("main.tex")).toBe("mine");
+    expect(fakeDisk.notUtf8.get("main copy.tex")).toBe("bytes in latin1");
+    expect(toasts().at(-1)?.description).toContain("main copy.tex");
+  });
+
+  it("does not save over a file that is no longer UTF-8 when no copy can be made", async () => {
+    fakeDisk.reset({ "main.tex": "old" });
+    await openFromDisk("main.tex");
+    type("main.tex", "mine");
+    fakeDisk.notUtf8.set("main.tex", "bytes in latin1");
+    fakeDisk.locked.add("main copy.tex");
+
+    await expect(saveActiveFile()).rejects.toBeDefined();
+
+    expect(fakeDisk.notUtf8.get("main.tex")).toBe("bytes in latin1");
+    expect(tab("main.tex")).toMatchObject({ dirty: true, content: "mine" });
+  });
+
   it("refuses to save over an undecided file unless the user asked to", async () => {
     fakeDisk.reset({ "main.tex": "old", "b.tex": "b0" });
     await openFromDisk("main.tex");

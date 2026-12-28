@@ -440,6 +440,9 @@ pub struct WorkspaceSettings {
     /// Editor panel's fraction of the editor/preview split (frontend clamps).
     #[serde(rename = "centerSplit", default = "default_center_split")]
     pub center_split: f64,
+    /// Show dot files and LaTeX auxiliary files in the file tree.
+    #[serde(rename = "showHiddenFiles", default)]
+    pub show_hidden_files: bool,
 }
 
 fn default_editor_layout() -> String {
@@ -555,6 +558,7 @@ impl Default for WorkspaceSettings {
             console_position: default_console_position(),
             sidebar_px: None,
             center_split: default_center_split(),
+            show_hidden_files: false,
         }
     }
 }

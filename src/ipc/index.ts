@@ -143,6 +143,31 @@ export const readProjectTextFile = (
 ): Promise<string> =>
   invoke("read_project_text_file", { projectRoot, relPath });
 
+/** How a file that is not UTF-8 reads in one encoding. */
+export interface EncodingPreview {
+  /** WHATWG name in lower case, for example `windows-1252`. */
+  encoding: string;
+  /** The first lines with more than ASCII in them. */
+  lines: string[];
+  /** Whether every byte has a meaning in this encoding. */
+  fits: boolean;
+}
+
+/** Without an encoding, the most likely one is used. */
+export const previewTextEncoding = (
+  projectRoot: string,
+  relPath: string,
+  encoding?: string,
+): Promise<EncodingPreview> =>
+  invoke("preview_text_encoding", { projectRoot, relPath, encoding: encoding ?? null });
+
+/** Save a UTF-8 copy beside the file. Resolves to the path of the copy. */
+export const convertTextCopy = (
+  projectRoot: string,
+  relPath: string,
+  encoding: string,
+): Promise<string> => invoke("convert_text_copy", { projectRoot, relPath, encoding });
+
 /**
  * Read raw bytes for a project-relative file. The WASM compile provider
  * pulls figure assets (`.png`/`.jpg`/`.pdf`) through this so
@@ -686,6 +711,8 @@ export interface WorkspaceSettings {
   /** Editor panel's fraction of the editor/preview split. Optional; absent
    *  = 0.55. */
   centerSplit?: number;
+  /** Dot files and LaTeX auxiliary files in the file tree. Absent = off. */
+  showHiddenFiles?: boolean;
 }
 
 /** A library "space" — a named, tinted grouping. `tint` is a palette id. */
@@ -1367,10 +1394,14 @@ export interface ProjectHistoryVersion extends HistoryVersion {
   relPath: string;
 }
 
-/** Every tracked file's versions, newest first across the whole project. */
-export const historyListProject = (
-  projectRoot: string,
-): Promise<ProjectHistoryVersion[]> =>
+export interface ProjectHistory {
+  /** Every tracked file's versions, newest first across the whole project. */
+  versions: ProjectHistoryVersion[];
+  /** Folder with the versions of an earlier history that could not be read. */
+  setAside: string | null;
+}
+
+export const historyListProject = (projectRoot: string): Promise<ProjectHistory> =>
   invoke("history_list_project", { projectRoot });
 
 /** Decompress one recorded version. The hash must belong to this file's history. */
@@ -1394,3 +1425,87 @@ export const historyRestore = (
 /** Delete one project's entire version history (blobs + index). */
 export const historyClear = (projectRoot: string): Promise<void> =>
   invoke("history_clear", { projectRoot });
+
+// ----- Find and replace in the project -----------------------------------------
+
+export interface SearchQuery {
+  text: string;
+  regex: boolean;
+  matchCase: boolean;
+  wholeWord: boolean;
+  /** Names, parts of paths or patterns such as `*.tex`, separated by commas. */
+  files: string;
+  /** What a match of a regular expression becomes, when that is wanted. */
+  replacement: string | null;
+}
+
+/** Offsets are those of the editor: into the text with "\n" line endings. */
+export interface SearchMatch {
+  from: number;
+  to: number;
+  line: number;
+  before: string;
+  /** The match, cut when it is very long. */
+  found: string;
+  after: string;
+  /** Set when the query has a replacement. */
+  replacement?: string;
+}
+
+export interface SearchedFile {
+  relPath: string;
+  /** SHA-256 of the text the matches were found in. */
+  hash: string;
+  matches: SearchMatch[];
+}
+
+export interface SearchSummary {
+  moreMatches: boolean;
+  moreFiles: boolean;
+  /** Text files that are too large or not UTF-8. */
+  unread: string[];
+}
+
+/** Payload of the `project-search` event. `done` is null until the last one. */
+export interface SearchEvent {
+  searchId: string;
+  files: SearchedFile[];
+  done: SearchSummary | null;
+}
+
+/**
+ * Search every file of a project, and stop the search that is running. Results
+ * arrive as `project-search` events. `openFiles` is the text of the tabs that
+ * differ from their file.
+ */
+export const searchProject = (
+  searchId: string,
+  projectRoot: string,
+  query: SearchQuery,
+  openFiles: { relPath: string; text: string }[],
+): Promise<void> => invoke("search_project", { searchId, projectRoot, query, openFiles });
+
+export const searchStop = (searchId: string): Promise<void> =>
+  invoke("search_stop", { searchId });
+
+export interface FileEdits {
+  relPath: string;
+  /** The `hash` of the search result. A file with another text is not changed. */
+  hash: string;
+  edits: { from: number; to: number; text: string }[];
+}
+
+export interface ReplaceResult {
+  /** `hash` is that of the new text. */
+  changed: { relPath: string; hash: string }[];
+  failed: { relPath: string; reason: string }[];
+}
+
+/**
+ * Change files that are not open in a tab. The version history gets the text of
+ * every one of them first; when it cannot, no file is changed.
+ */
+export const replaceInProject = (
+  projectRoot: string,
+  files: FileEdits[],
+): Promise<ReplaceResult> => invoke("replace_in_project", { projectRoot, files });

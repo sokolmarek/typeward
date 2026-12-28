@@ -175,6 +175,8 @@ const KEY_DISPLAY: Record<string, string> = {
   enter: "↵",
   escape: "esc",
   tab: "Tab",
+  delete: "Del",
+  backspace: isMac ? "⌫" : "Backspace",
   arrowup: "↑",
   arrowdown: "↓",
   arrowleft: "←",
@@ -184,8 +186,6 @@ const KEY_DISPLAY: Record<string, string> = {
   home: "Home",
   end: "End",
   insert: "Ins",
-  delete: "Del",
-  backspace: "Backspace",
   " ": "Space",
 };
 

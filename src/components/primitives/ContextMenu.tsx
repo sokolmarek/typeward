@@ -1,6 +1,7 @@
 import type { Component, JSX } from "solid-js";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
+import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
 import { clampMenuPosition } from "~/lib/menu-position";
 
@@ -137,6 +138,8 @@ export const ContextMenuItem: Component<{
   /** Not ready yet. Unlike a disabled item it can have the focus. */
   pending?: boolean;
   trailing?: JSX.Element;
+  /** The key that does the same without the menu, for example "F2". */
+  shortcut?: string;
   /** Set when the item toggles an inline submenu (adds aria-haspopup/expanded). */
   expanded?: boolean;
   onClick: () => void;
@@ -160,6 +163,11 @@ export const ContextMenuItem: Component<{
     {props.icon ? <props.icon size={13} class="flex-shrink-0" /> : null}
     <span class="flex-1">{props.label}</span>
     {props.trailing}
+    {props.shortcut ? (
+      <span aria-hidden="true">
+        <KbdHint shortcut={props.shortcut} />
+      </span>
+    ) : null}
   </button>
 );
 

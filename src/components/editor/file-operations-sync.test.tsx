@@ -147,13 +147,16 @@ function sidebar() {
       setTab={() => {}}
       outlineCollapsed
       setOutlineCollapsed={() => {}}
-      onSelectFile={() => {}}
+      onSelectFile={async () => false}
     />
   ));
+  const label = (el: HTMLElement) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("[aria-hidden]").forEach((hint) => hint.remove());
+    return copy.textContent?.trim();
+  };
   const byText = (selector: string, text: string) =>
-    [...document.querySelectorAll<HTMLElement>(selector)].find(
-      (el) => el.textContent?.trim() === text,
-    );
+    [...document.querySelectorAll<HTMLElement>(selector)].find((el) => label(el) === text);
   const click = async (selector: string, text: string) => {
     await until(() => byText(selector, text) !== undefined, `"${text}" is shown`);
     byText(selector, text)!.click();

@@ -29,14 +29,17 @@ import {
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { Glass } from "~/components/glass/Glass";
 import { Button } from "~/components/primitives/Button";
+import { ConvertEncodingDialog } from "~/components/editor/ConvertEncodingDialog";
 import { RecoveryDialog } from "~/components/editor/RecoveryDialog";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import {
   dismissOrphanSnapshots,
+  fileToConvert,
   openProject,
   openProjectFile,
   orphanSnapshots,
   restoreSnapshots,
+  setFileToConvert,
   tabsReady,
 } from "~/lib/open-project";
 import {
@@ -296,7 +299,7 @@ const EditorScreen: Component = () => {
               </div>
             </Show>
             <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
-              <TextShell onSelectFile={(rel) => void openProjectFile(rel)} />
+              <TextShell onSelectFile={openProjectFile} />
             </div>
           </div>
           <RecoveryDialog
@@ -305,6 +308,11 @@ const EditorScreen: Component = () => {
             orphans={orphanSnapshots()}
             onClose={dismissOrphanSnapshots}
             onRestore={restoreSnapshots}
+          />
+          <ConvertEncodingDialog
+            projectRoot={project()!.rootPath}
+            relPath={fileToConvert()}
+            onClose={() => setFileToConvert(null)}
           />
         </Match>
       </Switch>

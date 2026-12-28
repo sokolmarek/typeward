@@ -1,16 +1,19 @@
 ---
 title: Search, replace, and navigation
-description: Find and replace in a file, go to a line, open a file by name, use the Outline, cycle tabs, and search from the command palette.
+description: Find and replace in a file or in the whole project, go to a line, open a file by name, use the Outline, cycle tabs, and search from the command palette.
 ---
 
-This guide shows you how to find text in a file, jump to a line or a file by name, and move around a project from the keyboard. To jump from a `\ref` or `\cite` key to its target, or to list every use of a label with **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
+This guide shows you how to find text in a file or in the whole project, jump to a line or a file by name, and move around a project from the keyboard. To jump from a `\ref` or `\cite` key to its target, or to list every use of a label with **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
 
 Open a project in the editor before you start. Every route here except the command palette acts on an open project.
 
 ## Known limitations
 
-- Search covers the open file only. Typeward has no project-wide text search. To search the compiled document instead, see [Find text in the PDF](/preview/pdf-preview/#find-text-in-the-pdf).
 - The find bar in visual editing mode has no replace field and no regexp toggle.
+- A search in the project lists at most 2,000 matches, in at most 5,000 files of up to 8 MB each. The panel says so when it reaches a limit.
+- Files that are not saved as UTF-8 text are not searched. The panel names them. See [Open a file in an older text encoding](/projects/files-and-folders/#open-a-file-in-an-older-text-encoding).
+
+To search the compiled document instead, see [Find text in the PDF](/preview/pdf-preview/#find-text-in-the-pdf).
 
 ## Find and replace in the open file
 
@@ -27,6 +30,54 @@ The panel also carries the **match case**, **regexp**, and **by word** checkboxe
 
 :::tip
 `Ctrl+D` selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
+:::
+
+## Search the whole project
+
+The **Search** tab of the sidebar finds text in every file of the project.
+
+1. Press `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS). Text that is selected in the source pane becomes the search text.
+2. Type your text in the **Search in all files** field. The matches appear by file, with the line number and the text around each one.
+3. Select a match to open its file there.
+
+Text you have not saved yet is searched as it is on screen, and the list follows the files as they change. From the field, `Down` moves into the list. `Up`, `Down`, `Home`, and `End` move through it, `Left` and `Right` close and open a file, and `Enter` opens the match. `Esc` in the field returns to the source pane. To end a long search early, select **Stop searching**. `Enter` in the field searches again.
+
+Three buttons in the field change what matches:
+
+| Button | Effect |
+| --- | --- |
+| **Match case** | `Bee` no longer finds `bee` |
+| **Whole words** | `cell` no longer finds `cells` |
+| **Regular expression** | The text is a pattern, such as `colou?r`. `^` and `$` stand for the start and the end of a line |
+
+The field below limits the search to some files. Separate several entries with commas.
+
+| What you type | Which files are searched |
+| --- | --- |
+| `chapters` | Files with `chapters` anywhere in their path |
+| `*.tex, *.bib` | LaTeX sources and bibliographies |
+| `chapters/**/*.tex` | LaTeX sources in `chapters` and its subfolders |
+| `!old` | All files except those with `old` in their path |
+
+Figures, PDFs, auxiliary files from a compile, and the `.git`, `.typeward`, and `node_modules` folders are never searched.
+
+### Replace in the whole project
+
+1. Search for the text you want to change.
+2. Select **Show replace** beside the field, and type the new text in **Replace with**. Every match in the list now shows the old and the new text.
+3. Select what to change. Each match and each file has its own button, and **Replace all…** asks before it changes the whole list.
+
+A single match is replaced in the source pane, and its file opens there. When you replace in a file or in all files, two things can happen:
+
+- An open file changes in the source pane. One undo takes back all replacements in it, and the file is saved like after any other edit.
+- A file without a tab changes on disk. Typeward records its present text in the [version history](/projects/version-history/) first. The message at the end has a button that restores these files.
+
+A file that changed after the search is left as it is, and a message names it. The line endings of a file stay as they are.
+
+With **Regular expression** on, `$1` in the replacement stands for the first group in parentheses, and `${name}` for a group with a name. Any other `$` is a plain dollar sign, so `$x$` works as written. Type `$$1` for a literal `$1`.
+
+:::tip
+To rename a label, use **Rename label** instead. It changes the `\label` and its references and nothing else. See [Labels, references, and navigation](/editor/latex-navigation/#rename-a-label-across-the-project).
 :::
 
 ## Find text in visual editing mode
@@ -72,7 +123,7 @@ Typeward caches the index and refreshes it when files change on disk. **Go to fi
 
 ## Jump through the Outline
 
-The **Outline** sits under the sidebar tabs, with the hint **document structure**, and shows the active file's heading structure as a tree.
+The **Outline** sits under the sidebar tabs, with the hint **document structure**, and shows the active file's heading structure as a tree. The **Search** tab has no **Outline**, so that there is room for the matches.
 
 - Select an entry to jump the cursor to that line.
 - Select a chevron to fold or unfold a branch.

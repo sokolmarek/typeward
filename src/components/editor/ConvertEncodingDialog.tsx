@@ -1,0 +1,179 @@
+import type { Component } from "solid-js";
+import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { Button } from "~/components/primitives/Button";
+import { Dialog } from "~/components/primitives/Dialog";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
+import * as ipc from "~/ipc";
+import { describeIpcError } from "~/lib/errors";
+import { openProjectFile } from "~/lib/open-project";
+import { notifySuccess } from "~/lib/toast";
+
+const ENCODINGS: [encoding: string, label: string][] = [
+  ["windows-1252", "Western European (Windows-1252, Latin-1)"],
+  ["iso-8859-15", "Western European (Latin-9)"],
+  ["macintosh", "Western European (Mac OS Roman)"],
+  ["windows-1250", "Central European (Windows-1250)"],
+  ["iso-8859-2", "Central European (Latin-2)"],
+  ["windows-1257", "Baltic (Windows-1257)"],
+  ["windows-1251", "Cyrillic (Windows-1251)"],
+  ["koi8-r", "Cyrillic (KOI8-R)"],
+  ["windows-1253", "Greek (Windows-1253)"],
+  ["windows-1254", "Turkish (Windows-1254, Latin-5)"],
+  ["shift_jis", "Japanese (Shift JIS)"],
+  ["euc-jp", "Japanese (EUC-JP)"],
+  ["gb18030", "Chinese, simplified (GB 18030)"],
+  ["big5", "Chinese, traditional (Big5)"],
+  ["euc-kr", "Korean (EUC-KR)"],
+  ["utf-16le", "UTF-16 (little endian)"],
+  ["utf-16be", "UTF-16 (big endian)"],
+];
+
+/**
+ * Offered for a text file the editor cannot open because it is not UTF-8. Saves
+ * a converted copy beside it; the original is never written to.
+ */
+export const ConvertEncodingDialog: Component<{
+  projectRoot: string;
+  /** The file in question, or null while the dialog is closed. */
+  relPath: string | null;
+  onClose: () => void;
+}> = (props) => {
+  const [encoding, setEncoding] = createSignal("");
+  const [shown, setShown] = createSignal<ipc.EncodingPreview | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  const [saving, setSaving] = createSignal(false);
+  let latest = 0;
+
+  const preview = async (relPath: string, chosen?: string): Promise<void> => {
+    const request = ++latest;
+    setError(null);
+    try {
+      const result = await ipc.previewTextEncoding(props.projectRoot, relPath, chosen);
+      if (request !== latest) return;
+      setShown(result);
+      setEncoding(result.encoding);
+    } catch (e) {
+      if (request !== latest) return;
+      setShown(null);
+      setError(describeIpcError(e));
+    }
+  };
+
+  createEffect(
+    on(
+      () => props.relPath,
+      (relPath) => {
+        latest++;
+        setShown(null);
+        setError(null);
+        if (relPath) void preview(relPath);
+      },
+    ),
+  );
+
+  // A document can name an encoding that is not one of the common ones.
+  const options = () =>
+    encoding() === "" || ENCODINGS.some(([id]) => id === encoding())
+      ? ENCODINGS
+      : [...ENCODINGS, [encoding(), encoding()] as [string, string]];
+
+  const convert = async (): Promise<void> => {
+    const relPath = props.relPath;
+    const root = props.projectRoot;
+    if (!relPath || saving()) return;
+    setSaving(true);
+    try {
+      const copy = await ipc.convertTextCopy(root, relPath, encoding());
+      notifyLocalPathsChanged(root, { changed: [copy] });
+      props.onClose();
+      notifySuccess(
+        `Saved "${copy}"`,
+        relPath.toLowerCase().endsWith(".tex")
+          ? "The original file is unchanged. If your document sets another encoding with the inputenc package, change it to utf8, and use the new file name where the old one is included."
+          : "The original file is unchanged.",
+      );
+      await openProjectFile(copy);
+    } catch (e) {
+      setError(describeIpcError(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={props.relPath !== null}
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+      title="This file is not UTF-8"
+      description={`"${props.relPath ?? ""}" is saved in an older text encoding. Typeward edits UTF-8 only, because saving the file any other way would damage its accented letters. It can save a UTF-8 copy and leave the original as it is.`}
+      widthClass="w-[560px]"
+      footer={
+        <>
+          <Button variant="ghost" size="sm" onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!shown()?.fits}
+            loading={saving()}
+            onClick={() => void convert()}
+          >
+            Save a UTF-8 copy
+          </Button>
+        </>
+      }
+    >
+      <label class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-fg-1">
+        Encoding of the original
+        <select
+          autofocus
+          value={encoding()}
+          onChange={(e) => {
+            setEncoding(e.currentTarget.value);
+            if (props.relPath) void preview(props.relPath, e.currentTarget.value);
+          }}
+          class="glass-inset h-8 max-w-full rounded-md px-2.5 text-sm font-normal text-fg-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
+        >
+          <For each={options()}>
+            {([id, label]) => (
+              <option value={id} selected={id === encoding()}>
+                {label}
+              </option>
+            )}
+          </For>
+        </select>
+      </label>
+      <div aria-live="polite" class="mt-3 text-sm text-fg-2">
+        <Show when={error()}>
+          <p role="alert" class="text-[var(--color-err)]">
+            {error()}
+          </p>
+        </Show>
+        <Show when={shown()}>
+          {(result) => (
+            <>
+              <Show when={!result().fits}>
+                <p class="mb-2 text-[var(--color-err)]">
+                  Parts of the file have no meaning in this encoding, so it cannot
+                  be the right one.
+                </p>
+              </Show>
+              <Show
+                when={result().lines.length > 0}
+                fallback={<p>The file has no accented or special letters to compare.</p>}
+              >
+                <p>These lines should read correctly. If not, try another encoding.</p>
+                <pre class="glass-inset mono scroll mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md p-2.5 text-xs text-fg-1">
+                  {result().lines.join("\n")}
+                </pre>
+              </Show>
+            </>
+          )}
+        </Show>
+      </div>
+    </Dialog>
+  );
+};

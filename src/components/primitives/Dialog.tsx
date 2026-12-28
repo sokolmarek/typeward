@@ -1,7 +1,7 @@
 import { Dialog as KDialog } from "@kobalte/core/dialog";
 import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { createEffect } from "solid-js";
+import { createEffect, createRenderEffect, on } from "solid-js";
 
 import { isTauriMobile } from "~/lib/platform";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -18,6 +18,8 @@ interface DialogProps {
   widthClass?: string;
   /** Opt out of the dirty guard: allow outside-click dismissal even after typing. */
   dismissableWhenDirty?: boolean;
+  /** Prevent the default to put the focus elsewhere than where it came from. */
+  onCloseAutoFocus?: (e: Event) => void;
 }
 
 const TEXT_FIELD =
@@ -31,7 +33,7 @@ const TEXT_FIELD =
 const focusFirstField = (e: Event) => {
   const content = e.currentTarget as HTMLElement | null;
   const field =
-    content?.querySelector<HTMLInputElement>("[autofocus]") ??
+    content?.querySelector<HTMLInputElement>("[autofocus]:not(:disabled)") ??
     content?.querySelector<HTMLInputElement | HTMLTextAreaElement>(TEXT_FIELD);
   if (!field) return;
   e.preventDefault();
@@ -69,7 +71,6 @@ const giveFocusBack = (opener: Element | null) => {
 };
 
 export const Dialog: Component<DialogProps> = (props) => {
-  let opener: Element | null = null;
   let releaseFocus: (() => void) | undefined;
   // A stray outside click was discarding typed template names/descriptions —
   // once any input event bubbles through the content, outside-pointer
@@ -79,6 +80,17 @@ export const Dialog: Component<DialogProps> = (props) => {
   createEffect(() => {
     if (props.open) dirty = false;
   });
+  // `open` is often an expression that runs again while the dialog stays open,
+  // when the focus is inside it.
+  let cameFrom: Element | null = null;
+  createRenderEffect(
+    on(
+      () => props.open,
+      (open, wasOpen) => {
+        if (open && !wasOpen) cameFrom = document.activeElement;
+      },
+    ),
+  );
   return (
     <KDialog open={props.open} onOpenChange={props.onOpenChange}>
       <KDialog.Portal>
@@ -100,13 +112,13 @@ export const Dialog: Component<DialogProps> = (props) => {
               dirty = true;
             }}
             onOpenAutoFocus={(e) => {
-              opener = document.activeElement;
               focusFirstField(e);
               releaseFocus = keepFocusIn(e.currentTarget as HTMLElement);
             }}
-            onCloseAutoFocus={() => {
+            onCloseAutoFocus={(e) => {
               releaseFocus?.();
-              giveFocusBack(opener);
+              props.onCloseAutoFocus?.(e);
+              if (!e.defaultPrevented) giveFocusBack(cameFrom);
             }}
             onPointerDownOutside={(e) => {
               if (dirty && !props.dismissableWhenDirty) e.preventDefault();

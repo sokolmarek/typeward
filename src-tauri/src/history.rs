@@ -56,6 +56,7 @@ const TRACKED_EXTS: &[&str] = &[
 
 const BLOBS_DIR: &str = "blobs";
 const INDEX_JSON: &str = "index.json";
+const DAMAGED_PREFIX: &str = "damaged-";
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -133,7 +134,7 @@ pub fn project_id(root: &Path) -> String {
     digest[..16].to_string()
 }
 
-fn content_hash(content: &str) -> String {
+pub(crate) fn content_hash(content: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(content.as_bytes());
     hex_digest(&hasher.finalize())
@@ -169,23 +170,28 @@ fn tracked_ext(rel: &str) -> bool {
         .is_some_and(|ext| TRACKED_EXTS.iter().any(|t| ext.eq_ignore_ascii_case(t)))
 }
 
+/// Whether the newest version is too recent for another one. A version dated in
+/// the future (the clock was wrong and has been set right) does not count, or
+/// recording would stop until that date.
+fn throttled(entries: &[VersionEntry], now_ms: i64) -> bool {
+    entries
+        .last()
+        .is_some_and(|latest| (0..MIN_INTERVAL_MS).contains(&now_ms.saturating_sub(latest.ts)))
+}
+
 /// Stateless record gate: skip when the content matches the newest recorded
 /// version (hash dedupe), otherwise skip when the newest version is younger
 /// than the throttle window. Comparing against the index's newest entry (not
-/// in-memory clock bookkeeping) keeps this a pure function. `forced`, for a file
-/// that is about to be overwritten on request, bypasses both.
+/// in-memory clock bookkeeping) keeps this a pure function. `forced` bypasses
+/// both, for a change that must be possible to take back: a restore, one
+/// from git included, or a replacement in the whole project.
 fn should_record(entries: &[VersionEntry], hash: &str, now_ms: i64, forced: bool) -> bool {
     if forced {
         return true;
     }
     match entries.last() {
         None => true,
-        Some(latest) => {
-            if latest.hash == hash {
-                return false;
-            }
-            now_ms.saturating_sub(latest.ts) >= MIN_INTERVAL_MS
-        }
+        Some(latest) => latest.hash != hash && !throttled(entries, now_ms),
     }
 }
 
@@ -215,7 +221,7 @@ fn read_index(store: &Path) -> Result<HistoryIndex, HistoryError> {
 /// recorded version. They move first, so a failure in between leaves the
 /// damaged index in place and this runs again.
 fn set_damaged_aside(store: &Path) -> Result<PathBuf, HistoryError> {
-    let aside = store.join(format!("damaged-{}", now_ms()));
+    let aside = store.join(format!("{DAMAGED_PREFIX}{}", now_ms()));
     fs::create_dir_all(&aside)?;
     let blobs = store.join(BLOBS_DIR);
     if blobs.is_dir() {
@@ -327,11 +333,7 @@ fn record_in_store(
     // dedupes, changed content throttles), so the ~500ms-debounced autosave
     // burst decides from the index alone instead of reading + hashing the
     // whole file on each save.
-    if !forced
-        && entries
-            .last()
-            .is_some_and(|latest| now_ms.saturating_sub(latest.ts) < MIN_INTERVAL_MS)
-    {
+    if !forced && throttled(entries, now_ms) {
         return Ok(false);
     }
     let abs = project::resolve_existing_project_path(root, &rel)?;
@@ -373,6 +375,42 @@ fn record_in_store(
     write_index(store, &index)?;
     gc_blobs(store, &index)?;
     Ok(true)
+}
+
+/// Record the given files, path and content, before something changes them in
+/// one go. Every one of them gets a version, whatever its type and however
+/// recent its last one is, or none does.
+fn keep_in_store(
+    store: &Path,
+    root: &Path,
+    files: &[(String, String)],
+    max_versions: u32,
+    now_ms: i64,
+    project_name: &str,
+) -> Result<(), HistoryError> {
+    let mut index = read_index(store)?;
+    for (rel_path, content) in files {
+        let rel = checked_rel(rel_path)?;
+        let hash = content_hash(content);
+        let entries = index.files.entry(rel).or_default();
+        if entries.last().is_some_and(|latest| latest.hash == hash) {
+            continue;
+        }
+        write_blob(store, &hash, content)?;
+        entries.push(VersionEntry {
+            hash,
+            ts: now_ms,
+            size: content.len() as u64,
+        });
+        prune_entries(entries, clamped_max(max_versions));
+    }
+    index.schema_version = CURRENT_HISTORY_SCHEMA;
+    index.root_path = root.to_string_lossy().into_owned();
+    if !project_name.is_empty() {
+        index.name = project_name.to_string();
+    }
+    write_index(store, &index)?;
+    gc_blobs(store, &index)
 }
 
 fn read_version_in_store(store: &Path, rel_path: &str, hash: &str) -> Result<String, HistoryError> {
@@ -423,6 +461,38 @@ fn restore_in_store(
     let dest = project::resolve_project_write_path(root, &rel)?;
     fs_ops::atomic_write(&dest, content.as_bytes())?;
     Ok(content)
+}
+
+/// Move the versions of a renamed file, or of every file in a renamed folder,
+/// to their new paths. Versions already recorded under a new path stay, in
+/// order of time.
+fn rename_in_store(store: &Path, from_rel: &str, to_rel: &str) -> Result<(), HistoryError> {
+    let from = checked_rel(from_rel)?;
+    let to = checked_rel(to_rel)?;
+    let folder = format!("{from}/");
+    let mut index = read_index(store)?;
+    let moved: Vec<(String, String)> = index
+        .files
+        .keys()
+        .filter_map(|key| {
+            let new = if *key == from {
+                to.clone()
+            } else {
+                format!("{to}/{}", key.strip_prefix(&folder)?)
+            };
+            Some((key.clone(), new))
+        })
+        .collect();
+    if moved.is_empty() {
+        return Ok(());
+    }
+    for (old, new) in moved {
+        let entries = index.files.remove(&old).unwrap_or_default();
+        let target = index.files.entry(new).or_default();
+        target.extend(entries);
+        target.sort_by_key(|e| e.ts);
+    }
+    write_index(store, &index)
 }
 
 fn clear_store(store: &Path) -> Result<(), HistoryError> {
@@ -490,6 +560,36 @@ pub async fn history_record(
     .map_err(err)?
 }
 
+/// See `keep_in_store`.
+pub(crate) fn keep_before_change(
+    app: &AppHandle,
+    root: &Path,
+    files: &[(String, String)],
+) -> Result<(), String> {
+    let max = settings::load(app)
+        .map_err(err)?
+        .history
+        .max_versions_per_file;
+    let store = store_dir(app, root)?;
+    let name = project_name(root);
+    let lock = project_mutex(&project_id(root));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    keep_in_store(&store, root, files, max, now_ms(), &name).map_err(err)
+}
+
+/// Keep a renamed or moved path's versions attached to it. The path has already
+/// changed on disk, so a failure here is not a failure of the rename.
+pub(crate) fn follow_rename(app: &AppHandle, root: &Path, from_rel: &str, to_rel: &str) {
+    let moved = store_dir(app, root).and_then(|store| {
+        let lock = project_mutex(&project_id(root));
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        rename_in_store(&store, from_rel, to_rel).map_err(err)
+    });
+    if let Err(e) = moved {
+        eprintln!("history did not follow {from_rel} to {to_rel}: {e}");
+    }
+}
+
 /// One recorded version anywhere in the project — a file's VersionEntry
 /// plus the relative path it belongs to. Powers the project-wide history
 /// popover (newest first across every tracked file).
@@ -502,12 +602,50 @@ pub struct ProjectVersionEntry {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectHistory {
+    pub versions: Vec<ProjectVersionEntry>,
+    /// Folder that holds the versions of an earlier list that could not be
+    /// read, so that whoever looks for lost text learns where it is.
+    pub set_aside: Option<String>,
+}
+
+fn list_project_in_store(store: &Path) -> Result<ProjectHistory, HistoryError> {
+    let index = read_index(store)?;
+    let mut versions: Vec<ProjectVersionEntry> = index
+        .files
+        .iter()
+        .flat_map(|(rel, entries)| {
+            entries.iter().map(|e| ProjectVersionEntry {
+                rel_path: rel.clone(),
+                hash: e.hash.clone(),
+                ts: e.ts,
+                size: e.size,
+            })
+        })
+        .collect();
+    versions.sort_by(|a, b| b.ts.cmp(&a.ts).then_with(|| a.rel_path.cmp(&b.rel_path)));
+    // The newest one; the names end in the time, all of the same length.
+    let set_aside = fs::read_dir(store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(DAMAGED_PREFIX))
+        .map(|e| e.path().to_string_lossy().into_owned())
+        .max();
+    Ok(ProjectHistory {
+        versions,
+        set_aside,
+    })
+}
+
 #[tauri::command]
 pub async fn history_list_project(
     app: AppHandle,
     project_root: String,
-) -> Result<Vec<ProjectVersionEntry>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Vec<ProjectVersionEntry>, String> {
+) -> Result<ProjectHistory, String> {
+    tokio::task::spawn_blocking(move || -> Result<ProjectHistory, String> {
         let root = PathBuf::from(&project_root);
         project::require_registered_root(&root).map_err(err)?;
         let store = store_dir(&app, &root)?;
@@ -517,21 +655,7 @@ pub async fn history_list_project(
         // read paths and a consistent project-wide snapshot.
         let lock = project_mutex(&project_id(&root));
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        let index = read_index(&store).map_err(err)?;
-        let mut out: Vec<ProjectVersionEntry> = index
-            .files
-            .iter()
-            .flat_map(|(rel, entries)| {
-                entries.iter().map(|e| ProjectVersionEntry {
-                    rel_path: rel.clone(),
-                    hash: e.hash.clone(),
-                    ts: e.ts,
-                    size: e.size,
-                })
-            })
-            .collect();
-        out.sort_by(|a, b| b.ts.cmp(&a.ts).then_with(|| a.rel_path.cmp(&b.rel_path)));
-        Ok(out)
+        list_project_in_store(&store).map_err(err)
     })
     .await
     .map_err(err)?
@@ -896,6 +1020,123 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_that_was_ahead_does_not_stop_recording() {
+        let (root, store) = setup();
+        write_file(&root, "main.tex", "v1");
+        assert!(record(&store, &root, "main.tex", T0 + 100 * FIVE_MIN));
+        write_file(&root, "main.tex", "v2");
+        assert!(record(&store, &root, "main.tex", T0));
+    }
+
+    #[test]
+    fn versions_follow_a_renamed_file() {
+        let (root, store) = setup();
+        write_file(&root, "chapter1.tex", "draft");
+        assert!(record(&store, &root, "chapter1.tex", T0));
+        fs::rename(root.join("chapter1.tex"), root.join("intro.tex")).unwrap();
+        rename_in_store(&store, "chapter1.tex", "intro.tex").unwrap();
+
+        assert!(list_in_store(&store, "chapter1.tex").unwrap().is_empty());
+        let versions = list_in_store(&store, "intro.tex").unwrap();
+        assert_eq!(versions.len(), 1);
+        write_file(&root, "intro.tex", "rewritten");
+        restore_in_store(
+            &store,
+            &root,
+            "intro.tex",
+            &versions[0].hash,
+            MAX,
+            T0 + 1,
+            "Test",
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(root.join("intro.tex")).unwrap(), "draft");
+    }
+
+    #[test]
+    fn versions_follow_the_files_of_a_renamed_folder() {
+        let (root, store) = setup();
+        for rel in ["parts/a.tex", "parts/sub/b.tex", "partsother.tex"] {
+            write_file(&root, rel, rel);
+            assert!(record(&store, &root, rel, T0));
+        }
+        rename_in_store(&store, "parts", "book/chapters").unwrap();
+        let index = read_index(&store).unwrap();
+        assert_eq!(
+            index.files.keys().collect::<Vec<_>>(),
+            [
+                "book/chapters/a.tex",
+                "book/chapters/sub/b.tex",
+                "partsother.tex"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rename_keeps_the_versions_already_under_the_new_name() {
+        let (root, store) = setup();
+        for (rel, at) in [("old.tex", T0 + 1), ("new.tex", T0)] {
+            write_file(&root, rel, rel);
+            assert!(record(&store, &root, rel, at));
+        }
+        rename_in_store(&store, "old.tex", "new.tex").unwrap();
+        let times: Vec<i64> = list_in_store(&store, "new.tex")
+            .unwrap()
+            .iter()
+            .map(|v| v.ts)
+            .collect();
+        assert_eq!(times, [T0 + 1, T0]);
+        assert_eq!(blob_names(&store).len(), 2);
+    }
+
+    #[test]
+    fn versions_stay_restorable_when_the_new_name_is_not_a_text_source() {
+        let (root, store) = setup();
+        write_file(&root, "main.tex", "v1");
+        assert!(record(&store, &root, "main.tex", T0));
+        rename_in_store(&store, "main.tex", "main.old").unwrap();
+        write_file(&root, "main.old", "v2");
+        let old = list_in_store(&store, "main.old").unwrap()[0].hash.clone();
+        let restored = restore_in_store(&store, &root, "main.old", &old, MAX, T0 + 1, "Test");
+        assert_eq!(restored.unwrap(), "v1");
+        assert_eq!(list_in_store(&store, "main.old").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn every_file_can_be_brought_back_after_a_change_to_many() {
+        let (root, store) = setup();
+        write_file(&root, "main.tex", "v1");
+        assert!(record(&store, &root, "main.tex", T0));
+        let kept = [
+            ("main.tex".to_string(), "v2".to_string()),
+            ("data.csv".to_string(), "1,2".to_string()),
+        ];
+        // Moments after the last version, and again without a change in between.
+        for later in [1, 2] {
+            keep_in_store(&store, &root, &kept, MAX, T0 + later, "Test").unwrap();
+        }
+        assert_eq!(list_in_store(&store, "main.tex").unwrap().len(), 2);
+        write_file(&root, "data.csv", "changed");
+        let hash = content_hash("1,2");
+        restore_in_store(&store, &root, "data.csv", &hash, MAX, T0 + 3, "Test").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("data.csv")).unwrap(),
+            "1,2"
+        );
+    }
+
+    #[test]
+    fn a_path_outside_the_project_keeps_the_rest_from_being_recorded() {
+        let (root, store) = setup();
+        let files = [
+            ("main.tex".to_string(), "v1".to_string()),
+            ("../x.tex".to_string(), "v1".to_string()),
+        ];
+        assert!(keep_in_store(&store, &root, &files, MAX, T0, "Test").is_err());
+        assert!(list_in_store(&store, "main.tex").unwrap().is_empty());
+    }
+
+    #[test]
     fn rejects_traversal_and_typeward_paths() {
         let (root, store) = setup();
         for bad in [
@@ -966,8 +1207,10 @@ mod tests {
         write_file(&root, "main.tex", "v1");
         assert!(record(&store, &root, "main.tex", T0));
         let v1 = list_in_store(&store, "main.tex").unwrap()[0].hash.clone();
+        assert_eq!(list_project_in_store(&store).unwrap().set_aside, None);
         fs::write(store.join(INDEX_JSON), "{ not json").unwrap();
-        assert!(list_in_store(&store, "main.tex").unwrap().is_empty());
+        let listed = list_project_in_store(&store).unwrap();
+        assert!(listed.versions.is_empty());
         // Recording keeps working from the fresh slate.
         write_file(&root, "main.tex", "v2");
         assert!(record(&store, &root, "main.tex", T0 + FIVE_MIN));
@@ -978,10 +1221,11 @@ mod tests {
             .map(|e| e.unwrap().path())
             .filter(|p| {
                 p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with("damaged-"))
+                    .is_some_and(|n| n.to_string_lossy().starts_with(DAMAGED_PREFIX))
             })
             .collect();
         assert_eq!(aside.len(), 1);
+        assert_eq!(listed.set_aside.as_deref(), aside[0].to_str());
         assert_eq!(
             fs::read_to_string(aside[0].join(INDEX_JSON)).unwrap(),
             "{ not json"

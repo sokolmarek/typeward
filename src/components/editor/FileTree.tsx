@@ -10,12 +10,15 @@ import {
   on,
   onCleanup,
   onMount,
+  untrack,
 } from "solid-js";
 import {
   anchoredMenuEvent,
   isMenuKey,
   menuEventAtRect,
 } from "~/lib/menu-position";
+import { isMac } from "~/lib/shortcuts";
+import { openFolders, showHiddenFiles } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { fsVersion } from "~/stores/watcher-store";
 
@@ -33,20 +36,29 @@ interface FileTreeProps {
   /** Relative path of the currently-open file, e.g. "main.tex". */
   activeRelPath: string | null;
   onOpen: (relPath: string) => void;
-  /** Right-click on a file row. */
-  onFileMenu?: (node: FileNode, e: MouseEvent) => void;
-  /** Right-click on a directory row. */
-  onDirMenu?: (node: FileNode, e: MouseEvent) => void;
+  /** Right-click or menu key on a row. Gets every selected row, or the one. */
+  onMenu?: (nodes: FileNode[], e: MouseEvent) => void;
   /** Right-click on empty tree space (below/around the rows). */
   onEmptyMenu?: (e: MouseEvent) => void;
+  /** F2 on a row. */
+  onRename?: (node: FileNode) => void;
+  /** Delete on a row. Gets every selected row, or the one. */
+  onDelete?: (nodes: FileNode[]) => void;
   /** Bumped by "Collapse all" — resets every non-root directory to collapsed. */
   collapseGeneration?: number;
+  /** Where the focus goes when its row disappears, for example the new path of
+   *  a renamed file. */
+  focusNext?: string | null;
 }
 
-async function readChildren(absPath: string, relPath: string): Promise<FileNode[]> {
+async function readChildren(
+  absPath: string,
+  relPath: string,
+  showHidden: boolean,
+): Promise<FileNode[]> {
   const entries: DirEntry[] = await readDir(absPath);
   return entries
-    .filter((e) => !shouldHide(e.name))
+    .filter((e) => showHidden || !isHidden(e.name))
     .map((e) => ({
       name: e.name,
       path: joinPath(absPath, e.name),
@@ -59,13 +71,9 @@ async function readChildren(absPath: string, relPath: string): Promise<FileNode[
     });
 }
 
-function shouldHide(name: string): boolean {
-  if (name === ".typeward") return false; // visible but de-emphasized below
-  if (name.startsWith(".")) return true;
-  // Hide LaTeX build clutter from the default view; user can find them in their
-  // file manager if they need to.
-  return /\.(aux|fdb_latexmk|fls|out|toc|log|synctex\.gz)$/.test(name);
-}
+/** Dot files, Typeward's own folder included, and what a LaTeX compile leaves. */
+const isHidden = (name: string): boolean =>
+  name.startsWith(".") || /\.(aux|fdb_latexmk|fls|out|toc|log|synctex\.gz)$/.test(name);
 
 function joinPath(parent: string, name: string): string {
   if (parent.endsWith("/") || parent.endsWith("\\")) return parent + name;
@@ -79,110 +87,248 @@ function treeRows(container: HTMLElement): HTMLButtonElement[] {
   );
 }
 
-// ARIA tree keyboard pattern over the rendered row buttons (DOM order matches
-// visual order): arrows move focus, and the roving tabindex — exactly one row
-// with tabIndex 0 — moves with it via the container's focusin handler, so the
-// whole tree costs a single Tab stop entering and leaving.
-function handleTreeKeydown(e: KeyboardEvent & { currentTarget: HTMLElement }) {
-  const rows = treeRows(e.currentTarget);
-  if (rows.length === 0) return;
-  const current = rows.findIndex((r) => r === document.activeElement);
-  if (e.key === "ArrowDown") {
-    rows[Math.min(current + 1, rows.length - 1)]?.focus();
-  } else if (e.key === "ArrowUp") {
-    rows[Math.max(current - 1, 0)]?.focus();
-  } else if (e.key === "Home") {
-    rows[0]?.focus();
-  } else if (e.key === "End") {
-    rows[rows.length - 1]?.focus();
-  } else if (e.key === "ArrowRight") {
-    const el = rows[current];
-    if (el?.getAttribute("aria-expanded") === "false") {
-      el.click();
-    } else if (el?.getAttribute("aria-expanded") === "true") {
-      // APG: on an open node, ArrowRight descends to the first child (the
-      // next row in DOM order, when it's one level deeper).
-      const next = rows[current + 1];
-      const level = Number(el.getAttribute("aria-level"));
-      if (next && Number(next.getAttribute("aria-level")) === level + 1) {
+/** What the tree needs to know about a rendered row. */
+interface TreeRow {
+  node: FileNode;
+  /** Open or close it, for a folder. */
+  toggle?: () => void;
+}
+
+/** Shared by all rows of one tree. */
+interface TreeState {
+  register: (el: HTMLElement, row: TreeRow) => void;
+  isSelected: (relPath: string) => boolean;
+  /** Whether to paint the row as selected. One row needs no paint of its own:
+   *  the open file is marked already, and the focus ring shows the rest. */
+  isMarked: (relPath: string) => boolean;
+  /** Handle a click. True when it was a plain one, which also opens the row. */
+  press: (e: MouseEvent & { currentTarget: HTMLElement }, node: FileNode) => boolean;
+  menu: (e: MouseEvent & { currentTarget: HTMLElement }, node: FileNode) => void;
+}
+
+const TYPE_AHEAD_MS = 700;
+
+export const FileTree: Component<FileTreeProps> = (props) => {
+  let treeRef: HTMLDivElement | undefined;
+  const rowInfo = new WeakMap<Element, TreeRow>();
+  const rows = () => (treeRef ? treeRows(treeRef) : []);
+  const nodeOf = (row: Element | undefined) => row && rowInfo.get(row)?.node;
+
+  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
+  // Where a range starts: the row that was last picked on its own.
+  let anchor: string | null = null;
+
+  const selectOnly = (relPath: string) => {
+    anchor = relPath;
+    setSelected(new Set([relPath]));
+  };
+  const toggleSelected = (relPath: string) => {
+    anchor = relPath;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(relPath)) next.add(relPath);
+      return next;
+    });
+  };
+  const selectUpTo = (relPath: string) => {
+    const paths = rows().map((row) => nodeOf(row)?.relPath);
+    const to = paths.indexOf(relPath);
+    const from = anchor === null ? to : paths.indexOf(anchor);
+    if (from < 0) return selectOnly(relPath);
+    const range = paths.slice(Math.min(from, to), Math.max(from, to) + 1);
+    setSelected(new Set(range.filter((p) => p !== undefined)));
+  };
+  /** The rows an action on `node` is about. Only rows on screen count, so
+   *  nothing out of sight is ever deleted or moved along. */
+  const targets = (node: FileNode): FileNode[] =>
+    selected().has(node.relPath)
+      ? rows()
+          .map(nodeOf)
+          .filter((n) => n !== undefined && selected().has(n.relPath))
+          .map((n) => n!)
+      : [node];
+
+  // The selection follows the open file, unless several rows are picked.
+  createEffect(
+    on(
+      () => props.activeRelPath,
+      (active) => {
+        if (active && !untrack(selected).has(active)) selectOnly(active);
+      },
+    ),
+  );
+
+  const tree: TreeState = {
+    register: (el, row) => rowInfo.set(el, row),
+    isSelected: (relPath) => selected().has(relPath),
+    isMarked: (relPath) =>
+      selected().size > 1 ? selected().has(relPath) : relPath === props.activeRelPath,
+    press: (e, node) => {
+      // WebKit does not focus a button when it is clicked.
+      e.currentTarget.focus();
+      if (e.shiftKey) {
+        selectUpTo(node.relPath);
+        return false;
+      }
+      if (isMac ? e.metaKey : e.ctrlKey) {
+        toggleSelected(node.relPath);
+        return false;
+      }
+      selectOnly(node.relPath);
+      return true;
+    },
+    menu: (e, node) => {
+      if (!selected().has(node.relPath)) selectOnly(node.relPath);
+      props.onMenu?.(targets(node), anchoredMenuEvent(e));
+    },
+  };
+
+  let typed = "";
+  let typedAt = 0;
+  /** Focus the next row whose name starts with what was typed. */
+  const typeAhead = (key: string, all: HTMLElement[], current: number) => {
+    const now = Date.now();
+    typed = now - typedAt < TYPE_AHEAD_MS ? typed + key.toLowerCase() : key.toLowerCase();
+    typedAt = now;
+    const first = typed.length > 1 ? current : current + 1;
+    for (let i = 0; i < all.length; i++) {
+      const row = all[(Math.max(first, 0) + i) % all.length];
+      if (nodeOf(row)?.name.toLowerCase().startsWith(typed)) return row.focus();
+    }
+  };
+
+  // The ARIA tree pattern over the rendered row buttons, whose DOM order is the
+  // visual order. Arrows move the focus and leave the selection alone.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const all = rows();
+    const current = all.findIndex((row) => row === document.activeElement);
+    const row = all[current];
+    const info = row && rowInfo.get(row);
+    if (!row || !info) return;
+    const { node, toggle } = info;
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    const expanded = row.getAttribute("aria-expanded");
+    const level = (el: Element | undefined) => Number(el?.getAttribute("aria-level"));
+
+    if (isMenuKey(e)) {
+      e.stopPropagation();
+      if (!selected().has(node.relPath)) selectOnly(node.relPath);
+      props.onMenu?.(targets(node), menuEventAtRect(row));
+    } else if (e.key === "F2" && plain) {
+      props.onRename?.(node);
+    } else if (
+      (e.key === "Delete" && plain) ||
+      (isMac && e.key === "Backspace" && e.metaKey)
+    ) {
+      props.onDelete?.(targets(node));
+    } else if (e.key === " " && !e.altKey) {
+      if (e.shiftKey) selectUpTo(node.relPath);
+      else toggleSelected(node.relPath);
+    } else if (e.key.toLowerCase() === "a" && mod && !e.altKey && !e.shiftKey) {
+      setSelected(new Set(all.map((r) => nodeOf(r)!.relPath)));
+    } else if (e.key === "Escape" && selected().size > 1) {
+      // Solid runs this on the document, where the drawer of a narrow window
+      // listens for Escape too.
+      e.stopImmediatePropagation();
+      selectOnly(node.relPath);
+    } else if (!plain) {
+      return;
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const next = all[current + (e.key === "ArrowDown" ? 1 : -1)];
+      if (e.shiftKey) {
+        if (!selected().has(node.relPath)) selectOnly(node.relPath);
+        const nextNode = nodeOf(next);
+        if (nextNode) selectUpTo(nextNode.relPath);
+      }
+      next?.focus();
+    } else if (e.key === "Home") {
+      all[0].focus();
+    } else if (e.key === "End") {
+      all[all.length - 1].focus();
+    } else if (e.key === "ArrowRight") {
+      if (expanded === "false") toggle?.();
+      // On an open folder, on to its first child.
+      else if (expanded === "true" && level(all[current + 1]) === level(row) + 1) {
+        all[current + 1].focus();
+      }
+    } else if (e.key === "ArrowLeft") {
+      if (expanded === "true") toggle?.();
+      else {
+        // On a file or a closed folder, up to the folder that holds it.
+        all
+          .slice(0, current)
+          .reverse()
+          .find((r) => level(r) === level(row) - 1)
+          ?.focus();
+      }
+    } else if (e.key.length === 1) {
+      typeAhead(e.key, all, current);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  };
+
+  // Exactly one row is in the Tab order: the one that has or had the focus,
+  // else the open file, else the first. Rows come and go on their own (folders
+  // load one by one, the watcher reads them again), so this runs after every
+  // change of the rows. Attributes it writes are not observed, so it cannot
+  // wake itself.
+  let focusedRow: HTMLElement | null = null;
+  let focusedIndex = 0;
+  const settleRows = () => {
+    const all = rows();
+    if (all.length === 0) return;
+    if (focusedRow && !focusedRow.isConnected) {
+      // The focused row was deleted, moved or renamed. Without this the focus
+      // is lost to the page, and the next key with it.
+      const lost = document.activeElement === document.body || !document.activeElement;
+      focusedRow = null;
+      if (lost) {
+        const next =
+          all.find((row) => nodeOf(row)?.relPath === props.focusNext) ??
+          all[Math.min(focusedIndex, all.length - 1)];
         next.focus();
       }
     }
-  } else if (e.key === "ArrowLeft") {
-    const el = rows[current];
-    if (el?.getAttribute("aria-expanded") === "true") {
-      el.click();
-    } else if (el) {
-      // APG: on a leaf or collapsed node, ArrowLeft ascends to the parent —
-      // the nearest preceding row one level shallower.
-      const level = Number(el.getAttribute("aria-level"));
-      for (let i = current - 1; i >= 0; i--) {
-        if (Number(rows[i].getAttribute("aria-level")) === level - 1) {
-          rows[i].focus();
-          break;
-        }
-      }
+    if (focusedRow) focusedIndex = all.indexOf(focusedRow as HTMLButtonElement);
+    const stop =
+      focusedRow ??
+      all.find((row) => row.getAttribute("aria-current") === "true") ??
+      all[0];
+    for (const row of all) row.tabIndex = row === stop ? 0 : -1;
+
+    const shown = new Set(all.map((row) => nodeOf(row)?.relPath));
+    if ([...selected()].some((p) => !shown.has(p))) {
+      setSelected(new Set([...selected()].filter((p) => shown.has(p))));
     }
-  } else {
-    return;
-  }
-  e.preventDefault();
-}
+  };
+  const onFocusIn = (e: FocusEvent) => {
+    const row = e.target as HTMLElement;
+    if (row.getAttribute("role") !== "treeitem") return;
+    focusedRow = row;
+    for (const other of rows()) other.tabIndex = other === row ? 0 : -1;
+    focusedIndex = rows().indexOf(row as HTMLButtonElement);
+  };
 
-// Clicking or arrowing onto a row moves the roving 0 with focus, so Tab
-// re-enters the tree at the row the user left it on.
-function handleTreeFocusIn(e: FocusEvent & { currentTarget: HTMLElement }) {
-  const t = e.target;
-  if (!(t instanceof HTMLElement) || t.getAttribute("role") !== "treeitem") return;
-  for (const row of treeRows(e.currentTarget)) row.tabIndex = row === t ? 0 : -1;
-}
-
-// Re-derive which row holds the roving 0: the focused row, else the active
-// file's row, else the first row. Needed whenever rows change under the tree —
-// the watcher refresh preserves node identity where it can, but a removed row
-// would otherwise take the tree's only Tab stop with it.
-function syncRovingTabIndex(container: HTMLElement): void {
-  const rows = treeRows(container);
-  if (rows.length === 0) return;
-  const target =
-    rows.find((r) => r === document.activeElement) ??
-    rows.find((r) => r.getAttribute("aria-selected") === "true") ??
-    rows[0];
-  for (const row of rows) row.tabIndex = row === target ? 0 : -1;
-}
-
-// Shared keyboard-invocation helpers (Shift+F10 / ContextMenu key anchoring)
-// live in lib/menu-position alongside the clamping math.
-
-export const FileTree: Component<FileTreeProps> = (props) => {
-  // The "Files" section header used to live here; it's now owned by
-  // EditorSidebar so action icons (new folder / new file / more) can sit
-  // across from it in the same row.
-  let treeRef: HTMLDivElement | undefined;
-
-  // Rows render with tabIndex -1 and appear asynchronously (per-directory
-  // resources), so the container owns the roving-0 bookkeeping: re-derive it
-  // when rows mount/unmount or the active row moves (aria-selected flips).
-  // Attribute writes from the sync itself aren't observed, so no feedback loop.
   onMount(() => {
-    const el = treeRef;
-    if (!el) return;
     let queued = false;
     const schedule = () => {
       if (queued) return;
       queued = true;
       queueMicrotask(() => {
         queued = false;
-        syncRovingTabIndex(el);
+        settleRows();
       });
     };
     schedule();
     const observer = new MutationObserver(schedule);
-    observer.observe(el, {
+    observer.observe(treeRef!, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["aria-selected"],
+      attributeFilter: ["aria-current"],
     });
     onCleanup(() => observer.disconnect());
   });
@@ -192,9 +338,10 @@ export const FileTree: Component<FileTreeProps> = (props) => {
       ref={treeRef}
       role="tree"
       aria-label="Project files"
+      aria-multiselectable="true"
       class="scroll h-full overflow-auto px-1.5 pb-2"
-      onKeyDown={handleTreeKeydown}
-      onFocusIn={handleTreeFocusIn}
+      onKeyDown={onKeyDown}
+      onFocusIn={onFocusIn}
       onContextMenu={(e) => props.onEmptyMenu?.(anchoredMenuEvent(e))}
     >
       <DirectoryNode
@@ -202,10 +349,11 @@ export const FileTree: Component<FileTreeProps> = (props) => {
         relPath=""
         name="root"
         depth={0}
+        position={1}
+        siblings={1}
         activeRelPath={props.activeRelPath}
+        tree={tree}
         onOpen={props.onOpen}
-        onFileMenu={props.onFileMenu}
-        onDirMenu={props.onDirMenu}
         collapseGeneration={props.collapseGeneration}
         startExpanded
       />
@@ -218,16 +366,22 @@ interface DirectoryNodeProps {
   relPath: string;
   name: string;
   depth: number;
+  /** Its place among the entries of its folder, from 1. */
+  position: number;
+  siblings: number;
   activeRelPath: string | null;
+  tree: TreeState;
   onOpen: (relPath: string) => void;
-  onFileMenu?: (node: FileNode, e: MouseEvent) => void;
-  onDirMenu?: (node: FileNode, e: MouseEvent) => void;
   collapseGeneration?: number;
   startExpanded?: boolean;
 }
 
 const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
-  const [expanded, setExpanded] = createSignal(props.startExpanded ?? false);
+  const [expanded, setExpanded] = createSignal(props.startExpanded ?? openFolders.has(props.path));
+  createEffect(() => {
+    if (expanded()) openFolders.add(props.path);
+    else openFolders.delete(props.path);
+  });
   // "Collapse all" bump: fold every non-root directory. The root (depth 0)
   // stays open so the tree never fully disappears.
   createEffect(
@@ -235,6 +389,8 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
       () => props.collapseGeneration,
       () => {
         if (props.depth > 0) setExpanded(false);
+        // Those inside a closed folder are not here to hear of it.
+        else openFolders.clear();
       },
       { defer: true },
     ),
@@ -249,11 +405,16 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
   let prevByRelPath = new Map<string, FileNode>();
   let fetchGen = 0;
   const [children] = createResource(
-    () => (expanded() ? `${props.path}|${fsVersion()}` : null),
+    () =>
+      expanded() ? `${props.path}|${fsVersion()}|${showHiddenFiles()}` : null,
     async (key) => {
       if (!key) return [];
       const gen = ++fetchGen;
-      const fresh = await readChildren(props.path, props.relPath);
+      const fresh = await readChildren(
+        props.path,
+        props.relPath,
+        untrack(showHiddenFiles),
+      );
       const merged = fresh.map((node) => {
         const prev = prevByRelPath.get(node.relPath);
         // path must match too: the tree survives in-editor project switches,
@@ -284,22 +445,31 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
     <div>
       <Show when={props.depth > 0}>
         <button
+          ref={(el) =>
+            props.tree.register(el, {
+              node: selfNode(),
+              toggle: () => setExpanded((v) => !v),
+            })
+          }
           type="button"
           role="treeitem"
           // depth already counts from 1 for the first visible ring (the depth-0
           // root renders no row), which is exactly aria-level's 1-based scale.
           aria-level={props.depth}
+          aria-posinset={props.position}
+          aria-setsize={props.siblings}
           tabIndex={-1}
-          onClick={() => setExpanded((v) => !v)}
-          onContextMenu={(e) => props.onDirMenu?.(selfNode(), anchoredMenuEvent(e))}
-          onKeyDown={(e) => {
-            if (!isMenuKey(e)) return;
-            e.preventDefault();
-            e.stopPropagation();
-            props.onDirMenu?.(selfNode(), menuEventAtRect(e.currentTarget));
+          onClick={(e) => {
+            if (props.tree.press(e, selfNode())) setExpanded((v) => !v);
           }}
+          onContextMenu={(e) => props.tree.menu(e, selfNode())}
           aria-expanded={expanded()}
-          class="lift flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-base text-fg-2 hover:bg-[var(--color-control-fill)]"
+          aria-selected={props.tree.isSelected(props.relPath)}
+          class={`lift flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-base ${
+            props.tree.isMarked(props.relPath)
+              ? "bg-[var(--color-selection-bg)] text-fg-1"
+              : "text-fg-2 hover:bg-[var(--color-control-fill)]"
+          }`}
           // 44px rows + a wider indent step on coarse pointers — keying this
           // on width gave landscape tablets the small desktop rows.
           classList={{ "min-h-11": touchAffordances() }}
@@ -330,26 +500,29 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
             emit a recurring unhandled rejection on each watcher re-key. */}
         <Show when={!children.error}>
           <For each={children() ?? []}>
-            {(child) =>
+            {(child, index) =>
               child.isDir ? (
                 <DirectoryNode
                   path={child.path}
                   relPath={child.relPath}
                   name={child.name}
                   depth={props.depth + 1}
+                  position={index() + 1}
+                  siblings={children()!.length}
                   activeRelPath={props.activeRelPath}
+                  tree={props.tree}
                   onOpen={props.onOpen}
-                  onFileMenu={props.onFileMenu}
-                  onDirMenu={props.onDirMenu}
                   collapseGeneration={props.collapseGeneration}
                 />
               ) : (
                 <FileEntry
                   node={child}
                   depth={props.depth + 1}
+                  position={index() + 1}
+                  siblings={children()!.length}
                   active={props.activeRelPath === child.relPath}
+                  tree={props.tree}
                   onOpen={props.onOpen}
-                  onMenu={props.onFileMenu}
                 />
               )
             }
@@ -363,32 +536,34 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
 const FileEntry: Component<{
   node: FileNode;
   depth: number;
+  position: number;
+  siblings: number;
   active: boolean;
+  tree: TreeState;
   onOpen: (relPath: string) => void;
-  onMenu?: (node: FileNode, e: MouseEvent) => void;
 }> = (props) => {
   const Icon = pickIcon(props.node.name);
   return (
     <button
+      ref={(el) => props.tree.register(el, { node: props.node })}
       type="button"
       role="treeitem"
       aria-level={props.depth}
+      aria-posinset={props.position}
+      aria-setsize={props.siblings}
       tabIndex={-1}
-      onClick={() => props.onOpen(props.node.relPath)}
-      onContextMenu={(e) => props.onMenu?.(props.node, anchoredMenuEvent(e))}
-      onKeyDown={(e) => {
-        if (!isMenuKey(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        props.onMenu?.(props.node, menuEventAtRect(e.currentTarget));
+      onClick={(e) => {
+        if (props.tree.press(e, props.node)) props.onOpen(props.node.relPath);
       }}
-      // aria-selected is the tree-idiomatic selection attribute; aria-current
-      // stays alongside it for consumers that surface the "current" landmark.
-      aria-selected={props.active ? "true" : undefined}
+      onContextMenu={(e) => props.tree.menu(e, props.node)}
+      aria-selected={props.tree.isSelected(props.node.relPath)}
+      // The open file, which is not always the selected one.
       aria-current={props.active ? "true" : undefined}
       class={`lift flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-base ${
-        props.active
-          ? "side-active bg-[var(--color-selection-bg)] text-fg-1"
+        props.active ? "side-active" : ""
+      } ${
+        props.tree.isMarked(props.node.relPath)
+          ? "bg-[var(--color-selection-bg)] text-fg-1"
           : "text-fg-2 hover:bg-[var(--color-control-fill)]"
       }`}
       classList={{ "min-h-11": touchAffordances() }}

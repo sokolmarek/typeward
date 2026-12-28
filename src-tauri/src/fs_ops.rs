@@ -160,10 +160,6 @@ impl Drop for StagedDir {
     }
 }
 
-pub fn read_text(path: &Path) -> io::Result<String> {
-    fs::read_to_string(path)
-}
-
 pub fn write_text(path: &Path, content: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

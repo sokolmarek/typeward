@@ -25,6 +25,11 @@ export function describeIpcError(e: unknown): string {
   return String(e);
 }
 
+/** Whether a read failed because the file is in an older text encoding. */
+export const isNotUtf8Error = (e: unknown): boolean =>
+  // The wording of `NOT_UTF8` in text_encoding.rs.
+  describeIpcError(e).includes("not saved as UTF-8");
+
 /**
  * Whether a failed read means the file is not there, as opposed to being locked
  * or forbidden. Rust rejects with the OS message, which is translated on a

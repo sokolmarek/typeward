@@ -1,4 +1,4 @@
-import { joinProjectPath as joinAbs } from "~/lib/project-paths";
+import { joinProjectPath as joinAbs, isProtectedPath } from "~/lib/project-paths";
 import { describeIpcError } from "~/lib/errors";
 import {
   BookMarked,
@@ -7,6 +7,8 @@ import {
   ClipboardCopy,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Files,
   FilePlus,
   Folder,
@@ -18,6 +20,7 @@ import {
   ListTodo,
   MessageSquare,
   Pencil,
+  Search,
   Settings2,
   Trash2,
   Zap,
@@ -39,6 +42,7 @@ import { FileTree, type FileNode } from "~/components/editor/FileTree";
 import { OutlinePanel } from "~/components/editor/OutlinePanel";
 import { ReferencesPanel } from "~/components/references/ReferencesPanel";
 import { WordCounts } from "~/components/editor/WordCounts";
+import { SearchPanel } from "~/components/editor/SearchPanel";
 import { TodoPanel } from "~/components/editor/TodoPanel";
 import { CommitPanel } from "~/components/vcs/CommitPanel";
 import { ReviewPanel } from "~/components/reviews/ReviewPanel";
@@ -71,15 +75,19 @@ import {
 } from "~/components/editor/BuildConfigMenu";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { installDismiss } from "~/lib/dismiss";
+import { isTextFile } from "~/lib/file-kinds";
 import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { fileManagerLabel } from "~/lib/platform-nouns";
+import { isMac } from "~/lib/shortcuts";
 import {
   openCommentThreadCount,
   remapThreadDir,
   remapThreadFile,
 } from "~/stores/review-store";
 import { todoCount } from "~/stores/todo-store";
+import { setShowHiddenFiles, showHiddenFiles } from "~/stores/ui-store";
+import { getActiveEditorView } from "~/stores/editor-view-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { gitStateVersion } from "~/stores/git-store";
 
@@ -93,7 +101,7 @@ import { gitStateVersion } from "~/stores/git-store";
  * and lets future shells decide what tabs they support.
  */
 
-export type LeftTab = "files" | "references" | "scm" | "review" | "todo";
+export type LeftTab = "files" | "search" | "references" | "scm" | "review" | "todo";
 
 interface SidebarTab {
   id: LeftTab;
@@ -107,7 +115,8 @@ interface EditorSidebarProps {
   setTab: (t: LeftTab) => void;
   outlineCollapsed: boolean;
   setOutlineCollapsed: (fn: (v: boolean) => boolean) => void;
-  onSelectFile: (relPath: string) => void;
+  /** Resolves to whether the file is in front in the editor now. */
+  onSelectFile: (relPath: string) => Promise<boolean>;
   /** Reports the tab strip's natural width so the shell can fit the sidebar. */
   onTabsMeasured?: (px: number) => void;
 }
@@ -118,15 +127,30 @@ interface PromptRequest {
   placeholder: string;
   initial: string;
   confirmLabel: string;
-  /** Throws (Error/string) to surface an inline error; resolve = success + close. */
-  onConfirm: (value: string) => Promise<void> | void;
+  /** Throws (Error/string) to surface an inline error; resolve = success + close.
+   *  Resolves to true to put the cursor in the editor afterwards. */
+  onConfirm: (value: string) => Promise<boolean | void> | void;
 }
 
 /** Payload for the FileTree context menu (which surface was right-clicked). */
-type FileMenuPayload =
-  | { kind: "file"; node: FileNode }
-  | { kind: "dir"; node: FileNode }
-  | { kind: "empty" };
+type FileMenuPayload = { nodes: FileNode[] } | "empty";
+
+/** Without the entries that lie in a folder that is in the list itself. */
+const topmost = (nodes: FileNode[]): FileNode[] =>
+  nodes.filter(
+    (n) => !nodes.some((dir) => dir.isDir && n.relPath.startsWith(`${dir.relPath}/`)),
+  );
+
+/** The names for a question, one per line, not more than fit a dialog. */
+const listNames = (nodes: FileNode[]): string => {
+  const names = nodes.slice(0, 10).map((n) => n.relPath);
+  const rest = nodes.length - names.length;
+  return [...names, ...(rest > 0 ? [`and ${rest} more`] : [])].join("\n");
+};
+
+/** `"intro.tex"`, or `3 items` when there are more. */
+const describeNodes = (nodes: FileNode[]): string =>
+  nodes.length === 1 ? `"${nodes[0].name}"` : `${nodes.length} items`;
 
 /**
  * Flat list of the project's directories (rel paths, forward slashes) for the
@@ -154,10 +178,18 @@ async function listProjectDirs(rootPath: string): Promise<string[]> {
   return out.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
+const DELETE_KEY = isMac ? "Mod+Backspace" : "Delete";
+
+/** The entries that may be renamed, moved or deleted here. */
+const changeable = (nodes: FileNode[]): FileNode[] =>
+  nodes.filter((n) => !isProtectedPath(n.relPath));
+
 export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const [prompt, setPrompt] = createSignal<PromptRequest | null>(null);
   const [collapseGen, setCollapseGen] = createSignal(0);
   const fileMenu = createContextMenuState<FileMenuPayload>();
+  // The path that a renamed or moved row comes back under.
+  const [focusNext, setFocusNext] = createSignal<string | null>(null);
 
   // When the sidebar is dragged narrower than the tab strip's natural width,
   // tabs collapse to icon-only. The natural width is measured off a hidden
@@ -235,7 +267,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           throw e;
         }
         notifyLocalPathsChanged(p.rootPath, { changed: [name] });
-        props.onSelectFile(name);
+        return props.onSelectFile(name);
       },
     });
   };
@@ -317,6 +349,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           recordError("rename-file", `renaming ${node.relPath} failed`, e);
           throw e;
         }
+        setFocusNext(newRel);
         notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
         await afterPathMove(node, newRel);
       },
@@ -351,39 +384,44 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
 
   // ---- Move to… dialog ----------------------------------------------------
 
-  const [moveNode, setMoveNode] = createSignal<FileNode | null>(null);
+  const [moveNodes, setMoveNodes] = createSignal<FileNode[]>([]);
   const [moveDirs] = createResource(
-    () => (moveNode() ? (project()?.rootPath ?? null) : null),
+    () => (moveNodes().length > 0 ? (project()?.rootPath ?? null) : null),
     async (root) => (root ? await listProjectDirs(root) : []),
     { initialValue: [] },
   );
-  // Valid destinations: the root plus every project dir, minus the node's
-  // current parent (a no-op move) and — for folders — the node's own subtree.
+  // Valid destinations: the root plus every project dir, minus the one that
+  // holds everything already (a no-op move) and the subtree of a moved folder.
   const moveTargets = createMemo<string[]>(() => {
-    const node = moveNode();
-    if (!node) return [];
-    const parent = parentRel(node.relPath);
-    return ["", ...(moveDirs() ?? [])].filter((d) => {
-      if (d === parent) return false;
-      if (node.isDir && (d === node.relPath || d.startsWith(`${node.relPath}/`)))
-        return false;
-      return true;
-    });
+    const nodes = moveNodes();
+    if (nodes.length === 0) return [];
+    return ["", ...(moveDirs() ?? [])].filter(
+      (d) =>
+        !nodes.every((n) => parentRel(n.relPath) === d) &&
+        !nodes.some(
+          (n) => n.isDir && (d === n.relPath || d.startsWith(`${n.relPath}/`)),
+        ),
+    );
   });
 
   const doMove = async (destRel: string) => {
-    const node = moveNode();
+    const nodes = moveNodes().filter((n) => parentRel(n.relPath) !== destRel);
     const p = project();
-    setMoveNode(null);
-    if (!node || !p) return;
-    try {
-      const newRel = await ipc.moveProjectPath(p.rootPath, node.relPath, destRel);
-      notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
-      await afterPathMove(node, newRel);
-    } catch (e) {
-      notifyError("Couldn't move", describeIpcError(e));
-      recordError("move-path", `moving ${node.relPath} failed`, e);
+    setMoveNodes([]);
+    if (!p) return;
+    const failed: string[] = [];
+    for (const node of nodes) {
+      try {
+        const newRel = await ipc.moveProjectPath(p.rootPath, node.relPath, destRel);
+        setFocusNext(newRel);
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
+        await afterPathMove(node, newRel);
+      } catch (e) {
+        failed.push(`"${node.relPath}": ${describeIpcError(e)}`);
+        recordError("move-path", `moving ${node.relPath} failed`, e);
+      }
     }
+    if (failed.length > 0) notifyError("Couldn't move", failed.join("\n"));
   };
 
   const duplicateFile = async (node: FileNode) => {
@@ -392,33 +430,43 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     try {
       const newRel = await ipc.duplicateProjectFile(p.rootPath, node.relPath);
       notifyLocalPathsChanged(p.rootPath, { changed: [newRel] });
-      props.onSelectFile(newRel);
+      // A copy of a figure has nothing to show in the editor.
+      if (isTextFile(newRel)) await props.onSelectFile(newRel);
+      else notifySuccess(`Duplicated as "${newRel.split("/").pop()}"`);
     } catch (e) {
       notifyError("Couldn't duplicate file", describeIpcError(e));
       recordError("duplicate-file", `duplicating ${node.relPath} failed`, e);
     }
   };
 
-  const deletePath = async (node: FileNode) => {
+  const deletePaths = async (picked: FileNode[]) => {
     const p = project();
-    if (!p) return;
+    const nodes = topmost(picked);
+    if (!p || nodes.length === 0) return;
     const { ask } = await import("@tauri-apps/plugin-dialog");
     const ok = await ask(
-      node.isDir
-        ? `Move the folder "${node.name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
-        : `Move "${node.name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
+      nodes.length > 1
+        ? `Move ${nodes.length} items to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.\n\n${listNames(nodes)}`
+        : nodes[0].isDir
+          ? `Move the folder "${nodes[0].name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.`
+          : `Move "${nodes[0].name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
       { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
     );
     if (!ok) return;
-    try {
-      // Review threads are left in place: the file is trash-recoverable.
-      await deletePathAndCloseTabs(p, node.relPath);
-    } catch (e) {
-      notifyError("Couldn't delete", describeIpcError(e));
-      recordError("delete-path", `deleting ${node.relPath} failed`, e);
-      return;
+    // On to the neighbour, not back to the row that was renamed last.
+    setFocusNext(null);
+    const failed: string[] = [];
+    for (const node of nodes) {
+      try {
+        // Review threads are left in place: the file is trash-recoverable.
+        await deletePathAndCloseTabs(p, node.relPath);
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath] });
+      } catch (e) {
+        failed.push(`"${node.relPath}": ${describeIpcError(e)}`);
+        recordError("delete-path", `deleting ${node.relPath} failed`, e);
+      }
     }
-    notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath] });
+    if (failed.length > 0) notifyError("Couldn't delete", failed.join("\n"));
   };
 
   const copyRelPath = async (node: FileNode) => {
@@ -446,6 +494,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
     { id: "files", label: "Files", icon: Files },
+    { id: "search", label: "Search", icon: Search },
     ...(showRefs()
       ? [{ id: "references" as LeftTab, label: "Refs", icon: BookMarked }]
       : []),
@@ -496,6 +545,136 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     ro.observe(tabStripRef);
     onCleanup(() => ro.disconnect());
   });
+
+  // ---- File-tree menus ----------------------------------------------------
+
+  type MenuAction = { act: (run: () => void) => () => void };
+
+  const NodeMenu: Component<MenuAction & { node: FileNode }> = (menu) => {
+    const { node } = menu;
+    const dir = node.isDir ? node.relPath : parentRel(node.relPath);
+    return (
+      <>
+        <Show when={!node.isDir}>
+          <ContextMenuItem
+            icon={FolderOpen}
+            label="Open"
+            onClick={menu.act(() => void props.onSelectFile(node.relPath))}
+          />
+        </Show>
+        <Show when={!isProtectedPath(node.relPath)}>
+          <ContextMenuItem
+            icon={Pencil}
+            label="Rename…"
+            shortcut="F2"
+            onClick={menu.act(() => openRenamePrompt(node))}
+          />
+          <Show when={!node.isDir}>
+            <ContextMenuItem
+              icon={Copy}
+              label="Duplicate"
+              onClick={menu.act(() => void duplicateFile(node))}
+            />
+          </Show>
+          <ContextMenuItem
+            icon={FolderInput}
+            label="Move to…"
+            onClick={menu.act(() => setMoveNodes([node]))}
+          />
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            icon={FilePlus}
+            label="New file here"
+            onClick={menu.act(() => openNewFilePrompt(dir))}
+          />
+          <ContextMenuItem
+            icon={FolderPlus}
+            label="New folder here"
+            onClick={menu.act(() => openNewFolderPrompt(dir))}
+          />
+          <ContextMenuItem
+            icon={Import}
+            label="Add files here…"
+            onClick={menu.act(() => void addFiles(dir))}
+          />
+          <ContextMenuSeparator />
+        </Show>
+        <ContextMenuItem
+          icon={ClipboardCopy}
+          label="Copy relative path"
+          onClick={menu.act(() => void copyRelPath(node))}
+        />
+        <Show when={!isProtectedPath(node.relPath)}>
+          <Show when={ipc.isDesktop()}>
+            <ContextMenuItem
+              icon={ExternalLink}
+              label={fileManagerLabel()}
+              onClick={menu.act(() => void revealInFileManager(node))}
+            />
+          </Show>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            icon={Trash2}
+            label="Delete…"
+            danger
+            shortcut={DELETE_KEY}
+            onClick={menu.act(() => void deletePaths([node]))}
+          />
+        </Show>
+      </>
+    );
+  };
+
+  const SeveralNodesMenu: Component<MenuAction & { nodes: FileNode[] }> = (menu) => (
+    <>
+      <ContextMenuItem
+        icon={FolderInput}
+        label={`Move ${menu.nodes.length} items to…`}
+        disabled={menu.nodes.length === 0}
+        onClick={menu.act(() => setMoveNodes(topmost(menu.nodes)))}
+      />
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        icon={Trash2}
+        label={`Delete ${menu.nodes.length} items…`}
+        danger
+        disabled={menu.nodes.length === 0}
+        shortcut={DELETE_KEY}
+        onClick={menu.act(() => void deletePaths(menu.nodes))}
+      />
+    </>
+  );
+
+  const EmptyTreeMenu: Component<MenuAction> = (menu) => (
+    <>
+      <ContextMenuItem
+        icon={FilePlus}
+        label="New file"
+        onClick={menu.act(() => openNewFilePrompt(""))}
+      />
+      <ContextMenuItem
+        icon={FolderPlus}
+        label="New folder"
+        onClick={menu.act(() => openNewFolderPrompt(""))}
+      />
+      <ContextMenuItem
+        icon={Import}
+        label="Add files…"
+        onClick={menu.act(() => void addFiles(""))}
+      />
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        icon={ChevronsDownUp}
+        label="Collapse all"
+        onClick={menu.act(() => setCollapseGen((g) => g + 1))}
+      />
+      <ContextMenuItem
+        icon={showHiddenFiles() ? EyeOff : Eye}
+        label={showHiddenFiles() ? "Hide hidden files" : "Show hidden files"}
+        onClick={menu.act(() => setShowHiddenFiles((shown) => !shown))}
+      />
+    </>
+  );
 
   return (
     <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
@@ -647,12 +826,19 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <FileTree
             rootPath={project()!.rootPath}
             activeRelPath={activeFile()?.relPath ?? null}
-            onOpen={props.onSelectFile}
-            onFileMenu={(node, e) => fileMenu.openAt(e, { kind: "file", node })}
-            onDirMenu={(node, e) => fileMenu.openAt(e, { kind: "dir", node })}
-            onEmptyMenu={(e) => fileMenu.openAt(e, { kind: "empty" })}
+            onOpen={(relPath) => void props.onSelectFile(relPath)}
+            onMenu={(nodes, e) => fileMenu.openAt(e, { nodes })}
+            onEmptyMenu={(e) => fileMenu.openAt(e, "empty")}
+            onRename={(node) => {
+              if (!isProtectedPath(node.relPath)) openRenamePrompt(node);
+            }}
+            onDelete={(nodes) => void deletePaths(changeable(nodes))}
             collapseGeneration={collapseGen()}
+            focusNext={focusNext()}
           />
+        </Show>
+        <Show when={props.tab === "search"}>
+          <SearchPanel onSelectFile={props.onSelectFile} />
         </Show>
         <Show when={props.tab === "references"}>
           <ReferencesPanel />
@@ -668,10 +854,13 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         </Show>
       </div>
 
-      <OutlinePanel
-        collapsed={props.outlineCollapsed}
-        onToggle={() => props.setOutlineCollapsed((v) => !v)}
-      />
+      {/* On a small screen the two together would leave no line for a match. */}
+      <Show when={props.tab !== "search"}>
+        <OutlinePanel
+          collapsed={props.outlineCollapsed}
+          onToggle={() => props.setOutlineCollapsed((v) => !v)}
+        />
+      </Show>
 
       <div class="flex-shrink-0 space-y-2.5 border-t border-glass-stroke p-3">
         <div class="flex items-center justify-between">
@@ -698,152 +887,20 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
 
       <Show when={fileMenu.menu()}>
         {(m) => {
-          const nodeOf = (p: FileMenuPayload) => (p.kind === "empty" ? undefined : p);
+          const payload = m().payload;
+          const act = (run: () => void) => () => {
+            fileMenu.close();
+            run();
+          };
           return (
             <ContextMenu x={m().x} y={m().y} onClose={fileMenu.close}>
-              <Show when={nodeOf(m().payload)}>
-                {(pl) => (
-                  <>
-                    <Show when={pl().kind === "file"}>
-                      <ContextMenuItem
-                        icon={FolderOpen}
-                        label="Open"
-                        onClick={() => {
-                          fileMenu.close();
-                          props.onSelectFile(pl().node.relPath);
-                        }}
-                      />
-                    </Show>
-                    <ContextMenuItem
-                      icon={Pencil}
-                      label="Rename…"
-                      onClick={() => {
-                        fileMenu.close();
-                        openRenamePrompt(pl().node);
-                      }}
-                    />
-                    <Show when={pl().kind === "file"}>
-                      <ContextMenuItem
-                        icon={Copy}
-                        label="Duplicate"
-                        onClick={() => {
-                          fileMenu.close();
-                          void duplicateFile(pl().node);
-                        }}
-                      />
-                    </Show>
-                    <ContextMenuItem
-                      icon={FolderInput}
-                      label="Move to…"
-                      onClick={() => {
-                        fileMenu.close();
-                        setMoveNode(pl().node);
-                      }}
-                    />
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={FilePlus}
-                      label="New file here"
-                      onClick={() => {
-                        fileMenu.close();
-                        openNewFilePrompt(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuItem
-                      icon={FolderPlus}
-                      label="New folder here"
-                      onClick={() => {
-                        fileMenu.close();
-                        openNewFolderPrompt(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuItem
-                      icon={Import}
-                      label="Add files here…"
-                      onClick={() => {
-                        fileMenu.close();
-                        void addFiles(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={ClipboardCopy}
-                      label="Copy relative path"
-                      onClick={() => {
-                        fileMenu.close();
-                        void copyRelPath(pl().node);
-                      }}
-                    />
-                    <Show when={ipc.isDesktop()}>
-                      <ContextMenuItem
-                        icon={ExternalLink}
-                        label={fileManagerLabel()}
-                        onClick={() => {
-                          fileMenu.close();
-                          void revealInFileManager(pl().node);
-                        }}
-                      />
-                    </Show>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={Trash2}
-                      label="Delete…"
-                      danger
-                      onClick={() => {
-                        fileMenu.close();
-                        void deletePath(pl().node);
-                      }}
-                    />
-                  </>
-                )}
-              </Show>
-              <Show when={m().payload.kind === "empty"}>
-                <ContextMenuItem
-                  icon={FilePlus}
-                  label="New file"
-                  onClick={() => {
-                    fileMenu.close();
-                    openNewFilePrompt("");
-                  }}
-                />
-                <ContextMenuItem
-                  icon={FolderPlus}
-                  label="New folder"
-                  onClick={() => {
-                    fileMenu.close();
-                    openNewFolderPrompt("");
-                  }}
-                />
-                <ContextMenuItem
-                  icon={Import}
-                  label="Add files…"
-                  onClick={() => {
-                    fileMenu.close();
-                    void addFiles("");
-                  }}
-                />
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  icon={ChevronsDownUp}
-                  label="Collapse all"
-                  onClick={() => {
-                    fileMenu.close();
-                    setCollapseGen((g) => g + 1);
-                  }}
-                />
-              </Show>
+              {payload === "empty" ? (
+                <EmptyTreeMenu act={act} />
+              ) : payload.nodes.length === 1 ? (
+                <NodeMenu node={payload.nodes[0]} act={act} />
+              ) : (
+                <SeveralNodesMenu nodes={changeable(payload.nodes)} act={act} />
+              )}
             </ContextMenu>
           );
         }}
@@ -854,11 +911,11 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       {/* Move to… destination picker — the project root plus every directory
           visible in the tree, minus the source's parent and its own subtree. */}
       <Dialog
-        open={moveNode() !== null}
+        open={moveNodes().length > 0}
         onOpenChange={(o) => {
-          if (!o) setMoveNode(null);
+          if (!o) setMoveNodes([]);
         }}
-        title={moveNode() ? `Move "${moveNode()!.name}" to…` : ""}
+        title={moveNodes().length > 0 ? `Move ${describeNodes(moveNodes())} to…` : ""}
         widthClass="w-[420px]"
       >
         <div class="flex max-h-72 flex-col gap-0.5 overflow-auto scroll">
@@ -898,10 +955,12 @@ const NamePromptDialog: Component<{
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   let justOpened = false;
+  let continueInEditor = false;
 
   createEffect(() => {
     const req = props.request;
     if (!req) return;
+    continueInEditor = false;
     setValue(req.initial);
     setError(null);
     justOpened = true;
@@ -912,7 +971,7 @@ const NamePromptDialog: Component<{
     if (!req || busy()) return;
     setBusy(true);
     try {
-      await req.onConfirm(value());
+      continueInEditor = (await req.onConfirm(value())) === true;
       props.onClose();
     } catch (e) {
       setError(describeIpcError(e));
@@ -926,6 +985,11 @@ const NamePromptDialog: Component<{
       open={props.request !== null}
       onOpenChange={(o) => {
         if (!o) props.onClose();
+      }}
+      onCloseAutoFocus={(e) => {
+        if (!continueInEditor) return;
+        e.preventDefault();
+        getActiveEditorView()?.focus();
       }}
       title={props.request?.title ?? ""}
       widthClass="w-[420px]"
