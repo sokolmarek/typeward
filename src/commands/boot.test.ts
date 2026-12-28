@@ -64,6 +64,22 @@ describe("bootCoreCommands", () => {
     setProject(null);
   });
 
+  it("offers the way to the library everywhere but there", () => {
+    bootCoreCommands();
+    const offeredAt = (path: string) => {
+      window.history.replaceState(null, "", path);
+      return getCommand("core.openLibrary")!.when!();
+    };
+    // The app starts on the library without going to its address.
+    expect(["/", "/projects", "/settings", "/editor?path=x"].map(offeredAt)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    window.history.replaceState(null, "", "/");
+  });
+
   it("offers what shows itself in the editor only while that is on screen", () => {
     bootCoreCommands();
     // The library and the settings keep the project that was open last.

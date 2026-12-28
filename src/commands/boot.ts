@@ -103,7 +103,8 @@ const CORE_COMMANDS: EditorCommand[] = [
     aliases: ["home", "close project", "open project", "switch project"],
     group: "Navigation",
     scope: "global",
-    when: () => window.location.pathname !== "/projects",
+    // It is also what the app starts on, at the root.
+    when: () => !["/", "/projects"].includes(window.location.pathname),
     run: () => navigateTo("/projects"),
   },
   {
