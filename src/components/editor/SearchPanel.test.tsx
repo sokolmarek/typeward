@@ -248,6 +248,27 @@ describe("searching the project", () => {
     expect(field()).toHaveProperty("value", "a\\.b");
   });
 
+  it("starts on the selected text at once, whatever the search before it did", async () => {
+    const first = panel();
+    await search("colour", "3 matches in 2 files");
+    h.answer = () => {};
+    type("Search the project", "bee");
+    await until(() => expect(h.searches).toHaveLength(2));
+    press("Stop searching");
+    // Nothing of the new search was found, and the old matches are not its own.
+    expect(rows()).toEqual([]);
+    first.unmount();
+
+    openProjectSearch("again");
+    panel();
+    await until(() => expect(h.searches).toHaveLength(3));
+    expect(status()).toBe("Searching…");
+    const match = { from: 28, to: 33, line: 2, before: "Colour ", found: "again", after: "." };
+    const files = [{ relPath: "chapters/one.tex", hash: "", matches: [match] }];
+    h.send({ payload: { searchId: h.searches[2].id, files, done: null } });
+    expect(status()).toBe("1 match in 1 file, still searching…");
+  });
+
   it("works with the keyboard alone", async () => {
     panel();
     await search("colour", "3 matches in 2 files");
@@ -370,6 +391,43 @@ describe("replacing in the project", () => {
     await until(() => expect(tab("chapters/one.tex").content).toBe("The hue of a bee.\nhue again."));
     await until(() => expect(status()).toBe("1 match in 1 file"));
     expect(toasts()).toEqual([]);
+  });
+
+  it("waits until the list shows what the replacement in the field does", async () => {
+    panel();
+    press("Regular expression");
+    await search("(col)our", "3 matches in 2 files");
+    h.answer = () => {};
+    press("Show replace");
+    type("Replace with", "$1or");
+    const all = () => screen.getByRole("button", { name: "Replace all…" });
+    const one = () => screen.getAllByRole("button", { name: "Replace this match" })[0];
+    // Without the groups filled in, "$1or" itself would be written.
+    expect(all()).toHaveProperty("disabled", true);
+    expect(one()).toHaveProperty("disabled", true);
+    await until(() => expect(h.searches).toHaveLength(2));
+    expect(all()).toHaveProperty("disabled", true);
+    h.answer = null;
+    type("Replace with", "$1ors");
+    await until(() => expect(all()).toHaveProperty("disabled", false));
+    expect(rows()[2]).toBe("Line 2Colour becomes Colors again.");
+  });
+
+  it("searches again for a new replacement after a search that was stopped", async () => {
+    panel();
+    press("Show replace");
+    h.answer = () => {};
+    press("Regular expression");
+    type("Search the project", "(col)our");
+    await until(() => expect(h.searches).toHaveLength(1));
+    // Turning expressions on is a new search, not a quiet update of the list.
+    expect(status()).toBe("Searching…");
+    press("Stop searching");
+    h.answer = null;
+    type("Replace with", "$1or");
+    await until(() => expect(status()).toBe("3 matches in 2 files"));
+    expect(rows()[2]).toBe("Line 2Colour becomes Color again.");
+    expect(screen.getByRole("button", { name: "Replace all…" })).toHaveProperty("disabled", false);
   });
 
   it("replaces in one file only", async () => {

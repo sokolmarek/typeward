@@ -33,6 +33,7 @@ import { openFiles, project, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
   found,
+  listIsCurrent,
   replacement,
   replacing,
   runSearch,
@@ -78,9 +79,17 @@ export const SearchPanel: Component<{
   // ---- Searching -----------------------------------------------------------
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // A search for what was just typed reads the files anyway, so a change in
+  // them must not put it off.
+  let typed = false;
   const searchIn = (ms: number, quietly = false) => {
+    if (quietly && typed) return;
     clearTimeout(timer);
-    timer = setTimeout(() => void runSearch({ quietly }), ms);
+    typed = !quietly;
+    timer = setTimeout(() => {
+      typed = false;
+      void runSearch({ quietly });
+    }, ms);
   };
   onCleanup(() => clearTimeout(timer));
   const refresh = (ms = FILES_CHANGED_MS) => {
@@ -108,7 +117,11 @@ export const SearchPanel: Component<{
   createEffect(
     on(
       () => (searchOptions.regex && replacing() ? replacement() : null),
-      () => refresh(TYPING_MS),
+      () => {
+        // Also after a search that was stopped: without the groups, nothing in
+        // its list can be replaced.
+        if (searchOptions.text) searchIn(TYPING_MS, searchState() !== "stopped");
+      },
       { defer: true },
     ),
   );
@@ -116,7 +129,8 @@ export const SearchPanel: Component<{
     equals: (a, b) => a.length === b.length && a.every((text, i) => text === b[i]),
   });
   createEffect(on([fsVersion, texts], () => refresh(), { defer: true }));
-  onMount(() => refresh(0));
+  // The search text can have changed while another tab was shown.
+  onMount(() => (listIsCurrent() ? refresh(0) : searchIn(0)));
 
   createEffect(() => {
     if (!searchFocusWanted()) return;
@@ -244,7 +258,8 @@ export const SearchPanel: Component<{
     }));
     return replace((text) => replaceMatches(p, picked, text));
   };
-  const canReplace = () => !busy() && searchState() !== "searching" && total() > 0;
+  const canReplace = () =>
+    !busy() && searchState() !== "searching" && listIsCurrent() && total() > 0;
 
   return (
     <div class="flex h-full flex-col text-sm">

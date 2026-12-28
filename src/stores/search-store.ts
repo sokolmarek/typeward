@@ -38,6 +38,19 @@ const [searchState, setSearchState] = createSignal<"idle" | "searching" | "stopp
 const [searchSummary, setSearchSummary] = createSignal<ipc.SearchSummary | null>(null);
 const [searchError, setSearchError] = createSignal<string | null>(null);
 
+const currentQuery = (): ipc.SearchQuery => ({
+  ...searchOptions,
+  replacement: replacing() && searchOptions.regex ? replacement() : null,
+});
+/** The query that the listed matches were found with. */
+const [answered, setAnswered] = createSignal("");
+/**
+ * Whether the list is what the fields ask for. For a moment after a change, or
+ * after a search that was stopped early, it still answers the query before, and
+ * replacing would then change something else than the fields say.
+ */
+export const listIsCurrent = (): boolean => answered() === JSON.stringify(currentQuery());
+
 /** Set when the search field should take the focus once it is on screen. */
 const [searchFocusWanted, setSearchFocusWanted] = createSignal(false);
 /** "Show the search in the sidebar" intent. The editor shell consumes it. */
@@ -60,7 +73,11 @@ export {
   setSearchPanelWanted,
 };
 
-let running: { id: string; apply: (event: ipc.SearchEvent) => void } | null = null;
+let running: {
+  id: string;
+  apply: (event: ipc.SearchEvent) => void;
+  show: () => void;
+} | null = null;
 let searchSeq = 0;
 let listening: Promise<unknown> | null = null;
 
@@ -88,8 +105,13 @@ export async function runSearch(opts?: { quietly?: boolean }): Promise<void> {
     return;
   }
   const id = `${Date.now().toString(36)}-${++searchSeq}`;
+  const query = currentQuery();
   let files: FoundFile[] = [];
-  const show = () => setFound("files", reconcile(files, { key: "id" }));
+  const show = () =>
+    batch(() => {
+      setFound("files", reconcile(files, { key: "id" }));
+      setAnswered(JSON.stringify(query));
+    });
   const finish = (summary: ipc.SearchSummary) =>
     batch(() => {
       running = null;
@@ -99,6 +121,7 @@ export async function runSearch(opts?: { quietly?: boolean }): Promise<void> {
     });
   running = {
     id,
+    show,
     apply: (event) => {
       files = [...files, ...withIds(event.files)];
       if (event.done) finish(event.done);
@@ -117,10 +140,7 @@ export async function runSearch(opts?: { quietly?: boolean }): Promise<void> {
     await ipc.searchProject(
       id,
       p.rootPath,
-      {
-        ...searchOptions,
-        replacement: replacing() && searchOptions.regex ? replacement() : null,
-      },
+      query,
       openFiles()
         .filter((f) => f.dirty)
         .map((f) => ({ relPath: f.relPath, text: f.content })),
@@ -133,22 +153,29 @@ export async function runSearch(opts?: { quietly?: boolean }): Promise<void> {
 }
 
 export function stopSearch(): void {
-  if (cancel()) setSearchState("stopped");
+  const stopped = running;
+  if (!stopped) return;
+  cancel();
+  batch(() => {
+    // Not one match was found yet, so the list is still that of another query.
+    if (!listIsCurrent()) stopped.show();
+    setSearchState("stopped");
+  });
 }
 
-function cancel(): boolean {
-  if (!running) return false;
+function cancel(): void {
+  if (!running) return;
   void ipc.searchStop(running.id).catch(() => {
     // It is bounded and ends by itself.
   });
   running = null;
-  return true;
 }
 
 function clearResults(): void {
   cancel();
   batch(() => {
     setFound("files", []);
+    setAnswered("");
     setSearchSummary(null);
     setSearchError(null);
     setSearchState("idle");
