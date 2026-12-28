@@ -112,7 +112,7 @@ const NewProjectTile: Component<{ onClick: () => void }> = (props) => (
     onClick={props.onClick}
     class="card-glow flex flex-col items-start justify-between overflow-hidden rounded-xl text-left"
     style={{
-      height: "180px",
+      "min-height": "180px",
       background: "var(--color-card-bg-soft)",
       border: "1.5px dashed var(--color-glass-stroke-strong)",
       padding: "var(--ui-pad-card)",

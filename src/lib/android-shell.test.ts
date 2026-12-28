@@ -1,9 +1,11 @@
+import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setNavigator } from "~/commands/palette-store";
+import { setActiveEditorView } from "~/stores/editor-view-store";
 import { setPreviousRoute } from "~/stores/nav-store";
 import { closeNotifications, notifOpen, toggleNotifications } from "~/stores/notifications-store";
 import { focusMode, toggleFocusMode } from "~/stores/ui-store";
-import { goBack } from "./android-shell";
+import { goBack, installAndroidShell } from "./android-shell";
 
 const navigate = vi.fn();
 const leave = vi.fn();
@@ -86,5 +88,39 @@ describe("the back gesture", () => {
     goBack("/projects");
     expect(leave).toHaveBeenCalledOnce();
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("the on-screen keyboard", () => {
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  const keyboard = (detail: boolean) =>
+    window.dispatchEvent(new CustomEvent("typeward:keyboard", { detail }));
+
+  it("does not cover the cursor, and does not hold the text there later", async () => {
+    const view = new EditorView({ doc: "one\ntwo", parent: document.body });
+    view.focus();
+    setActiveEditorView(view);
+    const uninstall = installAndroidShell();
+    const dispatch = vi.spyOn(view, "dispatch");
+    const now = vi.spyOn(performance, "now").mockReturnValue(5000);
+
+    keyboard(true);
+    await nextFrame();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(5300);
+    window.dispatchEvent(new Event("resize"));
+    await nextFrame();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+
+    now.mockReturnValue(9000);
+    window.dispatchEvent(new Event("resize"));
+    keyboard(false);
+    await nextFrame();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+
+    now.mockRestore();
+    uninstall();
+    setActiveEditorView(null);
+    view.destroy();
   });
 });

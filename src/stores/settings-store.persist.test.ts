@@ -438,6 +438,8 @@ describe("settings-store when settings.json cannot be read", () => {
 
 describe("settings-store compile engine on a tablet", () => {
   const onPlatform = (platform: string) => {
+    // The larger text of a first start would be a write of its own.
+    localStorage.setItem("typeward.fontSizeAutoApplied", "1");
     (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
       invoke: () => {},
       metadata: { platform },
@@ -458,5 +460,33 @@ describe("settings-store compile engine on a tablet", () => {
     onPlatform("ios");
     const store = await bootStore();
     expect(store.compileEngine()).toBe("texlive-wasm");
+  });
+});
+
+describe("settings-store text size on a tablet", () => {
+  const start = async (fontSize: number): Promise<Store> => {
+    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: () => {},
+      metadata: { platform: "android" },
+    };
+    mocks.loadSettings.mockResolvedValue({
+      ...savedDefaults,
+      editor: { ...savedDefaults.editor, fontSize },
+    });
+    vi.resetModules();
+    const store = await import("./settings-store");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    return store;
+  };
+
+  it("starts larger, and only once", async () => {
+    expect((await start(13)).editorSettings().fontSize).toBe(15);
+    expect(savedArg(0).editor?.fontSize).toBe(15);
+    // Back to the default by hand, which is a choice like any other.
+    expect((await start(13)).editorSettings().fontSize).toBe(13);
+  });
+
+  it("keeps a size that somebody chose", async () => {
+    expect((await start(11)).editorSettings().fontSize).toBe(11);
   });
 });

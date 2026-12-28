@@ -168,8 +168,9 @@ export const ProjectCard: Component<CardProps> = (props) => {
         props.project.archived || props.trash ? "opacity-60" : ""
       }`}
       style={{
-        height: "180px",
+        "min-height": "180px",
         "content-visibility": "auto",
+        "contain-intrinsic-height": "auto 180px",
         background: "var(--color-card-bg)",
         padding: "var(--ui-pad-card)",
       }}

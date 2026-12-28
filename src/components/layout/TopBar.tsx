@@ -1,10 +1,4 @@
-import {
-  Bell,
-  Command,
-  Search,
-  Settings as SettingsIcon,
-  X,
-} from "lucide-solid";
+import { Bell, Search, Settings as SettingsIcon, SquareChevronRight, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
 import { openPalette } from "~/commands/actions";
@@ -102,7 +96,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
               >
                 <Show
                   when={hasKeyboard() && shortcutOf("core.togglePalette")}
-                  fallback={<Command class="ui-icon-menu" style={{ opacity: 0.8 }} />}
+                  fallback={<SquareChevronRight class="ui-icon-menu" style={{ opacity: 0.8 }} />}
                 >
                   {(keys) => <KbdHint shortcut={keys()} />}
                 </Show>

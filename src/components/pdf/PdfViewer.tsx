@@ -46,6 +46,7 @@ import { Button } from "~/components/primitives/Button";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { openDocumentLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
+import { pageScale } from "~/lib/interface-size";
 import { matches as matchesShortcut } from "~/lib/shortcuts";
 import { editorSettings } from "~/stores/settings-store";
 import { isTabletViewport } from "~/stores/viewport-store";
@@ -316,7 +317,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // Cap device-pixel-ratio on small/touch viewports — full dpr on a 3× phone
   // panel is the OOM lever; 2× is visually indistinguishable at those sizes.
   const renderDpr = (): number =>
-    Math.min(window.devicePixelRatio || 1, isTabletViewport() ? 2 : 3);
+    Math.min(window.devicePixelRatio || 1, isTabletViewport() ? 2 : 3) * pageScale();
 
   // PDF.js refuses (or silently blanks) canvases above its pixel guard — 2^25
   // on desktop defaults, and iOS webviews cap lower still (~16.7 Mpx). Scale
@@ -679,6 +680,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       },
     ),
   );
+
+  // The size of the interface changed, and with it how many pixels a page gets.
+  createEffect(on(pageScale, () => engine.rescale(), { defer: true }));
 
   // Zoom changes: the placeholder sizes update reactively (they read scale()),
   // so the layout reflows on its own; here we anchor the scroll position to the

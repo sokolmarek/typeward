@@ -18,6 +18,7 @@ import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
 import { editorOnScreen } from "~/lib/editor-screen";
 import { inBackground } from "~/lib/in-background";
+import { stepInterfaceSize } from "~/lib/interface-size";
 import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { syncProjectNow } from "~/integrations/cloud/commands";
@@ -387,7 +388,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     group: "View",
     scope: "global",
     run: () => {
-      setUiScale(Math.min(150, uiScale() + 5));
+      setUiScale(stepInterfaceSize(uiScale(), 1));
     },
   },
   {
@@ -399,7 +400,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     group: "View",
     scope: "global",
     run: () => {
-      setUiScale(Math.max(90, uiScale() - 5));
+      setUiScale(stepInterfaceSize(uiScale(), -1));
     },
   },
   {

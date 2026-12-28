@@ -1,7 +1,9 @@
+import { EditorView } from "@codemirror/view";
 import { createEffect, createRoot } from "solid-js";
 import { navigateTo } from "~/commands/palette-store";
 import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
+import { getActiveEditorView } from "~/stores/editor-view-store";
 import { previousRoute, setPreviousRoute } from "~/stores/nav-store";
 import { focusMode, toggleFocusMode } from "~/stores/ui-store";
 import { closeNotifications, notifOpen } from "~/stores/notifications-store";
@@ -72,10 +74,33 @@ export function goBack(path: string = window.location.pathname): void {
   nativeShell()?.leave();
 }
 
+/** The page gets smaller in steps while the keyboard slides in. */
+const KEYBOARD_OPENS_MS = 1000;
+
+/** The keyboard covers half of the screen, and often the line that was tapped. */
+function showCursor(): void {
+  const view = getActiveEditorView();
+  if (!view?.hasFocus) return;
+  const { head } = view.state.selection.main;
+  const yMargin = 2 * view.defaultLineHeight;
+  view.dispatch({ effects: EditorView.scrollIntoView(head, { y: "nearest", yMargin }) });
+}
+
 export function installAndroidShell(): () => void {
-  const onKeyboard = (e: Event) =>
-    setSoftKeyboardOpen((e as CustomEvent<boolean>).detail === true);
+  let openedAt = -Infinity;
+  const onKeyboard = (e: Event) => {
+    const open = (e as CustomEvent<boolean>).detail === true;
+    setSoftKeyboardOpen(open);
+    openedAt = open ? performance.now() : -Infinity;
+    // The bar above the keyboard comes with it and takes its own share.
+    if (open) requestAnimationFrame(showCursor);
+  };
+  // Later sizes are the user's doing, who may have scrolled away by then.
+  const onResize = () => {
+    if (performance.now() - openedAt < KEYBOARD_OPENS_MS) requestAnimationFrame(showCursor);
+  };
   window.addEventListener("typeward:keyboard", onKeyboard);
+  window.addEventListener("resize", onResize);
 
   const disposeBars = createRoot((dispose) => {
     createEffect(() => nativeShell()?.setDarkBars(isDarkTheme(theme())));
@@ -98,6 +123,7 @@ export function installAndroidShell(): () => void {
   return () => {
     disposed = true;
     window.removeEventListener("typeward:keyboard", onKeyboard);
+    window.removeEventListener("resize", onResize);
     disposeBars();
     removeBack?.();
   };

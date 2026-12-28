@@ -3,6 +3,7 @@ import type { ZoomMode } from "~/components/pdf/zoom";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
+import { applyInterfaceSize, scalesPage } from "~/lib/interface-size";
 import { isTauriMobile } from "~/lib/platform";
 import { recordError } from "~/lib/telemetry";
 import { notifyError } from "~/lib/toast";
@@ -263,9 +264,8 @@ const [updatesCheckAutomatically, setUpdatesCheckAutomatically] =
 // load boundary — mirrored by the Rust clamp in settings.rs, so the store and
 // the recorder always agree on the bound.
 const [historyMaxVersions, setHistoryMaxVersions] = createSignal<number>(50);
-// Interface scale in percent (100 = 1.0). density.css wraps its px tokens in
-// calc(<px> * var(--ui-scale, 1)); this store owns setting the variable on
-// <html> (see the effect below the FIELDS list).
+// Interface scale in percent (100 = 1.0). lib/interface-size.ts applies it, from
+// the effect below the FIELDS list.
 const [uiScale, setUiScale] = createSignal<number>(100);
 const [settingsLoaded, setSettingsLoaded] = createSignal<boolean>(false);
 /**
@@ -737,22 +737,34 @@ const FIELDS: FieldSpec[] = [
   }),
 ];
 
-// --ui-scale multiplies the density px tokens (density.css wraps each one in
-// calc). At exactly 100 the property is removed so the stylesheet fallback
-// (var(--ui-scale, 1)) applies untouched. Same document guard + page-lifetime
-// root as ui-store's attribute effects.
+// Same document guard + page-lifetime root as ui-store's attribute effects. A
+// tablet starts with the size of the last time (public/boot-theme.js), which the
+// default of the signal must not undo while the settings are still loading.
 if (typeof document !== "undefined") {
   createRoot(() => {
     createEffect(() => {
-      const scale = uiScale();
-      const style = document.documentElement.style;
-      if (scale === 100) {
-        style.removeProperty("--ui-scale");
-      } else {
-        style.setProperty("--ui-scale", String(scale / 100));
-      }
+      if (!scalesPage() || settingsLoaded()) applyInterfaceSize(uiScale());
     });
   });
+}
+
+/** What a tablet starts with. It is held further away than a screen is read from. */
+const TABLET_FONT_SIZE = 15;
+const FONT_SIZE_AUTO_APPLIED_KEY = "typeward.fontSizeAutoApplied";
+
+/** Once per device, and only over the default: a size somebody chose stays. */
+function maybeAutoDefaultFontSize(): void {
+  if (!isTauriMobile() || isPreviewWindow) return;
+  try {
+    if (localStorage.getItem(FONT_SIZE_AUTO_APPLIED_KEY) !== null) return;
+    localStorage.setItem(FONT_SIZE_AUTO_APPLIED_KEY, "1");
+  } catch {
+    // Unremembered, it would come back over a later choice.
+    return;
+  }
+  if (editorSettings().fontSize === DEFAULT_EDITOR.fontSize) {
+    setEditorSettings((s) => ({ ...s, fontSize: TABLET_FONT_SIZE }));
+  }
 }
 
 // Once-flag for the density auto-default (design/density.md "Default per
@@ -901,6 +913,7 @@ createRoot(() => {
     // After hydrate but before the persistence effect arms, so an applied
     // Comfortable lands in settings.json like any other change.
     maybeAutoDefaultDensity();
+    maybeAutoDefaultFontSize();
     batch(() => {
       setSettingsLoadFailed(false);
       setPersistArmed(true);

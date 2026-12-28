@@ -124,6 +124,8 @@ if (typeof window !== "undefined") {
   createRoot(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize, { passive: true });
+    // Android can announce the final width of a rotation only here.
+    window.visualViewport?.addEventListener("resize", onResize, { passive: true });
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) return;
       setKeyboardSeen(true);

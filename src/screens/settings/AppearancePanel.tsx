@@ -2,6 +2,7 @@ import { Check } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import { withShortcut } from "~/commands/registry";
+import { scalesPage } from "~/lib/interface-size";
 import { isTauriMobile } from "~/lib/platform";
 import { handleRadiogroupKeydown } from "~/lib/radiogroup-nav";
 import { latchDensityChoice, setUiScale, uiScale } from "~/stores/settings-store";
@@ -299,7 +300,7 @@ export const AppearancePanel: Component = () => {
           setting="ui-scale"
           value={uiScale()}
           onChange={setUiScale}
-          min={90}
+          min={scalesPage() ? 100 : 90}
           max={150}
           step={5}
           unit="%"

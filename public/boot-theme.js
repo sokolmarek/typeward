@@ -22,6 +22,18 @@
     // Leave the attribute off — the default rendering applies.
   }
 
+  // The size of the page on a tablet. Kept by src/lib/interface-size.ts, which
+  // writes the same tag once the settings are loaded.
+  try {
+    var size = Number(localStorage.getItem("typeward.pageSize"));
+    if (/Android/i.test(navigator.userAgent) && size > 100 && size <= 150) {
+      document.querySelector('meta[name="viewport"]').content =
+        "width=device-width, initial-scale=" + size / 100 + ", minimum-scale=" + size / 100 + ", viewport-fit=cover";
+    }
+  } catch {
+    // Starts at the normal size.
+  }
+
   var SPLASH = {
     light: ["#ffffff", "#1a1d21", "#626970", "rgba(26, 29, 33, 0.12)"],
     dark: ["#1e1e1e", "#d4d4d4", "#9ba0a4", "rgba(255, 255, 255, 0.08)"],
