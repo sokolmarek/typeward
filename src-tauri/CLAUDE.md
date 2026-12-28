@@ -10,7 +10,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 
 - Register it in `lib.rs`'s `generate_handler!` and give it a frontend caller, or `src/ipc/drift.test.ts` fails.
 - **Commands are main-window only** (`ipc_guard.rs`). Capabilities scope plugin commands per window, but ours all go through one handler, so it checks the window label. The exceptions are `custom_themes_list` and `load_settings`. Adding one is a security decision: the detached preview window renders attacker-supplied PDFs.
-- **A root from the renderer has to be an opened project**: check `is_registered_root` first. Only `open_project`, `list_projects`, `create_project` and `import_project_folder` register one, after they prove it. Without this, XSS reads `~/.ssh`.
+- **A root from the renderer has to be an opened project**: check `is_registered_root` first. Only `open_project`, `list_projects`, `create_project`, `import_project_folder`, `duplicate_project` and Android's `import_file_as_project` register one, after they prove it. `.git` is never one. Without this, XSS reads `~/.ssh`.
 - **Errors reach the webview as a plain `String`** (`.map_err(|e| e.to_string())`); inside, functions keep `thiserror`. A serialized enum shows up as `[object Object]`. Never put secrets, tokens or response bodies into one.
 - **Anything that touches tokio is `pub async fn`.** Sync commands run outside the runtime, so `tokio::spawn` panics there and the command always fails.
 - **A panic stays inside the command that hit it** (`panic = "unwind"`). `panic_guard::dispatch` covers sync commands and `spawn_blocking` its closure. An async command that works outside `spawn_blocking` wraps its body in `panic_guard::contain`, or the promise in the webview stays pending forever.
@@ -27,7 +27,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 - **Change an existing `project.json` only through `project::update_project`.** Commands overlap, so an unlocked read-change-write drops somebody's change.
 - **`replace_in_project` is for files without a tab.** It takes the ranges the user saw and the hash of the text they were found in, and records every file in the version history before it writes the first one. Open tabs change in the editor instead.
 - **Zip import, templates and template capture are bounded** (5k entries, 500 MB) and staged in a `fs_ops::StagedDir`, so a failure leaves nothing under the final name.
-- **Time spent on a file grows with its size only.** No scan may start over at every command, and no pattern may look for the end of something from every start of it. The regex crate is linear for one match, not for all of them. Every scanner has a test like `a_hostile_file_takes_no_longer_than_its_size`.
+- **Time spent on a file grows with its size only.** No scan may start over at every command, and no pattern may look for the end of something from every start of it. The regex crate is linear for one match, not for all of them. A new scanner gets a test like `a_hostile_file_takes_no_longer_than_its_size`.
 - **The commands that take a label are listed twice**, in `rename.rs` and in `src/lib/label-key.ts`. The first rewrites them and the second offers the rename, so add a new one to both.
 
 ## Programs
@@ -54,6 +54,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 
 ## Android
 
+- **`ProjectsProvider.kt` names the projects folder itself.** Change it together with `settings::default_projects_root`.
 - **Files from outside have no path.** The picker, "Open with" and the share sheet deal in `content://` addresses. `android.rs` opens the picker itself, and `DeviceFilesPlugin.kt` copies the file into `<cache>/incoming/`, the only folder besides dropped files that the import commands accept there (`drop_allow::is_allowed`). Do not pass addresses through the webview, and do not open them with plugin-fs: on mobile it skips the scope for them (`fs_guard.rs` refuses them), and it can leave an empty file at a cloud app.
 - **`ProjectsProvider.kt` shows the projects folder to other apps**, so it is a trust boundary like a command: `fileFor` resolves and checks every document id on every call, and hidden names stay hidden. A place that the save picker returns can be the file that is being exported.
 - **An answer to the webview becomes one Java array, and a message from it one Java string.** One that does not fit the heap (256 MB) closes the app. Split what is large, and check a size before it is sent.

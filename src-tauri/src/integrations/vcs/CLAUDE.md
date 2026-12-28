@@ -7,7 +7,7 @@ Desktop only. The rules of `src-tauri/CLAUDE.md` apply too.
 - **`fast_forward` checks the new tree out BEFORE it moves the branch.** A safe checkout compares against HEAD, so the other order leaves the old files in place, reports success, and the next commit reverts what was pulled.
 - **`Remote::push` returns Ok when the server refuses a branch.** The `push_update_reference` callback turns a refusal into an error.
 - **Stage and unstage take names literally.** libgit2's `add_all` and `reset_default` read them as globs.
-- **A project path goes through `document_path` before any git2 call**: `Index::get_path` panics on `../x`.
+- **Check a path from the webview before `Index::get_path` sees it**: it panics on `../x`. `history.rs` uses `document_path`.
 - **`open_repo` refuses a repository whose `core.worktree` is another folder**, because a cloned config would aim every checkout there.
 - **`git_restore_file` checks out into a `StagedDir`** (that applies filters and line endings) and lands it with `atomic_write`, never through a linked folder or onto a protected name.
 - **A branch switch refuses** when it would overwrite a change, staged ones too, or leave commits on no branch.

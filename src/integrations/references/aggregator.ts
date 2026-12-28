@@ -8,8 +8,8 @@
  * The path is deliberately inside the project tree (not `<app_data>`) so:
  *   1. The compile provider's file walker auto-discovers it
  *      and enables BibTeX when any `.bib` is found.
- *   2. texlab / tinymist see it as a normal `.bib` in the workspace and
- *      provide `\cite{}` completions over its keys for free.
+ *   2. The project index (`index.rs`) and texlab read it, so `\cite{}`
+ *      completes its keys.
  *   3. Per-project libraries stay isolated — different projects can bind
  *      different Zotero collections without cross-contamination.
  *

@@ -14,7 +14,7 @@ Loads when you work under `src/integrations/references/`. Covers the Zotero (loc
 
 ## Zotero
 
-- **Better BibTeX is optional.** The local provider tries BBT first (`localhost:23119/better-bibtex/...`), then Zotero 7's built-in API (`127.0.0.1:23119/api/users/0/items?format=bibtex`, paginated by the `Total-Results` header). Plain Zotero 7 with "Allow other applications" on is enough, so never make a BBT endpoint a hard requirement.
+- **Better BibTeX is optional.** The local provider tries BBT first (`127.0.0.1:23119/better-bibtex/...`), then Zotero 7's built-in API (`127.0.0.1:23119/api/users/0/items?format=bibtex`, paginated by the `Total-Results` header). Plain Zotero 7 with "Allow other applications" on is enough, so never make a BBT endpoint a hard requirement.
 - **There is no library-id setting.** The provider discovers the personal library plus every group through `/api/users/0/groups`. `betterBibTex` settings are just `{ enabled }`, and a stale `libraryId` in an old `settings.json` is ignored on read.
 - **Groups always export through the local API**, because BBT's internal library ids do not match the public group ids. The personal library exports through BBT when it is up (`library?/1/library.bib`).
 - **A collection must export the same way as its library**, or its keys stop matching `library.bib`. Personal collections use BBT's pull (`/better-bibtex/collection?/1/<collKey>.bibtex`) when BBT is up; groups, and everything without BBT, use `/collections/<collKey>/items/top?format=bibtex`. Mirror the choice `exportLibrary` makes. The Web provider has no BBT and uses the web API throughout.

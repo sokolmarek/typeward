@@ -4,7 +4,7 @@ Multiplatform editor for LaTeX and Typst, in the spirit of Overleaf but fully lo
 
 **Fully local by design**: no account, no backend, no paid tier. Third-party services (Zotero, WebDAV, git remotes, AI providers) are optional integrations the user wires up with their own credentials. Real-time collaboration is a future phase.
 
-**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Nothing is vendored today, so every dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
+**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Only the build files of the Android project are vendored; every other dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
 
 ## Commands
 
@@ -48,7 +48,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | --- | --- |
 | `src/adapters/` | Per-format glue (`EditorAdapter`): LaTeX, Typst |
 | `src/commands/` | Command registry, keyboard router, save/compile orchestration |
-| `src/integrations/` | Third-party substrate: references, cloud, AI, grammar, templates |
+| `src/integrations/` | Third-party substrate: references, cloud, AI, sign-in |
 | `src/lib/` | Cross-cutting: LSP client, autosave, watcher, visual editor, errors |
 | `src/screens/`, `src/components/` | Screens and UI, including the editor shells |
 | `src/stores/` | Solid signal stores |
@@ -79,9 +79,9 @@ Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-loc
 
 - **Sync Tauri commands run outside the tokio runtime.** Calling `tokio::spawn` from a sync `#[tauri::command]` panics, so the command always fails. Mark anything touching tokio `pub async fn`.
 - **The Linux CI runner is the BUILD BASE, not the support list.** `build.yml` and `release.yml` build on `ubuntu-22.04` on purpose: glibc is forward-compatible only, so building on the oldest viable image is what makes the artifacts run on the widest range of distros (glibc 2.35+), and 22.04 is also the Tauri v2 floor. **Never bump these legs to a newer image for tidiness**: that raises the floor and silently drops older distros, and no test catches it. GitHub removes the runner 2027-04-17; move to a pinned `ubuntu:22.04` container then.
-- **ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
+- **Windows and Linux ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
 - **The auto-updater's install call does not return on Windows.** The plugin calls `std::process::exit(0)` inside `downloadAndInstall`, so anything that must survive the swap has to be flushed *before* it, on every platform. Releases publish to this repo, which must stay public for the feed to resolve. Full contract in the `updater` skill.
-- **Engines are user-installed, with two exceptions.** TeX distributions, the `typst` CLI and pandoc are detected on PATH, not bundled. Tectonic ships as a sidecar on non-ARM desktop, and a Typst compiler is linked into every desktop build (`src-tauri/src/typst_engine/`), used when no `typst` is installed.
+- **Engines are user-installed, with two exceptions.** TeX distributions, the `typst` CLI and pandoc are detected on PATH, not bundled. Tectonic ships as a sidecar on desktop, except on Windows and Linux ARM64. A Typst compiler is part of every desktop and Android build (`src-tauri/src/typst_engine/`), used when no `typst` is installed.
 - **Themes** swap via `<html data-theme>` and `<html data-accent>`. Six ship: **Light** and **Dark** (plain), **Daylight** (default), **Lamplight**, **Aurora** and **Paper** (styled), plus a **System** setting that follows the OS. `theme-store.ts` holds the roster. Per-theme `--syntax-*` tokens drive CodeMirror colors. User custom themes are JSON validated in `themes.rs` and layered over a built-in base.
 - **Out of scope**: Jupyter `.ipynb`, Quarto, R Markdown, and Markdown-as-project. Do not add them back.
 
@@ -92,4 +92,4 @@ Do not re-flag these as findings.
 - Cloud sync: the two-sided-conflict winner is still mtime-based, though the loser is always preserved as a `.conflict-*` sidecar.
 - Renderer cloud/FileTree/PdfViewer IO still reaches plugin-fs with project-root breadth rather than routing through the registered-root-gated custom IPC. Mitigated structurally by the branded `NormalizedRelPath` funnel.
 - Struct-field-level TS/Rust type drift needs codegen; only command *names* are guarded, by `src/ipc/drift.test.ts`.
-- Duplicate `autocompletion()` config between the base editor config and the LSP extension.
+- Without texlab, a LaTeX file gets two `autocompletion()` configs: the base one and the one for labels and citations (`lib/lsp/ref-cite-completion.ts`).

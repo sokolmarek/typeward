@@ -8,8 +8,13 @@ grant covers Typeward's code, and each third-party component below is governed
 by the license named against it. The clause constrains Typeward's own code
 only. It places no condition on the third-party components, which remain
 available to you under their own terms. Build-only tooling never reaches a shipped binary and therefore
-places no condition on the distributed work. Nothing third-party is
-redistributed in this repository in source form.
+places no condition on the distributed work.
+
+The only third-party files in this repository are build files of the Android
+project in `src-tauri/gen/android/`: the Gradle wrapper (`gradlew`,
+`gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`, Apache-2.0) and the scripts
+in `buildSrc/` from the Tauri project template (MIT OR Apache-2.0). The license
+of the wrapper is in the file headers and inside the jar.
 
 ## Linked at build time
 
@@ -22,7 +27,7 @@ redistributed here in source form. The notable ones and their licenses:
 | `tao` (Tauri's windowing crate) | Apache-2.0 only |
 | Solid.js, `@solidjs/router` | MIT |
 | CodeMirror 6 packages, `@lezer/highlight` | MIT |
-| `@replit/codemirror-vim` | MIT |
+| `@replit/codemirror-vim`, `@replit/codemirror-emacs` | MIT |
 | Kobalte, corvu | MIT |
 | PDF.js (`pdfjs-dist`) | Apache-2.0 |
 | KaTeX | MIT |
@@ -71,7 +76,7 @@ No spelling dictionary is distributed with Typeward. The app downloads one from
 the LibreOffice collection when the user asks for it, names its license first, and
 keeps the license and the source next to the files.
 
-The desktop builds embed the fonts the Typst compiler falls back to. They come
+The desktop and Android builds embed the fonts the Typst compiler falls back to. They come
 from the `typst-assets` crate, whose `NOTICE` file holds the copyright notices
 and the full text of every font license named above, along with those of the
 smaller data files (ICC profiles, HTML and Unicode tables) in that crate.

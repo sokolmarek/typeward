@@ -4,7 +4,7 @@ The rules of `src-tauri/CLAUDE.md` apply too. Git has its own notes in `vcs/`.
 
 ## Network
 
-- **Outbound HTTP goes through `http::outbound_client_builder()`**, which installs `allowlist_redirect_policy()`. The allowlist is checked again on *every* redirect hop, or an open redirect on an allowed host becomes an SSRF primitive.
+- **Outbound HTTP goes through `http::outbound_client_builder()`**, which makes every client say what it does with a redirect: follow none, stay on named hosts, or check the allowlist again on *every* hop. Otherwise an open redirect on an allowed host becomes an SSRF primitive.
 - **Loopback HTTP is not general egress.** `is_allowed_loopback_url` pins plaintext loopback to Zotero (23119) and Ollama (11434 or the configured port). Any port would be a scanner for the user's machine.
 - **WebDAV has its own screened client** (`webdav.rs`), because the user names the host:
   - It resolves the name, screens every address (loopback, link-local, cloud metadata and `0.0.0.0` always blocked; private ranges only with the opt-in), and pins the connection to the address it checked. It follows only https redirects on the same host.

@@ -19,7 +19,7 @@ The threat model in one line: the local user is trusted, but **project content a
    - Project-relative paths validated, leading-dash components rejected (they become positional args to latexmk/tectonic/typst).
    - Spawns going through `detect::resolve_program` with an absolute path, never a bare name, and carrying `detect::prepare_child`.
    - Writes not following symlinks; text writes through `fs_ops::atomic_write`.
-   - Outbound HTTP through `http::outbound_client_builder()`, with the redirect allowlist re-validated per hop.
+   - Outbound HTTP through `http::outbound_client_builder()`, with the narrowest `OutboundRedirect` that works.
    - Time and memory that grow with the size of a file only. Look for a scan or a pattern that starts over at every command, for lists without a limit, and for a small archive that unpacks to anything. Measure it when in doubt.
    - Errors mapped to `String` at the boundary, with no secrets, tokens or response bodies in the message.
    - `tokio::spawn` only from `pub async fn`, never a sync command.

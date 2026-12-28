@@ -4,4 +4,4 @@ export const isBinaryFile = (path: string): boolean =>
 
 /** Sources and data files that are text for certain. */
 export const isTextFile = (path: string): boolean =>
-  /\.(tex|typ|md|bib|cls|sty|bst|def|ldf|fd|clo|cnf|txt|csv|json|ya?ml|toml)$/i.test(path);
+  /\.(tex|typ|md|markdown|bib|cls|sty|bst|def|ldf|fd|clo|cnf|txt|csv|json|ya?ml|toml)$/i.test(path);

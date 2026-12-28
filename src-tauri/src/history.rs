@@ -51,7 +51,8 @@ const MIN_INTERVAL_MS: i64 = 5 * 60 * 1000;
 /// Text project sources worth versioning: the texlive-wasm walker's text set
 /// plus `typ`/`md`/`txt`, minus build artifacts like `.aux`.
 const TRACKED_EXTS: &[&str] = &[
-    "tex", "typ", "bib", "cls", "sty", "bst", "def", "ldf", "fd", "clo", "cnf", "md", "txt",
+    "tex", "typ", "bib", "cls", "sty", "bst", "def", "ldf", "fd", "clo", "cnf", "md", "markdown",
+    "txt",
 ];
 
 const BLOBS_DIR: &str = "blobs";

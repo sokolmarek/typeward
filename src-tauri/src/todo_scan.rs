@@ -26,7 +26,7 @@ const MAX_FILES: usize = 500;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_ITEMS: usize = 1000;
 const MAX_TEXT_CHARS: usize = 200;
-const SCAN_EXTS: &[&str] = &["tex", "typ", "md", "bib", "txt"];
+const SCAN_EXTS: &[&str] = &["tex", "typ", "md", "markdown", "bib", "txt"];
 const KEYWORDS: &[(&str, &str)] = &[("TODO", "todo"), ("FIXME", "fixme"), ("NOTE", "note")];
 
 #[tauri::command]
@@ -105,7 +105,7 @@ fn scan_line(ext: &str, line: &str) -> Option<(&'static str, String)> {
             keyword_in(split_comment(line).1?)
         }
         "typ" => keyword_in(line.split_once("//").map(|(_, c)| c)?),
-        "md" => {
+        "md" | "markdown" => {
             let after = line.split_once("<!--").map(|(_, c)| c)?;
             let body = after.split_once("-->").map(|(b, _)| b).unwrap_or(after);
             keyword_in(body)
@@ -204,7 +204,7 @@ mod tests {
             Some(("fixme", "broken".to_string()))
         );
         assert_eq!(
-            scan_line("md", "text <!-- NOTE: check later --> more"),
+            scan_line("markdown", "text <!-- NOTE: check later --> more"),
             Some(("note", "check later".to_string()))
         );
     }

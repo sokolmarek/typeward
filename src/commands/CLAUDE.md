@@ -8,6 +8,7 @@ Loads when you work under `src/commands/`. `src/CLAUDE.md` has the rules for the
 - **`when()` says whether a command would do something now.** The palette offers only those. It is asked again each time the palette opens, so it may read the page or other state that is not a signal. It must not run while the palette is closed: keep the early return in `CommandPalette.tsx`, or every keystroke in the editor asks every command.
 - **Shortcuts are dispatched in `keyboard.ts`**, and CodeMirror binds none of them. `stores/shortcut-store.ts` holds what the user changed, over what a command declares.
 - **`catalog.ts` lists the commands for the settings**, including those that are registered only while a project or a PDF is open. A new group of such commands has to be added there.
+- **A macOS menu item is listed in three files**: `lib.rs`, `menu_shortcuts.rs` and `lib/menu-bridge.ts`. An id that the bridge lacks does nothing, and an item without its shortcut entry keeps the old key and takes it from the webview.
 - A command of the editor asks whether the focus is in `.cm-content` or `[data-editor-shell]`. Commands about a pane look for its `data-pane`, and `view.outline` for `data-outline`.
 
 ## Saving and building

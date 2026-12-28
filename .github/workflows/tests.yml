@@ -185,7 +185,7 @@ jobs:
 
   rust:
     # Test on Linux AND Windows: cfg(windows)-gated paths (the compile
-    # tree-kill via taskkill, credential blob chunking, path handling) never
+    # tree-kill through job objects, path handling) never
     # even compiled in per-PR CI before, so a Windows-only break surfaced only
     # at release time.
     name: Cargo tests (${{ matrix.os }})

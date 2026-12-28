@@ -125,7 +125,7 @@ typst-kit = { version = "=0.15.1", default-features = false, features = ["embedd
 typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
 
-# Compile-timeout tree kill (compile.rs): each compiler child is setsid'd into
+# Compile-timeout tree kill (compile/process.rs): each compiler child is setsid'd into
 # its own process group so the deadline can SIGKILL latexmk together with the
 # engine grandchild it spawned — Windows uses `taskkill /T` instead. Already
 # in the transitive graph, so this adds no new compile weight.
