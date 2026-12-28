@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
+use tokio::sync::watch;
+
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
 use super::git_programs::{self, GitPrograms};
@@ -89,8 +91,11 @@ pub async fn compile_latex(
     compile_id: Option<String>,
 ) -> CmdResult<CompileResult> {
     let (root, root_file) = checked_project_root_and_file(&project)?;
+    // Registered for the whole command; the guard deregisters on every exit
+    // path so `compile_cancel` on a finished id stays a quiet no-op.
+    let (cancel, _cancel_registration) = register_compile(compile_id)?;
     let git = GitPrograms::read(root).await;
-    let result = contain(compile_latex_inner(app, project, options, compile_id)).await;
+    let result = contain(compile_latex_inner(app, project, options, cancel)).await;
     // Also after a build that failed or was stopped: the document ran until then.
     match (result, git.warning().await) {
         (Ok(mut done), Some(warning)) => {
@@ -108,15 +113,12 @@ async fn compile_latex_inner(
     app: tauri::AppHandle,
     project: Project,
     options: Option<BuildOptions>,
-    compile_id: Option<String>,
+    cancel: Option<watch::Receiver<bool>>,
 ) -> CmdResult<CompileResult> {
     let started = Instant::now();
     let started_at = SystemTime::now();
     let (root, root_file) = checked_project_root_and_file(&project)?;
     let opts = options.unwrap_or_default();
-    // Registered for the whole command; the guard deregisters on every exit
-    // path so `compile_cancel` on a finished id stays a quiet no-op.
-    let (cancel, _cancel_registration) = register_compile(compile_id)?;
 
     // Shell-escape lets the document run arbitrary programs during compile, so
     // it's gated on a per-machine trust grant stored OUTSIDE the project (a
