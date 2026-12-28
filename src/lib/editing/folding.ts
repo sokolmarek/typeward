@@ -7,14 +7,13 @@ import {
   foldService,
   unfoldAll,
   unfoldCode,
-  unfoldEffect,
 } from "@codemirror/language";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorLanguage } from "~/adapters/languages";
 import { foldRange, inVerbatim, latexStructure, typstStructure } from "~/lib/editing/structure";
 
-export { unfoldAll, unfoldCode, unfoldEffect };
+export { unfoldAll, unfoldCode };
 
 const foldTheme = EditorView.theme({
   ".cm-lineNumbers .cm-gutterElement": { paddingRight: "2px" },
