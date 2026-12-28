@@ -739,12 +739,17 @@ export async function compileActiveProject(opts?: {
     perfDiscard("compile");
     if (!isCurrent()) return;
     // A user-initiated cancel is a return to idle, not an error: no
-    // diagnostics, no drawer auto-open, just a quiet confirmation.
-    if (describeIpcError(e) === COMPILE_CANCELLED) {
+    // diagnostics, no drawer auto-open, just a quiet confirmation. A warning
+    // about what the document did until then can follow the marker.
+    let failure = describeIpcError(e);
+    if (failure.startsWith(COMPILE_CANCELLED)) {
       run.again = false;
-      setCompileState("idle");
       notifyInfo("Compile stopped");
-      return;
+      failure = failure.slice(COMPILE_CANCELLED.length).trim();
+      if (!failure) {
+        setCompileState("idle");
+        return;
+      }
     }
     setLastResult({
       ok: false,
@@ -752,13 +757,13 @@ export async function compileActiveProject(opts?: {
       diagnostics: [
         {
           severity: "error",
-          message: describeIpcError(e),
+          message: failure,
           file: p.rootFile,
           line: 1,
           source: "compile",
         },
       ],
-      log: describeIpcError(e),
+      log: failure,
       durationMs: 0,
     });
     setCompileState("error");

@@ -89,15 +89,16 @@ pub async fn compile_latex(
     compile_id: Option<String>,
 ) -> CmdResult<CompileResult> {
     let (root, root_file) = checked_project_root_and_file(&project)?;
-    let git = GitPrograms::read(&root);
+    let git = GitPrograms::read(root).await;
     let result = contain(compile_latex_inner(app, project, options, compile_id)).await;
     // Also after a build that failed or was stopped: the document ran until then.
-    match (result, git.warning(&root)) {
+    match (result, git.warning().await) {
         (Ok(mut done), Some(warning)) => {
             let first = git_programs::diagnostic(warning, &root_file);
             done.diagnostics.insert(0, first);
             Ok(done)
         }
+        (Err(e), Some(warning)) if e == COMPILE_CANCELLED => Err(format!("{e}\n{warning}")),
         (Err(_), Some(warning)) => Err(warning),
         (result, None) => result,
     }

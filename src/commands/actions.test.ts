@@ -30,7 +30,7 @@ vi.mock("~/ipc", () => ({
   synctexForward: h.synctexForward,
   synctexInverse: h.synctexInverse,
 }));
-vi.mock("~/lib/toast", () => ({ notifyError: h.notifyError }));
+vi.mock("~/lib/toast", () => ({ notifyError: h.notifyError, notifyInfo: vi.fn() }));
 vi.mock("~/lib/hash", () => ({ sha256Hex: h.sha256Hex }));
 vi.mock("~/integrations/cloud/init", () => ({
   hasSyncConflict: () => false,
@@ -402,6 +402,20 @@ describe("compileActiveProject", () => {
     await fresh;
     expect(lastResult()?.outputPath).toBe("/A/new.pdf");
     expect(compileStartedAt()).toBeNull();
+  });
+
+  it("shows what a stopped document did before it was stopped", async () => {
+    setProject(projectA);
+    h.latexCompile.mockRejectedValue("compile-cancelled");
+    await compileActiveProject();
+    expect(compileState()).toBe("idle");
+
+    h.latexCompile.mockRejectedValue("compile-cancelled\nFiles changed that git uses.");
+    await compileActiveProject();
+    expect(compileState()).toBe("error");
+    expect(lastResult()?.diagnostics.map((d) => d.message)).toEqual([
+      "Files changed that git uses.",
+    ]);
   });
 
   it("routes a save failure into the Issues tab instead of throwing", async () => {

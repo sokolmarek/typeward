@@ -1138,6 +1138,14 @@ fn sanitize_folder_name(name: &str) -> String {
 /// short alias (`GIT~1`), and macOS ignores invisible characters on some
 /// volumes. Every one of those reaches the real folder.
 pub fn is_protected_name(name: &str) -> bool {
+    is_git_name(name) || reaches(name, SIDECAR_DIR, "typewa", "ty")
+}
+
+fn is_git_name(name: &str) -> bool {
+    reaches(name, ".git", "git", "gi")
+}
+
+fn reaches(name: &str, folder: &str, short: &str, hashed: &str) -> bool {
     let visible: String = name
         .chars()
         .filter(|c| {
@@ -1147,20 +1155,18 @@ pub fn is_protected_name(name: &str) -> bool {
         .collect();
     let base = visible.split(':').next().unwrap_or_default();
     let base = base.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-    if base == ".git" || base == SIDECAR_DIR {
+    if base == folder {
         return true;
     }
     // A short name is up to six characters of the long one and a number, or two
     // characters and a hash once four names in the folder share the first form.
-    let hashed = |start: &str| {
-        base.strip_prefix(start)
-            .and_then(|rest| rest.split_once('~'))
-            .is_some_and(|(hash, _)| hash.len() == 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-    };
     base.split_once('~').is_some_and(|(stem, number)| {
+        let is_hashed = stem
+            .strip_prefix(hashed)
+            .is_some_and(|hash| hash.len() == 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
         !number.is_empty()
             && number.bytes().all(|b| b.is_ascii_digit())
-            && (stem == "git" || stem == "typewa" || hashed("gi") || hashed("ty"))
+            && (stem == short || is_hashed)
     })
 }
 
@@ -1336,8 +1342,13 @@ fn projects_root_cell() -> &'static RwLock<Option<PathBuf>> {
 
 /// Record a project root the user opened. Call ONLY from trusted command paths
 /// (open/list/create/import) that have proven the path is a real project.
+///
+/// A folder inside `.git` is no project: every check below looks at names in the
+/// root, so git's own files would be ordinary ones there.
 pub fn register_root(root: &Path) {
-    if let Ok(canon) = root.canonicalize() {
+    if let Ok(canon) = root.canonicalize()
+        && !is_inside_git_folder(&canon)
+    {
         opened_roots()
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -1407,9 +1418,21 @@ pub fn is_path_under_projects_root(path: &Path) -> bool {
         return false;
     };
     match canonical_existing_ancestor(path) {
-        Ok(ancestor) => ancestor.starts_with(root),
+        Ok(ancestor) => {
+            ancestor.starts_with(root)
+                && !is_inside_git_folder(&ancestor)
+                && !is_inside_git_folder(path)
+        }
         Err(_) => false,
     }
+}
+
+/// True for `.git` itself and for everything in it.
+fn is_inside_git_folder(path: &Path) -> bool {
+    path.components().any(|part| {
+        let name = part.as_os_str().to_string_lossy();
+        matches!(part, std::path::Component::Normal(_)) && is_git_name(&name)
+    })
 }
 
 pub fn is_new_path_under_projects_root(path: &Path) -> bool {
@@ -2316,6 +2339,28 @@ mod tests {
         assert!(!is_registered_root(&dir.join("..")));
         // Only that this answers at all: other tests set the same global.
         is_path_under_projects_root(&dir);
+    }
+
+    #[test]
+    fn a_folder_of_git_never_becomes_a_project() {
+        let dir = temp_dir();
+        let git = dir.join("paper/.git");
+        fs::create_dir_all(git.join("hooks")).unwrap();
+        for inside in [git.clone(), git.join("hooks")] {
+            register_root(&inside);
+            assert!(!is_registered_root(&inside), "{}", inside.display());
+        }
+        for (path, inside) in [
+            ("paper/.git", true),
+            ("paper/.git/hooks", true),
+            ("paper/figs/.GIT/new", true),
+            ("GIT~1/new", true),
+            ("paper/.github", false),
+            ("digit/.gitignore", false),
+        ] {
+            assert_eq!(is_inside_git_folder(&dir.join(path)), inside, "{path}");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
