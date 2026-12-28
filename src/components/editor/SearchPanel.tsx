@@ -626,11 +626,11 @@ const Option: Component<{
     size="sm"
     aria-pressed={props.on}
     onClick={() => props.onChange(!props.on)}
-    class={
+    class={`${touchAffordances() ? "min-h-11 min-w-8" : ""} ${
       props.on
-        ? "h-5 w-5 bg-[color-mix(in_srgb,var(--color-accent-1)_24%,transparent)] text-fg-1"
-        : "h-5 w-5"
-    }
+        ? "bg-[color-mix(in_srgb,var(--color-accent-1)_24%,transparent)] text-fg-1"
+        : ""
+    }`}
   >
     <props.icon class="ui-icon-sm" />
   </IconButton>
