@@ -11,6 +11,7 @@ import { installSwipeListener } from "~/lib/gestures";
 import { createSidebarResize } from "~/lib/sidebar-resize";
 import { createUserResize } from "~/lib/user-resize";
 import {
+  DEFAULT_CENTER_SPLIT,
   centerSplit,
   consolePosition,
   editorLayout,
@@ -31,6 +32,7 @@ import {
 } from "~/stores/viewport-store";
 import { CenterPane } from "./CenterPane";
 import { FilesDrawer, LogsSheet } from "./overlays";
+import { PaneHandle } from "./PaneHandle";
 import { PreviewPane } from "./PreviewPane";
 
 export interface ShellProps {
@@ -49,6 +51,8 @@ export interface ShellProps {
 // =================================================================
 // Desktop layout — three corvu Resizable panes (existing behavior)
 // =================================================================
+
+const resetSplit = () => setCenterSplit(DEFAULT_CENTER_SPLIT);
 
 export const DesktopLayout: Component<ShellProps> = (props) => {
   // When the preview is detached into its own window, the in-pane preview
@@ -88,6 +92,10 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
     const w = resizableEl?.getBoundingClientRect().width ?? 0;
     if (w <= 0 || next[0] === undefined) return;
     setSidebarPx(Math.round(clampSidebar(next[0] * w)));
+  };
+  const resetSidebar = () => {
+    setSidebarPx(null);
+    sidebar.reset();
   };
 
   // Editor/preview split — one persisted fraction (workspace.centerSplit)
@@ -130,13 +138,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
             <Resizable.Panel minSize={0.3} class="min-w-0">
               {editorPane()}
             </Resizable.Panel>
-            <Resizable.Handle
-              {...splitResize.handle}
-              aria-label="Resize preview"
-              class="group relative w-[6px] shrink-0"
-            >
-              <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
-            </Resizable.Handle>
+            <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
             <Resizable.Panel minSize="320px" class="min-w-0">
               {previewPane()}
             </Resizable.Panel>
@@ -191,13 +193,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
         />
       </Resizable.Panel>
 
-      <Resizable.Handle
-        aria-label="Resize sidebar"
-        class="group relative w-[6px] shrink-0"
-        {...sidebarResize.handle}
-      >
-        <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
-      </Resizable.Handle>
+      <PaneHandle label="Resize sidebar" resize={sidebarResize} onReset={resetSidebar} />
 
       <Resizable.Panel minSize={0.4} class="min-w-0">
         <div class="flex h-full flex-col gap-2">
@@ -212,13 +208,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
                 <Resizable.Panel minSize={0.3} class="min-w-0">
                   {editorPane()}
                 </Resizable.Panel>
-                <Resizable.Handle
-                  {...splitResize.handle}
-                  aria-label="Resize preview"
-                  class="group relative w-[6px] shrink-0"
-                >
-                  <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
-                </Resizable.Handle>
+                <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
                 <Resizable.Panel minSize="320px" class="min-w-0">
                   {previewPane()}
                 </Resizable.Panel>
@@ -305,13 +295,7 @@ export const TwoPaneLayout: Component<ShellProps> = (props) => {
               <Resizable.Panel minSize={0.3} class="min-w-0">
                 {editorPane()}
               </Resizable.Panel>
-              <Resizable.Handle
-                {...splitResize.handle}
-                aria-label="Resize preview"
-                class="group relative w-[6px] shrink-0"
-              >
-                <div class="absolute inset-y-2 left-1 right-1 rounded-sm transition group-hover:bg-[linear-gradient(180deg,var(--color-accent-1),var(--color-accent-2))] group-hover:opacity-70" />
-              </Resizable.Handle>
+              <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
               <Resizable.Panel minSize="320px" class="min-w-0">
                 <PreviewPane
                   previewKind={props.previewKind}

@@ -21,6 +21,7 @@ import {
 import { activeFile, requestGotoSource } from "~/stores/editor-store";
 import { cursorLine } from "~/stores/editor-view-store";
 import { findSession, sessions } from "~/stores/lsp-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 function outlineLangFor(relPath: string): OutlineLanguage | null {
   const lang = languageForFile(relPath);
@@ -120,7 +121,10 @@ export const OutlinePanel: Component<{
       <button
         type="button"
         onClick={props.onToggle}
-        class="lift flex h-9 w-full items-center gap-2 px-3 hover:bg-[var(--color-control-fill)]"
+        aria-expanded={!props.collapsed}
+        class={`lift flex w-full items-center gap-2 px-3 hover:bg-[var(--color-control-fill)] ${
+          touchAffordances() ? "h-11" : "h-9"
+        }`}
       >
         <ListTree size={12} style={{ opacity: 0.65 }} />
         <span class="text-sm font-medium text-fg-2">Outline</span>
@@ -179,7 +183,7 @@ const OutlineNode: Component<{
     <div>
       <div
         class="group flex items-center gap-1 rounded pr-2 hover:bg-[var(--color-control-fill)]"
-        style={{ "padding-left": `${8 + props.depth * 12}px` }}
+        style={{ "padding-left": `${(touchAffordances() ? 20 : 8) + props.depth * 12}px` }}
       >
         <Show
           when={hasChildren()}
@@ -189,10 +193,12 @@ const OutlineNode: Component<{
             type="button"
             aria-label={isCollapsed() ? "Expand" : "Collapse"}
             onClick={() => props.toggle(key())}
-            // box-content padding grows the hit box to 24px (upward into the
-            // row, leftward into the indent) without moving the 14px chevron
+            // The padding grows the hit box to 24px, and to 44px high for a
+            // finger, leftward into the indent, without moving the 14px chevron
             // or colliding with the jump button to its right.
-            class="box-content -my-1 -ml-2.5 flex h-4 w-3.5 flex-shrink-0 items-center justify-center py-1 pl-2.5 text-fg-3"
+            class={`box-content flex w-3.5 flex-shrink-0 items-center justify-center text-fg-3 ${
+              touchAffordances() ? "-ml-5 h-11 pl-5" : "-my-1 -ml-2.5 h-4 py-1 pl-2.5"
+            }`}
           >
             <Show when={isCollapsed()} fallback={<ChevronDown size={11} />}>
               <ChevronRight size={11} />
@@ -202,7 +208,7 @@ const OutlineNode: Component<{
         <button
           type="button"
           onClick={() => props.onJump(props.item.line)}
-          class="min-w-0 flex-1 truncate py-1 text-left text-xs"
+          class={`min-w-0 flex-1 truncate text-left text-xs ${touchAffordances() ? "h-11" : "h-6"}`}
           classList={{
             "font-medium text-fg-1": active(),
             "text-fg-2": !active(),

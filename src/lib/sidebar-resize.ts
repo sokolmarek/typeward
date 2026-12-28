@@ -87,5 +87,11 @@ export function createSidebarResize(opts: SidebarResizeOptions) {
     setSidebarPx(clamp(desired));
   };
 
-  return { setRef, sizes, onSizesChange };
+  /** Follow the content again, as before the handle was first dragged. */
+  const reset = () => {
+    setUserAdjusted(false);
+    if (desiredPx?.() == null) setSidebarPx(clamp(defaultPx));
+  };
+
+  return { setRef, sizes, onSizesChange, reset };
 }

@@ -3,6 +3,7 @@ import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
 import type { Notification } from "~/stores/notifications-store";
+import { touchAffordances } from "~/stores/viewport-store";
 import {
   clearNotifications,
   closeNotifications,
@@ -80,25 +81,26 @@ export const NotificationsPanel: Component = () => {
         <button
           type="button"
           onClick={markAllNotificationsRead}
-          class="mono ml-auto text-xs text-fg-2 hover:text-fg-1"
+          class={`ml-auto rounded px-1.5 text-xs text-fg-2 hover:text-fg-1 ${touchAffordances() ? "h-11" : "h-6"}`}
         >
-          mark all read
+          Mark all read
         </button>
         <Show when={notifications().length > 0}>
-          <span class="mono text-xs text-fg-3">·</span>
           <button
             type="button"
             onClick={clearNotifications}
-            class="mono text-xs text-fg-2 hover:text-fg-1"
+            class={`rounded px-1.5 text-xs text-fg-2 hover:text-fg-1 ${touchAffordances() ? "h-11" : "h-6"}`}
           >
-            clear
+            Clear
           </button>
         </Show>
         <button
           type="button"
           onClick={closeNotifications}
           aria-label="Close notifications"
-          class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
+          class={`lift flex items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)] ${
+            touchAffordances() ? "h-11 w-11" : "h-6 w-6"
+          }`}
         >
           <XIcon size={12} class="text-fg-2" />
         </button>

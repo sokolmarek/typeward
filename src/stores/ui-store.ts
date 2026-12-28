@@ -74,7 +74,8 @@ const hideConsoleAfterErrors = (): void => {
  * focus-mode layouts so a focus round-trip keeps the same split.
  */
 const [sidebarPx, setSidebarPx] = createSignal<number | null>(null);
-const [centerSplit, setCenterSplit] = createSignal<number>(0.55);
+const DEFAULT_CENTER_SPLIT = 0.55;
+const [centerSplit, setCenterSplit] = createSignal<number>(DEFAULT_CENTER_SPLIT);
 
 /** Show dot files and LaTeX auxiliary files in the file tree. Persisted. */
 const [showHiddenFiles, setShowHiddenFiles] = createSignal(false);
@@ -160,6 +161,12 @@ const editorShown = (): boolean => {
   }
 };
 
+/** Choose the panes of the main window. A preview in its own window comes back. */
+const showLayout = (layout: EditorLayout): void => {
+  setPreviewDetached(false);
+  setEditorLayout(layout);
+};
+
 /** Bring the source editor on screen, from behind another pane, a drawer or a sheet. */
 const revealEditor = (): void => {
   if (editorShown()) return;
@@ -233,6 +240,7 @@ if (typeof document !== "undefined") {
 }
 
 export {
+  DEFAULT_CENTER_SPLIT,
   accentGradient,
   activeCustomTheme,
   ambientLights,
@@ -274,6 +282,7 @@ export {
   setTabActionIntent,
   showConsoleForErrors,
   showHiddenFiles,
+  showLayout,
   sidebarPx,
   tabActionIntent,
   toggleFocusMode,

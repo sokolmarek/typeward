@@ -12,21 +12,22 @@ import { IconButton } from "~/components/primitives/IconButton";
 import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
-import { detachPreview, getPreviewWindow } from "~/lib/preview-window/bridge";
-import { isTabletViewport } from "~/stores/viewport-store";
+import { detachPreview } from "~/lib/preview-window/bridge";
+import { paneTier } from "~/stores/viewport-store";
 import {
   type ConsolePosition,
-  type EditorLayout,
   consolePosition,
   editorLayout,
   previewDetached,
   setConsolePosition,
-  setEditorLayout,
+  setPreviewDetached,
+  showLayout,
 } from "~/stores/ui-store";
 
 /**
- * Two-section popover: pane layout + console position. State persists via
- * `ui-store` (workspace settings will pick this up when Phase E lands).
+ * Two-section popover: pane layout + console position. Both persist through the
+ * settings. A window too narrow for three panes has its own arrangement, so the
+ * pane layout is not offered there, only the way back from a detached preview.
  */
 export const LayoutMenu: Component = () => {
   const [open, setOpen] = createSignal(false);
@@ -35,13 +36,6 @@ export const LayoutMenu: Component = () => {
   useListboxOpenFocus(open, () => rootRef);
   const onTrigger = () => setOpen((v) => !v);
 
-  // Switching to an in-pane layout while detached first closes the preview
-  // window — its armed destroy listener flips previewDetached off — so the
-  // preview isn't left living in both places.
-  const chooseLayout = async (v: EditorLayout) => {
-    if (previewDetached()) await (await getPreviewWindow())?.close();
-    setEditorLayout(v);
-  };
 
   return (
     <div ref={rootRef} class="relative">
@@ -68,41 +62,59 @@ export const LayoutMenu: Component = () => {
         >
           {/* Each single-select group is its own listbox — one listbox with
               two always-selected options would announce as multi-select. */}
-          <Section label="Pane layout">
-            <LayoutOption
-              active={editorLayout() === "split" && !previewDetached()}
-              onChoose={() => void chooseLayout("split")}
-              icon={<Columns3 size={13} />}
-              label="Split view"
-              hint="Files + Editor + Preview"
-            />
-            <LayoutOption
-              active={editorLayout() === "editor" && !previewDetached()}
-              onChoose={() => void chooseLayout("editor")}
-              icon={<FileType2 size={13} />}
-              label="Editor only"
-              hint="Hide preview"
-            />
-            <LayoutOption
-              active={editorLayout() === "preview" && !previewDetached()}
-              onChoose={() => void chooseLayout("preview")}
-              icon={<FileText size={13} />}
-              label="PDF only"
-              hint="Hide editor"
-            />
-            {/* Detach leaves editorLayout untouched so reattach restores the
-                prior split; it's a separate mode, not a fourth layout. */}
-            <Show when={!isTabletViewport() && isDesktop()}>
+          <Show
+            when={paneTier() === "three"}
+            fallback={
+              <Show when={previewDetached()}>
+                <Section label="Preview">
+                  <LayoutOption
+                    active={false}
+                    onChoose={() => setPreviewDetached(false)}
+                    icon={<Columns3 size={13} />}
+                    label="Reattach preview"
+                    hint="PDF back in this window"
+                  />
+                </Section>
+                <Divider />
+              </Show>
+            }
+          >
+            <Section label="Pane layout">
               <LayoutOption
-                active={previewDetached()}
-                onChoose={() => void detachPreview()}
-                icon={<SquareArrowOutUpRight size={13} />}
-                label="Detached preview"
-                hint="PDF in its own window"
+                active={editorLayout() === "split" && !previewDetached()}
+                onChoose={() => showLayout("split")}
+                icon={<Columns3 size={13} />}
+                label="Split view"
+                hint="Files + Editor + Preview"
               />
-            </Show>
-          </Section>
-          <div class="my-2 h-px" style={{ background: "var(--color-control-stroke)" }} />
+              <LayoutOption
+                active={editorLayout() === "editor" && !previewDetached()}
+                onChoose={() => showLayout("editor")}
+                icon={<FileType2 size={13} />}
+                label="Editor only"
+                hint="Hide preview"
+              />
+              <LayoutOption
+                active={editorLayout() === "preview" && !previewDetached()}
+                onChoose={() => showLayout("preview")}
+                icon={<FileText size={13} />}
+                label="PDF only"
+                hint="Hide editor"
+              />
+              {/* Detach leaves editorLayout untouched so reattach restores the
+                  prior split; it's a separate mode, not a fourth layout. */}
+              <Show when={isDesktop()}>
+                <LayoutOption
+                  active={previewDetached()}
+                  onChoose={() => void detachPreview()}
+                  icon={<SquareArrowOutUpRight size={13} />}
+                  label="Detached preview"
+                  hint="PDF in its own window"
+                />
+              </Show>
+            </Section>
+            <Divider />
+          </Show>
           <Section label="Logs">
             <ConsoleOption
               value="pdf-tab"
@@ -124,6 +136,10 @@ export const LayoutMenu: Component = () => {
     </div>
   );
 };
+
+const Divider: Component = () => (
+  <div class="my-2 h-px" style={{ background: "var(--color-control-stroke)" }} />
+);
 
 const Section: Component<{ label: string; children: JSX.Element }> = (props) => (
   <div class="flex flex-col gap-0.5">

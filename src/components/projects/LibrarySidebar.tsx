@@ -268,7 +268,12 @@ const SidebarRow: Component<{
       <Show when={props.count != null}>
         <span
           class={`mono ml-auto text-xs text-fg-3 ${
-            props.trailing ? "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0" : ""
+            !props.trailing
+              ? ""
+              : touchAffordances()
+                ? // Beside the button, which a finger could not find by hovering.
+                  "mr-9"
+                : "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0"
           }`}
         >
           {props.count}
@@ -414,7 +419,11 @@ const SpaceRow: Component<{
               e.stopPropagation();
               menuOpen() ? setMenuOpen(false) : openMenu();
             }}
-            class="lift absolute right-0.5 -mt-0.5 flex h-6 w-6 items-center justify-center rounded text-fg-3 opacity-0 hover:bg-[var(--color-control-fill)] hover:text-fg-1 group-hover/row:opacity-100 focus-visible:opacity-100 group-focus-within/row:opacity-100"
+            class={`lift absolute flex items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
+              touchAffordances()
+                ? "right-0 h-11 w-11"
+                : "right-0.5 -mt-0.5 h-6 w-6 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+            }`}
           >
             <MoreHorizontal size={13} />
           </button>

@@ -35,6 +35,7 @@ const [viewportWidth, setViewportWidth] = createSignal(readWidth());
 const [coarsePointer, setCoarsePointer] = createSignal(
   coarsePointerQuery?.matches ?? false,
 );
+const [keyboardSeen, setKeyboardSeen] = createSignal(false);
 const [activePane, setActivePaneSig] = createSignal<Pane>("editor");
 const [logsSheetOpen, setLogsSheetOpenSig] = createSignal(false);
 /** The sidebar over the panes, on the two-pane tier. */
@@ -60,6 +61,12 @@ export const isCoarsePointer = (): boolean => coarsePointer();
  * without touching call sites.
  */
 export const touchAffordances = (): boolean => isCoarsePointer();
+
+/**
+ * Whether shortcuts are of use here. A touch screen may have a keyboard, but
+ * nothing says so until one of its keys that no on-screen keyboard has is used.
+ */
+export const hasKeyboard = (): boolean => !isCoarsePointer() || keyboardSeen();
 
 /**
  * How many panes fit side by side — derived from the same width signal as
@@ -117,6 +124,12 @@ if (typeof window !== "undefined") {
   createRoot(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize, { passive: true });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) return;
+      setKeyboardSeen(true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
 
     // Optional-chained like theme-store's dark-query listener — older
     // webviews/jsdom expose MediaQueryList without addEventListener.
