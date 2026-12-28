@@ -456,6 +456,7 @@ describe("review-store persistence", () => {
     // The next merge reads what was written, so that is what has to be right.
     serveShards({ [ALICE_SHARD]: aliceFile, [MY_SHARD]: JSON.stringify(lastWrittenShard()) });
     await loadThreads();
+    expect(allThreads()).toHaveLength(2);
     expect(Object.fromEntries(allThreads().map((t) => [t.id, t.status]))).toEqual({
       [mine.id]: "open",
       [hers.id]: "resolved",
