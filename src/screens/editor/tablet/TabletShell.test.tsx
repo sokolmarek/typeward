@@ -225,16 +225,44 @@ describe("the back gesture", () => {
   });
   afterEach(() => rects.mockRestore());
 
-  it("leaves the bar alone while a dialog is open", async () => {
+  // Closes by itself, and does so before the bar and the sheets hear of the key.
+  const over = (role: string) => {
+    const el = document.body.appendChild(document.createElement("div"));
+    el.setAttribute("role", role);
+    return el;
+  };
+  let layer: HTMLElement | undefined;
+  const closeLayer = () => {
+    layer?.remove();
+    layer = undefined;
+  };
+  beforeEach(() => document.addEventListener("keydown", closeLayer));
+  afterEach(() => {
+    document.removeEventListener("keydown", closeLayer);
+    closeLayer();
+  });
+
+  it.each(["menu", "dialog"])("closes a %s and nothing else", async (role) => {
     const { view } = await show();
     view.dispatch({ selection: { anchor: 0, head: 7 } });
-    const over = document.body.appendChild(document.createElement("div"));
-    over.setAttribute("role", "dialog");
+    layer = over(role);
     back();
+    expect(layer).toBeUndefined();
     expect(view.state.selection.main.empty).toBe(false);
-    over.remove();
     back();
     expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  it.each(["More", "Files"])("closes a menu in the sheet %s before the sheet", async (name) => {
+    await show();
+    tap(name);
+    const sheets = () => screen.queryAllByRole("dialog").length;
+    expect(sheets()).toBe(1);
+    layer = over("menu");
+    back();
+    expect(sheets()).toBe(1);
+    back();
+    expect(sheets()).toBe(0);
   });
 });
 

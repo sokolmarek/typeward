@@ -47,7 +47,7 @@ import {
   startFind,
   stopFind,
 } from "./find-state";
-import { edit, layerIsOpen, openPanel, setTools, showPanel, tools } from "./state";
+import { createCovered, edit, setTools, showPanel, tools } from "./state";
 
 const run = (id: string) => inBackground(getCommand(id)?.run());
 
@@ -124,9 +124,10 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
   };
 
   // The back gesture of Android arrives as Escape. Sheets, menus and dialogs go
-  // first, and some of them listen only after this.
+  // first.
+  const covered = createCovered();
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || openPanel() || layerIsOpen()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || covered()) return;
     if (!writing() || face() === "keys") return;
     e.preventDefault();
     closeWriting();

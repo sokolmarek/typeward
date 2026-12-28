@@ -1,7 +1,7 @@
 import type { ParentComponent } from "solid-js";
 import { Show, createEffect, on, onCleanup } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
-import { type Panel, layerIsOpen, openPanel, showPanel } from "./state";
+import { type Panel, createCovered, openPanel, showPanel } from "./state";
 
 /** Opaque: a sheet lies over text, which would show through behind small print. */
 export const SHEET_BACKGROUND =
@@ -29,7 +29,7 @@ const Opened: ParentComponent<{ panel: Panel; label: string; class: string; dim?
 ) => {
   let sheet!: HTMLDivElement;
   const close = () => showPanel(null);
-  const covered = () => layerIsOpen(sheet);
+  const covered = createCovered(() => sheet);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || covered()) return;
     e.stopPropagation();

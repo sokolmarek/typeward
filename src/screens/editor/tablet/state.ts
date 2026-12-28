@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
   filesDrawerOpen,
@@ -33,12 +33,25 @@ export const edit = (change: (view: EditorView) => unknown): void => {
   if (view) change(view);
 };
 
-/** Whether a menu or a dialog is on screen, other than `except`. It closes before
- *  anything under it does. */
-export const layerIsOpen = (except?: Element): boolean =>
+const layerIsOpen = (except?: Element): boolean =>
   [...document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')].some(
     (el) => el !== except && el.getClientRects().length > 0,
   );
+
+/** Whether a menu or a dialog lay over `self` when the current touch or Escape
+ *  began. It closes before anything under it does, and some close before the
+ *  listeners here run. By then nothing would be open any more. */
+export function createCovered(self?: () => Element): () => boolean {
+  let covered = false;
+  const look = (e: Event) => {
+    if (!(e instanceof KeyboardEvent) || e.key === "Escape") covered = layerIsOpen(self?.());
+  };
+  for (const type of ["keydown", "pointerdown"]) {
+    window.addEventListener(type, look, true);
+    onCleanup(() => window.removeEventListener(type, look, true));
+  }
+  return () => covered;
+}
 
 const [tools, setTools] = createSignal<Tools | null>(null);
 export { setTools, tools };
