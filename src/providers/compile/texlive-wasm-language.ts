@@ -74,9 +74,12 @@ export function documentLocale(aux: string): string | null {
 }
 
 /** The arguments that make BibTeX sort by a language. Only the second one does,
- *  and it needs the first. The tables are named in scripts/fetch-texlive.lib.mjs. */
-export const bibtexLocaleArgs = (locale: string | null): string[] =>
-  locale ? ["-l", locale, "-o", locale] : [];
+ *  and it needs the first. The tables are named in scripts/fetch-texlive.lib.mjs.
+ *  Without them it would take the language of the tablet. */
+export const bibtexLocaleArgs = (locale: string | null): string[] => {
+  const order = locale ?? "en";
+  return ["-l", order, "-o", order];
+};
 
 interface Level {
   key: string;

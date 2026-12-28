@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ARCHIVES } from "./fetch-texlive.lib.mjs";
 import { filesRead, formatErrors } from "./texlive-format.mjs";
@@ -9,6 +10,7 @@ import {
   languageFiles,
   mergeFontMap,
   refusedPatterns,
+  underGnuLicence,
 } from "./texlive-languages.mjs";
 import { cluster, makeTfm, readAfm, readEncoding } from "./texlive-tfm.mjs";
 
@@ -29,7 +31,7 @@ describe("the list of languages in the format", () => {
       "hyphen-cs": archive("cs", {}, "AddHyphen \tname=czech \tlefthyphenmin=2 \tfile=loadhyph-cs.tex"),
       "hyphen-base": base,
     });
-    expect(dat.slice(0, dat.indexOf("armenian"))).toBe(
+    expect(dat.slice(0, dat.indexOf(WITHOUT_PATTERNS[0]))).toBe(
       "english hyphen.tex\n=usenglish\nczech loadhyph-cs.tex\nukenglish loadhyph-en-gb.tex\n=british\n=UKenglish\n",
     );
   });
@@ -42,6 +44,25 @@ describe("the list of languages in the format", () => {
       // Without a line of its own babel would break its words by American rules.
       expect(lines.filter((line) => line.startsWith(`${name} `))).toEqual([`${name} zerohyph.tex`]);
     }
+  });
+
+  it("knows every language that a new LaTeX project can be in", () => {
+    const table = readFileSync("src-tauri/src/integrations/spell/document.rs", "utf8");
+    const offered = [...table.matchAll(/^    \("[\w-]+", (?:latin|cyrillic|latex)\((?:"\w+", )?"([a-z]+)/gm)];
+    expect(offered.length).toBeGreaterThan(35);
+    const own = Object.keys(ARCHIVES.format).join(" ");
+    // Of these the archive has another name than babel.
+    const named = { ngerman: "german", brazilian: "portuguese", magyar: "hungarian", slovene: "slovenian" };
+    Object.assign(named, { norsk: "norwegian", nynorsk: "norwegian", vietnamese: "base" });
+    const dat = languageDat({
+      "hyphen-base": base,
+      "hyphen-serbian": archive("sr", {}, "AddHyphen name=serbian file=loadhyph-sh-latn.tex"),
+    });
+    expect(dat).toContain("serbian loadhyph-sh-latn.tex\n=bosnian\n");
+    const missing = offered.map((m) => named[m[1]] ?? m[1]).filter(
+      (name) => !WITHOUT_PATTERNS.includes(name) && !own.includes(`hyphen-${name}`) && !dat.includes(`=${name}\n`),
+    );
+    expect(missing).toEqual([]);
   });
 
   it("does not download patterns under a copyleft licence, but for Czech and Slovak", () => {
@@ -134,6 +155,18 @@ describe("the licences of the patterns", () => {
     const log = "(/texmf-dist/tex/a/hyph-cs.tex\nEC) (/texmf-dist/tex/b.tex) (/texmf-dist/tex/b.tex)";
     expect(filesRead(log)).toEqual(["tex/a/hyph-cs.tex", "tex/b.tex"]);
   });
+});
+
+it("finds files under a GNU licence", () => {
+  const files = {
+    "tex/a.sty": "% the GNU LESSER GENERAL\n% PUBLIC LICENSE, either",
+    "tex/b.sty": "% Under the GPL.",
+    "tex/c.sty": "% LPPL 1.3 or later",
+    "tex/babel/magyar.ldf": "% LPPL, GPL or MPL",
+    "fonts/type1/d.pfb": "\0GPL\0",
+  };
+  const map = new Map(Object.entries(files).map(([path, text]) => [path, Buffer.from(text)]));
+  expect(underGnuLicence(map)).toEqual(["tex/a.sty", "tex/b.sty"]);
 });
 
 describe("the font map", () => {

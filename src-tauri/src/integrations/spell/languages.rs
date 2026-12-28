@@ -181,13 +181,16 @@ pub fn from_babel(name: &str) -> Option<&'static str> {
 /// which is what most German dictionaries call themselves.
 pub fn serves(dictionary: &str, language: &str) -> bool {
     let region = |tag: &str| {
-        tag.split_once('-')
+        tag.split('-')
+            .nth(1)
             .filter(|_| tag != "de-DE")
-            .map(|(_, r)| r.to_string())
+            .map(str::to_string)
     };
     base(dictionary) == base(language)
         && match (region(dictionary), region(language)) {
             (Some(a), Some(b)) => a == b,
+            // Another alphabet: the dictionary `sr` has no word of `sr-Latn`.
+            (None, Some(b)) => b != "Latn",
             _ => true,
         }
 }
@@ -647,5 +650,8 @@ mod tests {
         assert!(!serves("de-CH", "de-AT"));
         assert!(!serves("pt-PT", "pt-BR"));
         assert!(!serves("cs", "sk"));
+        assert!(!serves("sr", "sr-Latn") && !serves("sr", "sr-Latn-RS"));
+        assert!(serves("sr", "sr-Cyrl"));
+        assert!(serves("sr-Latn", "sr") && serves("sr-Latn", "sr-Latn"));
     }
 }

@@ -43,6 +43,7 @@ import {
   mergeFontMap,
   openArchive,
   refusedPatterns,
+  underGnuLicence,
 } from "./texlive-languages.mjs";
 
 const ENGINES = ["pdflatex", "bibtexu", "makeindex", "biber"];
@@ -187,6 +188,8 @@ async function main() {
     { ...(await openArchives("languages")), ...(await openArchives("packages")) },
     core,
   );
+  const gnu = underGnuLicence(languages.files);
+  if (gnu.length > 0) throw new Error(`These files are under a GNU licence: ${gnu.join(", ")}`);
   const standIns = standInFiles(core);
   const isForTools = (path) => /^(bibtex|makeindex)\//.test(path);
   const extra = new Map([

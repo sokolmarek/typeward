@@ -98,9 +98,14 @@ export const isEnglish = (tag: string): boolean => tag.split("-")[0] === "en";
 /** Whether a dictionary can judge text in `language`. A tag without a region
  *  stands for all of them. */
 function serves(dictionary: ipc.SpellDictionary, language: string): boolean {
-  const [base, region] = dictionary.id.split("-");
-  const [wantedBase, wantedRegion] = language.split("-");
-  return base === wantedBase && (!region || !wantedRegion || region === wantedRegion);
+  // The same as `serves` in languages.rs. German of Germany stands for all German.
+  const parts = (tag: string) => (tag === "de-DE" ? ["de"] : tag.split("-"));
+  const [base, region] = parts(dictionary.id);
+  const [wantedBase, wantedRegion] = parts(language);
+  if (base !== wantedBase) return false;
+  if (region && wantedRegion) return region === wantedRegion;
+  // Another alphabet: the dictionary `sr` has no word of `sr-Latn`.
+  return region !== undefined || wantedRegion !== "Latn";
 }
 
 /** Whether words in `language` can be looked up. Harper brings English along. */

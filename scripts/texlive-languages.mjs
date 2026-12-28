@@ -47,24 +47,34 @@ function actions(files, verb) {
 }
 
 /**
- * Languages whose patterns are left out, so TeX does not break their words. Those
- * of ibycus, mongolianlmc and romanian state no licence. The others are under a
- * copyleft licence, or their archive has such patterns for the language.
+ * Languages without patterns here, so TeX does not break their words. TeX Live
+ * 2023 has none for albanian, azerbaijani, breton, japanese, lsorbian, malay and
+ * northernsami. Those of ibycus, mongolianlmc and romanian state no licence. The
+ * others are under a copyleft licence, or their archive has such patterns.
  *
  * They need the empty patterns of TeX Live, because for a language that is not in
  * the format babel takes the American ones, which break its words wrongly.
  */
 export const WITHOUT_PATTERNS = [
+  "albanian",
   "armenian",
+  "azerbaijani",
+  "breton",
   "hungarian",
   "ibycus",
   "indonesian",
+  "japanese",
   "latvian",
+  "lsorbian",
   "macedonian",
+  "malay",
   "mongolianlmc",
+  "northernsami",
   "romanian",
   "serbianc",
 ];
+/** Languages that break their words like another one, which TeX Live leaves out. */
+const ALIKE = { serbian: ["bosnian"] };
 const EMPTY_PATTERNS = "zerohyph.tex";
 
 /** The list of languages that goes into the format, in the form of babel. */
@@ -78,7 +88,8 @@ export function languageDat(archives) {
       );
       if (!databases.split(",").includes("dat") || WITHOUT_PATTERNS.includes(language)) continue;
       dat += `${language} ${file}\n`;
-      for (const synonym of synonyms.split(",").filter(Boolean)) dat += `=${synonym}\n`;
+      const others = [...synonyms.split(",").filter(Boolean), ...(ALIKE[language] ?? [])];
+      for (const synonym of others) dat += `=${synonym}\n`;
     }
   }
   return dat + WITHOUT_PATTERNS.map((language) => `${language} ${EMPTY_PATTERNS}\n`).join("");
@@ -166,7 +177,9 @@ const ONLY = {
   // French quotes and abbreviations need this file of it.
   carlisle: (path) => path.endsWith("/scalefnt.sty"),
   cyrillic: (path) => !isFontTable(path) && CYRILLIC_ENCODING.test(path),
-  vntex: (path) => path.startsWith("tex/latex/") && !isFontTable(path),
+  // The file for varioref is under the GNU LGPL. No document needs it.
+  vntex: (path) =>
+    path.startsWith("tex/latex/") && !isFontTable(path) && !path.endsWith("/varioref-vi.sty"),
   "cm-unicode": () => false,
   cbfonts: () => false,
   "cbfonts-fd": () => false,
@@ -351,6 +364,20 @@ export function mergeFontMap(map, more) {
  * The files of the languages and the packages, and the font map lines that they
  * need. `core` is what the apps have already.
  */
+/** Offers the LPPL as well. */
+const GNU_AMONG_OTHERS = ["magyar.ldf"];
+
+/** The files that name a GNU licence, and so must not be in the app. */
+export const underGnuLicence = (files) =>
+  [...files.keys()].filter(
+    (path) =>
+      !GNU_AMONG_OTHERS.some((name) => path.endsWith(`/${name}`)) &&
+      /\bGNU\s+((lesser|library|affero)\s+)?general\s+public\s+licen[sc]e|\b[LA]?GPL\b/i.test(
+        // Fonts and other binary files can contain any three letters.
+        /^(tex|bibtex|makeindex)\//.test(path) ? files.get(path).toString("latin1").replace(/%+/g, "") : "",
+      ),
+  );
+
 export function languageFiles(archives, core) {
   const files = new Map();
   const mapLines = [];

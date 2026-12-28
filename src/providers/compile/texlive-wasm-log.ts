@@ -184,9 +184,10 @@ const packageNameIn = (message: string): string | null => {
   return PACKAGE_FILE.test(name) || message.startsWith("Font") ? name : null;
 };
 
-/** Scripts that pdfTeX has no way to typeset, or no fonts that would fit an app. */
+/** Scripts that pdfTeX has no way to typeset, or no fonts that would fit an app.
+ *  An accent that stands by itself belongs to them as well, and to Latin letters. */
 const SCRIPT =
-  /[\p{scx=Han}\p{scx=Hangul}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Arabic}\p{scx=Hebrew}\uff00-\uffef]/u;
+  /(?![\u0300-\u036f])[\p{scx=Han}\p{scx=Hangul}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Arabic}\p{scx=Hebrew}\uff00-\uffef]/u;
 const SCRIPT_PACKAGE =
   /^(arab|bidi|bxjs|cjk|ctex|he8|hebrew|jlreq|jsarticle|jsbook|kotex|ltjs|luatexja|nhe8|uj(article|book|report)|xecjk|xepersian|xetexko)/i;
 const SCRIPT_LANGUAGE =

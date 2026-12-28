@@ -130,6 +130,10 @@ pub fn setup(
 fn fonts(encoding: &str) -> String {
     let mut lines =
         format!("\\usepackage{{iftex}}\n\\ifPDFTeX\n  \\usepackage[{encoding}]{{fontenc}}\n");
+    if matches!(encoding, "T2A" | "T5") {
+        // The babel files of these languages warn when nothing names it.
+        lines.push_str("  \\usepackage[utf8]{inputenc}\n");
+    }
     if encoding == "LGR" {
         lines.push_str(
             "  % Latin letters come out as Greek ones, unless they are in \\textlatin{...}.\n",
@@ -178,6 +182,18 @@ mod tests {
             setup(Typst, Some("pt-BR"), true).unwrap(),
             "#set text(lang: \"pt\", region: \"BR\")\n"
         );
+    }
+
+    #[test]
+    fn cyrillic_and_vietnamese_name_the_encoding_of_the_file() {
+        for (language, named) in [("bg", true), ("be", true), ("vi", true), ("cs", false)] {
+            let lines = setup(Latex, Some(language), false).unwrap();
+            assert_eq!(
+                lines.contains("  \\usepackage[utf8]{inputenc}\n"),
+                named,
+                "{language}"
+            );
+        }
     }
 
     #[test]

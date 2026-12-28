@@ -197,6 +197,9 @@ describe("explain", () => {
     const own = [
       error("LaTeX Error: Unicode character \u2713 (U+2713)"),
       error("LaTeX Error: Unicode character \u0436 (U+0436)"),
+      ...["0305", "0307", "0308", "0323"].map((code) =>
+        error(`LaTeX Error: Unicode character ${String.fromCodePoint(parseInt(code, 16))} (U+${code})`),
+      ),
       error("Package babel Error: Unknown option 'klingon'."),
     ];
     expect(explain(own, false).diagnostics).toEqual(own);

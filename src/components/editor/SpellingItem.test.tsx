@@ -38,7 +38,7 @@ vi.mock("~/ipc", async () => {
 const ipc = await import("~/ipc");
 const { openFile, resetTabs } = await import("~/stores/editor-store");
 const { clearGrammarReports, setGrammarFileReport } = await import("~/stores/grammar-store");
-const { offersFor, refreshDictionaries } = await import("~/stores/dictionary-store");
+const { hasDictionary, offersFor, refreshDictionaries } = await import("~/stores/dictionary-store");
 const { integrationsSettings, setIntegrationsSettings } = await import("~/stores/settings-store");
 const { SpellingItem } = await import("./SpellingItem");
 
@@ -106,6 +106,12 @@ describe("spelling in the status bar", () => {
 });
 
 describe("the dictionaries for a language", () => {
+  it("do not serve another alphabet", async () => {
+    backend.installed.add("sr");
+    await refreshDictionaries();
+    expect([hasDictionary("sr"), hasDictionary("sr-Latn")]).toEqual([true, false]);
+  });
+
   const ids = (language: string) => offersFor(language).map((d) => d.id);
 
   it("are only the exact one, unless it has two alphabets", async () => {
@@ -116,5 +122,6 @@ describe("the dictionaries for a language", () => {
     expect(ids("pt")).toEqual(["pt-BR", "pt-PT"]);
     expect(ids("sr")).toEqual(["sr", "sr-Latn"]);
     expect(ids("sr-Latn")).toEqual(["sr-Latn"]);
+    expect(ids("sr-Cyrl")).toEqual(["sr"]);
   });
 });

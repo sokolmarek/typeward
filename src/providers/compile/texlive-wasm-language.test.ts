@@ -23,8 +23,8 @@ describe("documentLocale", () => {
 });
 
 describe("bibtexLocaleArgs", () => {
-  it("changes nothing for an English document", () => {
-    expect(bibtexLocaleArgs(null)).toEqual([]);
+  it("names English too, because bibtexu would take the language of the tablet", () => {
+    expect(bibtexLocaleArgs(null)).toEqual(["-l", "en", "-o", "en"]);
     expect(bibtexLocaleArgs("sv")).toEqual(["-l", "sv", "-o", "sv"]);
   });
 });

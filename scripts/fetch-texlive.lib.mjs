@@ -100,7 +100,7 @@ export const FILES = {
   "bibtexu/icu-collation.dat":
     "83768d6e687a603c480bb9e201e868fd0ffd77ca74ae6fb0cde62f656bd76d5a",
   "core-files.txt":
-    "68d9921248ca75cde9a614b3795cc1da4f23354bc0031cb62267a9560f1935a3",
+    "7c71969970ec93c96700770d5f30bdcc695209bc30df94f1aedba86fa478df90",
   "makeindex/emscripten/NOTICE":
     "268656ddbfbd2780999fb904b9cb6994194b19876498d343712156703ddcd1ce",
   "makeindex/emscripten/makeindex.js":
@@ -114,9 +114,9 @@ export const FILES = {
   "pdflatex/emscripten/pdflatex.wasm":
     "2c368a879cef411da7bee9f428a6a6314a7209fc4e23f7e4d62d311f5e118b50",
   "texmf-core-pdflatex.tar.gz":
-    "ca41384bd60bc2032b3c78b74ba47e86a0d4ff968a687696bbb8b14a53d1bd42",
+    "1b3bae58054c7e609d0219cb2697f872ceaad5c28f03bd373076403245a63211",
   "texmf-extra.tar":
-    "0fc2024bebcc2c03a213e84a5c59a4cc9f3da9a93aa7b41672273753106aeddd",
+    "55613ce912934f552e18d303ea6b06140eb5818a03d4b97ce2ecec279089ea2d",
   "texmf-tools.tar":
     "0f4315c81aacd0b16c8fb83c53ace36dfb39e744268d628936283b42c35cd2f8",
 };
