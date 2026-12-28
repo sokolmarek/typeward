@@ -1,7 +1,10 @@
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock());
+vi.mock("~/ipc", async () =>
+  // Recent symbols are a setting, saved a moment after the insertion.
+  (await import("~/test/ipc-mock")).ipcMock({ saveSettings: async () => {} }),
+);
 
 import type { FormattingLanguage } from "~/commands/format-actions";
 import { renderMath } from "~/lib/editing/math-render";
