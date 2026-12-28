@@ -293,7 +293,7 @@ async function runStream(conversationId: string): Promise<void> {
   const prov = currentProvider();
   if (!prov) {
     setChatError(
-      "No AI provider active. Pick one in Settings → Integrations → AI.",
+      "No AI provider active. Pick one in Settings → AI providers.",
     );
     return;
   }
@@ -317,7 +317,7 @@ async function runStream(conversationId: string): Promise<void> {
     if (controller.signal.aborted) return;
     if (!model) {
       setChatError(
-        "No model available; the provider may be unreachable. Check Settings → Integrations → AI.",
+        "No model available; the provider may be unreachable. Check Settings → AI providers.",
       );
       return;
     }

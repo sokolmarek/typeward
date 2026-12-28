@@ -328,7 +328,7 @@ export const ReferencesPanel: Component = () => {
             <BookMarked class="mx-auto mb-2 ui-icon-menu text-fg-3/60" />
             <div class="text-fg-2">No reference providers configured.</div>
             <div class="mt-1">
-              Connect Zotero or Mendeley in Settings → Integrations to start.
+              Connect Zotero or Mendeley in Settings → References to start.
             </div>
           </div>
         }
@@ -412,7 +412,7 @@ export const ReferencesPanel: Component = () => {
                           <>
                             <div class="text-fg-2">No reference managers are reachable.</div>
                             <div class="mt-1">
-                              Make sure Zotero is running, or check Settings → Integrations.
+                              Make sure Zotero is running, or check Settings → References.
                             </div>
                           </>
                         }

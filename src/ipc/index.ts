@@ -787,7 +787,7 @@ export const takePendingOpen = (): Promise<string | null> =>
 export const updaterInstallKind = (): Promise<string> =>
   invoke("updater_install_kind");
 
-/** Overwrite settings.json with the defaults (Settings → Security → Reset). */
+/** Overwrite settings.json with the defaults (Settings → Reset app data). */
 export const resetSettings = (): Promise<void> => invoke("reset_settings");
 
 /**

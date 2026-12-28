@@ -573,7 +573,7 @@ const EnginesPane: Component<{
                       tug.org
                     </button>
                     , or install the tectonic CLI yourself. The engine can be
-                    changed later in Settings → Editor.
+                    changed later in Settings → Compile & preview.
                   </>
                 }
               >
@@ -587,7 +587,7 @@ const EnginesPane: Component<{
                 >
                   tug.org
                 </button>
-                . Either choice can be changed later in Settings → Editor.
+                . Either choice can be changed later in Settings → Compile & preview.
               </Show>
             </div>
           </div>

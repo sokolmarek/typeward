@@ -81,7 +81,7 @@ describe("PDF toolbar", () => {
     fireEvent.keyDown(more, { key: "Enter" });
     const next = await screen.findByRole("menuitem", { name: "Next page" });
     expect(screen.getByRole("menuitemcheckbox", { name: "PDF outline" })).toBeTruthy();
-    expect(screen.getByRole("menuitemcheckbox", { name: "Compile on save" })).toBeTruthy();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Compile after autosave" })).toBeTruthy();
     next.focus();
     fireEvent.keyDown(next, { key: "Enter" });
     expect(props.onPage).toHaveBeenCalledWith(4);

@@ -52,6 +52,28 @@ export const RECIPES: { id: BuildRecipe; label: string; hint: string }[] = [
   },
 ];
 
+// A write replaces the whole build block, so the next change has to start from
+// what the one before it left. The menu and the dialog share the line.
+let writes: Promise<void> = Promise.resolve();
+
+function writeBuild(
+  next: (build: ProjectBuild) => ProjectBuild | null,
+  failed: string,
+): Promise<void> {
+  const asked = project();
+  if (!asked) return Promise.resolve();
+  writes = writes.then(async () => {
+    const open = project();
+    const p = open?.rootPath === asked.rootPath ? open : asked;
+    try {
+      updateProject(await ipc.setProjectBuild(p.rootPath, next(p.build ?? {})));
+    } catch (e) {
+      notifyError(failed, describeIpcError(e));
+    }
+  });
+  return writes;
+}
+
 /**
  * Per-project build patch + trust logic, shared by the popover menu and the
  * project-settings dialog so both write project.json identically (mirroring
@@ -90,28 +112,10 @@ export function usePerProjectBuild(active: () => boolean) {
     },
   );
 
-  const patch = async (change: Partial<ProjectBuild>) => {
-    const p = project();
-    if (!p) return;
-    const next: ProjectBuild = { ...(p.build ?? {}), ...change };
-    try {
-      const updated = await ipc.setProjectBuild(p.rootPath, next);
-      updateProject(updated);
-    } catch (e) {
-      notifyError("Couldn't update build settings", describeIpcError(e));
-    }
-  };
+  const patch = (change: Partial<ProjectBuild>) =>
+    writeBuild((build) => ({ ...build, ...change }), "Couldn't update build settings");
 
-  const reset = async () => {
-    const p = project();
-    if (!p) return;
-    try {
-      const updated = await ipc.setProjectBuild(p.rootPath, null);
-      updateProject(updated);
-    } catch (e) {
-      notifyError("Couldn't reset build settings", describeIpcError(e));
-    }
-  };
+  const reset = () => writeBuild(() => null, "Couldn't reset build settings");
 
   const onToggleShellEscape = async (on: boolean) => {
     await patch({ shellEscape: on });
@@ -365,7 +369,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           onChange={(v) => void patch({ stopOnFirstError: v })}
         />
         <BuildToggle
-          label="Auto-compile on save"
+          label="Compile after autosave"
           checked={eff()!.autoCompile}
           onChange={(v) => void patch({ autoCompile: v })}
         />
@@ -420,6 +424,6 @@ const BuildToggle: Component<{
         <div class="text-[10px] leading-tight text-fg-3">{props.hint}</div>
       </Show>
     </div>
-    <Switch checked={props.checked} onChange={props.onChange} />
+    <Switch aria-label={props.label} checked={props.checked} onChange={props.onChange} />
   </div>
 );

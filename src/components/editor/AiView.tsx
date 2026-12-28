@@ -312,7 +312,7 @@ export const AiView: Component = () => {
                   when={activeProviderId()}
                   fallback={
                     <span>
-                      Pick a provider in Settings → Integrations → AI and mark
+                      Pick a provider in Settings → AI providers and mark
                       it active. A local Ollama daemon works fully offline.
                     </span>
                   }

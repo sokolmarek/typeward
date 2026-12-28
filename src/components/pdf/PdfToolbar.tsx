@@ -286,7 +286,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             >
               <div class="flex flex-col gap-2.5">
                 <Switch
-                  label="Compile on save"
+                  label="Compile after autosave"
                   checked={editorSettings().autoCompile}
                   onChange={setAutoCompile}
                 />
@@ -614,7 +614,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                     <DropdownMenu.Separator class="my-1 h-px border-0 bg-glass-stroke" />
                   </Show>
                   <MoreItem
-                    label="Compile on save"
+                    label="Compile after autosave"
                     checked={editorSettings().autoCompile}
                     onSelect={() => setAutoCompile(!editorSettings().autoCompile)}
                   />
