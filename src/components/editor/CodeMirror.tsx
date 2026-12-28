@@ -157,7 +157,6 @@ let focusLeftBehind = false;
 const baseTheme = EditorView.theme({
   "&": {
     height: "100%",
-    fontSize: "13px",
     background: "transparent",
     color: "var(--color-fg-1)",
   },

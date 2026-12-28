@@ -102,6 +102,24 @@ describe("text that changes outside the editor", () => {
   });
 });
 
+it("shows the text in the size and spacing of the settings", () => {
+  const [size, setSize] = createSignal(18);
+  let view!: EditorView;
+  render(() => (
+    <CodeMirror
+      value="text"
+      onChange={() => {}}
+      fontSize={size()}
+      lineHeight="1.8"
+      onReady={(v) => (view = v)}
+    />
+  ));
+  expect(getComputedStyle(view.dom).fontSize).toBe("18px");
+  expect(getComputedStyle(view.contentDOM).lineHeight).toBe("32.4px");
+  setSize(11);
+  expect(getComputedStyle(view.dom).fontSize).toBe("11px");
+});
+
 describe("line endings", () => {
   it("stay CRLF in a CRLF file, on new lines too", () => {
     const { view, value } = mount("one\r\ntwo\r\n");
