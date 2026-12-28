@@ -84,6 +84,17 @@ try {
     if (b) b.click();
   })()`);
   await c.waitFor(`document.querySelector('button[aria-label^="Compiled in"]') !== null`, 180_000);
+  // The app opens a file where it was left, and the hero starts at line 1.
+  await c.evaluate(`document.querySelector(".cm-content").focus()`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await c.send("Input.dispatchKeyEvent", {
+      type,
+      key: "Home",
+      code: "Home",
+      windowsVirtualKeyCode: 36,
+      modifiers: 2,
+    });
+  }
   // Let the fresh PDF paint, the ribbon clear, and any debounced pass that
   // draws in the editor (Harper's lint, the LSP's diagnostics) finish BEFORE
   // the first shot. Without this the two themes disagree: the earlier shot
