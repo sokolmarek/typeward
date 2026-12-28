@@ -51,11 +51,13 @@ import {
 import {
   editorLayout,
   focusMode,
+  outlineCollapsed,
   previewDetached,
   resetProjectUi,
   setConsolePosition,
   setEditorLayout,
   setFocusMode,
+  setOutlineCollapsed,
   setPreviewDetached,
 } from "~/stores/ui-store";
 import {
@@ -169,6 +171,14 @@ describe("going through the panes with the keyboard", () => {
     expect([f6(), activePane()]).toEqual(["editor", "editor"]);
   });
 
+  it("passes over a preview that has a window of its own", async () => {
+    setPreviewDetached(true);
+    await show(900);
+    f6();
+    expect([f6(), f6(), f6()]).toEqual(["logs", "sidebar", "editor"]);
+    expect(offered("view.pdf")).toBe(false);
+  });
+
   it("stays in a dialog", async () => {
     await show(1440);
     run("files.new");
@@ -203,6 +213,15 @@ it("asks for the name of a new file in a field that is ready to type in", async 
 });
 
 describe("the commands on tabs", () => {
+  it("are offered where the tabs are", async () => {
+    openFile({ path: `${ROOT}/a.tex`, relPath: "a.tex", content: "", dirty: false });
+    await show(1440);
+    const ids = ["closeTab", "closeOtherTabs", "closeSavedTabs", "nextTab", "prevTab"];
+    expect(ids.map((id) => offered(`editor.${id}`))).toEqual([true, true, true, true, true]);
+    setEditorLayout("preview");
+    expect(ids.map((id) => offered(`editor.${id}`))).toEqual([false, false, false, false, false]);
+  });
+
   it("close the others, and those that are saved", async () => {
     await show(1440);
     for (const [rel, dirty] of [["a.tex", false], ["b.tex", true], ["c.tex", false]] as const) {
@@ -239,6 +258,19 @@ describe("the PDF of an earlier build", () => {
 });
 
 describe("the commands on the layout", () => {
+  it("show the outline from a panel that has none", async () => {
+    await show(1440);
+    setOutlineCollapsed(false);
+    document.querySelector<HTMLElement>("#sidebar-tab-search")!.click();
+    run("view.outline");
+    expect(document.querySelector("[data-outline]")).toBeTruthy();
+    expect(outlineCollapsed()).toBe(false);
+    run("view.outline");
+    expect(outlineCollapsed()).toBe(true);
+    run("view.outline");
+    expect(outlineCollapsed()).toBe(false);
+  });
+
   it("offer what is not on screen already", async () => {
     await show(1440);
     expect(offered("view.split")).toBe(false);

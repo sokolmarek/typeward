@@ -38,6 +38,9 @@ const fileChangeable = (): boolean => {
   return file !== null && !isProtectedPath(file.relPath);
 };
 
+/** The strip with the tabs answers their commands, and goes with the source pane. */
+const tabsShown = (): boolean => document.querySelector('[data-pane="editor"]') !== null;
+
 /** The PDF to export. A build that failed may have left half a file in its place. */
 const goodPdf = (): string | null =>
   compileState() === "error" ? null : (lastResult()?.outputPath ?? null);
@@ -136,14 +139,14 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     shortcut: "Mod+W",
     group: "File",
     scope: "editor",
-    when: fileOpen,
+    when: () => fileOpen() && tabsShown(),
     run: () => requestTabAction("close"),
   },
   {
     id: "editor.closeOtherTabs",
     title: "Close other tabs",
     group: "File",
-    when: () => openFiles().length > 1,
+    when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("closeOthers"),
   },
   {
@@ -151,7 +154,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     title: "Close saved tabs",
     aliases: ["close all tabs"],
     group: "File",
-    when: () => openFiles().some((f) => !f.dirty),
+    when: () => openFiles().some((f) => !f.dirty) && tabsShown(),
     run: () => requestTabAction("closeSaved"),
   },
   {
@@ -160,7 +163,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     shortcut: "Ctrl+Tab",
     group: "File",
     scope: "editor",
-    when: () => openFiles().length > 1,
+    when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("next"),
   },
   {
@@ -169,7 +172,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     shortcut: "Ctrl+Shift+Tab",
     group: "File",
     scope: "editor",
-    when: () => openFiles().length > 1,
+    when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("prev"),
   },
 
@@ -267,7 +270,9 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     title: "Show PDF",
     aliases: ["preview"],
     group: "View",
-    when: () => previewMode() !== "pdf" || paneTier() !== "three" || editorLayout() === "editor",
+    when: () =>
+      !previewDetached() &&
+      (previewMode() !== "pdf" || paneTier() !== "three" || editorLayout() === "editor"),
     run: () => revealPreview("pdf"),
   },
   {
@@ -297,10 +302,10 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     aliases: ["structure", "table of contents", "sections"],
     group: "View",
     run: () => {
-      const visible =
-        document.querySelector('[data-pane="sidebar"]') !== null && !outlineCollapsed();
-      setOutlineCollapsed(visible);
-      if (!visible) requestSidebar("files");
+      // The search panel has none below it.
+      const onScreen = document.querySelector("[data-outline]") !== null;
+      setOutlineCollapsed(onScreen && !outlineCollapsed());
+      if (!onScreen) requestSidebar("files");
     },
   },
 

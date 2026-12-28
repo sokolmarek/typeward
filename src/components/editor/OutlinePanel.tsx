@@ -117,7 +117,7 @@ export const OutlinePanel: Component<{
     Boolean(activeFile() && outlineLangFor(activeFile()!.relPath));
 
   return (
-    <div class="flex-shrink-0 border-t border-glass-stroke">
+    <div data-outline class="flex-shrink-0 border-t border-glass-stroke">
       <button
         type="button"
         onClick={props.onToggle}

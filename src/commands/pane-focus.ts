@@ -61,13 +61,16 @@ const dialogOpen = (): boolean =>
     (dialog) => !dialog.inert && !dialog.querySelector("[data-pane]"),
   );
 
-/** The panes that can be gone to. In a narrow window some are not on screen. */
-const reachable = (): PaneName[] =>
-  PANES.filter((name) => {
+/** The panes that can be gone to. In a narrow window some are not on screen: all
+ *  but one of them, or the sidebar, which is in a drawer. */
+const reachable = (): PaneName[] => {
+  const tier = paneTier();
+  return PANES.filter((name) => {
     if (paneElement(name)) return true;
-    if (name === "logs" || paneTier() === "three") return false;
-    return name !== "sidebar" || !focusMode();
+    if (name === "sidebar") return tier !== "three" && !focusMode();
+    return tier === "one" && name !== "logs";
   });
+};
 
 export const canCyclePanes = (): boolean =>
   // The command palette is gone by the time a command runs that it offers.
