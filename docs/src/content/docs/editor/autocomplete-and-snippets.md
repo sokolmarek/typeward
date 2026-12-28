@@ -121,7 +121,7 @@ Insert one in any of these ways:
 
 After that, `Tab` moves to the next place to fill in and `Shift+Tab` goes back. A place that stands twice, such as the name in `\begin` and `\end`, is filled in once. `Esc` leaves the places as they are.
 
-When a LaTeX snippet needs a package that the document does not load, a message names it and offers to add it to the main file.
+When a built-in LaTeX snippet needs a package that the document does not load, a message names it and offers to add it to the main file. Snippets that you wrote or copied do not check this. The **Theorem** and **Definition** snippets use environments that your class or a `\newtheorem` line has to define.
 
 ### Write your own snippet
 
@@ -166,7 +166,7 @@ The arrow keys move through the symbols, `Enter` inserts the highlighted one, an
 
 Outside of a formula, a mathematical symbol brings its own dollar signs. Right next to a formula, it becomes part of that formula. Accents and letter styles, such as `\hat{}`, go around the text that you selected.
 
-Turn on **Keep open** to insert several symbols in a row. The palette then stays until you close it, and you can go on typing in the text next to it.
+Turn on **Keep open** to insert several symbols in a row. The palette then stays until you close it, and you can go on typing in the text next to it. The shortcut takes you back to its search field.
 
 ## Insert commands
 
