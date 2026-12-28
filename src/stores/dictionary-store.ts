@@ -123,7 +123,7 @@ export function offersFor(language: string): ipc.SpellDictionary[] {
 
 const TENTHS = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 export const dictionarySize = ({ size }: ipc.SpellDictionary): string =>
-  `${number(size / 1_000_000, TENTHS)} MB`;
+  `${number(size / 1_000_000, TENTHS)}\u00a0MB`;
 
 /** What to know before downloading it: "3.8 MB · License: GPL". */
 export function describeDictionary(dictionary: ipc.SpellDictionary): string {

@@ -144,6 +144,7 @@ export const PageSheet: Component = () => (
               value={
                 <Stepper
                   label={t("Page")}
+                  names={[t("Previous page"), t("Next page")]}
                   value={`${pdf().page()} / ${pdf().pages()}`}
                   atMin={pdf().page() <= 1}
                   atMax={pdf().page() >= pdf().pages()}
@@ -156,7 +157,7 @@ export const PageSheet: Component = () => (
               value={
                 <Stepper
                   label={t("Zoom")}
-                  value={`${percent()} %`}
+                  value={`${percent()}\u00a0%`}
                   onStep={(d) => pdf().setZoom(stepZoom(percent(), d))}
                 />
               }

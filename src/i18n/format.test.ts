@@ -15,16 +15,16 @@ it("writes numbers, dates and lists the way the interface speaks", async () => {
   expect(date(day, short)).toBe("Jul 5");
   expect(list(["a", "b", "c"])).toBe("a, b, and c");
   expect([bytes(840), bytes(1536), bytes(3_800_000), bytes(250 * 1024 * 1024)]).toEqual([
-    "840 B",
-    "1.5 KB",
-    "3.6 MB",
-    "250 MB",
+    "840\u00a0B",
+    "1.5\u00a0KB",
+    "3.6\u00a0MB",
+    "250\u00a0MB",
   ]);
   await setLanguage("cs");
   expect(number(1234.5)).toBe("1\u00a0234,5");
   expect(date(day, short)).toBe("5. 7.");
   expect(list(["a", "b", "c"])).toBe("a, b a\u00a0c");
-  expect(bytes(1536)).toBe("1,5 KB");
+  expect(bytes(1536)).toBe("1,5\u00a0KB");
   expect(nameOfLanguage("de")).toBe("němčina");
 });
 

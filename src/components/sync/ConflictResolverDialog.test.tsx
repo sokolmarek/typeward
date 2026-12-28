@@ -326,8 +326,8 @@ describe("ConflictResolverDialog", () => {
     ]);
     // The dates of the two versions, not of the files made from them just now.
     const text = document.body.textContent!;
-    expect(text).toContain(`${absoluteStamp(NEWER)} · 8 B`);
-    expect(text).toContain(`${absoluteStamp(OLDER)} · ${mine.length} B`);
+    expect(text).toContain(`${absoluteStamp(NEWER)} · 8\u00a0B`);
+    expect(text).toContain(`${absoluteStamp(OLDER)} · ${mine.length}\u00a0B`);
   });
 
   it("only offers to dismiss a conflict whose versions became the same", async () => {

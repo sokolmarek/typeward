@@ -1,5 +1,6 @@
 import type { Diagnostic } from "~/adapters/types";
 import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 
 /**
  * One plain sentence for the errors writers meet most, shown under the
@@ -400,7 +401,7 @@ const RULES: Rule[] = [
     /^Overfull \\hbox \(([\d.]+)pt too wide\)/,
     (m) =>
       t("This line runs {width} into the margin: rephrase it, or allow a break in a long word or link.", {
-        width: `${m[1]}pt`,
+        width: `${number(Number(m[1]))}\u00a0pt`,
       }),
   ],
 

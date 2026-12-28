@@ -42,12 +42,12 @@ export const nameOfLanguage = (tag: string): string | undefined =>
   ).of(tag);
 
 const UNITS = ["B", "KB", "MB", "GB"];
-/** "840 B", "1.5 MB" */
+/** "840 B", "1.5 MB". The space does not break, so that the unit stays with its number. */
 export function bytes(n: number): string {
   let unit = 0;
   while (n >= 1024 && unit < UNITS.length - 1) {
     n /= 1024;
     unit++;
   }
-  return `${number(n, { maximumFractionDigits: unit > 0 && n < 100 ? 1 : 0 })} ${UNITS[unit]}`;
+  return `${number(n, { maximumFractionDigits: unit > 0 && n < 100 ? 1 : 0 })}\u00a0${UNITS[unit]}`;
 }

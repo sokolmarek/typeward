@@ -79,7 +79,7 @@ describe("compileWithTexliveWasm", () => {
     mocks.runTex.mockResolvedValue(done);
     const result = await compileWithTexliveWasm(project());
     expect(result.ok).toBe(false);
-    expect(result.diagnostics.at(-1)?.message).toContain("The PDF has 68 MB");
+    expect(result.diagnostics.at(-1)?.message).toContain("The PDF has 68\u00a0MB");
     expect(mocks.writeProjectBinaryFile).not.toHaveBeenCalled();
   });
 
@@ -98,7 +98,7 @@ describe("compileWithTexliveWasm", () => {
       leftOut: [{ path: "scan.pdf", size: 80_000_000, tooMany: false }],
     });
     const { diagnostics } = await compileWithTexliveWasm(project());
-    expect(diagnostics[0].message).toContain("scan.pdf (80 MB)");
+    expect(diagnostics[0].message).toContain("scan.pdf (80\u00a0MB)");
     expect(diagnostics[0].severity).toBe("warning");
   });
 
@@ -123,7 +123,7 @@ describe("compileWithTexliveWasm", () => {
     const { diagnostics } = await compileWithTexliveWasm(project());
     expect(diagnostics.map((d) => d.severity)).toEqual(["error", "warning"]);
     expect(diagnostics[0].line).toBe(3);
-    expect(diagnostics[0].message).toContain("pics/huge.jpg (70 MB) was left out");
+    expect(diagnostics[0].message).toContain("pics/huge.jpg (70\u00a0MB) was left out");
   });
 
   it("gives too many files as the cause when TeX names none", async () => {

@@ -23,7 +23,7 @@ describe("the language of the interface", () => {
     ));
     expect(screen.getByTitle("Cancel").innerHTML).toBe("Renaming <b>&lt;b&gt;$&amp;</b>");
     await setLanguage("cs");
-    expect(screen.getByTitle("Zrušit").textContent).toBe("Přejmenovává se <b>$&");
+    expect(screen.getByTitle("Zrušit").textContent).toBe("Přejmenování návěští <b>$&");
     expect(document.documentElement.lang).toBe("cs");
   });
 

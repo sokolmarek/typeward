@@ -60,6 +60,7 @@ const POLL_INTERVAL_MS = 2_000;
 
 type GitAction =
   | "stage"
+  | "unstage"
   | "commit"
   | "push"
   | "pull"
@@ -71,6 +72,7 @@ type GitAction =
 
 const FAILED: Record<GitAction, Msg> = {
   stage: msg("Staging failed"),
+  unstage: msg("Unstaging failed"),
   commit: msg("Commit failed"),
   push: msg("Push failed"),
   pull: msg("Pull failed"),
@@ -200,7 +202,7 @@ export const CommitPanel: Component = () => {
     });
 
   const handleUnstage = (paths: string[]) =>
-    run("stage", (root) => ipc.gitUnstage(root, paths));
+    run("unstage", (root) => ipc.gitUnstage(root, paths));
 
   const handleCommit = () =>
     run("commit", async (root) => {

@@ -191,7 +191,7 @@ export const LibraryMoreSheet: Component<{ onImport: () => void; onTemplates: ()
           value={
             <Stepper
               label={t("Interface size")}
-              value={`${size()} %`}
+              value={`${size()}\u00a0%`}
               atMin={size() === PAGE_SIZES[0]}
               atMax={size() === PAGE_SIZES.at(-1)}
               onStep={(d) => setUiScale(stepInterfaceSize(uiScale(), d))}

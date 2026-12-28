@@ -168,10 +168,10 @@ it("finds a command by its Czech name without accents, and by the English one", 
   render(() => <CommandPalette />);
   setPaletteOpen(true);
   await setLanguage("cs");
-  expect(screen.getAllByText("Úryvky").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Snippety").length).toBeGreaterThan(0);
   for (const words of ["prejmenovat navesti", "rename label"]) {
     type(words);
-    expect(selected()).toBe("Přejmenovat návěští");
+    expect(selected()).toBe("Přejmenovat návěští (\\label)");
   }
   await setLanguage("en");
   expect(selected()).toBe("Rename label");

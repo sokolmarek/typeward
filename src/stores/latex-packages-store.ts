@@ -13,7 +13,7 @@ const [packagesProgress, setPackagesProgress] = createSignal<ipc.LatexPackagesPr
 
 export { packagesProgress, packagesStatus };
 
-export const inMegabytes = (bytes: number): string => `${number(Math.round(bytes / 1e6))} MB`;
+export const inMegabytes = (bytes: number): string => `${number(Math.round(bytes / 1e6))}\u00a0MB`;
 
 export async function refreshPackagesStatus(): Promise<ipc.LatexPackagesStatus | null> {
   try {

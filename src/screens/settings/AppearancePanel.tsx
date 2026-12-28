@@ -345,7 +345,7 @@ export const AppearancePanel: Component = () => {
           min={scalesPage() ? 100 : 90}
           max={150}
           step={5}
-          unit="%"
+          unit={"\u00a0%"}
           hint={
             t("Scales text and controls together. From anywhere: {zoomIn}, {zoomOut}, and {reset}.", {
               zoomIn: withShortcut(t("Zoom in"), "core.zoomIn"),

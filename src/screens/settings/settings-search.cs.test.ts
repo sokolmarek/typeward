@@ -17,7 +17,7 @@ describe("finding a setting in Czech", () => {
     ["jazyk", "language"],
     ["language", "language"],
     ["zalamovat", "line-wrap"],
-    ["preklad", "compile"],
+    ["kompilace", "compile"],
     ["cloud", "int-cloud"],
   ])("%s", (query, id) => {
     expect(searchSettings(query)[0]?.id).toBe(id);

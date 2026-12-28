@@ -64,7 +64,7 @@ export const NotificationsPanel: Component = () => {
         bottom: isTabletLayout()
           ? "calc(64px + var(--safe-bottom))"
           : "max(0.5rem, var(--safe-bottom))",
-        width: "320px",
+        width: "min(26rem, calc(100vw - 1rem))",
         // Near-opaque like the other floating surfaces: a floating bare-glass
         // panel over live page content depends on backdrop-filter sampling
         // WebKit does not do reliably under transformed/faded ancestors.

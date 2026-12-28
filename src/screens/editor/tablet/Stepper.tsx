@@ -6,6 +6,8 @@ import { t } from "~/i18n";
 export const Stepper: Component<{
   label: string;
   value: string;
+  /** What the two buttons are called, where "smaller" and "larger" are the wrong words. */
+  names?: [string, string];
   onStep: (direction: 1 | -1) => void;
   atMin?: boolean;
   atMax?: boolean;
@@ -20,7 +22,7 @@ export const Stepper: Component<{
     >
       <button
         type="button"
-        aria-label={t("{label}: smaller", { label: props.label })}
+        aria-label={props.names?.[0] ?? t("{label}: smaller", { label: props.label })}
         disabled={props.atMin}
         onClick={() => props.onStep(-1)}
         class={button}
@@ -32,7 +34,7 @@ export const Stepper: Component<{
       </span>
       <button
         type="button"
-        aria-label={t("{label}: larger", { label: props.label })}
+        aria-label={props.names?.[1] ?? t("{label}: larger", { label: props.label })}
         disabled={props.atMax}
         onClick={() => props.onStep(1)}
         class={button}

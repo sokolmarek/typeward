@@ -42,7 +42,7 @@ interface Session {
 }
 let session: Session | null = null;
 
-const megabytes = (bytes: number) => `${number(Math.max(1, Math.round(bytes / 1e6)))} MB`;
+const megabytes = (bytes: number) => `${number(Math.max(1, Math.round(bytes / 1e6)))}\u00a0MB`;
 
 const problem = (
   project: Project,

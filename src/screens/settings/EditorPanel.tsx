@@ -25,7 +25,7 @@ export const EditorPanel: Component = () => (
       <SelectRow
         setting="font-size"
         value={editorSettings().fontSize}
-        options={withUnit(EDITOR_FONT_SIZES, " px")}
+        options={withUnit(EDITOR_FONT_SIZES, "\u00a0px")}
         onChange={(v) => updateEditorSetting("fontSize", v)}
       />
       <ToggleRow
@@ -137,7 +137,7 @@ export const EditorPanel: Component = () => (
         setting="autosave-delay"
         hint={t("Idle time before changes are saved (crash-recovery snapshot when autosave is off).")}
         value={editorSettings().autosaveDelayMs}
-        options={withUnit(AUTOSAVE_DELAYS, " ms")}
+        options={withUnit(AUTOSAVE_DELAYS, "\u00a0ms")}
         onChange={(v) => updateEditorSetting("autosaveDelayMs", v)}
       />
       <SliderRow

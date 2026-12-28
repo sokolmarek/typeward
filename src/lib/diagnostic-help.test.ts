@@ -50,7 +50,7 @@ describe("diagnosticHelp", () => {
       "LaTeX Warning: Citation `nobody' on page 2 undefined on input line 5.",
       "no entry with the key nobody",
     ],
-    ["Overfull \\hbox (15.2pt too wide) in paragraph at lines 4--5", "15.2pt into the margin"],
+    ["Overfull \\hbox (15.2pt too wide) in paragraph at lines 4--5", "15.2\u00a0pt into the margin"],
     ["unclosed delimiter", "never closed"],
     ["unknown variable: foo", "called foo"],
     ["package not found (searched for @preview/nosuchpkg:0.1.0)", "no package @preview/nosuchpkg:"],

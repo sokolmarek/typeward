@@ -132,7 +132,7 @@ export const MoreSheet: Component = () => {
             value={
               <Stepper
                 label={t("Interface size")}
-                value={`${size()} %`}
+                value={`${size()}\u00a0%`}
                 atMin={size() === PAGE_SIZES[0]}
                 atMax={size() === PAGE_SIZES.at(-1)}
                 onStep={(d) => setUiScale(stepInterfaceSize(uiScale(), d))}
@@ -145,7 +145,7 @@ export const MoreSheet: Component = () => {
           value={
             <Stepper
               label={t("Text size")}
-              value={`${editorSettings().fontSize} px`}
+              value={`${editorSettings().fontSize}\u00a0px`}
               atMin={nextText(-1) === editorSettings().fontSize}
               atMax={nextText(1) === editorSettings().fontSize}
               onStep={(d) => setEditorSettings({ ...editorSettings(), fontSize: nextText(d) })}
