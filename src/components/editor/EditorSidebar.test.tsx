@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   asked: [] as string[],
   opened: [] as string[],
   toasts: [] as string[],
+  git: false,
   /** What the file watcher does after a change. */
   refresh: () => {},
 }));
@@ -39,7 +40,7 @@ vi.mock("~/ipc", async () => {
   const { memoryFs } = await import("~/test/memory-fs");
   return ipcMock({
     saveSettings: async () => {},
-    gitAvailable: () => false,
+    gitAvailable: () => h.git,
     isDesktop: () => true,
     writeProjectTextFile: async (root, rel, content) => memoryFs.put(`${root}/${rel}`, content),
     readProjectTextFile: async (root, rel) => memoryFs.text(`${root}/${rel}`)!,
@@ -85,6 +86,7 @@ beforeEach(() => {
   h.asked = [];
   h.opened = [];
   h.toasts = [];
+  h.git = false;
   setShowHiddenFiles(false);
   resetProjectUi();
   resetTabs();
@@ -130,6 +132,20 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
   fireEvent.keyDown(document.activeElement!, { key, ...init });
 const refresh = () => h.refresh();
 const files = () => memoryFs.list(ROOT).filter((f) => !f.startsWith(".git"));
+
+it("shows source control after a repository was made outside the app", async () => {
+  h.git = true;
+  await memoryFs.remove(`${ROOT}/.git`, { recursive: true });
+  setProject({ rootPath: ROOT, rootFile: "main.tex", format: "latex", name: "Thesis" });
+  sidebar();
+  await row("main.tex");
+  await waitFor(() => expect(document.querySelector("#sidebar-tab-scm")).toBeNull());
+  // Going to the settings and back takes the sidebar down and builds it again.
+  cleanup();
+  memoryFs.put(`${ROOT}/.git/config`, "");
+  sidebar();
+  await waitFor(() => expect(document.querySelector("#sidebar-tab-scm")).not.toBeNull());
+});
 
 describe("hidden files", () => {
   it("stay out of the tree until the setting is on", async () => {

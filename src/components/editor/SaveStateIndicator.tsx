@@ -8,6 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "~/components/primitives/Tooltip";
+import { STATUS_ITEM } from "./status-item";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
 import { activeFile, openFiles, project, type OpenFile } from "~/stores/editor-store";
@@ -49,10 +50,10 @@ export const SaveStateIndicator: Component = () => {
             as="button"
             type="button"
             onClick={() => resolve(f())}
-            class="lift inline-flex items-center gap-1 text-[var(--color-err)]"
+            class={`${STATUS_ITEM} text-[var(--color-err)]`}
           >
             <AlertTriangle size={12} />
-            Not saved: {f().relPath}
+            <span class="max-w-[220px] truncate">Not saved: {f().relPath}</span>
           </TooltipTrigger>
           <TooltipContent>{reason(f())}</TooltipContent>
         </Tooltip>

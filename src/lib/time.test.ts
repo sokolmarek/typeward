@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { relativeTime } from "./time";
+import { formatDuration, relativeTime } from "./time";
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -41,5 +41,19 @@ describe("relativeTime", () => {
     expect(sameYear).not.toMatch(/2026/);
     const priorYear = relativeTime(Date.UTC(2024, 5, 1, 12, 0, 0), now);
     expect(priorYear).toMatch(/2024/);
+  });
+});
+
+describe("formatDuration", () => {
+  it("reads as seconds, and as minutes when there are some", () => {
+    expect([3, 842, 1511, 59_400, 59_700, 72_300, 180_000].map(formatDuration)).toEqual([
+      "0.1 s",
+      "0.8 s",
+      "1.5 s",
+      "59.4 s",
+      "1 min 0 s",
+      "1 min 12 s",
+      "3 min 0 s",
+    ]);
   });
 });

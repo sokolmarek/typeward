@@ -41,7 +41,7 @@ import { foldPage, matchRects, type TextMatch } from "~/components/pdf/page-text
 import { createPdfSearch, textRuns } from "~/components/pdf/pdf-search";
 import { createRenderEngine, type PageSize } from "~/components/pdf/render-engine";
 import { projectOfPdf, readSavedZoom, writeSavedZoom } from "~/components/pdf/saved-zoom";
-import { computeFitScale, type ZoomMode } from "~/components/pdf/zoom";
+import { computeFitScale, stepZoom, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { openDocumentLink } from "~/lib/external-link";
@@ -1033,22 +1033,33 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
 
     if (props.embedded) return;
     const hasPdf = () => previewMode() === "pdf" && totalPages() > 0;
-    const paletteCommands: EditorCommand[] = [
-      { id: "pdf.find", title: PDF_COMMANDS["pdf.find"], when: hasPdf, run: openSearch },
-      {
-        id: "pdf.outline",
-        title: PDF_COMMANDS["pdf.outline"],
-        when: () => hasPdf() && outline().length > 0,
-        run: toggleOutline,
-      },
-      {
-        id: "pdf.back",
-        title: PDF_COMMANDS["pdf.back"],
-        when: () => hasPdf() && backStack().length > 0,
-        run: goBack,
-      },
-    ];
-    for (const c of paletteCommands) registerCommand({ ...c, group: "View" });
+    const runs: Record<keyof typeof PDF_COMMANDS, () => void> = {
+      "pdf.find": openSearch,
+      "pdf.outline": toggleOutline,
+      "pdf.back": goBack,
+      "pdf.nextPage": () => setPage(currentPage() + 1),
+      "pdf.previousPage": () => setPage(currentPage() - 1),
+      "pdf.zoomIn": () => chooseZoom(stepZoom(scale() * 100, 1)),
+      "pdf.zoomOut": () => chooseZoom(stepZoom(scale() * 100, -1)),
+      "pdf.fitWidth": () => chooseZoom("fit-width"),
+      "pdf.fitPage": () => chooseZoom("fit-page"),
+    };
+    const alsoNeeds: Partial<Record<string, () => boolean>> = {
+      "pdf.outline": () => outline().length > 0,
+      "pdf.back": () => backStack().length > 0,
+      "pdf.nextPage": () => currentPage() < totalPages(),
+      "pdf.previousPage": () => currentPage() > 1,
+    };
+    const paletteCommands = Object.entries(PDF_COMMANDS).map(
+      ([id, title]): EditorCommand => ({
+        id,
+        title,
+        group: "PDF",
+        when: () => hasPdf() && (alsoNeeds[id]?.() ?? true),
+        run: runs[id as keyof typeof PDF_COMMANDS],
+      }),
+    );
+    for (const c of paletteCommands) registerCommand(c);
     onCleanup(() => {
       for (const c of paletteCommands) unregisterCommand(c.id);
     });

@@ -1,5 +1,6 @@
+import { history } from "@codemirror/commands";
 import { foldedRanges } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { folding } from "~/lib/editing/folding";
@@ -16,6 +17,9 @@ vi.mock("~/ipc", async () =>
     gitAvailable: () => false,
   }),
 );
+
+// jsdom has no layout, and the view measures itself after a change.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 const DOC = "\\section{A}\none cat\ntwo cat\n\\section{B}\ncat";
 
@@ -59,6 +63,16 @@ describe("commands on the source", () => {
     expect(selected()).toEqual(["cat", "cat"]);
     await press({ key: "L", shiftKey: true });
     expect(selected()).toEqual(["cat", "cat", "cat"]);
+  });
+
+  it("take back a change and make it again", async () => {
+    const run = (id: string) => commands().find((c) => c.id === `editor.${id}`)!.run();
+    view.dispatch({ effects: StateEffect.appendConfig.of(history()) });
+    view.dispatch({ changes: { from: 0, insert: "new " }, userEvent: "input.type" });
+    await run("undo");
+    expect(view.state.doc.toString()).toBe(DOC);
+    await run("redo");
+    expect(view.state.doc.toString()).toBe(`new ${DOC}`);
   });
 
   it("fold and unfold", async () => {

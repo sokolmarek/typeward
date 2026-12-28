@@ -6,6 +6,15 @@
  */
 
 const SEC = 1000;
+
+/** How long something took, for example a build: "0.8 s" or "1 min 12 s". */
+export function formatDuration(ms: number): string {
+  const secs = Math.round(ms / SEC);
+  return secs < 60
+    ? `${Math.max(0.1, ms / SEC).toFixed(1)} s`
+    : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+}
+
 const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;

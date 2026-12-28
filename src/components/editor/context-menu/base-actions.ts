@@ -30,7 +30,7 @@ import {
 /**
  * The built-in editor context-menu actions. Clipboard runs through the Tauri
  * plugin because `navigator.clipboard.readText()` is unreliable in the
- * webview (moved verbatim from the old inline menu in text-shell).
+ * webview.
  *
  * Actions mutate via `ctx.view.state` read at run time — not the offsets
  * snapshotted into ctx at open — so a doc change between open and click can't

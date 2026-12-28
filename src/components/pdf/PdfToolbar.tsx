@@ -21,7 +21,7 @@ import { ExportMenu } from "~/components/editor/ExportMenu";
 import { Switch } from "~/components/forms/Switch";
 import type { PdfViewerProps } from "~/components/pdf/PdfViewer";
 import type { PtRect } from "~/components/pdf/annotation-rects";
-import type { ZoomMode } from "~/components/pdf/zoom";
+import { ZOOM_PRESETS, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
@@ -30,18 +30,9 @@ import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { usePopoverFocus } from "~/lib/popover-focus";
 import { chatStreaming } from "~/stores/ai-chat-store";
-import { compileEngine, editorSettings, setEditorSettings } from "~/stores/settings-store";
+import { editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { consolePosition, previewMode, setPreviewMode } from "~/stores/ui-store";
-import { isTabletViewport, touchAffordances } from "~/stores/viewport-store";
-
-const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
-
-// Mirrors the panel-local ENGINE_LABEL in SettingsScreen's EditorPanel.
-const COMPILE_ENGINE_LABEL: Record<string, string> = {
-  "system-tex": "System TeX",
-  tectonic: "Tectonic",
-  "texlive-wasm": "Built-in pdfLaTeX",
-};
+import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 
 /**
  * What a pane too narrow for the whole toolbar gives up, one step at a time.
@@ -158,7 +149,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       props.canGoBack,
       pdfMode(),
       touchAffordances(),
-      isTabletViewport(),
+      hasKeyboard(),
     ];
     if (queued) return;
     queued = true;
@@ -244,11 +235,12 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
         class={`relative flex-shrink-0 gap-2 rounded-lg pl-3 pr-2.5 font-semibold ${
           stoppable() ? "" : "glow-accent disabled:opacity-60"
         }`}
+        style={touchAffordances() ? { height: "44px", "min-width": "44px" } : undefined}
       >
         <span style={hiddenFrom(STEP.labels)}>{compileLabel()}</span>
-        {/* KbdHint hides itself on tablet; the Show keeps the empty ml-1
-            wrapper from leaving phantom trailing space in the button. */}
-        <Show when={!stoppable() && !isTabletViewport()}>
+        {/* KbdHint hides itself without a keyboard; the Show keeps the empty
+            ml-1 wrapper from leaving phantom trailing space in the button. */}
+        <Show when={!stoppable() && hasKeyboard()}>
           <span class="ml-1 inline-flex" style={hiddenFrom(STEP.hints)}>
             <KbdHint
               shortcut={shortcutOf(...COMPILE_COMMAND_IDS)}
@@ -297,12 +289,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                   checked={editorSettings().stopOnFirstError}
                   onChange={setStopOnFirstError}
                 />
-                <div class="border-t border-glass-stroke pt-2 text-xs text-fg-3">
-                  Engine:{" "}
-                  <span class="text-fg-2">
-                    {COMPILE_ENGINE_LABEL[compileEngine()] ?? compileEngine()}
-                  </span>
-                </div>
+
               </div>
             </div>
           </Show>

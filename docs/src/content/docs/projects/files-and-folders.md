@@ -34,7 +34,7 @@ Every import is bounded, and a batch is all or nothing, so a rejected entry leav
 
 ## Rename, move, or delete a file
 
-Every file operation lives in the file tree context menu, and what the menu offers depends on what you right-click.
+Every file operation lives in the file tree context menu, and what the menu offers depends on what you right-click. For the file in the active tab, the command palette has the same operations, for example **Rename file** and **Move file to folder**.
 
 | Right-click target | Menu items |
 | --- | --- |

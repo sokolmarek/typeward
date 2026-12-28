@@ -7,6 +7,7 @@ import { setChatDraft } from "~/stores/ai-chat-store";
 import { openFile } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
+import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 import { AiView } from "./AiView";
 
 vi.mock("~/ipc", async () =>
@@ -44,6 +45,22 @@ describe("the composer", () => {
       fireEvent.click(button);
       await waitFor(() => expect(button.isConnected).toBe(false));
       expect(document.activeElement).toBe(composer);
+    }
+  });
+
+  it("shows what can be done with an answer where nothing hovers", async () => {
+    __setCoarsePointerForTest(true);
+    try {
+      setChatDraft("Why?");
+      const { findByText, findAllByRole } = render(() => <AiView />);
+      fireEvent.click(await findByText("Send"));
+      const stop = await findByText("Stop");
+      await findByText("One");
+      fireEvent.click(stop);
+      const [copy] = await findAllByRole("button", { name: "Copy message" });
+      expect(copy.closest(".opacity-0")).toBeNull();
+    } finally {
+      __setCoarsePointerForTest(false);
     }
   });
 

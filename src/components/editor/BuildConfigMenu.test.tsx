@@ -54,7 +54,7 @@ const latexProject = (build: Project["build"] = {}): Project => ({
 });
 
 const mount = () =>
-  render(() => <BuildConfigMenu direction="down" onClose={() => {}} onOpenSettings={() => {}} />);
+  render(() => <BuildConfigMenu onClose={() => {}} onOpenSettings={() => {}} />);
 
 const rcSwitch = (container: HTMLElement): HTMLInputElement => {
   const row = [...container.querySelectorAll("div")].find(

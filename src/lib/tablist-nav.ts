@@ -6,7 +6,7 @@
  *
  * Attach `handleTablistKeydown` to the tablist container's `onKeyDown` and put
  * `rovingTabIndex(active)` on each tab. Mirrors the file-tab strip's local
- * implementation in text-shell.tsx exactly; follow-up: swap that strip onto
+ * implementation in TabStrip.tsx exactly; follow-up: swap that strip onto
  * this helper once its in-progress changes land.
  */
 

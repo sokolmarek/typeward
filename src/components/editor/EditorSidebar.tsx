@@ -2,7 +2,6 @@ import { joinProjectPath as joinAbs, isProtectedPath } from "~/lib/project-paths
 import { describeIpcError } from "~/lib/errors";
 import {
   BookMarked,
-  ChevronUp,
   ChevronsDownUp,
   ClipboardCopy,
   Copy,
@@ -23,7 +22,6 @@ import {
   Search,
   Settings2,
   Trash2,
-  Zap,
 } from "lucide-solid";
 import { exists, readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import type { Component } from "solid-js";
@@ -36,6 +34,7 @@ import {
   createSignal,
   onCleanup,
   onMount,
+  untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { FileTree, type FileNode } from "~/components/editor/FileTree";
@@ -55,12 +54,12 @@ import {
 import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
 import { deletePathAndCloseTabs } from "~/commands/actions";
+import { copyRelPath, revealInFileManager } from "~/commands/file-actions";
 import * as ipc from "~/ipc";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { refsAvailability } from "~/integrations/references/availability";
-import { citationProviders } from "~/integrations/references/registry";
+import { showRefs } from "~/integrations/references/availability";
 import {
   activeFile,
   project,
@@ -68,15 +67,8 @@ import {
   renameOpenFile,
   updateProject,
 } from "~/stores/editor-store";
-import { effectiveBuild } from "~/adapters/latex/build-config";
-import {
-  BuildConfigMenu,
-  ENGINE_LABEL,
-} from "~/components/editor/BuildConfigMenu";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
-import { installDismiss } from "~/lib/dismiss";
 import { isTextFile } from "~/lib/file-kinds";
-import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { pickFiles } from "~/lib/pick-files";
 import { isTauriMobile } from "~/lib/platform";
@@ -88,10 +80,15 @@ import {
   remapThreadFile,
 } from "~/stores/review-store";
 import { todoCount } from "~/stores/todo-store";
-import { setShowHiddenFiles, showHiddenFiles } from "~/stores/ui-store";
+import {
+  setShowHiddenFiles,
+  setSidebarAction,
+  showHiddenFiles,
+  sidebarAction,
+} from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { touchAffordances } from "~/stores/viewport-store";
-import { gitStateVersion } from "~/stores/git-store";
+import { isGitRepo, recheckGitRepo } from "~/stores/git-store";
 
 /**
  * Shared left sidebar for the editor's TextShell.
@@ -200,25 +197,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   let naturalWidth = 0;
   let measureStripRef: HTMLDivElement | undefined;
 
-  // The SCM tab is meaningless outside a git repo — `.git` can be a dir or
-  // (worktrees) a file; `exists` covers both. Non-Tauri contexts resolve
-  // false and simply hide the tab.
-  const [isGitRepo] = createResource(
-    () => [project()?.rootPath ?? null, gitStateVersion()] as const,
-    async ([root]) => {
-      if (!root) return false;
-      try {
-        return await exists(`${root}/.git`);
-      } catch {
-        return false;
-      }
-    },
-    { initialValue: false },
-  );
-
   // Mobile has no git IPC at all (the commands are cfg-gated off), so the tab
   // never appears there rather than offering actions that cannot run.
   const showScm = () => ipc.gitAvailable() && isGitRepo();
+  onMount(recheckGitRepo);
 
   // If SCM was active and the project switched to a non-repo, the tab strip
   // no longer shows it — bounce to Files.
@@ -226,12 +208,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!showScm() && props.tab === "scm") props.setTab("files");
   });
 
-  // Refs earns a tab once at least one citation provider is registered
-  // (configured) AND the reachability probe hasn't proven every provider
-  // unreachable. Configured-but-unknown still shows the tab; it only drops out
-  // after a definitive all-unreachable result (e.g. Zotero enabled but closed).
-  const showRefs = () =>
-    citationProviders().length > 0 && refsAvailability() !== "none-ready";
   createEffect(() => {
     if (!showRefs() && props.tab === "references") props.setTab("files");
   });
@@ -482,26 +458,36 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (failed.length > 0) notifyError("Couldn't delete", failed.join("\n"));
   };
 
-  const copyRelPath = async (node: FileNode) => {
-    try {
-      // The Tauri clipboard plugin, not navigator.clipboard: the latter needs a
-      // secure context + user-gesture and is unreliable under WebKitGTK (Linux).
-      const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-      await writeText(node.relPath);
-    } catch (e) {
-      notifyError("Couldn't copy path", describeIpcError(e));
-    }
-  };
+  const collapseAll = () => setCollapseGen((g) => g + 1);
 
-  const revealInFileManager = async (node: FileNode) => {
-    const p = project();
-    if (!p) return;
-    try {
-      await ipc.revealProjectPath(p.rootPath, node.relPath);
-    } catch (e) {
-      notifyError("Couldn't reveal file", describeIpcError(e));
-    }
-  };
+  // The commands for a file are about the open one.
+  createEffect(() => {
+    const action = sidebarAction();
+    if (!action) return;
+    setSidebarAction(null);
+    untrack(() => {
+      const p = project();
+      const relPath = activeFile()?.relPath;
+      const node: FileNode | undefined =
+        p && relPath
+          ? {
+              name: relPath.split("/").pop()!,
+              path: joinAbs(p.rootPath, relPath),
+              relPath,
+              isDir: false,
+            }
+          : undefined;
+      if (action === "newFile") openNewFilePrompt("");
+      else if (action === "newFolder") openNewFolderPrompt("");
+      else if (action === "addFiles") void addFiles("");
+      else if (action === "collapseAll") collapseAll();
+      else if (!node) return;
+      else if (action === "renameFile") openRenamePrompt(node);
+      else if (action === "duplicateFile") void duplicateFile(node);
+      else if (action === "moveFile") setMoveNodes([node]);
+      else void deletePaths([node]);
+    });
+  });
 
   // The tabs shown, in order. Files always; Review/TODO carry live counters.
   // The label + icon serve the full and compact renderings.
@@ -615,14 +601,14 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         <ContextMenuItem
           icon={ClipboardCopy}
           label="Copy relative path"
-          onClick={menu.act(() => void copyRelPath(node))}
+          onClick={menu.act(() => void copyRelPath(node.relPath))}
         />
         <Show when={!isProtectedPath(node.relPath)}>
           <Show when={ipc.isDesktop()}>
             <ContextMenuItem
               icon={ExternalLink}
               label={fileManagerLabel()}
-              onClick={menu.act(() => void revealInFileManager(node))}
+              onClick={menu.act(() => void revealInFileManager(node.relPath))}
             />
           </Show>
           <ContextMenuSeparator />
@@ -679,7 +665,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       <ContextMenuItem
         icon={ChevronsDownUp}
         label="Collapse all"
-        onClick={menu.act(() => setCollapseGen((g) => g + 1))}
+        onClick={menu.act(collapseAll)}
       />
       <ContextMenuItem
         icon={showHiddenFiles() ? EyeOff : Eye}
@@ -690,7 +676,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   );
 
   return (
-    <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div data-pane="sidebar" class="glass flex h-full flex-col overflow-hidden rounded-xl">
       {/* Tab row — Files / Review / TODO. SCM shows only inside git repos and
           Refs only with a configured citation provider. */}
       <div
@@ -893,9 +879,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           </button>
         </div>
         <WordCounts />
-        <Show when={project()?.format === "latex"}>
-          <EnginePill />
-        </Show>
       </div>
 
       <Show when={fileMenu.menu()}>
@@ -986,6 +969,8 @@ const NamePromptDialog: Component<{
     try {
       continueInEditor = (await req.onConfirm(value())) === true;
       props.onClose();
+      // A drawer that closed for the new file took this dialog with it.
+      if (continueInEditor) getActiveEditorView()?.focus();
     } catch (e) {
       setError(describeIpcError(e));
     } finally {
@@ -1052,56 +1037,5 @@ const NamePromptDialog: Component<{
         </div>
       </Show>
     </Dialog>
-  );
-};
-
-
-/**
- * Interactive engine chip in the Project footer. Clicking it toggles the shared
- * {@link BuildConfigMenu}. The popover opens *upward* into the sidebar body:
- * the chip sits at the footer, and the sidebar root clips overflow, so a
- * downward menu would be hidden.
- */
-const EnginePill: Component = () => {
-  const [open, setOpen] = createSignal(false);
-  let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
-  useListboxOpenFocus(open, () => rootRef);
-
-  const label = () => {
-    const p = project();
-    if (!p) return "";
-    const e = effectiveBuild(p).engine;
-    return ENGINE_LABEL[e] ?? e;
-  };
-
-  return (
-    <div class="relative" ref={rootRef}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open()}
-        title="Build settings: engine, recipe, and compile options"
-        class="lift group glass-soft flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--color-control-stroke)] hover:bg-[var(--color-control-fill)]"
-      >
-        <Zap size={12} style={{ color: "var(--color-accent-1)" }} />
-        <span class="text-xs text-fg-2">Engine</span>
-        <span class="mono ml-auto text-xs text-fg-1">{label()}</span>
-        {/* Disclosure cue — the pill opens the build-config popover. */}
-        <ChevronUp
-          size={12}
-          class="text-fg-3 transition-transform group-hover:-translate-y-0.5"
-          style={{ opacity: open() ? 1 : 0.7 }}
-        />
-      </button>
-      <Show when={open()}>
-        <BuildConfigMenu
-          direction="up"
-          matchTriggerWidth
-          onClose={() => setOpen(false)}
-          onOpenSettings={openProjectSettings}
-        />
-      </Show>
-    </div>
   );
 };

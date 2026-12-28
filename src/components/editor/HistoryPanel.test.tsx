@@ -43,6 +43,8 @@ vi.mock("~/integrations/cloud/init", () => ({
   notifyLocalSave: spies.notifyLocalSave,
 }));
 
+import { EditorView } from "@codemirror/view";
+import { setActiveEditorView } from "~/stores/editor-view-store";
 import { HistoryMenu } from "./HistoryMenu";
 import { HistoryPanel } from "./HistoryPanel";
 import {
@@ -266,7 +268,7 @@ describe("HistoryPanel", () => {
       expect(activeFile()?.dirty).toBe(false);
       expect(activeFile()?.baseHash).toBe("h:old content");
     });
-    // The adopt generation bumped — text-shell folds it into the editor key,
+    // The adopt generation bumped. EditorPool folds it into the editor key,
     // so the mounted CodeMirror remounts on the restored content instead of
     // keeping the pre-restore doc (which autosave would write back to disk).
     expect(activeFile()?.adoptGeneration).toBe(1);
@@ -338,9 +340,26 @@ describe("HistoryPanel", () => {
     await waitFor(() => expect(activeFile()?.content).toBe("old content"));
 
     await waitFor(() => expect(restoreButton()).toBeUndefined());
-    expect(screen.getByRole("group", { name: "Project history" })).toBeTruthy();
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("group", { name: "Project history" })).toBeNull();
+  });
+
+  it("leads from a restored version to the text", async () => {
+    const view = new EditorView({ parent: document.body });
+    setActiveEditorView(view);
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+    restoreButton()!.focus();
+    fireEvent.click(restoreButton()!);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Project history" })).toBeNull(),
+    );
+    // Kobalte gives the focus back a moment after its window has closed.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(view.contentDOM);
+    setActiveEditorView(null);
+    view.destroy();
   });
 
   it("goes back from the comparison to the list with Escape", async () => {

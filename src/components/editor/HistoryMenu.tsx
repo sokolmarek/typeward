@@ -5,9 +5,13 @@ import {
   requestHistoryPanel_,
   setRequestHistoryPanel,
 } from "~/commands/palette-store";
+import { shortcutOf } from "~/commands/registry";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
+import { IconButton } from "~/components/primitives/IconButton";
 import { installDismiss } from "~/lib/dismiss";
+import { isTauriMobile } from "~/lib/platform";
 import { usePopoverFocus } from "~/lib/popover-focus";
+import { getActiveEditorView } from "~/stores/editor-view-store";
 
 /**
  * Project-history popover in the editor top bar (moved out of the left sidebar
@@ -34,18 +38,28 @@ export const HistoryMenu: Component = () => {
     setRequestHistoryPanel(false);
   });
 
+  // The row the comparison was opened from is gone with the list, and the next
+  // thing to look at is the text. On a tablet the focus would bring up the
+  // keyboard unasked.
+  const showRestored = () => {
+    setOpen(false);
+    const next = isTauriMobile() ? null : getActiveEditorView();
+    (next ?? rootRef?.querySelector("button"))?.focus();
+  };
+
   return (
     <div ref={rootRef} class="relative">
-      <button
-        type="button"
-        title="Project history"
-        aria-label="Project history"
+      <IconButton
+        label="Project history"
+        shortcut={shortcutOf("core.fileHistory")}
+        size="lg"
+        touchTarget
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
-        class="lift flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+        style={{ color: "var(--color-fg-2)" }}
       >
         <History class="ui-icon-chrome" style={{ opacity: 0.85 }} />
-      </button>
+      </IconButton>
       <Show when={open()}>
         <div
           ref={panelRef}
@@ -59,7 +73,7 @@ export const HistoryMenu: Component = () => {
           }}
         >
           <div class="scroll min-h-0 flex-1 overflow-y-auto">
-            <HistoryPanel onComparing={setComparing} />
+            <HistoryPanel onComparing={setComparing} onRestored={showRestored} />
           </div>
         </div>
       </Show>

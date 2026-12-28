@@ -17,7 +17,7 @@ import type { IndexEntry } from "~/ipc";
  *    scanned (`\label` in project `.tex` files), whereas a citekey can come from
  *    a `.bib` the index never saw — too false-positive-prone to flag.
  *  - Mounted ONLY when no language server owns the editor (texlab ships its own
- *    undefined-reference diagnostics); see the wiring in text-shell.
+ *    undefined-reference diagnostics); see the wiring in EditorPool.
  *  - Silent until the index has loaded (`indexLoaded`), so a project open
  *    doesn't briefly flag every reference against an empty label set.
  */

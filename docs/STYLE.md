@@ -305,10 +305,10 @@ Use the left column everywhere, including headings, alt text, and frontmatter de
 | project | document, workspace, folder | A project is the folder Typeward opens. Reserve "document" for what the reader writes. |
 | file | document, source file | One file on disk. "Main file" is the compile root. |
 | compile (verb) | build, typeset, render | One verb for the action. "Build" survives only inside fixed names such as **build menu**. |
-| build menu | build settings popover, build configuration popover, engine popover | The menu opened from the **Engine** pill. Name the control **Engine** pill, name the menu build menu. |
+| build menu | build settings popover, build configuration popover, engine popover | The menu opened from the engine name in the status bar. Name the control engine name, name the menu build menu. |
 | engine | compiler, backend | pdfLaTeX, XeLaTeX, LuaLaTeX, Tectonic. Typst projects compile with the `typst` command-line tool. |
 | **System TeX** | system TeX, system-TeX | It is a UI option, so it is bold and exactly cased. Use "TeX distribution" for the software installed on the machine. |
-| logs panel | console, log pane, output panel | One name for the surface holding **All logs**, **Errors**, **Warnings**, **Info**, and **Grammar**. |
+| logs panel | console, log pane, output panel | One name for the surface holding **All logs**, **Errors**, **Warnings**, **Info**, and **Spelling**. |
 | preview pane | preview panel, PDF pane, viewer | Matches [Editor overview](/editor/overview/). Quote **In preview panel** only as a verbatim **Layout** option. |
 | source pane | editor pane, text pane, code pane | Matches the tour page. |
 | sidebar | left panel, file panel | The tabbed region. Its tabs are **Files**, **Refs**, **SCM**, **Review**, and **TODO**, always bold and exact. |

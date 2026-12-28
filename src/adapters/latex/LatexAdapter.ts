@@ -69,8 +69,9 @@ const compile = async (
 const commands: EditorCommand[] = [
   {
     id: "latex.compile",
-    title: "Compile LaTeX",
-    subtitle: "latexmk / pdflatex via system TeX, Tectonic, or TeX Live WASM",
+    title: "Compile",
+    subtitle: "Typeset the project",
+    aliases: ["build", "recompile", "render", "make PDF", "latexmk"],
     shortcut: "Mod+Enter",
     group: "Build",
     scope: "editor",
@@ -81,8 +82,9 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.syncForward",
-    title: "Jump to PDF (forward search)",
-    subtitle: "Scroll the preview to the cursor's location",
+    title: "Jump to PDF",
+    subtitle: "Scroll the preview to the place of the cursor",
+    aliases: ["forward search", "SyncTeX", "reveal in PDF"],
     shortcut: "Mod+J",
     group: "Navigation",
     scope: "editor",
@@ -95,6 +97,7 @@ const commands: EditorCommand[] = [
     id: "latex.draftChapter",
     title: "Draft this chapter",
     subtitle: "Typeset only the current chapter (\\includeonly), reusing the last full build",
+    aliases: ["compile chapter", "quick preview"],
     group: "Build",
     scope: "editor",
     // The tablet's engine always compiles the whole document.
@@ -118,6 +121,7 @@ const commands: EditorCommand[] = [
     id: "latex.findReferences",
     title: "Find references",
     subtitle: "List every \\label / \\ref of the key under the cursor across the project",
+    aliases: ["usages", "cross-reference"],
     group: "Refactor",
     scope: "editor",
     when: () => true,

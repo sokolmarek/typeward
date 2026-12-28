@@ -1,5 +1,6 @@
 import { commands } from "./registry";
 import { dispatchCommand } from "./run";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { matches } from "~/lib/shortcuts";
 import type { EditorCommand } from "~/adapters/types";
 
@@ -20,7 +21,7 @@ const editorHasFocus = (target: EventTarget | null): boolean => {
   const active = document.activeElement;
   // A click on a page of the PDF, or whatever had the focus is gone.
   if (!active || active === document.body) {
-    return document.querySelector("[data-editor-shell]") !== null;
+    return editorOnScreen();
   }
   return !!active.closest(".cm-content, [data-editor-shell]");
 };
@@ -69,8 +70,8 @@ export const claimedBy = (
         isTypingInNonEditorInput(event.target) &&
         // Mod+K should still fire from form fields — it's how users escape
         // typing back to navigation. Treat any Mod-combo as "wants to break
-        // out of typing" and let it through.
-        !(event.metaKey || event.ctrlKey));
+        // out of typing" and let it through. A function key types nothing.
+        !(event.metaKey || event.ctrlKey || /^F\d+$/.test(event.key)));
 
     if (!gated) return cmd;
     if (event.metaKey || event.ctrlKey) held = true;

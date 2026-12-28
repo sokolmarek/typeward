@@ -4,6 +4,7 @@ import { For, Show } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
 import { usePopoverFocus } from "~/lib/popover-focus";
 import type { Notification } from "~/stores/notifications-store";
+import { touchAffordances } from "~/stores/viewport-store";
 import {
   clearNotifications,
   closeNotifications,
@@ -109,7 +110,9 @@ export const NotificationsPanel: Component = () => {
           type="button"
           onClick={closeNotifications}
           aria-label="Close notifications"
-          class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
+          class={`lift flex items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)] ${
+            touchAffordances() ? "h-11 w-11" : "h-6 w-6"
+          }`}
         >
           <XIcon size={12} class="text-fg-2" />
         </button>

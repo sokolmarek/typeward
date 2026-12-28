@@ -1,12 +1,12 @@
 import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
 import { shortcutTokens } from "~/lib/shortcuts";
-import { isCoarsePointer, isTabletViewport } from "~/stores/viewport-store";
+import { hasKeyboard } from "~/stores/viewport-store";
 
 /**
  * Platform-aware keyboard hint. Pass a shortcut token like `"Mod+N"` and we
- * render `⌘ N` on Mac, `Ctrl N` on Windows/Linux, and nothing on narrow
- * windows and touch screens (no physical keyboard assumed).
+ * render `⌘ N` on Mac, `Ctrl N` on Windows/Linux, and nothing on a touch
+ * screen that has no keyboard.
  *
  * The chip itself is `flex items-center justify-center` with `line-height: 1`
  * so the glyph (`⌘`, `⌥`, `⇧`) baselines correctly inside the rounded
@@ -27,7 +27,7 @@ export const KbdHint: Component<{
   const tone = () => props.tone ?? "default";
 
   return (
-    <Show when={props.shortcut && (props.always || (!isTabletViewport() && !isCoarsePointer()))}>
+    <Show when={props.shortcut && (props.always || hasKeyboard())}>
       <span class="inline-flex items-center gap-0.5">
         <For each={tokens()}>
           {(token) => (

@@ -16,6 +16,10 @@ describe("matchTier", () => {
     expect(substring).toBeGreaterThan(subsequence);
   });
 
+  it("ranks the whole text above a word in it", () => {
+    expect(matchTier("Save", "save")!).toBeGreaterThan(matchTier("save", "Save build log")!);
+  });
+
   it("returns null when the query is not even a subsequence", () => {
     expect(matchTier("xyz", "Save file")).toBeNull();
   });
@@ -57,6 +61,13 @@ describe("scoreFields", () => {
     const short = scoreFields("save", [title("Save")])!;
     const long = scoreFields("save", [title("Save and compile everything")])!;
     expect(short).toBeGreaterThan(long);
+  });
+
+  it("takes the words of a query in any order, for less than the query as it is", () => {
+    const words = scoreFields("pdf zoom", [title("Zoom in on PDF")])!;
+    expect(words).toBeGreaterThan(scoreFields("pdf zoom", [title("Print dark fonts, zoom")])!);
+    expect(words).toBeLessThan(scoreFields("pdf zoom", [title("The PDF zoom")])!);
+    expect(scoreFields("pdf sideways", [title("Zoom in on PDF")])).toBeNull();
   });
 
   it("never lets the length penalty flip a tier", () => {

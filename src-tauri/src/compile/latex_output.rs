@@ -83,7 +83,7 @@ fn stale_files(entry: &str) -> Diagnostic {
     Diagnostic::for_entry(
         "warning",
         "Stale auxiliary files are blocking this build (often after changing the bibliography \
-         setup). Use Engine \u{2192} Clean auxiliary files, then compile again.",
+         setup). Use Clean auxiliary files in the build menu, then compile again.",
         entry,
     )
 }

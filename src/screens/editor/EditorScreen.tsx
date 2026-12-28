@@ -3,9 +3,12 @@ import {
   Bell,
   FileQuestion,
   Folder,
+  Play,
   Settings as SettingsIcon,
+  Square,
 } from "lucide-solid";
 import {
+  notifOpen,
   toggleNotifications,
   unreadCount,
 } from "~/stores/notifications-store";
@@ -27,6 +30,8 @@ import {
   untrack,
 } from "solid-js";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
+import { PaletteButton } from "~/components/layout/PaletteButton";
+import { IconButton } from "~/components/primitives/IconButton";
 import { Glass } from "~/components/glass/Glass";
 import { Button } from "~/components/primitives/Button";
 import { ConvertEncodingDialog } from "~/components/editor/ConvertEncodingDialog";
@@ -47,7 +52,6 @@ import {
   clearGotoSource,
   compileState,
   gotoSourceIntent,
-  lastResult,
   project,
 } from "~/stores/editor-store";
 import {
@@ -55,22 +59,42 @@ import {
   setCursorLine,
   setCursorToProblem,
   setSelectionRange,
+  showOpenFile,
 } from "~/stores/editor-view-store";
-import { isTabletViewport, logsSheetOpen } from "~/stores/viewport-store";
+import {
+  activePane,
+  isTabletViewport,
+  logsSheetOpen,
+  paneTier,
+  touchAffordances,
+} from "~/stores/viewport-store";
 import { isTauriMobile } from "~/lib/platform";
 import { TextShell } from "./shells/text-shell";
 import { DropImport } from "~/components/editor/DropImport";
-import { adapterFor, compileActiveProject, openSettings } from "~/commands/actions";
+import { previewKindForFile } from "~/adapters/languages";
+import {
+  adapterFor,
+  cancelActiveCompile,
+  compileActiveProject,
+  openSettings,
+} from "~/commands/actions";
 import {
   registerAdapterCommands,
   unregisterAdapterCommands,
 } from "~/commands/boot";
-import { registerCommand, unregisterCommand } from "~/commands/registry";
-import { TAB_COMMANDS } from "~/commands/tab-commands";
 import {
+  COMPILE_COMMAND_IDS,
+  registerCommand,
+  shortcutOf,
+  unregisterCommand,
+} from "~/commands/registry";
+import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
+import {
+  editorLayout,
   focusMode,
+  previewDetached,
+  previewMode,
   requestTabAction,
-  revealCompileErrors,
 } from "~/stores/ui-store";
 
 /** The project in a `/editor?path=` route. */
@@ -143,10 +167,10 @@ const EditorScreen: Component = () => {
         if (!attached() || !p) return;
         const adapter = adapterFor(p);
         registerAdapterCommands(adapter);
-        for (const cmd of TAB_COMMANDS) registerCommand(cmd);
+        for (const cmd of WORKSPACE_COMMANDS) registerCommand(cmd);
         onCleanup(() => {
           unregisterAdapterCommands(adapter);
-          for (const cmd of TAB_COMMANDS) unregisterCommand(cmd.id);
+          for (const cmd of WORKSPACE_COMMANDS) unregisterCommand(cmd.id);
         });
       },
     ),
@@ -231,10 +255,12 @@ const EditorScreen: Component = () => {
         // By now the editor of the file is mounted and registered as active,
         // unless the user has already moved to another tab.
         if (activeFile()?.relPath !== intent.relPath) return;
-        if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
-        else if (intent.problem) setCursorToProblem(intent.problem);
-        else if (intent.line !== null) setCursorLine(intent.line);
-        if (wasEditing) getActiveEditorView()?.focus();
+        showOpenFile(() => {
+          if (intent.range) setSelectionRange(intent.range.from, intent.range.to);
+          else if (intent.problem) setCursorToProblem(intent.problem);
+          else if (intent.line !== null) setCursorLine(intent.line);
+          if (wasEditing) getActiveEditorView()?.focus();
+        });
       })();
     });
   });
@@ -258,7 +284,7 @@ const EditorScreen: Component = () => {
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
-      {/* Always-mounted compile live region: the top-bar pill (the visible
+      {/* Always-mounted compile live region: the status bar (the visible
           status) unmounts in focus mode, which would silence compile
           announcements for assistive tech — this one never unmounts. */}
       <div role="status" class="sr-only">
@@ -324,126 +350,93 @@ const EditorScreen: Component = () => {
 // 44px Top bar — ported from design_files/Editor.html (line 6992+)
 // =================================================================
 
+/** The preview has the compile button, wherever the preview has its toolbar. */
+const pdfToolbarOnScreen = (): boolean => {
+  if (paneTier() === "one" && activePane() !== "preview") return false;
+  if (paneTier() === "three" && editorLayout() === "editor") return false;
+  if (previewDetached()) return false;
+  const file = activeFile();
+  return (
+    previewMode() !== "pdf" || !file || previewKindForFile(file.relPath) !== "markdown"
+  );
+};
+
+const CompileButton: Component = () => {
+  const running = () => compileState() === "compiling";
+  return (
+    <IconButton
+      label={running() ? "Stop compiling" : "Compile"}
+      shortcut={running() ? undefined : shortcutOf(...COMPILE_COMMAND_IDS)}
+      size="lg"
+      touchTarget
+      onClick={() => void (running() ? cancelActiveCompile() : compileActiveProject())}
+      style={{ color: running() ? "var(--color-err)" : "var(--color-accent-1)" }}
+    >
+      <Show when={running()} fallback={<Play class="ui-icon-chrome" />}>
+        <Square class="ui-icon-chrome" />
+      </Show>
+    </IconButton>
+  );
+};
+
 const EditorTopBar: Component<{
   onBack: () => void;
   onSettings: () => void;
 }> = (props) => {
-  const breadcrumb = createMemo(() => {
-    const p = project();
-    const f = activeFile();
-    if (!p) return null;
-    const rel = (f?.relPath ?? p.rootFile).replace(/\\/g, "/");
-    const segs = rel.split("/");
-    const file = segs.pop() ?? rel;
-    return { space: p.name, sub: segs.join("/"), file };
-  });
-
-  const saveLabel = createMemo(() => {
-    const f = activeFile();
-    if (!f) return "–";
-    return f.dirty ? "Unsaved" : "Saved";
-  });
-
-  const compileLabel = createMemo(() => {
-    const s = compileState();
-    if (s === "compiling") return "Compiling…";
-    if (s === "ok") return "Compiled";
-    if (s === "error") return "Error";
-    return "Idle";
-  });
-
-  const compileDuration = createMemo(() => {
-    const r = lastResult();
-    // A seeded result carries no real build duration — showing "0.00s" would
-    // claim a compile that never ran.
-    return r && !r.seeded ? `${(r.durationMs / 1000).toFixed(2)}s` : "–";
-  });
+  const unsaved = () => activeFile()?.dirty === true;
 
   return (
     <div
-      class="glass safe-bar relative z-20 flex h-[44px] flex-shrink-0 items-center border-b border-glass-stroke px-3"
+      class={`glass safe-bar relative z-20 flex flex-shrink-0 items-center border-b border-glass-stroke px-3 ${
+        touchAffordances() ? "h-[52px]" : "h-[44px]"
+      }`}
       style={{ background: "var(--color-topbar-bg)" }}
     >
       <ProjectSwitcherMenu onBack={props.onBack} />
 
-      {/* center breadcrumb + save indicator */}
-      <div class="flex flex-1 items-center justify-center gap-2.5">
-        <Show when={breadcrumb()}>
-          {(bc) => (
-            <div class="glass-soft flex h-7 items-center gap-1.5 rounded-md px-3">
-              <Folder size={12} style={{ opacity: 0.5 }} />
-              <span class="text-sm text-fg-2">{bc().space}</span>
-              <Show when={bc().sub}>
-                <span class="text-fg-4">/</span>
-                <span class="text-sm text-fg-2">{bc().sub}</span>
-              </Show>
-              <span class="text-fg-4">/</span>
-              <span class="text-sm font-medium text-fg-1">{bc().file}</span>
-            </div>
-          )}
+      <div class="flex min-w-0 flex-1 items-center justify-center gap-2.5 px-2">
+        <PaletteButton
+          label="Search files and commands…"
+          class={`w-full max-w-[420px] rounded-md ${touchAffordances() ? "h-9" : "h-7"}`}
+        />
+        <Show when={activeFile()}>
+          <div class="flex flex-shrink-0 items-center gap-1.5 text-xs text-fg-3">
+            <span class="relative flex h-1.5 w-1.5">
+              {/* Pulse only while unsaved — a perpetual animation keeps the
+                  compositor from ever reaching idle for the whole session. */}
+              <span
+                class={`${unsaved() ? "pulse " : ""}absolute inset-0 rounded-full`}
+                style={{ background: unsaved() ? "var(--color-warn)" : "var(--color-ok)" }}
+              />
+              <span
+                class="absolute inset-0 rounded-full opacity-30"
+                style={{
+                  background: unsaved() ? "var(--color-warn)" : "var(--color-ok)",
+                  transform: "scale(1.6)",
+                }}
+              />
+            </span>
+            <span>{unsaved() ? "Unsaved" : "Saved"}</span>
+          </div>
         </Show>
-        <div class="flex items-center gap-1.5 text-xs text-fg-3">
-          <span class="relative flex h-1.5 w-1.5">
-            {/* Pulse only while unsaved — a perpetual animation keeps the
-                compositor from ever reaching idle for the whole session. */}
-            <span
-              class={`${activeFile()?.dirty ? "pulse " : ""}absolute inset-0 rounded-full`}
-              style={{ background: activeFile()?.dirty ? "var(--color-warn)" : "var(--color-ok)" }}
-            />
-            <span
-              class="absolute inset-0 rounded-full opacity-30"
-              style={{
-                background: activeFile()?.dirty ? "var(--color-warn)" : "var(--color-ok)",
-                transform: "scale(1.6)",
-              }}
-            />
-          </span>
-          <span>{saveLabel()}</span>
-        </div>
       </div>
 
-      {/* right cluster — collaborator avatars only (none until Phase 4) */}
-      <div class="flex items-center gap-2">
-        {/* The pill is a control now: error → Errors console, otherwise
-            recompile. Announcements live in the always-mounted role=status
-            region at the screen root (this bar unmounts in focus mode). */}
-        <button
-          type="button"
-          onClick={() => {
-            if (compileState() === "error") revealCompileErrors();
-            else void compileActiveProject();
-          }}
-          title={
-            compileState() === "error" ? "Show compile errors" : "Compile project"
-          }
-          class="lift glass-soft flex h-7 items-center gap-1.5 rounded-full px-2.5"
-        >
-          <span
-            class="h-1.5 w-1.5 rounded-full"
-            style={{
-              background:
-                compileState() === "ok"
-                  ? "var(--color-ok)"
-                  : compileState() === "error"
-                    ? "var(--color-err)"
-                    : compileState() === "compiling"
-                      ? "var(--color-warn)"
-                      : "var(--color-fg-4)",
-            }}
-          />
-          <span class="text-xs text-fg-2">{compileLabel()}</span>
-          <span class="mono text-xs text-fg-4">·</span>
-          <span class="mono text-xs text-fg-2">{compileDuration()}</span>
-        </button>
+      <div class={`flex flex-shrink-0 items-center ${touchAffordances() ? "" : "gap-2"}`}>
+        <Show when={!pdfToolbarOnScreen()}>
+          <CompileButton />
+        </Show>
         <SyncStatusBadge />
         <HistoryMenu />
         <LayoutMenu />
-        <button
-          type="button"
-          title="Notifications"
+        <IconButton
+          label="Notifications"
+          size="lg"
+          touchTarget
           data-notif-toggle
+          aria-expanded={notifOpen()}
           onClick={toggleNotifications}
-          class="lift relative flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+          class="relative"
+          style={{ color: "var(--color-fg-2)" }}
         >
           <Bell class="ui-icon-chrome" style={{ opacity: 0.85 }} />
           <Show when={unreadCount() > 0}>
@@ -457,15 +450,17 @@ const EditorTopBar: Component<{
               {unreadCount()}
             </span>
           </Show>
-        </button>
-        <button
-          type="button"
-          title="Settings"
+        </IconButton>
+        <IconButton
+          label="Settings"
+          shortcut={shortcutOf("core.openSettings")}
+          size="lg"
+          touchTarget
           onClick={props.onSettings}
-          class="lift flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+          style={{ color: "var(--color-fg-2)" }}
         >
           <SettingsIcon class="ui-icon-chrome" style={{ opacity: 0.85 }} />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

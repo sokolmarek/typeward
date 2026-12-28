@@ -218,7 +218,11 @@ export const MarkdownPreview: Component<Props> = (props) => {
 
   return (
     <div
-      class="md-preview scroll h-full w-full overflow-auto px-8 py-6 text-fg-1"
+      // Focusable, so the keyboard can scroll it.
+      tabindex={0}
+      role="region"
+      aria-label="Markdown preview"
+      class="md-preview scroll h-full w-full overflow-auto px-8 py-6 text-fg-1 focus-visible:-outline-offset-2"
       classList={{
         "md-preview-dark": props.theme() === "dark",
         "md-preview-light": props.theme() === "light",

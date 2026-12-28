@@ -7,7 +7,7 @@ This guide shows you how to export a project as a PDF, a source bundle, a PDF ca
 
 ## Before you start
 
-In the preview pane toolbar, select **Export** to open the **Export as** menu. The menu belongs to the preview pane, so it is unavailable in the **Editor only** layout and in the detached preview window.
+In the preview pane toolbar, select **Export** to open the **Export as** menu. The menu belongs to the preview pane, so it is unavailable in the **Editor only** layout and in the detached preview window. The command palette, `Ctrl+K` (`Cmd+K` on macOS), has the same five exports in its **Export** group, whatever the layout.
 
 Each row states what it produces and what it needs before it will run.
 

@@ -21,7 +21,7 @@ export interface OpenFile {
   baseHash?: string;
   /**
    * Bumped whenever `adoptDiskContent` replaces this buffer's content outside
-   * CodeMirror (history restore, sync conflict resolution). `text-shell` folds
+   * CodeMirror (history restore, sync conflict resolution). `EditorPool` folds
    * it into the editor key, so the mounted editor for the active tab remounts
    * on the adopted content instead of keeping its stale doc — which one
    * keystroke plus autosave would otherwise write back over the new state.
@@ -412,7 +412,7 @@ function restoreFileContent(file: OpenFile): void {
  * Rename an open tab in place: repoint its absolute + relative path while
  * preserving the buffer content, dirty flag, and baseHash. The rename moved the
  * exact bytes on disk, so baseHash stays valid. The active tab's CodeMirror
- * remounts because `text-shell` keys it on `activeFile().path`. No-op if the
+ * remounts because `EditorPool` keys it on `activeFile().path`. No-op if the
  * file isn't open (a rename from the tree on a non-open file needs no buffer
  * bookkeeping).
  */

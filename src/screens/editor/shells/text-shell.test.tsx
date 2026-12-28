@@ -32,9 +32,10 @@ vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }))
 vi.mock("~/components/editor/EditorSidebar", async () => {
   const { SearchPanel } = await import("~/components/editor/SearchPanel");
   return {
-    EditorSidebar: (props: { tab: string }) => {
+    EditorSidebar: (props: { tab: string; onSelectFile: (rel: string) => void }) => {
       const tab = document.createElement("button");
       tab.setAttribute("role", "tab");
+      tab.onclick = () => props.onSelectFile("picked.tex");
       return [
         tab,
         () => `sidebar: ${props.tab}`,
@@ -65,6 +66,7 @@ import {
   setLastResult,
   setProject,
 } from "~/stores/editor-store";
+import type { Diagnostic } from "~/adapters/types";
 import type { GrammarDiagnostic } from "~/ipc";
 import { setGrammarFileReport } from "~/stores/grammar-store";
 import { setIntegrationsSettings } from "~/stores/settings-store";
@@ -81,8 +83,12 @@ import {
   setPreviewMode,
 } from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
+import { setLogsSheetOpen } from "~/stores/viewport-store";
 import { addThread, allThreads, _resetForTests } from "~/stores/review-store";
 import { TextShell } from "./text-shell";
+
+// jsdom has no layout, and scrolling to the cursor asks for some.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 const show = () => render(() => <TextShell onSelectFile={async () => false} />);
 const failBuild = () => {
@@ -130,6 +136,79 @@ describe("in a narrow window", () => {
     await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Search the project");
   });
+
+  describe("a file picked in the drawer", () => {
+    const pick = async () => {
+      resize(900);
+      setFocusMode(false);
+      resetTabs();
+      render(() => (
+        <TextShell
+          onSelectFile={async (rel) => {
+            openFile({ path: `/A/${rel}`, relPath: rel, content: rel, dirty: false });
+            return true;
+          }}
+        />
+      ));
+      const toggle = document.querySelector<HTMLElement>("[data-files-toggle]")!;
+      toggle.focus();
+      toggle.click();
+      const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      drawer.querySelector<HTMLElement>('[role="tab"]')!.focus();
+      drawer.querySelector<HTMLElement>('[role="tab"]')!.click();
+      await new Promise((done) => setTimeout(done));
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    };
+    const native = globalThis as { __TAURI_INTERNALS__?: unknown };
+    afterEach(() => delete native.__TAURI_INTERNALS__);
+
+    it("is ready to type in", async () => {
+      await pick();
+      expect(document.activeElement).toBe(getActiveEditorView()!.contentDOM);
+    });
+
+    it("does not bring up the keyboard of a tablet", async () => {
+      native.__TAURI_INTERNALS__ = { metadata: { platform: "android" } };
+      await pick();
+      expect(getActiveEditorView()!.state.doc.toString()).toBe("picked.tex");
+      expect(document.activeElement).not.toBe(getActiveEditorView()!.contentDOM);
+    });
+  });
+});
+
+it("keeps the tab of the open file in view", () => {
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    if (this.getAttribute("role") === "tab") shown.push(this.getAttribute("aria-label"));
+  };
+  resetTabs();
+  setFocusMode(false);
+  show();
+  for (const rel of ["a.tex", "b.tex", "c.tex"])
+    openFile({ path: `/A/${rel}`, relPath: rel, content: "", dirty: false });
+  setActiveIndex(0);
+  expect(shown.at(-1)).toBe("a.tex");
+  openFile({ path: "/A/c.tex", relPath: "c.tex", content: "", dirty: false });
+  expect(shown.at(-1)).toBe("c.tex");
+});
+
+it("opens the log sheet of a tablet on the log, not folded away", () => {
+  window.innerWidth = 700;
+  window.dispatchEvent(new Event("resize"));
+  try {
+    show();
+    setLastResult({ ok: true, diagnostics: [], log: "This is pdfTeX", durationMs: 1 });
+    setCompileState("ok");
+    setLogsSheetOpen(true);
+    const sheet = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Logs"]')!;
+    expect(sheet.textContent).toContain("This is pdfTeX");
+    sheet.querySelector<HTMLElement>('[aria-label="Close logs"]')!.click();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    setLogsSheetOpen(false);
+    window.innerWidth = 1024;
+    window.dispatchEvent(new Event("resize"));
+  }
 });
 
 describe("the console after a failed build", () => {
@@ -188,33 +267,51 @@ describe("the console after a failed build", () => {
 
 describe("the build indicator in the status bar", () => {
   const indicator = () =>
-    document.querySelector<HTMLButtonElement>('[title="Compile project"], [title="Show compile errors"]')!;
+    document.querySelector<HTMLButtonElement>('[title="Show the build log"]');
+  const problem = (severity: "error" | "warning"): Diagnostic => ({
+    severity,
+    file: "main.tex",
+    line: 1,
+    message: "",
+    source: "compile",
+  });
 
-  it("shows no duration for a build it did not run", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
+  beforeEach(() => {
     setFocusMode(false);
+    setEditorLayout("split");
     show();
+  });
+
+  it("says nothing until something was compiled", () => {
+    expect(indicator()).toBeNull();
+    // A PDF from an earlier session.
     setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 0, seeded: true });
     setCompileState("ok");
-    expect(indicator().textContent).toBe("Last build");
-    expect(indicator().getAttribute("aria-label")).toBe("Showing the last build, compile project");
+    expect(indicator()).toBeNull();
+    expect(document.body.textContent).not.toContain("0.1 s");
+  });
 
+  it("says how the build went, once, and leads to what it said", async () => {
+    setLastResult({ ok: true, diagnostics: [], log: "This is pdfTeX", durationMs: 1511 });
+    setCompileState("ok");
+    expect(indicator()?.textContent).toBe("1.5 s");
+    expect(indicator()?.getAttribute("aria-label")).toBe("Compiled in 1.5 s. Show the build log");
+    indicator()?.click();
+    await Promise.resolve();
+    expect(document.body.textContent).toContain("This is pdfTeX");
+    expect(document.body.textContent?.split("1.5 s")).toHaveLength(2);
+
+    setLastResult({ ok: true, diagnostics: [problem("warning")], log: "", durationMs: 1511 });
+    expect(indicator()?.textContent).toBe("1.5 s, 1 warning");
+  });
+
+  it("says why there is no result", () => {
+    setLastResult({ ok: false, diagnostics: [problem("error"), problem("error")], log: "", durationMs: 9 });
+    setCompileState("error");
+    expect(indicator()?.textContent).toBe("2 errors");
     // The compiler could not even start.
     setLastResult({ ok: false, diagnostics: [], log: "", durationMs: 0 });
-    setCompileState("error");
-    expect(indicator().textContent).toBe("");
-    expect(indicator().getAttribute("aria-label")).toBe("Compile failed, show errors");
-
-    setLastResult({ ok: true, diagnostics: [], log: "", durationMs: 842 });
-    setCompileState("ok");
-    expect(indicator().textContent).toBe("842ms");
+    expect(indicator()?.textContent).toBe("Compile failed");
   });
 });
 

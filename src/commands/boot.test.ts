@@ -64,6 +64,39 @@ describe("bootCoreCommands", () => {
     setProject(null);
   });
 
+  it("offers the way to the library everywhere but there", () => {
+    bootCoreCommands();
+    const offeredAt = (path: string) => {
+      window.history.replaceState(null, "", path);
+      return getCommand("core.openLibrary")!.when!();
+    };
+    // The app starts on the library without going to its address.
+    expect(["/", "/projects", "/settings", "/editor?path=x"].map(offeredAt)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("offers what shows itself in the editor only while that is on screen", () => {
+    bootCoreCommands();
+    // The library and the settings keep the project that was open last.
+    setProject({ rootPath: "/p", rootFile: "main.tex", format: "latex", name: "p" } as Project);
+    openFile({ path: "/p/main.tex", relPath: "main.tex", content: "a", dirty: false });
+    const ids = ["core.fileHistory", "core.toggleFocusMode", "review.togglePanel"];
+    const offered = () => ids.filter((id) => getCommand(id)!.when!());
+    expect(offered()).toEqual([]);
+    const shell = document.createElement("div");
+    shell.dataset.editorShell = "";
+    document.body.append(shell);
+    expect(offered()).toEqual(ids);
+    shell.remove();
+    resetTabs();
+    setProject(null);
+  });
+
   it("core.saveTemplate needs an active project", () => {
     bootCoreCommands();
     const cmd = getCommand("core.saveTemplate");

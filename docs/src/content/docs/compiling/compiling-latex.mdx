@@ -16,7 +16,7 @@ Four routes start a compile.
 - Press `Ctrl+Enter` (`Cmd+Enter` on macOS).
 - Press `Ctrl+S` (`Cmd+S` on macOS). The **Save and compile** command writes every unsaved file to disk and then always compiles.
 - Select **Compile** in the preview pane toolbar. The button reads **Recompile** once a PDF exists.
-- Run **Compile LaTeX** from the command palette, `Ctrl+K` (`Cmd+K` on macOS).
+- Run **Compile** from the command palette, `Ctrl+K` (`Cmd+K` on macOS).
 
 Every compile saves all unsaved files first, so a multi-file project always compiles what you see on screen. Only one build runs at a time.
 
@@ -69,7 +69,7 @@ Two settings under **Settings → Compile & preview** change the compile loop fo
 - **Compile after autosave** is off by default. Turn it on and an autosave also triggers a recompile, so the preview pane tracks your edits with no keystroke at all. `Ctrl+S` compiles either way.
 - **Stop on first error** is on by default. The compile halts at the first error instead of pushing on to produce a partial PDF. Turn it off to get every diagnostic, and a best-effort PDF, from a single pass. Tectonic always halts at the first error, whatever this setting says.
 
-The caret beside the compile button opens the **Compile options** popover. It carries the same two switches, plus a read-only line naming the global engine. Those switches edit the global settings, and the engine line does not reflect a per-project override. The status bar names the engine the project actually compiles with.
+The caret beside the compile button opens the **Compile options** popover. It carries the same two switches. Those switches edit the global settings. The status bar names the engine the project compiles with.
 
 To override either switch for a single project, along with the engine and the recipe, use the build menu. See [Per-project build configuration](/compiling/build-configuration/).
 
@@ -97,7 +97,9 @@ Typst projects have the same jumps without SyncTeX, through the built-in compile
 
 ## Check that it worked
 
-After a successful compile, the preview pane shows the new PDF and the compile indicator in the status bar reads the build time next to a check. A cross marks a failed build, and a spinner marks one still running. **Last build** means that the PDF comes from an earlier session. Select the indicator to recompile after a good build, or to reveal the **Errors** tab after a bad one.
+After a successful compile, the preview pane shows the new PDF and the compile indicator in the status bar reads the build time next to a check, followed by the number of warnings if there are any. After a failed build it reads the number of errors next to a cross, and a spinner marks a build still running. Select the indicator to open the logs panel on the matching tab.
+
+Right after you open a project, the preview pane shows the PDF of an earlier session and says so. The compile indicator stays empty until you compile.
 
 ## If it does not work
 

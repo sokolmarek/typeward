@@ -3,7 +3,7 @@ title: Settings reference
 description: Every section of Typeward's Settings, with exact labels, defaults, and where each value is stored on your machine.
 ---
 
-This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open Settings** in the command palette. It opens on the section you used last, and on **Appearance** the first time.
+This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open settings** in the command palette. It opens on the section you used last, and on **Appearance** the first time.
 
 **Search settings** finds every setting by its name and by other words for it. Typing `vim` finds **Keybindings**, and typing `dark mode` finds **Theme**. Select a result, or press `Enter` for the first one, and **Settings** opens its section, scrolls to the row, and highlights it for a moment. The command palette finds the same settings from every screen.
 

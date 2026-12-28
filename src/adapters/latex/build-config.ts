@@ -39,7 +39,7 @@ function globalEngine(): EffectiveEngine {
  * Resolve a project's effective build: the per-project `build` override wins,
  * falling back to the global compile settings. Mobile forces `texlive-wasm`
  * (no system TeX). Single source of truth for the compile path, the SyncTeX
- * engine branch, the status-bar build menu, and the sidebar engine pill.
+ * engine branch and the build menu.
  */
 export function effectiveBuild(p: Project): EffectiveBuild {
   const b = p.build;

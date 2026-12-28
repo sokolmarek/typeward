@@ -4,7 +4,6 @@ import { PanelLeft, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Project } from "~/adapters/types";
-import { openPalette } from "~/commands/actions";
 import { requestNewProject_, setRequestNewProject } from "~/commands/palette-store";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { TopBar } from "~/components/layout/TopBar";
@@ -360,7 +359,6 @@ const ProjectsScreen: Component = () => {
         <TopBar
           notifications={unreadCount()}
           search={{ value: search(), onInput: setSearch }}
-          onOpenPalette={() => openPalette()}
           onToggleNotifications={toggleNotifications}
           onOpenSettings={() => {
             setPreviousRoute("/projects");

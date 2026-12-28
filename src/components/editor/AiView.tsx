@@ -75,6 +75,7 @@ import {
 } from "~/stores/ai-chat-store";
 import { cursorCol, cursorLine, getActiveEditorView, insertAfterSelection } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 /**
  * AI chat panel — render-only over `ai-chat-store` (streaming, stop /
@@ -646,7 +647,11 @@ const ConversationSwitcher: Component = () => {
                     title="Delete conversation"
                     aria-label={`Delete conversation "${conv.title}"`}
                     onClick={() => void confirmAndDeleteConversation(conv)}
-                    class="-m-0.5 mr-0.5 rounded p-1.5 text-fg-4 opacity-0 hover:text-[var(--color-err)] group-hover:opacity-100 focus-visible:opacity-100"
+                    class={`flex flex-shrink-0 items-center justify-center rounded text-fg-4 hover:text-[var(--color-err)] ${
+                      touchAffordances()
+                        ? "h-11 w-11"
+                        : "h-7 w-7 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    }`}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -767,7 +772,13 @@ const MessageBubble: Component<{
                 cut off at the length limit
               </span>
             </Show>
-            <div class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+            <div
+              class={`flex items-center gap-0.5 ${
+                touchAffordances()
+                  ? ""
+                  : "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+              }`}
+            >
               <BubbleAction
                 label="Copy message"
                 icon={<Copy size={12} />}
@@ -816,7 +827,9 @@ const BubbleAction: Component<{
     aria-label={props.label}
     disabled={props.disabled}
     onClick={props.onClick}
-    class="lift flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40"
+    class={`lift flex ${
+      touchAffordances() ? "h-11 w-11" : "h-6 w-6"
+    } items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 disabled:cursor-not-allowed disabled:opacity-40`}
   >
     {props.icon}
   </button>

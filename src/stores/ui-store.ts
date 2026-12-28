@@ -1,8 +1,13 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
+import type { LeftTab } from "~/components/editor/EditorSidebar";
 import { THEME_ROSTER, theme } from "~/themes/theme-store";
 import {
+  activePane,
+  filesDrawerOpen,
+  logsSheetOpen,
   paneTier,
   setActivePane,
+  setFilesDrawerOpen,
   setLogsSheetOpen,
 } from "~/stores/viewport-store";
 
@@ -70,7 +75,8 @@ const hideConsoleAfterErrors = (): void => {
  * focus-mode layouts so a focus round-trip keeps the same split.
  */
 const [sidebarPx, setSidebarPx] = createSignal<number | null>(null);
-const [centerSplit, setCenterSplit] = createSignal<number>(0.55);
+const DEFAULT_CENTER_SPLIT = 0.55;
+const [centerSplit, setCenterSplit] = createSignal<number>(DEFAULT_CENTER_SPLIT);
 
 /** Show dot files and LaTeX auxiliary files in the file tree. Persisted. */
 const [showHiddenFiles, setShowHiddenFiles] = createSignal(false);
@@ -120,18 +126,9 @@ const requestLogsTab = (tab: string): void => {
 const revealLogs = (tab: string): void => {
   setFocusMode(false);
   const inPreview = consolePosition() === "pdf-tab";
-  // The ONE-pane tier renders a single pane: the drawer only exists inside
-  // the (closed) LogsSheet and the pdf-tab console needs the preview pane
-  // active. The two-pane tier (800-1023px) has no sheet and no pane switcher,
-  // it routes like desktop (preview pane always rendered, drawer mounted).
-  if (paneTier() === "one") {
-    if (inPreview) setActivePane("preview");
-    else setLogsSheetOpen(true);
-  } else if (inPreview) {
-    // The console lives in the preview pane, which a preview window replaces.
-    setPreviewDetached(false);
-    if (editorLayout() === "editor") setEditorLayout("split");
-  }
+  if (inPreview) showPreviewPane();
+  // On one pane the drawer only exists inside the (closed) sheet.
+  else if (paneTier() === "one") setLogsSheetOpen(true);
   if (inPreview && tab === "errors") {
     // Gives the pane back after the next good build, and asks for the tab.
     showConsoleForErrors();
@@ -143,21 +140,87 @@ const revealLogs = (tab: string): void => {
 };
 
 const revealCompileErrors = (): void => revealLogs("errors");
-/** Bring the source editor on screen in a layout that shows something else. */
+
+/** Bring the pane of the preview on screen, back from a window of its own. */
+function showPreviewPane(): void {
+  setPreviewDetached(false);
+  const tier = paneTier();
+  if (tier === "one") {
+    setLogsSheetOpen(false);
+    setActivePane("preview");
+  } else if (tier === "two") setFilesDrawerOpen(false);
+  else if (editorLayout() === "editor") setEditorLayout("split");
+}
+
+/** Show the PDF or the AI chat, whatever is on screen right now. */
+const revealPreview = (mode: Exclude<PreviewMode, "console">): void => {
+  setPreviewMode(mode);
+  // A preview window shows the PDF, and nothing else.
+  if (mode !== "pdf" || !previewDetached()) showPreviewPane();
+};
+
+/** Whether the source editor is on screen with nothing over it. */
+const editorShown = (): boolean => {
+  switch (paneTier()) {
+    case "one":
+      return activePane() === "editor" && !logsSheetOpen();
+    case "two":
+      return !filesDrawerOpen();
+    default:
+      return editorLayout() !== "preview" || previewDetached();
+  }
+};
+
+/** Choose the panes of the main window. A preview in its own window comes back. */
+const showLayout = (layout: EditorLayout): void => {
+  setPreviewDetached(false);
+  setEditorLayout(layout);
+};
+
+/** Bring the source editor on screen, from behind another pane, a drawer or a sheet. */
 const revealEditor = (): void => {
-  if (paneTier() === "one") setActivePane("editor");
-  else if (editorLayout() === "preview") setEditorLayout("split");
+  if (editorShown()) return;
+  setLogsSheetOpen(false);
+  setFilesDrawerOpen(false);
+  setActivePane("editor");
+  if (paneTier() === "three") setEditorLayout("split");
+};
+
+/** Whether the outline below the sidebar is folded to its title. */
+const [outlineCollapsed, setOutlineCollapsed] = createSignal(false);
+
+/** What the sidebar does with the files, for the commands that ask for it. */
+export type SidebarAction =
+  | "newFile"
+  | "newFolder"
+  | "addFiles"
+  | "collapseAll"
+  | "renameFile"
+  | "duplicateFile"
+  | "moveFile"
+  | "deleteFile";
+
+/**
+ * One-shot intent to show a panel of the sidebar. The editor shell brings it on
+ * screen and clears this; an action stays for the sidebar, which may have to
+ * mount first.
+ */
+const [sidebarIntent, setSidebarIntent] = createSignal<LeftTab | null>(null);
+const [sidebarAction, setSidebarAction] = createSignal<SidebarAction | null>(null);
+const requestSidebar = (tab: LeftTab, action: SidebarAction | null = null): void => {
+  setSidebarAction(action);
+  setSidebarIntent(tab);
 };
 
 /**
  * One-shot intent from the tab-management commands (editor.closeTab /
- * nextTab / prevTab) and the macOS "Close Tab" menu item. The CenterPane in
- * text-shell consumes it so close funnels through the same dirty-confirm as
+ * nextTab / prevTab) and the macOS "Close Tab" menu item. The TabStrip of the
+ * center pane consumes it so close funnels through the same dirty-confirm as
  * the tab strip's own close buttons. Mirrors the reviewPanelIntent pattern
  * (consumer clears); `generation` disambiguates repeat requests.
  */
 export interface TabActionIntent {
-  action: "close" | "next" | "prev";
+  action: "close" | "next" | "prev" | "closeOthers" | "closeSaved";
   generation: number;
 }
 const [tabActionIntent, setTabActionIntent] =
@@ -181,7 +244,10 @@ const resetProjectUi = (): void => {
   setPreviewMode("pdf");
   setLogsTabIntentInternal(null);
   setTabActionIntent(null);
+  setSidebarIntent(null);
+  setSidebarAction(null);
   setLogsSheetOpen(false);
+  setFilesDrawerOpen(false);
   openFolders.clear();
 };
 
@@ -212,6 +278,7 @@ if (typeof document !== "undefined") {
 }
 
 export {
+  DEFAULT_CENTER_SPLIT,
   accentGradient,
   activeCustomTheme,
   ambientLights,
@@ -221,19 +288,23 @@ export {
   customThemesEnabled,
   density,
   editorLayout,
+  editorShown,
   focusMode,
   glowEffects,
   hideConsoleAfterErrors,
   logsTabIntent,
   openFolders,
+  outlineCollapsed,
   previewDetached,
   previewMode,
   requestLogsTab,
+  requestSidebar,
   requestTabAction,
   resetProjectUi,
   revealCompileErrors,
   revealLogs,
   revealEditor,
+  revealPreview,
   setAccentGradient,
   setActiveCustomTheme,
   setAmbientLights,
@@ -245,13 +316,19 @@ export {
   setEditorLayout,
   setFocusMode,
   setGlowEffects,
+  setOutlineCollapsed,
   setPreviewDetached,
   setPreviewMode,
   setShowHiddenFiles,
+  setSidebarAction,
+  setSidebarIntent,
   setSidebarPx,
   setTabActionIntent,
   showConsoleForErrors,
   showHiddenFiles,
+  showLayout,
+  sidebarAction,
+  sidebarIntent,
   sidebarPx,
   tabActionIntent,
   toggleFocusMode,

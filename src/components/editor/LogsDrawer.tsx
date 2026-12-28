@@ -18,6 +18,7 @@ import {
   Save,
   SpellCheck,
   Terminal,
+  X,
   XCircle,
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
@@ -25,6 +26,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } 
 import type { Diagnostic } from "~/adapters/types";
 import { usesTectonic } from "~/adapters/latex/build-config";
 import { Button } from "~/components/primitives/Button";
+import { IconButton } from "~/components/primitives/IconButton";
 import {
   compileState,
   lastResult,
@@ -35,12 +37,11 @@ import {
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
-import { exportText } from "~/ipc";
-import { isTauriAndroid } from "~/lib/platform";
 import { currentProblem } from "~/lib/problem-nav";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
+import { copyLog, saveLog } from "~/lib/build-log";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
-import { errorText, notifyError, notifySuccess } from "~/lib/toast";
+import { formatDuration } from "~/lib/time";
 import { touchAffordances } from "~/stores/viewport-store";
 import { GrammarProblemsPanel } from "./GrammarProblemsPanel";
 
@@ -81,17 +82,18 @@ function tabCounts(): Record<LogsTabId, number> {
   };
 }
 
-/**
- * `embedded` — when true, the drawer fills its parent's height and the
- * minimize chrome is hidden. Used when the panel is mounted inside the
- * PDF preview pane (`consolePosition === "pdf-tab"`).
- */
-export const LogsDrawer: Component<{ embedded?: boolean }> = (props) => {
-  const [tab, setTab] = createSignal<LogsTabId>("errors");
-  const [minimized, setMinimized] = createSignal(!props.embedded);
+/** The tab to open on: what went wrong, or everything the compiler said. */
+const firstTab = (): LogsTabId => (compileState() === "error" ? "errors" : "all");
 
-  const errs = createMemo(() => diagCount("error"));
-  const warns = createMemo(() => diagCount("warning"));
+/**
+ * With `onClose` the drawer fills its parent and is closed as a whole, which is
+ * how the sheet of the single-pane layout shows it. Without, it is the strip
+ * below the editor that opens and folds away again.
+ */
+export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
+  const [tab, setTab] = createSignal<LogsTabId>(props.onClose ? firstTab() : "errors");
+  const [minimized, setMinimized] = createSignal(!props.onClose);
+
   const counts = createMemo(tabCounts);
 
   const handleSelectTab = (id: LogsTabId) => {
@@ -126,9 +128,10 @@ export const LogsDrawer: Component<{ embedded?: boolean }> = (props) => {
 
   return (
     <div
+      data-pane="logs"
       class="glass flex flex-col overflow-hidden rounded-xl"
       style={
-        props.embedded
+        props.onClose
           ? { height: "100%" }
           // Minimized height = the header strip's height, which grows to fit
           // the 44px tabs on coarse pointers (h-12 below).
@@ -153,7 +156,7 @@ export const LogsDrawer: Component<{ embedded?: boolean }> = (props) => {
               activate: (i) => handleSelectTab(TABS[i].id),
             })
           }
-          class="flex items-center gap-0.5 overflow-x-auto scroll"
+          class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scroll"
         >
           <For each={TABS}>
             {(t) => {
@@ -209,57 +212,32 @@ export const LogsDrawer: Component<{ embedded?: boolean }> = (props) => {
           </For>
         </div>
 
-        <div class="ml-auto flex items-center gap-1.5">
-          {/* Inline status pills — always visible, even when minimized.
-              A seeded result never compiled, so it gets no duration pill. */}
-          <Show when={lastResult() && !lastResult()!.seeded}>
-            <StatusPill
-              dot={
-                compileState() === "ok"
-                  ? "var(--color-ok)"
-                  : compileState() === "error"
-                    ? "var(--color-err)"
-                    : "var(--color-warn)"
-              }
-            >
-              {lastResult()!.durationMs}ms
-            </StatusPill>
-            <Show when={errs() > 0}>
-              <StatusPill icon={<XCircle size={10} />} tint="var(--color-err)">
-                {errs()} error{errs() === 1 ? "" : "s"}
-              </StatusPill>
-            </Show>
-            <Show when={warns() > 0}>
-              <StatusPill icon={<AlertTriangle size={10} />} tint="var(--color-warn)">
-                {warns()} warning{warns() === 1 ? "" : "s"}
-              </StatusPill>
-            </Show>
-          </Show>
-
-          <Show when={!props.embedded}>
-            <div class="mx-1 h-4 w-px bg-glass-stroke" />
-            <button
-              type="button"
+        <Show
+          when={props.onClose}
+          fallback={
+            <IconButton
+              label={minimized() ? "Expand logs" : "Minimize logs"}
+              size="md"
+              touchTarget
               onClick={() => setMinimized((v) => !v)}
-              title={minimized() ? "Expand" : "Minimize"}
-              aria-label={minimized() ? "Expand logs" : "Minimize logs"}
-              class="lift flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
-              classList={{
-                "h-11 w-11": touchAffordances(),
-                "h-7 w-7": !touchAffordances(),
-              }}
             >
-              <Show when={minimized()} fallback={<ChevronsDown size={12} class="opacity-60" />}>
-                <ChevronsUp size={12} class="opacity-60" />
+              <Show when={minimized()} fallback={<ChevronsDown size={12} />}>
+                <ChevronsUp size={12} />
               </Show>
-            </button>
-          </Show>
-        </div>
+            </IconButton>
+          }
+        >
+          {(close) => (
+            <IconButton label="Close logs" size="md" touchTarget onClick={() => close()()}>
+              <X size={16} />
+            </IconButton>
+          )}
+        </Show>
       </div>
 
       {/* Body — single shared tabpanel whose content swaps with the tab
           (mirrors the EditorSidebar wiring). */}
-      <Show when={props.embedded || !minimized()}>
+      <Show when={!minimized()}>
         <div
           id="logs-tabpanel"
           role="tabpanel"
@@ -272,24 +250,6 @@ export const LogsDrawer: Component<{ embedded?: boolean }> = (props) => {
     </div>
   );
 };
-
-const StatusPill: Component<{
-  children: JSX.Element;
-  dot?: string;
-  icon?: JSX.Element;
-  tint?: string;
-}> = (props) => (
-  <span
-    class="mono glass-soft flex h-6 items-center gap-1.5 rounded-full px-2 text-xs"
-    style={props.tint ? { color: props.tint } : { color: "var(--color-fg-2)" }}
-  >
-    <Show when={props.dot}>
-      <span class="h-1.5 w-1.5 rounded-full" style={{ background: props.dot }} />
-    </Show>
-    {props.icon}
-    {props.children}
-  </span>
-);
 
 // Shared body switch for both the drawer and the in-preview LogsView.
 const TabBody: Component<{ tab: LogsTabId }> = (props) => (
@@ -320,36 +280,6 @@ const TabBody: Component<{ tab: LogsTabId }> = (props) => (
  *  `lastResult().log`; a verbose build must degrade to a tail, not a frozen
  *  pane (one giant text node re-laid-out per update). */
 const MAX_LOG_LINES = 5000;
-
-async function copyLog(): Promise<void> {
-  try {
-    const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-    await writeText(lastResult()?.log ?? "");
-    notifySuccess("Log copied");
-  } catch (e) {
-    notifyError("Couldn't copy the log", errorText(e));
-  }
-}
-
-async function saveLog(): Promise<void> {
-  const text = lastResult()?.log ?? "";
-  const name = `${project()?.name ?? "project"}-build.log`;
-  try {
-    if (isTauriAndroid()) {
-      if (await exportText(text, name)) notifySuccess(`Saved ${name}`);
-      return;
-    }
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const { writeFile } = await import("@tauri-apps/plugin-fs");
-    const dest = await save({
-      defaultPath: name,
-      filters: [{ name: "Log file", extensions: ["log", "txt"] }],
-    });
-    if (dest) await writeFile(dest, new TextEncoder().encode(text));
-  } catch (e) {
-    notifyError("Couldn't save the log", errorText(e));
-  }
-}
 
 const LogsTabBody: Component = () => {
   // While a build runs, show the live stream (Rust LogSink chunks); after it
@@ -443,9 +373,6 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
   const errs = createMemo(
     () => result()?.diagnostics.filter((d) => d.severity === "error") ?? [],
   );
-  const warns = createMemo(
-    () => result()?.diagnostics.filter((d) => d.severity === "warning") ?? [],
-  );
   const Icon = SEVERITY_ICON[props.severity];
   const tectonic = createMemo(() => usesTectonic(project()));
 
@@ -516,15 +443,14 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
             props.primary &&
             result()!.ok &&
             !result()!.seeded &&
-            errs().length === 0 &&
-            warns().length === 0
+            errs().length === 0
           }
         >
           <IssueCard
             severity="success"
             icon={<CheckCircle2 size={12} />}
             title="Compiled successfully"
-            meta={`${result()!.durationMs}ms`}
+            meta={formatDuration(result()!.durationMs)}
           />
         </Show>
         <Show when={props.primary && result()!.seeded === true}>
@@ -645,9 +571,7 @@ const EmptyTab: Component<{ title: string; body: string }> = (props) => (
 // =================================================================
 
 export const LogsView: Component = () => {
-  const [tab, setTab] = createSignal<LogsTabId>(
-    compileState() === "error" ? "errors" : "all",
-  );
+  const [tab, setTab] = createSignal<LogsTabId>(firstTab());
   const counts = createMemo(tabCounts);
 
   // The preview switch into console mode is owned by the caller (status bar);

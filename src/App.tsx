@@ -34,6 +34,7 @@ import {
   requestUpdateDialog_,
   setNavigator,
 } from "~/commands/palette-store";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
 import { installBackgroundSave } from "~/lib/background-save";
 import { installMenuBridge } from "~/lib/menu-bridge";
@@ -189,7 +190,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenMenuCloseTab = await listen("menu:close-tab", () => {
-        if (document.querySelector("[data-editor-shell]") !== null) return;
+        if (editorOnScreen()) return;
         void (async () => {
           try {
             const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -238,7 +239,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // chrome; editable surfaces keep it for native cut/copy/paste, and so do
   // copyable read-only surfaces (logs, previews, selected text) — killing
   // the menu there would kill right-click Copy. `.cm-content` is intentionally
-  // absent: the editor renders its own ContextMenu (text-shell), which
+  // absent: the editor renders its own ContextMenu (CenterPane), which
   // stopPropagation()s before this handler runs, so a failed open never falls
   // back to the browser menu.
   const onContextMenu = (e: MouseEvent) => {

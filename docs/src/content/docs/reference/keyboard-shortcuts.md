@@ -15,23 +15,26 @@ These shortcuts fire anywhere in the app, including while you are typing in a fo
 | Go to file | `Ctrl+P` | `Cmd+P` | A project is open in the editor screen |
 | Search in project | `Ctrl+Shift+F` | `Cmd+Shift+F` | A project is open in the editor screen |
 | New project | `Ctrl+N` | `Cmd+N` | Anywhere |
-| Open Settings | `Ctrl+,` | `Cmd+,` | Anywhere |
-| Toggle Focus Mode | `Ctrl+Shift+D` | `Cmd+Shift+D` | A project is open |
-| Toggle Visual Editing | `Ctrl+Shift+V` | `Cmd+Shift+V` | The active file is `.tex` |
-| Zoom In | `Ctrl+=` | `Cmd+=` | Anywhere |
-| Zoom Out | `Ctrl+-` | `Cmd+-` | Anywhere |
-| Reset Zoom | `Ctrl+0` | `Cmd+0` | Anywhere |
+| Open settings | `Ctrl+,` | `Cmd+,` | Anywhere |
+| Toggle focus mode | `Ctrl+Shift+D` | `Cmd+Shift+D` | A project is open in the editor screen |
+| Toggle visual editing | `Ctrl+Shift+V` | `Cmd+Shift+V` | The active file is `.tex` |
+| Go to next pane | `F6` | `F6` | A project is open in the editor screen |
+| Go to previous pane | `Shift+F6` | `Shift+F6` | A project is open in the editor screen |
+| Zoom in | `Ctrl+=` | `Cmd+=` | Anywhere |
+| Zoom out | `Ctrl+-` | `Cmd+-` | Anywhere |
+| Reset zoom | `Ctrl+0` | `Cmd+0` | Anywhere |
 | Close command palette | `Esc` | `Esc` | The palette is open |
 
-Three of these commands behave in ways the columns cannot show:
+Four of these commands behave in ways the columns cannot show:
 
 - **Go to file** needs the editor screen. From the projects library or **Settings**, the key does nothing. The palette still opens with `Ctrl+K` and lists commands and recent projects, but no files.
 - `Esc` never leaves focus mode. Press `Ctrl+Shift+D` again, or select the **Exit focus** pill. See [Focus mode and keybindings](/editor/focus-and-vim/).
-- **Toggle Visual Editing** is LaTeX only, and it writes the persisted setting shared with the **Source | Visual** control in the format toolbar. See [Visual editing for LaTeX](/editor/visual-editing/).
+- **Go to next pane** goes through the sidebar, the source, the preview, and the logs, and leaves out what is not on screen. In a narrow window it opens the pane it goes to.
+- **Toggle visual editing** is LaTeX only, and it writes the persisted setting shared with the **Source | Visual** control in the format toolbar. See [Visual editing for LaTeX](/editor/visual-editing/).
 
 ### Zoom
 
-The three zoom commands step the interface scale by 5 percent, between 90 and 150 percent, and **Reset Zoom** returns it to 100 percent. They move the same value as the **Interface scale** slider in **Settings → Appearance**, so a zoom change survives a restart. Zoom scales text and controls together rather than the document alone.
+The three zoom commands step the interface scale by 5 percent, between 90 and 150 percent, and **Reset zoom** returns it to 100 percent. They move the same value as the **Interface scale** slider in **Settings → Appearance**, so a zoom change survives a restart. Zoom scales text and controls together rather than the document alone.
 
 Typeward applies the scale itself instead of relying on the platform web view, so the three commands behave identically on Windows, macOS, and Linux. Zooming the PDF page is a separate control in the preview toolbar. See [PDF preview](/preview/pdf-preview/).
 
@@ -149,7 +152,7 @@ These shortcuts write the file, start a compile, and jump into the PDF.
 | --- | --- | --- |
 | Save and compile | `Ctrl+S` | `Cmd+S` |
 | Compile | `Ctrl+Enter` | `Cmd+Enter` |
-| Jump to PDF (forward search) | `Ctrl+J` | `Cmd+J` |
+| Jump to PDF | `Ctrl+J` | `Cmd+J` |
 | Find in PDF | `Ctrl+F` | `Cmd+F` |
 | Next / previous match in the PDF | `F3` / `Shift+F3` | `F3` / `Shift+F3` |
 | Go back after a jump in the PDF | `Alt+Left` | `Option+Left` |
@@ -157,7 +160,7 @@ These shortcuts write the file, start a compile, and jump into the PDF.
 - **Save and compile** writes every open file with unsaved changes to disk, and it always starts a compile afterward. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 - The three PDF rows apply while the focus is in the preview. Select a page to put it there. In the source pane, `Ctrl+F` searches the file. See [PDF preview](/preview/pdf-preview/).
 - **Jump to PDF** needs SyncTeX in a LaTeX project and the built-in compiler in a Typst project. The inverse direction is a mouse gesture, not a key: double-click a page in the preview pane, or `Shift+click` it, to jump to the matching source line.
-- No shortcut stops a compile. While a compile runs, the **Compile** button in the preview toolbar turns into **Stop**. On macOS, **Compile → Stop Compile** in the menu bar does the same.
+- **Stop compiling** comes with no shortcut. While a compile runs, the **Compile** button in the preview toolbar turns into **Stop**. On macOS, **Compile → Stop Compile** in the menu bar does the same.
 
 ## Review
 
@@ -165,7 +168,7 @@ Both of these commands require a non-empty selection in the source pane.
 
 | Command | Windows/Linux | macOS |
 | --- | --- | --- |
-| Add Review Comment | `Ctrl+Shift+M` | `Cmd+Shift+M` |
+| Add review comment | `Ctrl+Shift+M` | `Cmd+Shift+M` |
 | Add TODO | `Ctrl+Shift+T` | `Cmd+Shift+T` |
 
 The thread anchors to the selection. Each command opens a compose popover first, and Typeward creates the thread only when you submit it. `Ctrl+Enter` (`Cmd+Enter` on macOS) adds it, and `Esc` closes the popover without adding. Replies in the review panel send the same way.
@@ -178,13 +181,13 @@ See [Review comments and TODOs](/editor/review-comments/).
 
 With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label, and the sections of **Settings** come last.
 
-The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, **Snippets**, and **AI**. The **Snippets** group holds the [snippets](/editor/autocomplete-and-snippets/#snippets) for the active file. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
+The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, **Export**, **PDF**, **Snippets**, and **AI**. The **Snippets** group holds the [snippets](/editor/autocomplete-and-snippets/#snippets) for the active file. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
 
 Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. A **Settings** group follows with every setting that matches, and selecting one opens **Settings** at its row. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 
-Many commands come with no shortcut and run from the palette until you give them one. They include **Save project as template**, **Project history**, **Sync now**, **Add citation from DOI or arXiv**, **Refresh reference library**, **Open Review Panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert Inline Math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
+Many commands come with no shortcut and run from the palette until you give them one. They include **Save project as template**, **Project history**, **Sync now**, **Add citation from DOI or arXiv**, **Refresh reference library**, **Open review panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, **Project settings**, **Clean auxiliary files**, the commands for layouts, files, logs, and exports, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert inline math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
 
 ## macOS menu bar
 

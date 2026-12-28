@@ -33,11 +33,11 @@ Find your symptom, then open the section that fixes it.
 
 Typeward keeps no error log on disk and sends nothing anywhere on its own, so everything you need is in the running app. See [Privacy and network behavior](/reference/privacy-and-network/) for what that means in detail.
 
-The logs panel is a tab next to the preview pane by default, and the **Layout** menu can move it to a **Bottom drawer** under the source pane. Its five tabs are **All logs**, **Errors**, **Warnings**, **Info**, and **Grammar**.
+The logs panel is a tab next to the preview pane by default, and the **Layout** menu can move it to a **Bottom drawer** under the source pane. Its five tabs are **All logs**, **Errors**, **Warnings**, **Info**, and **Spelling**.
 
 **All logs** holds the raw compiler output, streamed live while the build runs. Every engine except Tectonic echoes each command before its output (`$ latexmk ...`). The **Errors**, **Warnings**, and **Info** tabs hold the diagnostics parsed out of that log, and each card jumps to the file and line it was attributed to. Diagnostics that came from a distribution or package file stay collapsed behind a **Show N from packages and classes** toggle. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
-The status bar shows the compile indicator: a duration with a check when the build succeeded, a red mark when it failed. Selecting it recompiles after a success and opens the **Errors** tab after a failure. When no logs panel is on screen (focus mode, an editor-only layout, or a detached preview), a failed compile raises a **Compile failed** toast with a **View errors** action.
+The status bar shows the compile indicator: a duration with a check when the build succeeded, the number of errors with a red mark when it failed. Selecting it opens the logs panel, on the **Errors** tab after a failure. When no logs panel is on screen (focus mode, an editor-only layout, or a detached preview), a failed compile raises a **Compile failed** toast with a **View errors** action.
 
 Everything else surfaces as a toast at the moment it happens. Typeward writes no diagnostics log, no crash report, and no usage data, and **Settings** has no Diagnostics panel.
 
@@ -126,11 +126,11 @@ You do not have to wait for the ceiling. While a build runs, the preview toolbar
 
 ### `Stale auxiliary files are blocking this build`
 
-The full warning reads `Stale auxiliary files are blocking this build (often after changing the bibliography setup). Use Engine → Clean auxiliary files, then compile again.` The log parser raised it because it found the signature of a wedged `.aux` set.
+The full warning reads `Stale auxiliary files are blocking this build (often after changing the bibliography setup). Use Clean auxiliary files in the build menu, then compile again.` The log parser raised it because it found the signature of a wedged `.aux` set.
 
 To clear it:
 
-1. In the status bar, select the **Engine** pill to open the build menu.
+1. In the status bar, select the engine name, for example **pdfLaTeX**, to open the build menu.
 2. At the bottom of the build menu, select **Clean auxiliary files**.
 3. Compile again.
 

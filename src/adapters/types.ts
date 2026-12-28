@@ -156,6 +156,8 @@ export interface EditorCommand {
   subtitle?: string;
   /** Platform-agnostic shortcut, e.g. "Mod+S" (Mod = Cmd on Mac, Ctrl elsewhere). */
   shortcut?: string;
+  /** Other words somebody may look for it by, in the palette and the settings. */
+  aliases?: string[];
   /** For grouping in the command palette. */
   group?: string;
   scope?: CommandScope;
