@@ -356,7 +356,8 @@ export function getCurrentRanges(view: EditorView): Array<{
   status: "open" | "resolved";
   kind: ThreadKind;
 }> {
-  const ranges = view.state.field(commentField);
+  const ranges = view.state.field(commentField, false);
+  if (!ranges) return [];
   const result: Array<{
     id: string;
     from: number;

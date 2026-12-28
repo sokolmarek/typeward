@@ -76,13 +76,11 @@ import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { fileManagerLabel } from "~/lib/platform-nouns";
 import {
   openCommentThreadCount,
-  reanchorThreadById,
   remapThreadDir,
   remapThreadFile,
 } from "~/stores/review-store";
 import { todoCount } from "~/stores/todo-store";
 import { touchAffordances } from "~/stores/viewport-store";
-import { getActiveEditorView } from "~/stores/editor-view-store";
 import { gitStateVersion } from "~/stores/git-store";
 
 /**
@@ -203,17 +201,6 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   createEffect(() => {
     if (!showRefs() && props.tab === "references") props.setTab("files");
   });
-
-  // Re-anchor an orphaned thread to the current editor selection. The store
-  // is the source of truth; the CM decoration bridge re-renders from it.
-  const handleReanchor = (threadId: string) => {
-    const view = getActiveEditorView();
-    if (!view) return;
-    const sel = view.state.selection.main;
-    if (sel.from === sel.to) return;
-    const anchorText = view.state.doc.sliceString(sel.from, sel.to);
-    reanchorThreadById(threadId, sel.from, sel.to, anchorText);
-  };
 
   // ---- File-tree operations (header buttons + context menus) --------------
 
@@ -674,7 +661,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <CommitPanel />
         </Show>
         <Show when={props.tab === "review"}>
-          <ReviewPanel onRequestReanchor={handleReanchor} />
+          <ReviewPanel />
         </Show>
         <Show when={props.tab === "todo"}>
           <TodoPanel />

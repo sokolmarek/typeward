@@ -1,4 +1,4 @@
-import { render, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 
@@ -43,6 +43,7 @@ vi.mock("~/integrations/cloud/init", () => ({
   notifyLocalSave: spies.notifyLocalSave,
 }));
 
+import { HistoryMenu } from "./HistoryMenu";
 import { HistoryPanel } from "./HistoryPanel";
 import {
   activeFile,
@@ -174,6 +175,7 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "current buffer",
+        { hideUnchanged: true },
       );
     });
     // Kobalte portals the dialog into document.body.
@@ -196,8 +198,33 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "disk content",
+        { hideUnchanged: true },
       );
     });
+  });
+
+  it("shows nothing of the last version while the next one is read", async () => {
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+    fireEvent.keyDown(restoreButton()!, { key: "Escape" });
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+
+    spies.mountHistoryDiff.mockClear();
+    spies.historyReadVersion.mockReturnValue(new Promise(() => {}));
+    (await findAllByText("main.tex"))[1].click();
+    await screen.findByText("Loading version…");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
+  });
+
+  it("does not offer to restore the text the file already has", async () => {
+    spies.historyReadVersion.mockResolvedValue("current buffer");
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await screen.findByText("Both have the same text.");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
   });
 
   it("restore saves a dirty buffer first, then adopts the restored content clean", async () => {
@@ -293,6 +320,37 @@ describe("HistoryPanel", () => {
     expect(activeFile()?.content).toBe("current buffer");
     // Nothing landed on disk, so nothing may be queued for push.
     expect(spies.notifyLocalSave).not.toHaveBeenCalled();
+  });
+
+  it("stays open under the comparison, so the mouse can restore", async () => {
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+
+    // A press outside the popover closes it, and the window is outside of it.
+    fireEvent.mouseDown(restoreButton()!);
+    expect(restoreButton()).toBeTruthy();
+    fireEvent.click(restoreButton()!);
+    await waitFor(() => expect(activeFile()?.content).toBe("old content"));
+
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+    expect(screen.getByRole("group", { name: "Project history" })).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("group", { name: "Project history" })).toBeNull();
+  });
+
+  it("goes back from the comparison to the list with Escape", async () => {
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+
+    fireEvent.keyDown(restoreButton()!, { key: "Escape" });
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+    expect(screen.getByRole("group", { name: "Project history" })).toBeTruthy();
+    fireEvent.keyDown(screen.getAllByText("main.tex")[0], { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Project history" })).toBeNull();
   });
 
   it("shows the empty state for a project with no history", async () => {

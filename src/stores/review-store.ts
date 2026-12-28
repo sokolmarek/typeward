@@ -2,7 +2,13 @@ import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { createSignal } from "solid-js";
 import type { Comment, CommentAuthor, CommentThread } from "~/lib/reviews/types";
-import { addReply, resolveThread, reopenThread, threadClock } from "~/lib/reviews/types";
+import {
+  addReply,
+  anchorClock,
+  reopenThread,
+  resolveThread,
+  statusClock,
+} from "~/lib/reviews/types";
 import type { ReviewShard, ThreadPatch } from "~/lib/reviews/shard";
 import { buildShard, mergeShards, parseShard } from "~/lib/reviews/shard";
 import { hasLocalIdentity, isLocalAuthor, localAuthor } from "~/lib/reviews/identity";
@@ -33,6 +39,26 @@ function shardRelPath(authorId: string): string {
 
 const [allThreads, setAllThreads] = createSignal<CommentThread[]>([]);
 const [showResolved, setShowResolved] = createSignal(false);
+
+/**
+ * Why comments in this project cannot be saved: our own file could not be read
+ * (`unreadable`), is not a comment file (`damaged`), or the settings that say
+ * who we are have not loaded (`no-identity`). Null while they can be, and while
+ * they are still loading, because a comment written then is kept.
+ */
+export type ReviewsReadOnly = "unreadable" | "damaged" | "no-identity";
+const [reviewsReadOnly, setReviewsReadOnly] = createSignal<ReviewsReadOnly | null>(null);
+
+/** The path of this install's comment file, for messages about it. */
+export const localShardPath = (): string => shardRelPath(localAuthor().id);
+
+// Replies being typed, by thread id. They live here because a panel drops its
+// cards whenever its tab is left, and an unfinished sentence must survive that.
+const [replyDrafts, setReplyDrafts] = createSignal<Record<string, string>>({});
+export const replyDraft = (threadId: string): string => replyDrafts()[threadId] ?? "";
+export const setReplyDraft = (threadId: string, text: string): void => {
+  setReplyDrafts((prev) => ({ ...prev, [threadId]: text }));
+};
 
 // "Open the review panel (optionally targeting a thread)" intent — mirrors the
 // requestNewProject/requestSaveTemplate pattern in palette-store. The shell
@@ -123,6 +149,9 @@ let _myPatches: Record<string, ThreadPatch> = {};
 // unreadable or not yet synced — otherwise rebuilding the shard from a merged
 // view that is missing those threads would silently drop our own replies.
 let _myShardAtLoad: ReviewShard | null = null;
+// Threads added while nothing could be saved: before the first load was done, or
+// after it failed. A load adds them to what it finds instead of replacing them.
+const _unfiled = new Set<string>();
 let _reloadTimer: ReturnType<typeof setTimeout> | null = null;
 // One save-failure toast per project — a repeatedly failing debounce must not
 // spam the user, but the failure must not be silent either.
@@ -156,13 +185,28 @@ function openTodoThreadCount(): number {
  * Record what this install did to a thread it does not own, so the change
  * survives in our own shard rather than in the owner's file. A thread we own
  * needs nothing: its fields are the record.
+ *
+ * Status and anchor are noted apart, each with its own clock. A note about one
+ * must not repeat the other as if we had just decided that as well.
  */
-function notePatch(thread: CommentThread): void {
+function noteStatus(thread: CommentThread): void {
   if (isLocalAuthor(thread.authorId)) return;
+  const anchor = _myPatches[thread.id]?.anchor;
   _myPatches[thread.id] = {
-    at: threadClock(thread),
+    at: statusClock(thread),
     status: thread.status,
+    ...(anchor && { anchor }),
+  };
+}
+
+function noteAnchor(thread: CommentThread): void {
+  if (isLocalAuthor(thread.authorId)) return;
+  const at = anchorClock(thread);
+  const previous = _myPatches[thread.id];
+  _myPatches[thread.id] = {
+    ...(previous?.status ? { at: previous.at, status: previous.status } : { at }),
     anchor: {
+      at,
       fileRelPath: thread.fileRelPath,
       fromOffset: thread.fromOffset,
       toOffset: thread.toOffset,
@@ -171,10 +215,11 @@ function notePatch(thread: CommentThread): void {
   };
 }
 
-/** Apply `fn` to one thread, recording a patch when it belongs to someone else. */
+/** Apply `fn` to one thread and note what changed when it is someone else's. */
 function mutateThread(
   threadId: string,
   fn: (thread: CommentThread) => CommentThread,
+  note: (thread: CommentThread) => void,
 ): void {
   const touched: CommentThread[] = [];
   setAllThreads((prev) =>
@@ -185,13 +230,20 @@ function mutateThread(
       return updated;
     }),
   );
-  for (const thread of touched) notePatch(thread);
+  touched.forEach(note);
   scheduleSave();
 }
 
 function addThread(thread: CommentThread): void {
+  if (_readOnly) _unfiled.add(thread.id);
   setAllThreads((prev) => [...prev, thread]);
   scheduleSave();
+  if (reviewsReadOnly() !== null) {
+    notifyError(
+      "This comment is not saved yet",
+      "Comments in this project cannot be saved right now. The Review panel says why.",
+    );
+  }
 }
 
 function addReplyToThread(threadId: string, author: CommentAuthor, body: string): void {
@@ -204,25 +256,38 @@ function addReplyToThread(threadId: string, author: CommentAuthor, body: string)
 }
 
 function resolveThreadById(threadId: string): void {
-  mutateThread(threadId, resolveThread);
+  mutateThread(threadId, resolveThread, noteStatus);
 }
 
 function reopenThreadById(threadId: string): void {
-  mutateThread(threadId, reopenThread);
+  mutateThread(threadId, reopenThread, noteStatus);
 }
 
-function removeThread(threadId: string): void {
+/** Delete a thread. Returns what puts it back, for as long as its project is open. */
+function removeThread(threadId: string): () => void {
   const thread = allThreads().find((t) => t.id === threadId);
+  if (thread === undefined) return () => {};
+  const rootPath = project()?.rootPath;
+  const previousPatch = _myPatches[threadId];
   setAllThreads((prev) => prev.filter((t) => t.id !== threadId));
-  if (thread !== undefined && !isLocalAuthor(thread.authorId)) {
+  if (isLocalAuthor(thread.authorId)) {
+    delete _myPatches[threadId];
+  } else {
     // A tombstone, because the thread lives in its owner's shard and we cannot
     // remove it from there. It has to outlive the thread or the next merge
     // brings it straight back.
     _myPatches[threadId] = { at: new Date().toISOString(), deleted: true };
-  } else {
-    delete _myPatches[threadId];
   }
   scheduleSave();
+  return () => {
+    if (project()?.rootPath !== rootPath) return;
+    if (allThreads().some((t) => t.id === threadId)) return;
+    // The tombstone has to go too, or the next merge deletes the thread again.
+    if (previousPatch) _myPatches[threadId] = previousPatch;
+    else delete _myPatches[threadId];
+    setAllThreads((prev) => [...prev, thread]);
+    scheduleSave();
+  };
 }
 
 /**
@@ -236,13 +301,17 @@ function reanchorThreadById(
   toOffset: number,
   anchorText: string,
 ): void {
-  mutateThread(threadId, (t) => ({
-    ...t,
-    fromOffset,
-    toOffset,
-    anchorText: anchorText.slice(0, 80),
-    updatedAt: new Date().toISOString(),
-  }));
+  mutateThread(
+    threadId,
+    (t) => ({
+      ...t,
+      fromOffset,
+      toOffset,
+      anchorText: anchorText.slice(0, 80),
+      anchorAt: new Date().toISOString(),
+    }),
+    noteAnchor,
+  );
 }
 
 /**
@@ -279,16 +348,20 @@ function remapThreads(
   setAllThreads((prev) =>
     prev.map((t) => {
       if (!matches(t)) return t;
-      const updated = { ...t, fileRelPath: nextPath(t), updatedAt: now };
+      const updated = { ...t, fileRelPath: nextPath(t), anchorAt: now };
       touched.push(updated);
       return updated;
     }),
   );
   if (touched.length === 0) return;
-  for (const thread of touched) notePatch(thread);
+  touched.forEach(noteAnchor);
   scheduleSave();
 }
 
+/**
+ * Take over where the editor says the comments of a file are now. It reports
+ * every comment after every edit, so the ones that stayed put are left alone.
+ */
 function updateThreadOffsets(
   fileRelPath: string,
   updates: Array<{ id: string; fromOffset: number; toOffset: number; anchorText: string }>,
@@ -296,23 +369,29 @@ function updateThreadOffsets(
   const map = new Map(updates.map((u) => [u.id, u]));
   const now = new Date().toISOString();
   const touched: CommentThread[] = [];
-  setAllThreads((prev) =>
-    prev.map((t) => {
-      if (t.fileRelPath !== fileRelPath) return t;
-      const u = map.get(t.id);
-      if (!u) return t;
-      const updated = {
-        ...t,
-        fromOffset: u.fromOffset,
-        toOffset: u.toOffset,
-        anchorText: u.anchorText,
-        updatedAt: now,
-      };
-      touched.push(updated);
-      return updated;
-    }),
-  );
-  for (const thread of touched) notePatch(thread);
+  const next = allThreads().map((t) => {
+    const u = t.fileRelPath === fileRelPath ? map.get(t.id) : undefined;
+    if (
+      !u ||
+      (u.fromOffset === t.fromOffset &&
+        u.toOffset === t.toOffset &&
+        u.anchorText === t.anchorText)
+    ) {
+      return t;
+    }
+    const updated = {
+      ...t,
+      fromOffset: u.fromOffset,
+      toOffset: u.toOffset,
+      anchorText: u.anchorText,
+      anchorAt: now,
+    };
+    touched.push(updated);
+    return updated;
+  });
+  if (touched.length === 0) return;
+  setAllThreads(next);
+  touched.forEach(noteAnchor);
   scheduleSave();
 }
 
@@ -322,7 +401,7 @@ interface ReadShards {
   /** Our own shard, if it was present and parsed. */
   mine: ReviewShard | null;
   /** Our shard exists but could not be read or parsed: writing would destroy it. */
-  mineUnreadable: boolean;
+  mineFailed: "unreadable" | "damaged" | null;
 }
 
 async function readShards(
@@ -340,7 +419,7 @@ async function readShards(
 
   const shards: ReviewShard[] = [];
   let mine: ReviewShard | null = null;
-  let mineUnreadable = false;
+  let mineFailed: ReadShards["mineFailed"] = null;
   for (const id of ids) {
     const isMine = id === localId;
     if (isMine && skipLocal) continue;
@@ -352,7 +431,7 @@ async function readShards(
       // sync client rewrites files in place all the time.
       if (isNotFoundError(e)) continue;
       recordError("reviews-load", `reading shard ${id} failed`, e);
-      if (isMine) mineUnreadable = true;
+      if (isMine) mineFailed = "unreadable";
       continue;
     }
     const shard = parseShard(raw, id);
@@ -360,13 +439,13 @@ async function readShards(
       // Corrupt shard. Ours must not be overwritten (someone can still repair
       // it by hand); a collaborator's is simply left out of the merge.
       recordError("reviews-load", `shard ${id} is not a review shard`);
-      if (isMine) mineUnreadable = true;
+      if (isMine) mineFailed = "damaged";
       continue;
     }
     shards.push(shard);
     if (isMine) mine = shard;
   }
-  return { shards, mine, mineUnreadable };
+  return { shards, mine, mineFailed };
 }
 
 async function loadThreads(isCurrent: () => boolean = () => true): Promise<void> {
@@ -374,14 +453,16 @@ async function loadThreads(isCurrent: () => boolean = () => true): Promise<void>
   if (!proj) return;
   const author = localAuthor();
   const read = await readShards(proj.rootPath, author.id, false);
-  if (!isCurrent() || read === null) return;
-  if (read.mineUnreadable) {
+  if (!isCurrent()) return;
+  if (read === null || read.mineFailed !== null) {
     // Stay read-only so the next save can't overwrite our own threads, which
     // are present on disk but failed to load.
+    setReviewsReadOnly(read?.mineFailed ?? "unreadable");
     return;
   }
   _lifecycleGen++;
-  setAllThreads(mergeShards(read.shards));
+  const added = unfiledThreads().map((t) => signedBy(t, author));
+  setAllThreads([...mergeShards(read.shards), ...added]);
   _myPatches = { ...(read.mine?.patches ?? {}) };
   _myShardAtLoad = read.mine;
   _loaded = true;
@@ -389,6 +470,33 @@ async function loadThreads(isCurrent: () => boolean = () => true): Promise<void>
   // renders everything it found; it just cannot add to it until Rust's startup
   // seeding has reached the renderer.
   _readOnly = !hasLocalIdentity();
+  setReviewsReadOnly(_readOnly ? "no-identity" : null);
+  if (_readOnly) return;
+  _unfiled.clear();
+  if (added.length > 0) scheduleSave();
+}
+
+const unfiledThreads = (): CommentThread[] =>
+  allThreads().filter((t) => _unfiled.has(t.id));
+
+/** Fill in who wrote a thread that was started before we knew who we are. */
+function signedBy(thread: CommentThread, author: CommentAuthor): CommentThread {
+  if (thread.authorId) return thread;
+  return {
+    ...thread,
+    authorId: author.id,
+    comments: thread.comments.map((c) =>
+      c.authorId ? c : { ...c, authorId: author.id, author: author.name },
+    ),
+  };
+}
+
+/** Try again after a load that left the comments read-only. */
+async function retryLoadThreads(): Promise<void> {
+  if (reviewsReadOnly() === null) return;
+  const rootPath = project()?.rootPath;
+  const gen = _lifecycleGen;
+  await loadThreads(() => gen === _lifecycleGen && project()?.rootPath === rootPath);
 }
 
 /**
@@ -415,7 +523,9 @@ function noteReviewShardsChanged(): void {
  */
 async function reloadThreadsFromDisk(): Promise<void> {
   const proj = project();
-  if (!proj || !_loaded) return;
+  if (!proj) return;
+  // The change may be the file becoming readable again.
+  if (!_loaded) return retryLoadThreads();
   const rootPath = proj.rootPath;
   const author = localAuthor();
   const gen = _lifecycleGen;
@@ -428,9 +538,10 @@ async function reloadThreadsFromDisk(): Promise<void> {
   const before = allThreads();
   // Without an identity we own nothing and have written nothing, so there is no
   // local shard to fold in — and an empty-id one would merge as a real author.
-  const merged = mergeShards(
-    author.id === "" ? read.shards : [...read.shards, currentLocalShard(author)],
-  );
+  const merged =
+    author.id === ""
+      ? [...mergeShards(read.shards), ...unfiledThreads()]
+      : mergeShards([...read.shards, currentLocalShard(author)]);
   announceArrivals(before, merged);
   setAllThreads(merged);
 }
@@ -537,6 +648,9 @@ function resetThreads(): void {
   _loaded = false;
   _myPatches = {};
   _myShardAtLoad = null;
+  _unfiled.clear();
+  setReviewsReadOnly(null);
+  setReplyDrafts({});
   setAllThreads([]);
   // Requests about a thread or a text range of the project being left.
   setReviewPanelIntent(null);
@@ -593,6 +707,8 @@ export {
   remapThreadFile,
   updateThreadOffsets,
   loadThreads,
+  retryLoadThreads,
+  reviewsReadOnly,
   noteReviewShardsChanged,
   reloadThreadsFromDisk,
   flushPendingReviewSave,

@@ -52,7 +52,7 @@ Yes. Zotero on the same machine connects over its local server with no key, and 
 
 ## Can I keep using git?
 
-Yes, and git is built in. Typeward stages, commits, fetches, pulls, and pushes over HTTPS from the **SCM** tab in the sidebar, and it can clone a repository when you create a project. Commits use the identity in your own gitconfig, remote access uses your own git credential helper, and any other git client works on the same repository. Typeward pulls fast-forward only and has no merge-conflict interface. See [Git in Typeward](/projects/git/).
+Yes, and git is built in. The **SCM** tab in the sidebar commits, compares and restores files, switches branches, and pulls and pushes over HTTPS. Typeward can also clone a repository when you create a project. Commits use the identity in your own gitconfig, remote access uses your own git credential helper, and any other git client works on the same repository. Typeward pulls fast-forward only and has no merge-conflict interface. See [Git in Typeward](/projects/git/).
 
 ## Can I use Typeward with my existing Overleaf projects?
 

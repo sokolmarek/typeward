@@ -19,7 +19,7 @@ import { sha256Hex } from "~/lib/hash";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { adoptDiskContent, openFiles, project } from "~/stores/editor-store";
-import { mountHistoryDiff } from "./history-diff";
+import { DiffView, isSameText } from "./DiffView";
 
 /**
  * Project history (the top-bar HistoryMenu popover): every recorded version
@@ -30,11 +30,16 @@ import { mountHistoryDiff } from "./history-diff";
  * per file per five minutes — and restore always snapshots the state it
  * overwrites, so nothing here is destructive.
  */
-export const HistoryPanel: Component = () => {
+export const HistoryPanel: Component<{
+  /** Whether the comparison window is open. */
+  onComparing?: (open: boolean) => void;
+}> = (props) => {
   // Bumped after restore/clear so the resource refetches without a remount.
   const [historyGen, setHistoryGen] = createSignal(0);
   const [selected, setSelected] = createSignal<ipc.ProjectHistoryVersion | null>(null);
   const [busy, setBusy] = createSignal(false);
+  createEffect(() => props.onComparing?.(selected() !== null));
+  onCleanup(() => props.onComparing?.(false));
 
   const [versions] = createResource(
     () => {
@@ -123,6 +128,17 @@ export const HistoryPanel: Component = () => {
       }
     },
   );
+
+  // A resource keeps its last value while the next one loads, which would show
+  // one version under the name of another. `.error` first: reading an errored
+  // resource re-throws, and a throw from a binding escapes to the app-shell
+  // ErrorBoundary, which blanks the editor.
+  const comparison = createMemo(() => {
+    if (versionContent.error || versionContent.loading || currentContent.loading) return null;
+    const before = versionContent();
+    const after = currentContent();
+    return before === undefined || after === undefined ? null : { before, after };
+  });
 
   const restore = async (version: ipc.ProjectHistoryVersion) => {
     const p = project();
@@ -270,12 +286,10 @@ export const HistoryPanel: Component = () => {
             <Button
               variant="primary"
               size="sm"
-              // `.error` first: reading an errored resource re-throws, and a
-              // throw from this binding escapes to the app-shell ErrorBoundary
-              // — blanking the editor instead of letting the dialog body show
-              // the read failure it already handles.
               disabled={
-                busy() || !!versionContent.error || versionContent() === undefined
+                busy() ||
+                !comparison() ||
+                isSameText(comparison()!.before, comparison()!.after)
               }
               leadingIcon={<RotateCcw size={14} />}
               onClick={() => {
@@ -297,10 +311,17 @@ export const HistoryPanel: Component = () => {
           }
         >
           <Show
-            when={versionContent() !== undefined && currentContent() !== undefined}
+            when={comparison()}
             fallback={<div class="text-sm text-fg-3">Loading version…</div>}
           >
-            <HistoryDiff original={versionContent()!} current={currentContent() ?? ""} />
+            {(texts) => (
+              <DiffView
+                before={texts().before}
+                after={texts().after}
+                removedLabel="Only in this version"
+                addedLabel="Only in the current text"
+              />
+            )}
           </Show>
         </Show>
         <div class="mt-3 text-xs leading-relaxed text-fg-3">
@@ -309,45 +330,6 @@ export const HistoryPanel: Component = () => {
         </div>
       </Dialog>
     </div>
-  );
-};
-
-/** Async-mounted unified diff (the merge package loads on demand). */
-const HistoryDiff: Component<{ original: string; current: string }> = (props) => {
-  let el: HTMLDivElement | undefined;
-  let destroy: (() => void) | null = null;
-  let generation = 0;
-
-  createEffect(() => {
-    const original = props.original;
-    const current = props.current;
-    const gen = ++generation;
-    destroy?.();
-    destroy = null;
-    if (!el) return;
-    el.textContent = "";
-    void mountHistoryDiff(el, original, current)
-      .then((teardown) => {
-        // A newer mount (or unmount) superseded this one while the chunk loaded.
-        if (gen !== generation) teardown();
-        else destroy = teardown;
-      })
-      .catch((e) => {
-        recordError("history-diff", "mounting the history diff failed", e);
-      });
-  });
-  onCleanup(() => {
-    generation++;
-    destroy?.();
-    destroy = null;
-  });
-
-  return (
-    <div
-      ref={el}
-      class="glass-inset overflow-auto scroll rounded-md"
-      style={{ "max-height": "55vh", "min-height": "120px" }}
-    />
   );
 };
 

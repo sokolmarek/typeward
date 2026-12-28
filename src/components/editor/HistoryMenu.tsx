@@ -16,8 +16,11 @@ import { installDismiss } from "~/lib/dismiss";
  */
 export const HistoryMenu: Component = () => {
   const [open, setOpen] = createSignal(false);
+  // The comparison is a window outside of this popover, but it lives in it: a
+  // press on its buttons would close both before the click arrives.
+  const [comparing, setComparing] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
+  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false));
 
   createEffect(() => {
     if (!requestHistoryPanel_()) return;
@@ -47,15 +50,9 @@ export const HistoryMenu: Component = () => {
             background: "var(--color-popover-bg)",
             "max-height": "min(70vh, 560px)",
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setOpen(false);
-            }
-          }}
         >
           <div class="scroll min-h-0 flex-1 overflow-y-auto">
-            <HistoryPanel />
+            <HistoryPanel onComparing={setComparing} />
           </div>
         </div>
       </Show>

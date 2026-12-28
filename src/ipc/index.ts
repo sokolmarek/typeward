@@ -892,7 +892,11 @@ export interface GitStatusSummary {
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** The commit the branch is at, or null before the first one. */
+  head: string | null;
   files: GitFileStatus[];
+  /** Changed files left out of `files`, which has a limit. */
+  more: number;
 }
 
 export interface GitCommit {
@@ -905,12 +909,52 @@ export interface GitCommit {
   timestamp: number;
 }
 
+export interface GitCommitFile {
+  path: string;
+  /** The earlier name of a renamed file. */
+  oldPath: string | null;
+  kind: GitChangeKind;
+}
+
+export interface GitCommitDetail {
+  /** The whole message. */
+  message: string;
+  /** The commit before this one, or null for the very first. */
+  parent: string | null;
+  files: GitCommitFile[];
+  /** Changed files left out of `files`, which has a limit. */
+  more: number;
+}
+
+/**
+ * One side of a comparison. "other" is a link, a folder or a submodule. `lossy`
+ * text is in another encoding than UTF-8, with characters replaced. A "large"
+ * file on disk is text, and one in a commit can be anything.
+ */
+export type GitFileSide =
+  | { kind: "text"; text: string; lossy: boolean }
+  | { kind: "large"; text: null; lossy: boolean }
+  | { kind: "binary" | "other"; text: null };
+
+/** A side is null when the file does not exist there. */
+export interface GitFileDiff {
+  before: GitFileSide | null;
+  after: GitFileSide | null;
+}
+
 export interface GitBranch {
   name: string;
   isHead: boolean;
-  upstream: string | null;
-  ahead: number;
-  behind: number;
+  /** Set for a branch that is on a remote only, for example "origin/review". */
+  remote: string | null;
+  /** Unix epoch seconds. */
+  lastCommit: number | null;
+}
+
+/** Files a git command wrote and deleted, relative to the project. */
+export interface GitChangedFiles {
+  changed: string[];
+  removed: string[];
 }
 
 /** libgit2 (git2/OpenSSL) is desktop-only — the git commands are cfg-gated out
@@ -947,9 +991,50 @@ export const gitCommit = (repoPath: string, message: string): Promise<string> =>
   return invoke("git_commit", { repoPath, message });
 };
 
-export const gitLog = (repoPath: string, limit?: number): Promise<GitCommit[]> => {
+/**
+ * Commits from `start` (the current one when left out) backwards, newest first.
+ * Name the same `start` for every page, so a new commit does not shift them.
+ */
+export const gitLog = (
+  repoPath: string,
+  page: { start?: string; skip?: number; limit?: number },
+): Promise<GitCommit[]> => {
   assertDesktopCommand("git_log");
-  return invoke("git_log", { repoPath, limit });
+  return invoke("git_log", { repoPath, ...page });
+};
+
+export const gitCommitDetail = (
+  repoPath: string,
+  commit: string,
+): Promise<GitCommitDetail> => {
+  assertDesktopCommand("git_commit_detail");
+  return invoke("git_commit_detail", { repoPath, commit });
+};
+
+/**
+ * The two texts behind a change: of `commit`, of what is staged, or of what is
+ * on disk and not staged. `oldPath` is where a renamed file was before.
+ */
+export const gitFileDiff = (
+  repoPath: string,
+  file: { path: string; oldPath?: string | null; commit?: string; staged?: boolean },
+): Promise<GitFileDiff> => {
+  assertDesktopCommand("git_file_diff");
+  return invoke("git_file_diff", { repoPath, staged: false, ...file });
+};
+
+/**
+ * Overwrite one file with how `commit` has it, or with null with how it is
+ * staged or was last committed. Go through `restoreFile` in git-actions, which
+ * keeps what is replaced.
+ */
+export const gitRestoreFile = (
+  repoPath: string,
+  path: string,
+  commit: string | null,
+): Promise<void> => {
+  assertDesktopCommand("git_restore_file");
+  return invoke("git_restore_file", { repoPath, path, commit });
 };
 
 export const gitBranchList = (repoPath: string): Promise<GitBranch[]> => {
@@ -966,9 +1051,14 @@ export const gitBranchCreate = (
   return invoke("git_branch_create", { repoPath, name, checkout });
 };
 
-export const gitBranchCheckout = (repoPath: string, name: string): Promise<void> => {
+/** `track` names the branch on the remote when there is no local one yet. */
+export const gitBranchCheckout = (
+  repoPath: string,
+  name: string,
+  track: string | null,
+): Promise<GitChangedFiles> => {
   assertDesktopCommand("git_branch_checkout");
-  return invoke("git_branch_checkout", { repoPath, name });
+  return invoke("git_branch_checkout", { repoPath, name, track });
 };
 
 export interface GitFetchResult {
@@ -977,14 +1067,11 @@ export interface GitFetchResult {
   updated: number;
 }
 
-export interface GitPullResult {
+export interface GitPullResult extends GitChangedFiles {
   /** The branch pulled from, for example "origin/main". */
   upstream: string;
   /** 0 means the branch was already up to date. */
   commits: number;
-  /** Files the pull wrote and deleted, relative to the project. */
-  changed: string[];
-  removed: string[];
 }
 
 export interface GitPushResult {

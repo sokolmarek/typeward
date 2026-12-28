@@ -18,13 +18,14 @@
 //! which `validate_remote_url` would refuse.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use git2::{
     BranchType, CheckoutNotificationType, Commit, Config, Cred, CredentialType, ErrorCode,
     FetchOptions, IndexAddOption, ObjectType, Oid, PushOptions, RemoteCallbacks, Repository,
-    RepositoryState, Signature, Sort, StatusOptions, Tree, build::CheckoutBuilder,
+    RepositoryState, Signature, StatusOptions, Tree, build::CheckoutBuilder,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -34,6 +35,11 @@ use url::Url;
 pub enum GitError {
     #[error("repository at {0} could not be opened")]
     OpenFailed(String),
+    #[error(
+        "The repository in {0} is set up to keep its files in another folder, so Typeward does \
+         not use it."
+    )]
+    ForeignWorktree(String),
     #[error("git error: {0}")]
     Git(String),
     #[error("io error: {0}")]
@@ -44,16 +50,39 @@ pub enum GitError {
     Join(String),
     #[error("no git identity configured; set user.name and user.email in your git config")]
     NoSignature,
-    #[error(
-        "This project has uncommitted changes: {0}. Commit them, or stash them with a git client, \
-         then pull again."
-    )]
+    #[error("This project has uncommitted changes: {0}. Commit or discard them, then pull again.")]
     DirtyWorktree(String),
     #[error(
         "This would overwrite files that are not committed: {0}. Move or rename them, then try \
          again."
     )]
     WouldOverwrite(String),
+    #[error(
+        "Switching would overwrite changes that are not committed: {0}. Commit or discard them, \
+         then switch again."
+    )]
+    SwitchWouldOverwrite(String),
+    #[error(
+        "You have commits that are on no branch, and switching would leave them behind. Create a \
+         branch to keep them, then switch."
+    )]
+    CommitsOnNoBranch,
+    #[error("There is no branch named \"{0}\".")]
+    NoSuchBranch(String),
+    #[error("There is already a branch named \"{0}\".")]
+    BranchExists(String),
+    #[error("\"{0}\" cannot be the name of a branch. Use letters, digits, dashes and slashes.")]
+    InvalidBranchName(String),
+    #[error("Make a first commit before you create a branch.")]
+    NothingToBranchFrom,
+    #[error("The commit {0} is not in this repository.")]
+    NoSuchCommit(String),
+    #[error("\"{0}\" does not exist in that version.")]
+    NotInVersion(String),
+    #[error("\"{0}\" is a link or a folder, not a file, so it was left as it is.")]
+    NotAFile(String),
+    #[error("\"{0}\" is stored with Git LFS. Restore it with a git client that supports it.")]
+    StoredWithLfs(String),
     #[error(
         "Your branch and the remote have both changed. Merge with a git client, then pull again."
     )]
@@ -63,7 +92,7 @@ pub enum GitError {
          again."
     )]
     OperationInProgress(&'static str),
-    #[error("No branch is checked out. Switch to a branch with a git client, then try again.")]
+    #[error("No branch is checked out. Switch to a branch, then try again.")]
     DetachedHead,
     #[error("This repository has no commits yet. Commit your work, then push.")]
     NothingToPush,
@@ -105,26 +134,24 @@ pub struct GitFileStatus {
     pub untracked: bool,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitCommit {
-    pub oid: String,
-    pub short_oid: String,
-    pub message: String,
-    pub author_name: String,
-    pub author_email: String,
-    /// Unix epoch seconds.
-    pub timestamp: i64,
-}
-
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitBranch {
     pub name: String,
     pub is_head: bool,
-    pub upstream: Option<String>,
-    pub ahead: usize,
-    pub behind: usize,
+    /// Set for a branch that is on a remote only, for example "origin/review".
+    /// Switching to it creates the local one.
+    pub remote: Option<String>,
+    /// Unix epoch seconds of its last commit.
+    pub last_commit: Option<i64>,
+}
+
+/// Files a change of branch wrote and deleted, relative to the repository.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChangedFiles {
+    pub changed: Vec<String>,
+    pub removed: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -134,8 +161,16 @@ pub struct GitStatusSummary {
     pub upstream: Option<String>,
     pub ahead: usize,
     pub behind: usize,
+    /// The commit HEAD is at, or None before the first one.
+    pub head: Option<String>,
     pub files: Vec<GitFileStatus>,
+    /// Changed files that are not in `files`.
+    pub more: usize,
 }
+
+/// A folder of thousands of files nobody meant to track would otherwise make
+/// every status an enormous list, and the panel asks for one every two seconds.
+const MAX_STATUS_FILES: usize = 500;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,10 +208,34 @@ pub struct GitPushResult {
 fn open_repo(path: &Path) -> Result<Repository, GitError> {
     let repo = Repository::open(path)
         .map_err(|_| GitError::OpenFailed(path.to_string_lossy().into_owned()))?;
+    // `core.worktree` in the repository's own config can name any folder, and a
+    // pull or a change of branch writes there. The config comes with the project.
+    if let Some(workdir) = repo.workdir()
+        && workdir.canonicalize()? != path.canonicalize()?
+    {
+        return Err(GitError::ForeignWorktree(
+            path.to_string_lossy().into_owned(),
+        ));
+    }
     // Any git operation on a repo is also our chance to guarantee the sidecar
     // is excluded — covers repos opened/initialized outside Typeward too.
     crate::project::ensure_sidecar_git_excluded(path);
     Ok(repo)
+}
+
+/// Run `work` on the repository of an opened project, off the async runtime.
+pub(super) async fn with_repo<T: Send + 'static>(
+    repo_path: String,
+    work: impl FnOnce(&Repository, &Path) -> Result<T, GitError> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || {
+        let path = validate_repo_path(&repo_path)?;
+        work(&open_repo(&path)?, &path)
+    })
+    .await
+    .map_err(|e| GitError::Join(e.to_string()))
+    .and_then(|r| r)
+    .map_err(|e| e.to_string())
 }
 
 /// Git-relative path check: is this path inside Typeward's `.typeward/` sidecar?
@@ -184,7 +243,7 @@ fn open_repo(path: &Path) -> Result<Repository, GitError> {
 /// engine's `normalizeRemoteRelPath` guard. Used to keep snapshots / build
 /// output / review comments / project.json out of status, the clean-worktree
 /// check, and stage-all.
-fn is_sidecar_path(rel: &str) -> bool {
+pub(super) fn is_sidecar_path(rel: &str) -> bool {
     rel.replace('\\', "/")
         .split('/')
         .next()
@@ -328,7 +387,7 @@ fn head_branch(repo: &Repository) -> Result<String, GitError> {
 }
 
 /// The commit HEAD resolves to, or None before the first commit.
-fn head_commit(repo: &Repository) -> Result<Option<git2::Commit<'_>>, GitError> {
+pub(super) fn head_commit(repo: &Repository) -> Result<Option<git2::Commit<'_>>, GitError> {
     match repo.head() {
         Ok(head) => Ok(Some(head.peel_to_commit()?)),
         Err(e) if e.code() == ErrorCode::UnbornBranch => Ok(None),
@@ -468,7 +527,7 @@ fn fetch_callbacks(
 
 // ----- Operations --------------------------------------------------------
 
-fn stage_all(repo: &Repository) -> Result<(), GitError> {
+pub(super) fn stage_all(repo: &Repository) -> Result<(), GitError> {
     let mut index = repo.index()?;
     let mut skip = |path: &Path, _matched: &[u8]| -> i32 {
         let name = path.to_string_lossy();
@@ -488,7 +547,7 @@ fn index_path(name: &str) -> &Path {
 }
 
 /// True when a folder on the way to `rel` is a symlink or a junction.
-fn has_linked_parent(workdir: &Path, rel: &Path) -> bool {
+pub(super) fn has_linked_parent(workdir: &Path, rel: &Path) -> bool {
     rel.ancestors()
         .skip(1)
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -503,7 +562,7 @@ fn has_linked_parent(workdir: &Path, rel: &Path) -> bool {
 /// Stage exactly these files. `Index::add_all` would read each name as a glob
 /// pattern, so `fig[1].tex` also staged `fig1.tex`; `add_path` takes it
 /// literally.
-fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
+pub(super) fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
     let workdir = repo
         .workdir()
         .ok_or_else(|| GitError::InvalidPath("this repository has no working folder".into()))?;
@@ -659,32 +718,42 @@ fn merge_fetched(repo: &Repository, remote_name: &str) -> Result<GitPullResult, 
             (0, walk.count())
         }
     };
-    let (mut changed, mut removed) = (Vec::new(), Vec::new());
+    let mut files = GitChangedFiles::default();
     if behind > 0 {
         if ahead > 0 {
             return Err(GitError::Diverged);
         }
         let before = head_commit(repo)?.map(|c| c.tree()).transpose()?;
         fast_forward(repo, target)?;
-        let after = repo.find_commit(target)?.tree()?;
-        let diff = repo.diff_tree_to_tree(before.as_ref(), Some(&after), None)?;
-        for delta in diff.deltas() {
-            let list = if delta.status() == git2::Delta::Deleted {
-                &mut removed
-            } else {
-                &mut changed
-            };
-            if let Some(path) = delta.new_file().path().and_then(Path::to_str) {
-                list.push(path.to_string());
-            }
-        }
+        files = changed_files(repo, before.as_ref(), &repo.find_commit(target)?.tree()?)?;
     }
     Ok(GitPullResult {
         upstream,
         commits: behind,
-        changed,
-        removed,
+        changed: files.changed,
+        removed: files.removed,
     })
+}
+
+/// What a checkout that went from `before` to `after` did to the files.
+fn changed_files(
+    repo: &Repository,
+    before: Option<&Tree>,
+    after: &Tree,
+) -> Result<GitChangedFiles, GitError> {
+    let mut files = GitChangedFiles::default();
+    let diff = repo.diff_tree_to_tree(before, Some(after), None)?;
+    for delta in diff.deltas() {
+        let list = if delta.status() == git2::Delta::Deleted {
+            &mut files.removed
+        } else {
+            &mut files.changed
+        };
+        if let Some(path) = delta.new_file().path().and_then(Path::to_str) {
+            list.push(path.to_string());
+        }
+    }
+    Ok(files)
 }
 
 /// Move the current branch and the files on disk to `target`, a descendant of
@@ -777,6 +846,195 @@ fn undo_checkout(repo: &Repository, old: &Tree, new: &Tree) -> Result<(), git2::
         }
     }
     repo.checkout_tree(old.as_object(), Some(&mut checkout))
+}
+
+/// How many branches a list has at most: a remote can have thousands.
+const MAX_BRANCHES: usize = 200;
+
+/// The branches to switch to: the current one, the local ones, then those that
+/// are on a remote only. The most recently used come first.
+fn list_branches(repo: &Repository) -> Result<Vec<GitBranch>, GitError> {
+    let last_commit =
+        |branch: &git2::Branch| Some(branch.get().peel_to_commit().ok()?.time().seconds());
+    let head = head_branch(repo).ok();
+    let mut out = Vec::new();
+    // Remote branches somebody already works on here, under whatever name.
+    let mut tracked = HashSet::new();
+    for entry in repo.branches(Some(BranchType::Local))? {
+        let (branch, _) = entry?;
+        // A branch name that is not UTF-8 cannot be shown or passed back
+        // over IPC; skip it rather than failing the whole list.
+        let Ok(name) = branch.name().map(str::to_string) else {
+            continue;
+        };
+        if let Ok(upstream) = branch.upstream()
+            && let Ok(name) = upstream.name()
+        {
+            tracked.insert(name.to_string());
+        }
+        out.push(GitBranch {
+            is_head: head.as_ref() == Some(&name),
+            remote: None,
+            last_commit: last_commit(&branch),
+            name,
+        });
+    }
+    let local: HashSet<String> = out.iter().map(|b| b.name.clone()).collect();
+    for entry in repo.branches(Some(BranchType::Remote))? {
+        let (branch, _) = entry?;
+        // `origin/HEAD` is a pointer to another entry of this list.
+        if branch.get().kind() == Some(git2::ReferenceType::Symbolic) {
+            continue;
+        }
+        let Some((full, name)) = branch.name().ok().and_then(|full| {
+            let remote = repo
+                .branch_remote_name(&format!("refs/remotes/{full}"))
+                .ok()?;
+            let name = full
+                .strip_prefix(remote.as_str().ok()?)?
+                .strip_prefix('/')?;
+            Some((full.to_string(), name.to_string()))
+        }) else {
+            continue;
+        };
+        if tracked.contains(&full) || local.contains(&name) {
+            continue;
+        }
+        out.push(GitBranch {
+            is_head: false,
+            last_commit: last_commit(&branch),
+            remote: Some(full),
+            name,
+        });
+    }
+    out.sort_by_key(|b| {
+        (
+            !b.is_head,
+            b.remote.is_some(),
+            std::cmp::Reverse(b.last_commit),
+        )
+    });
+    out.truncate(MAX_BRANCHES);
+    Ok(out)
+}
+
+fn create_branch(repo: &Repository, name: &str) -> Result<(), GitError> {
+    ensure_no_operation_in_progress(repo)?;
+    if !git2::Branch::name_is_valid(name).unwrap_or(false) {
+        return Err(GitError::InvalidBranchName(name.to_string()));
+    }
+    let Some(head) = head_commit(repo)? else {
+        return Err(GitError::NothingToBranchFrom);
+    };
+    match repo.branch(name, &head, false) {
+        Ok(_) => Ok(()),
+        Err(e) if e.code() == ErrorCode::Exists => Err(GitError::BranchExists(name.to_string())),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn switch_branch(
+    repo: &Repository,
+    name: &str,
+    track: Option<&str>,
+) -> Result<GitChangedFiles, GitError> {
+    let missing = |e: git2::Error| match e.code() {
+        ErrorCode::NotFound | ErrorCode::InvalidSpec => GitError::NoSuchBranch(name.to_string()),
+        _ => e.into(),
+    };
+    match (repo.find_branch(name, BranchType::Local), track) {
+        (Ok(_), _) => checkout_branch(repo, name),
+        (Err(e), Some(track)) if e.code() == ErrorCode::NotFound => {
+            let theirs = repo
+                .find_branch(track, BranchType::Remote)
+                .map_err(missing)?;
+            let mut mine = repo.branch(name, &theirs.get().peel_to_commit()?, false)?;
+            let switched = mine
+                .set_upstream(Some(track))
+                .map_err(GitError::from)
+                .and_then(|()| checkout_branch(repo, name));
+            if switched.is_err() {
+                // It would look like a branch the user made.
+                let _ = mine.delete();
+            }
+            switched
+        }
+        (Err(e), _) => Err(missing(e)),
+    }
+}
+
+/// Uncommitted changes stay as they are and come along, like in git itself. A
+/// file that has some and also differs between the branches stops the switch
+/// before anything is written.
+fn checkout_branch(repo: &Repository, name: &str) -> Result<GitChangedFiles, GitError> {
+    ensure_no_operation_in_progress(repo)?;
+    ensure_head_is_on_a_branch(repo)?;
+    let refname = format!("refs/heads/{name}");
+    let target = repo.find_reference(&refname)?.peel_to_commit()?;
+    let head = head_commit(repo)?.map(|c| c.tree()).transpose()?;
+    let new_tree = target.tree()?;
+    let files = changed_files(repo, head.as_ref(), &new_tree)?;
+    ensure_staged_changes_survive(repo, head.as_ref(), &new_tree, &files)?;
+    let old_tree = match head {
+        Some(tree) => tree,
+        None => repo.find_tree(repo.treebuilder(None)?.write()?)?,
+    };
+    switch_files(repo, &old_tree, &target, || repo.set_head(&refname)).map_err(|e| match e {
+        GitError::WouldOverwrite(files) => GitError::SwitchWouldOverwrite(files),
+        e => e,
+    })?;
+    Ok(files)
+}
+
+/// A checkout looks at the files on disk only. A change that is staged but was
+/// taken back on disk has its one copy in the index, and would be replaced
+/// there without a word.
+fn ensure_staged_changes_survive(
+    repo: &Repository,
+    head: Option<&Tree>,
+    new_tree: &Tree,
+    files: &GitChangedFiles,
+) -> Result<(), GitError> {
+    let replaced: HashSet<&str> = files
+        .changed
+        .iter()
+        .chain(&files.removed)
+        .map(String::as_str)
+        .collect();
+    let index = repo.index()?;
+    let lost: Vec<String> = repo
+        .diff_tree_to_index(head, Some(&index), None)?
+        .deltas()
+        .filter_map(|delta| {
+            let path = delta.new_file().path().or(delta.old_file().path())?;
+            let name = path.to_str().filter(|name| replaced.contains(name))?;
+            // Both already agree on the new text.
+            let wanted = new_tree.get_path(path).ok().map(|entry| entry.id());
+            let staged = index.get_path(path, 0).map(|entry| entry.id);
+            (staged != wanted).then(|| name.to_string())
+        })
+        .collect();
+    if lost.is_empty() {
+        Ok(())
+    } else {
+        Err(GitError::SwitchWouldOverwrite(name_files(lost)))
+    }
+}
+
+/// Commits made while no branch was checked out can only be found through HEAD.
+fn ensure_head_is_on_a_branch(repo: &Repository) -> Result<(), GitError> {
+    if !repo.head_detached()? {
+        return Ok(());
+    }
+    let mut walk = repo.revwalk()?;
+    walk.push_head()?;
+    for refs in ["refs/heads/*", "refs/remotes/*", "refs/tags/*"] {
+        walk.hide_glob(refs)?;
+    }
+    match walk.next() {
+        Some(_) => Err(GitError::CommitsOnNoBranch),
+        None => Ok(()),
+    }
 }
 
 fn push_branch(
@@ -881,10 +1139,15 @@ pub async fn git_status(repo_path: String) -> Result<GitStatusSummary, String> {
         opts.include_untracked(true).recurse_untracked_dirs(true);
         let statuses = repo.statuses(Some(&mut opts))?;
 
-        let mut files = Vec::with_capacity(statuses.len());
+        let mut files = Vec::new();
+        let mut more = 0;
         for entry in statuses.iter() {
             let rel = entry.path().unwrap_or("").to_string();
             if rel.is_empty() || is_sidecar_path(&rel) {
+                continue;
+            }
+            if files.len() == MAX_STATUS_FILES {
+                more += 1;
                 continue;
             }
             let (staged, unstaged, untracked) = classify(entry.status());
@@ -896,23 +1159,14 @@ pub async fn git_status(repo_path: String) -> Result<GitStatusSummary, String> {
             });
         }
 
-        let head = repo.head().ok();
-        let branch = match head.as_ref() {
-            Some(h) => h.shorthand().ok().map(|s| s.to_string()),
-            None => head_branch(&repo).ok(),
-        };
-
-        let (upstream, ahead, behind) = if let Some(h) = head.as_ref() {
-            if let Ok(name) = h.shorthand() {
-                match repo.find_branch(name, BranchType::Local) {
-                    Ok(b) => branch_ahead_behind(&repo, &b)?,
-                    Err(_) => (None, 0, 0),
-                }
-            } else {
-                (None, 0, 0)
-            }
-        } else {
-            (None, 0, 0)
+        let branch = head_branch(&repo).ok();
+        let committed = branch
+            .as_ref()
+            .and_then(|name| repo.find_branch(name, BranchType::Local).ok());
+        let (upstream, ahead, behind) = match committed {
+            Some(branch) => branch_ahead_behind(&repo, &branch)?,
+            // Nothing is committed yet, or no branch is checked out.
+            None => (None, 0, 0),
         };
 
         Ok(GitStatusSummary {
@@ -920,7 +1174,9 @@ pub async fn git_status(repo_path: String) -> Result<GitStatusSummary, String> {
             upstream,
             ahead,
             behind,
+            head: head_commit(&repo)?.map(|c| c.id().to_string()),
             files,
+            more,
         })
     })
     .await
@@ -970,69 +1226,8 @@ pub async fn git_commit(repo_path: String, message: String) -> Result<String, St
 }
 
 #[tauri::command]
-pub async fn git_log(repo_path: String, limit: Option<usize>) -> Result<Vec<GitCommit>, String> {
-    let cap = limit.unwrap_or(50).min(500);
-    tokio::task::spawn_blocking(move || -> Result<Vec<GitCommit>, GitError> {
-        let path = validate_repo_path(&repo_path)?;
-        let repo = open_repo(&path)?;
-        let mut walk = repo.revwalk()?;
-        walk.set_sorting(Sort::TIME)?;
-        walk.push_head().ok();
-        let mut out = Vec::with_capacity(cap);
-        for oid in walk.take(cap) {
-            let oid = oid?;
-            let commit = repo.find_commit(oid)?;
-            let author = commit.author();
-            out.push(GitCommit {
-                oid: oid.to_string(),
-                short_oid: oid.to_string().chars().take(7).collect(),
-                message: commit.summary().ok().flatten().unwrap_or("").to_string(),
-                author_name: author.name().unwrap_or("").to_string(),
-                author_email: author.email().unwrap_or("").to_string(),
-                timestamp: commit.time().seconds(),
-            });
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(|e| GitError::Join(e.to_string()))
-    .and_then(|r| r)
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub async fn git_branch_list(repo_path: String) -> Result<Vec<GitBranch>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Vec<GitBranch>, GitError> {
-        let path = validate_repo_path(&repo_path)?;
-        let repo = open_repo(&path)?;
-        let head_name = repo
-            .head()
-            .ok()
-            .and_then(|h| h.shorthand().ok().map(|s| s.to_string()));
-
-        let mut out = Vec::new();
-        for entry in repo.branches(Some(BranchType::Local))? {
-            let (branch, _) = entry?;
-            // A branch name that is not UTF-8 cannot be shown or passed back
-            // over IPC; skip it rather than failing the whole list.
-            let Ok(name) = branch.name().map(|n| n.to_string()) else {
-                continue;
-            };
-            let (upstream, ahead, behind) = branch_ahead_behind(&repo, &branch)?;
-            out.push(GitBranch {
-                is_head: Some(name.clone()) == head_name,
-                name,
-                upstream,
-                ahead,
-                behind,
-            });
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(|e| GitError::Join(e.to_string()))
-    .and_then(|r| r)
-    .map_err(|e| e.to_string())
+    with_repo(repo_path, |repo, _| list_branches(repo)).await
 }
 
 #[tauri::command]
@@ -1041,44 +1236,27 @@ pub async fn git_branch_create(
     name: String,
     checkout: Option<bool>,
 ) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || -> Result<(), GitError> {
-        let path = validate_repo_path(&repo_path)?;
-        let repo = open_repo(&path)?;
-        let head = repo.head()?.peel_to_commit()?;
-        repo.branch(&name, &head, false)?;
+    with_repo(repo_path, move |repo, _| {
+        create_branch(repo, &name)?;
         if checkout.unwrap_or(false) {
-            checkout_branch(&repo, &name)?;
+            repo.set_head(&format!("refs/heads/{name}"))?;
         }
         Ok(())
     })
     .await
-    .map_err(|e| GitError::Join(e.to_string()))
-    .and_then(|r| r)
-    .map_err(|e| e.to_string())
 }
 
+/// Switch to `name`. When it is only on a remote, `track` names it there.
 #[tauri::command]
-pub async fn git_branch_checkout(repo_path: String, name: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || -> Result<(), GitError> {
-        let path = validate_repo_path(&repo_path)?;
-        let repo = open_repo(&path)?;
-        checkout_branch(&repo, &name)
+pub async fn git_branch_checkout(
+    repo_path: String,
+    name: String,
+    track: Option<String>,
+) -> Result<GitChangedFiles, String> {
+    with_repo(repo_path, move |repo, _| {
+        switch_branch(repo, &name, track.as_deref())
     })
     .await
-    .map_err(|e| GitError::Join(e.to_string()))
-    .and_then(|r| r)
-    .map_err(|e| e.to_string())
-}
-
-fn checkout_branch(repo: &Repository, name: &str) -> Result<(), GitError> {
-    ensure_no_operation_in_progress(repo)?;
-    let refname = format!("refs/heads/{name}");
-    let target = repo.find_reference(&refname)?.peel_to_commit()?;
-    let old_tree = match head_commit(repo)? {
-        Some(commit) => commit.tree()?,
-        None => repo.find_tree(repo.treebuilder(None)?.write()?)?,
-    };
-    switch_files(repo, &old_tree, &target, || repo.set_head(&refname))
 }
 
 #[tauri::command]
@@ -1176,7 +1354,7 @@ pub async fn git_clone(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -1193,7 +1371,7 @@ mod tests {
 
     /// Deletes its folder when dropped. The repository closes first, because
     /// Windows does not delete files that are still open.
-    struct TestRepo(Option<Repository>);
+    pub(in crate::integrations::vcs) struct TestRepo(Option<Repository>);
 
     impl std::ops::Deref for TestRepo {
         type Target = Repository;
@@ -1212,7 +1390,7 @@ mod tests {
 
     /// A repository on branch `main` that does not depend on the gitconfig of
     /// whoever runs the suite (identity, default branch, line endings).
-    fn init_repo(label: &str) -> TestRepo {
+    pub(in crate::integrations::vcs) fn init_repo(label: &str) -> TestRepo {
         let mut opts = git2::RepositoryInitOptions::new();
         opts.initial_head("main").unwrap();
         let repo = Repository::init_opts(temp_dir(label), &opts).unwrap();
@@ -1236,21 +1414,21 @@ mod tests {
             .unwrap();
     }
 
-    fn file(repo: &Repository, rel: &str) -> PathBuf {
+    pub(in crate::integrations::vcs) fn file(repo: &Repository, rel: &str) -> PathBuf {
         repo.workdir().unwrap().join(rel)
     }
 
-    fn write(repo: &Repository, rel: &str, content: &str) {
+    pub(in crate::integrations::vcs) fn write(repo: &Repository, rel: &str, content: &str) {
         let path = file(repo, rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
     }
 
-    fn read(repo: &Repository, rel: &str) -> String {
+    pub(in crate::integrations::vcs) fn read(repo: &Repository, rel: &str) -> String {
         std::fs::read_to_string(file(repo, rel)).unwrap()
     }
 
-    fn commit_all(repo: &Repository, message: &str) -> Oid {
+    pub(in crate::integrations::vcs) fn commit_all(repo: &Repository, message: &str) -> Oid {
         stage_all(repo).unwrap();
         commit_index(repo, message).unwrap()
     }
@@ -1273,7 +1451,7 @@ mod tests {
     }
 
     /// Paths git reports as changed.
-    fn dirty(repo: &Repository) -> Vec<String> {
+    pub(in crate::integrations::vcs) fn dirty(repo: &Repository) -> Vec<String> {
         let mut opts = StatusOptions::new();
         opts.include_untracked(true).recurse_untracked_dirs(true);
         repo.statuses(Some(&mut opts))
@@ -1772,9 +1950,170 @@ mod tests {
         write(&repo, "notes.tex", "only copy\n");
 
         let refused = checkout_branch(&repo, "other");
-        assert!(matches!(refused, Err(GitError::WouldOverwrite(files)) if files == "notes.tex"));
+        assert!(
+            matches!(refused, Err(GitError::SwitchWouldOverwrite(files)) if files == "notes.tex")
+        );
         assert_eq!(read(&repo, "notes.tex"), "only copy\n");
         assert_eq!(head_branch(&repo).unwrap(), start);
+    }
+
+    /// `main` has "one" everywhere; `other` changes main.tex, drops old.tex and
+    /// adds new.tex. `main` is checked out.
+    fn two_branches(label: &str) -> TestRepo {
+        let repo = init_repo(label);
+        write(&repo, "main.tex", "one\n");
+        write(&repo, "old.tex", "one\n");
+        write(&repo, "same.tex", "one\n");
+        commit_all(&repo, "first");
+        switch_to_new(&repo, "other");
+        write(&repo, "main.tex", "two\n");
+        write(&repo, "new.tex", "two\n");
+        std::fs::remove_file(file(&repo, "old.tex")).unwrap();
+        commit_all(&repo, "second");
+        checkout_branch(&repo, "main").unwrap();
+        repo
+    }
+
+    #[test]
+    fn switching_branches_reports_the_files_it_wrote_and_removed() {
+        let repo = two_branches("switch");
+        let files = switch_branch(&repo, "other", None).unwrap();
+        assert_eq!(files.changed, ["main.tex", "new.tex"]);
+        assert_eq!(files.removed, ["old.tex"]);
+        assert_eq!(head_branch(&repo).unwrap(), "other");
+        assert_eq!(read(&repo, "main.tex"), "two\n");
+        assert!(!file(&repo, "old.tex").exists());
+        assert!(dirty(&repo).is_empty());
+    }
+
+    #[test]
+    fn switching_branches_takes_harmless_changes_along() {
+        let repo = two_branches("switch-carry");
+        write(&repo, "same.tex", "edited\n");
+        write(&repo, "untracked.tex", "mine\n");
+        switch_branch(&repo, "other", None).unwrap();
+        assert_eq!(read(&repo, "same.tex"), "edited\n");
+        assert_eq!(dirty(&repo), ["same.tex", "untracked.tex"]);
+    }
+
+    #[test]
+    fn switching_branches_refuses_to_lose_a_change_and_names_the_file() {
+        let repo = two_branches("switch-refuse");
+        write(&repo, "main.tex", "edited\n");
+        let refused = switch_branch(&repo, "other", None).unwrap_err();
+        assert!(matches!(&refused, GitError::SwitchWouldOverwrite(files) if files == "main.tex"));
+        assert_eq!(read(&repo, "main.tex"), "edited\n");
+        assert!(!file(&repo, "new.tex").exists());
+        assert_eq!(head_branch(&repo).unwrap(), "main");
+    }
+
+    #[test]
+    fn switching_branches_refuses_to_lose_a_change_that_is_only_staged() {
+        let repo = two_branches("switch-staged");
+        write(&repo, "main.tex", "staged\n");
+        stage_all(&repo).unwrap();
+        write(&repo, "main.tex", "one\n");
+        let refused = switch_branch(&repo, "other", None).unwrap_err();
+        assert!(matches!(&refused, GitError::SwitchWouldOverwrite(files) if files == "main.tex"));
+        let entry = repo.index().unwrap().get_path(Path::new("main.tex"), 0);
+        let blob = repo.find_blob(entry.unwrap().id).unwrap();
+        assert_eq!(blob.content(), b"staged\n");
+    }
+
+    #[test]
+    fn switching_to_a_branch_of_the_remote_creates_and_tracks_it() {
+        let (_remote, alice, bob) = two_clones();
+        switch_to_new(&alice, "review");
+        write(&alice, "main.tex", "reviewed\n");
+        commit_all(&alice, "review");
+        push(&alice).unwrap();
+        fetch_remote(&bob, "origin", RemoteCallbacks::new()).unwrap();
+
+        let listed = list_branches(&bob).unwrap();
+        let names: Vec<_> = listed.iter().map(|b| (&*b.name, &b.remote)).collect();
+        assert_eq!(
+            names,
+            [
+                ("main", &None),
+                ("review", &Some("origin/review".to_string()))
+            ]
+        );
+
+        // One that cannot be switched to leaves no local branch behind.
+        write(&bob, "main.tex", "edited\n");
+        assert!(switch_branch(&bob, "review", Some("origin/review")).is_err());
+        assert!(bob.find_branch("review", BranchType::Local).is_err());
+
+        write(&bob, "main.tex", "v1\n");
+        switch_branch(&bob, "review", Some("origin/review")).unwrap();
+        assert_eq!(read(&bob, "main.tex"), "reviewed\n");
+        let local = bob.find_branch("review", BranchType::Local).unwrap();
+        assert_eq!(local.upstream().unwrap().name().unwrap(), "origin/review");
+        let listed = list_branches(&bob).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed[0].is_head && listed[0].name == "review");
+    }
+
+    #[test]
+    fn switching_does_not_leave_commits_behind_that_are_on_no_branch() {
+        let repo = two_branches("detached");
+        repo.set_head_detached(head_id(&repo)).unwrap();
+        write(&repo, "same.tex", "found nowhere else\n");
+        commit_all(&repo, "loose");
+        let refused = switch_branch(&repo, "other", None);
+        assert!(matches!(refused, Err(GitError::CommitsOnNoBranch)));
+
+        create_branch(&repo, "kept").unwrap();
+        switch_branch(&repo, "other", None).unwrap();
+        switch_branch(&repo, "kept", None).unwrap();
+        assert_eq!(read(&repo, "same.tex"), "found nowhere else\n");
+    }
+
+    #[test]
+    fn creating_a_branch_explains_what_is_wrong() {
+        let repo = init_repo("create");
+        assert!(matches!(
+            create_branch(&repo, "draft"),
+            Err(GitError::NothingToBranchFrom)
+        ));
+        write(&repo, "main.tex", "one\n");
+        commit_all(&repo, "first");
+        for name in ["", "two words", "-x", "a..b", "x.lock"] {
+            assert!(
+                matches!(
+                    create_branch(&repo, name),
+                    Err(GitError::InvalidBranchName(_))
+                ),
+                "{name}"
+            );
+        }
+        create_branch(&repo, "review/intro").unwrap();
+        assert!(matches!(
+            create_branch(&repo, "review/intro"),
+            Err(GitError::BranchExists(_))
+        ));
+        assert!(matches!(
+            switch_branch(&repo, "gone", None),
+            Err(GitError::NoSuchBranch(_))
+        ));
+    }
+
+    #[test]
+    fn a_repository_that_keeps_its_files_elsewhere_is_refused() {
+        let repo = init_repo("worktree");
+        let elsewhere = temp_dir("elsewhere");
+        let root = repo.workdir().unwrap().to_path_buf();
+        assert!(open_repo(&root).is_ok());
+        repo.config()
+            .unwrap()
+            .set_str("core.worktree", elsewhere.to_str().unwrap())
+            .unwrap();
+        assert!(matches!(
+            open_repo(&root),
+            Err(GitError::ForeignWorktree(_))
+        ));
+        repo.config().unwrap().remove("core.worktree").unwrap();
+        std::fs::remove_dir_all(elsewhere).unwrap();
     }
 
     #[test]
@@ -1883,11 +2222,26 @@ mod tests {
     }
 
     #[test]
+    fn a_checked_out_commit_is_no_branch() {
+        let repo = init_repo("no-branch");
+        write(&repo, "main.tex", "one\n");
+        let commit = commit_all(&repo, "first");
+        repo.set_head_detached(commit).unwrap();
+        assert!(matches!(head_branch(&repo), Err(GitError::DetachedHead)));
+        assert!(!list_branches(&repo).unwrap()[0].is_head);
+    }
+
+    #[test]
     fn error_text_is_plain() {
         for err in [
             GitError::Diverged,
             GitError::DirtyWorktree("main.tex".into()),
             GitError::WouldOverwrite("main.tex".into()),
+            GitError::SwitchWouldOverwrite("main.tex".into()),
+            GitError::ForeignWorktree("project".into()),
+            GitError::CommitsOnNoBranch,
+            GitError::InvalidBranchName("a b".into()),
+            GitError::StoredWithLfs("fig.png".into()),
             GitError::OperationInProgress("merge"),
             GitError::PushRefused("denied".into()),
             GitError::PushBehind,

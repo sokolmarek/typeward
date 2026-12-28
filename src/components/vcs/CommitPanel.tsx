@@ -1,7 +1,8 @@
 /**
- * Source Control sidebar tab. Lists git status for the active project,
- * stages / unstages files, commits with the user's configured signature,
- * and exposes Pull / Push / Fetch buttons.
+ * Source Control sidebar tab: the current branch and the way to another one,
+ * Pull / Push / Fetch, and two lists. "Changes" is the git status of the active
+ * project, to stage and commit; "History" is the commits of the branch. A file in
+ * either opens as a comparison, where its change can be taken back.
  *
  * Git only sees the disk, so every action that reads or replaces files saves
  * the open buffers first and stops when one of them cannot be saved.
@@ -12,11 +13,10 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { Tabs } from "@kobalte/core/tabs";
 import {
   ArrowDown,
   Check,
-  ChevronDown,
-  ChevronUp,
   GitBranch,
   Loader2,
   Minus,
@@ -25,22 +25,47 @@ import {
   Send,
 } from "lucide-solid";
 import type { Component, JSX, ParentComponent } from "solid-js";
-import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js";
 
+import { BranchMenu } from "./BranchMenu";
+import { ChangeKindBadge } from "./ChangeKindBadge";
+import { CommitHistory } from "./CommitHistory";
+import { FileChangeDialog, type FileChange } from "./FileChangeDialog";
 import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
-import { reconcileOpenFilesWithDisk, saveAllDirtyFiles } from "~/commands/actions";
-import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
-import { createRepository, isNotARepository } from "~/commands/git-actions";
+import { saveAllDirtyFiles } from "~/commands/actions";
+import {
+  createRepository,
+  isNotARepository,
+  replacingFiles,
+  switchBranch,
+} from "~/commands/git-actions";
 import * as ipc from "~/ipc";
-import { holdAutosave } from "~/lib/autosave/save-queue";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
 import { bumpGitState } from "~/stores/git-store";
 
 const POLL_INTERVAL_MS = 2_000;
 
-type GitAction = "stage" | "commit" | "push" | "pull" | "fetch" | "init";
+type GitAction =
+  | "stage"
+  | "commit"
+  | "push"
+  | "pull"
+  | "fetch"
+  | "init"
+  | "switch"
+  | "branch"
+  | "file";
 
 const FAILED: Record<GitAction, string> = {
   stage: "Staging failed",
@@ -49,6 +74,9 @@ const FAILED: Record<GitAction, string> = {
   pull: "Pull failed",
   fetch: "Fetch failed",
   init: "Couldn't create a repository",
+  switch: "Couldn't switch the branch",
+  branch: "Couldn't create the branch",
+  file: "Couldn't change the file",
 };
 
 const commits = (n: number): string => `${n} commit${n === 1 ? "" : "s"}`;
@@ -65,9 +93,10 @@ export const CommitPanel: Component = () => {
   const [actionError, setActionError] = createSignal<string | null>(null);
   const error = () => actionError() ?? pollError();
 
+  let shownRoot: string | undefined;
   const [status, { refetch }] = createResource(
     () => [project()?.rootPath, refreshTick()] as const,
-    async ([rootPath]): Promise<ipc.GitStatusSummary | { kind: "not-a-repo" } | null> => {
+    async ([rootPath], { value }): Promise<ipc.GitStatusSummary | { kind: "not-a-repo" } | null> => {
       if (!rootPath) return null;
       try {
         const result = await ipc.gitStatus(rootPath);
@@ -76,6 +105,7 @@ export const CommitPanel: Component = () => {
         // network hiccup) otherwise left a permanent error banner that no later
         // successful poll could ever retract.
         setPollError(null);
+        shownRoot = rootPath;
         return result;
       } catch (err) {
         const msg = describeIpcError(err);
@@ -84,7 +114,9 @@ export const CommitPanel: Component = () => {
           return { kind: "not-a-repo" };
         }
         setPollError(msg);
-        return null;
+        // What was last known stays up next to the error. Taking it away would
+        // close an open menu over a lock that is gone a moment later.
+        return shownRoot === rootPath ? (value ?? null) : null;
       }
     },
   );
@@ -93,7 +125,8 @@ export const CommitPanel: Component = () => {
   // guard covers a minimized window, where the panel stays mounted and
   // would otherwise keep walking the worktree every 2s.
   const handle = setInterval(() => {
-    if (!document.hidden) setRefreshTick((t) => t + 1);
+    // A large repository can take longer than one tick to look through.
+    if (!document.hidden && !status.loading) setRefreshTick((t) => t + 1);
   }, POLL_INTERVAL_MS);
   let closed = false;
   onCleanup(() => {
@@ -128,9 +161,10 @@ export const CommitPanel: Component = () => {
     (summary()?.files ?? []).filter((f) => f.unstaged !== "none" || f.untracked),
   );
 
-  const run = async (kind: GitAction, action: (root: string) => Promise<void>) => {
+  /** Run one action at a time and look again afterwards. Rejects on failure. */
+  const perform = async (kind: GitAction, action: (root: string) => Promise<void>) => {
     const root = project()?.rootPath;
-    if (!root || busy()) return;
+    if (!root) return;
     setActionError(null);
     setBusy(kind);
     try {
@@ -138,13 +172,20 @@ export const CommitPanel: Component = () => {
       // The branch pill in the top bar shows the same counts.
       bumpGitState();
       await refetch();
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const run = async (kind: GitAction, action: (root: string) => Promise<void>) => {
+    if (busy()) return;
+    try {
+      await perform(kind, action);
     } catch (err) {
       const message = describeIpcError(err);
       setActionError(message);
       // Switching sidebar tabs unmounts the panel, and the error with it.
       if (closed) notifyError(FAILED[kind], message);
-    } finally {
-      setBusy("");
     }
   };
 
@@ -188,26 +229,28 @@ export const CommitPanel: Component = () => {
 
   const handlePull = () =>
     run("pull", async (root) => {
-      // Until the tabs show the pulled text, an autosave would write the old
-      // text back over it.
-      const release = holdAutosave();
-      try {
-        await saveAllDirtyFiles();
-        let result: ipc.GitPullResult;
-        try {
-          result = await ipc.gitPull(root);
-        } finally {
-          await reconcileOpenFilesWithDisk(root);
-        }
-        notifyLocalPathsChanged(root, { changed: result.changed, removed: result.removed });
-        if (result.commits > 0) {
-          notifySuccess(`Pulled ${commits(result.commits)}`, `From ${result.upstream}.`);
-        } else {
-          notifyInfo("Already up to date", `${result.upstream} has nothing new for this branch.`);
-        }
-      } finally {
-        release();
+      const result = await replacingFiles(root, () => ipc.gitPull(root));
+      if (result.commits > 0) {
+        notifySuccess(`Pulled ${commits(result.commits)}`, `From ${result.upstream}.`);
+      } else {
+        notifyInfo("Already up to date", `${result.upstream} has nothing new for this branch.`);
       }
+    });
+
+  const handleSwitch = (branch: ipc.GitBranch) =>
+    run("switch", async (root) => {
+      await switchBranch(root, branch);
+      const left = (await ipc.gitStatus(root).catch(() => null))?.files ?? [];
+      notifySuccess(
+        `Switched to ${branch.name}`,
+        left.length > 0 ? "Changes you have not committed came along." : undefined,
+      );
+    });
+
+  const handleCreateBranch = (name: string) =>
+    perform("branch", async (root) => {
+      await ipc.gitBranchCreate(root, name, true);
+      notifySuccess(`Created the branch ${name}`, "Your next commits go to it.");
     });
 
   const handleFetch = () =>
@@ -225,6 +268,17 @@ export const CommitPanel: Component = () => {
 
   const handleInit = () => run("init", createRepository);
 
+  const [change, setChange] = createSignal<FileChange | null>(null);
+  const openChange = (change: DistributiveOmit<FileChange, "root">) => {
+    const root = project()?.rootPath;
+    if (root) setChange({ root, ...change });
+  };
+  // The panel stays when another project opens, for example from the file
+  // manager. A question about the one before must not be answered in it.
+  createEffect(
+    on(() => project()?.rootPath, () => setChange(null), { defer: true }),
+  );
+
   return (
     <div class="flex h-full flex-col">
       <Show
@@ -239,110 +293,182 @@ export const CommitPanel: Component = () => {
           </div>
         }
       >
-        <BranchHeader summary={summary()} onPush={handlePush} onPull={handlePull} onFetch={handleFetch} busy={busy()} />
-
-        <div class="flex-1 overflow-auto scroll">
-          <Show when={stagedFiles().length > 0}>
-            <FileSection
-              title="Staged"
-              files={stagedFiles()}
-              badge={(file) => ({ kind: file.staged, untracked: false })}
-              busy={busy() !== ""}
-              actionIcon={<Minus class="ui-icon-sm" />}
-              actionLabel="Unstage"
-              onAction={(path) => handleUnstage([path])}
-            />
-          </Show>
-          <Show when={unstagedFiles().length > 0}>
-            <FileSection
-              title="Changes"
-              files={unstagedFiles()}
-              badge={(file) => ({
-                kind: file.untracked ? "added" : file.unstaged,
-                untracked: file.untracked,
-              })}
-              busy={busy() !== ""}
-              onStageAll={() => handleStage([])}
-              actionIcon={<Plus class="ui-icon-sm" />}
-              actionLabel="Stage"
-              onAction={(path) => handleStage([path])}
-            />
-          </Show>
-          <Show when={(summary()?.files.length ?? 0) === 0}>
-            <div class="px-4 py-6 text-center text-sm text-fg-3">
-              Working tree clean.
+        <div class="flex-shrink-0 border-b border-glass-stroke px-2 py-1.5">
+          <div class="flex items-center gap-2">
+            <Show when={summary()}>
+              {(s) => (
+                <BranchMenu
+                  root={project()?.rootPath ?? ""}
+                  branch={s().branch}
+                  hasCommits={s().head !== null}
+                  busy={busy() !== ""}
+                  onSwitch={handleSwitch}
+                  onCreate={handleCreateBranch}
+                />
+              )}
+            </Show>
+            <div class="ml-auto flex flex-shrink-0 items-center gap-1">
+              <RemoteButton label="Fetch" action="fetch" busy={busy()} onClick={handleFetch}>
+                <RefreshCw class="ui-icon-sm" />
+              </RemoteButton>
+              <RemoteButton label="Pull" action="pull" busy={busy()} onClick={handlePull}>
+                <ArrowDown class="ui-icon-sm" />
+              </RemoteButton>
+              <RemoteButton label="Push" action="push" busy={busy()} onClick={handlePush}>
+                <Send class="ui-icon-sm" />
+              </RemoteButton>
             </div>
+          </div>
+          <Show when={distance(summary())}>
+            {(text) => (
+              <div
+                class="px-1.5 pb-0.5 text-xs text-fg-3"
+                title={`Compared with ${summary()?.upstream}, as of the last fetch`}
+              >
+                {text()}
+              </div>
+            )}
           </Show>
         </div>
 
-        <div class="flex-shrink-0 border-t border-glass-stroke px-2.5 py-2">
-          <textarea
-            placeholder="Commit message"
-            value={message()}
-            onInput={(e) => setMessage(e.currentTarget.value)}
-            rows={2}
-            class="glass-inset w-full resize-none rounded-md px-2.5 py-1.5 text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
-          />
-          <div class="mt-2 flex items-center gap-1.5">
-            <Button
-              variant="primary"
-              size="sm"
-              class="flex-1"
-              leadingIcon={<Check class="ui-icon-sm" />}
-              disabled={
-                stagedFiles().length === 0 || !message().trim() || busy() !== ""
-              }
-              onClick={handleCommit}
-            >
-              {busy() === "commit" ? "Committing…" : "Commit"}
-            </Button>
+        <Tabs class="flex min-h-0 flex-1 flex-col" defaultValue="changes">
+          <Tabs.List
+            aria-label="Source control"
+            class="mx-2 my-1.5 flex flex-shrink-0 items-center gap-1 rounded-md p-0.5"
+            style={{ background: "var(--color-control-fill)" }}
+          >
+            <Tabs.Trigger value="changes" class={TAB}>
+              Changes
+            </Tabs.Trigger>
+            <Tabs.Trigger value="history" class={TAB}>
+              History
+            </Tabs.Trigger>
+          </Tabs.List>
+
+          <Tabs.Content value="changes" class="flex min-h-0 flex-1 flex-col outline-none">
+            <div class="flex-1 overflow-auto scroll">
+              <Show when={stagedFiles().length > 0}>
+                <FileSection
+                  title="Staged"
+                  files={stagedFiles()}
+                  badge={(file) => ({ kind: file.staged, untracked: false })}
+                  busy={busy() !== ""}
+                  actionIcon={<Minus class="ui-icon-sm" />}
+                  actionLabel="Unstage"
+                  onAction={(path) => handleUnstage([path])}
+                  onOpen={(file) => openChange({ from: "index", path: file.path })}
+                />
+              </Show>
+              <Show when={unstagedFiles().length > 0}>
+                <FileSection
+                  title="Changes"
+                  files={unstagedFiles()}
+                  badge={(file) => ({
+                    kind: file.untracked ? "added" : file.unstaged,
+                    untracked: file.untracked,
+                  })}
+                  busy={busy() !== ""}
+                  onStageAll={() => handleStage([])}
+                  actionIcon={<Plus class="ui-icon-sm" />}
+                  actionLabel="Stage"
+                  onAction={(path) => handleStage([path])}
+                  onOpen={(file) =>
+                    openChange({
+                      from: "disk",
+                      path: file.path,
+                      kind: file.unstaged,
+                      untracked: file.untracked,
+                      staged: file.staged !== "none",
+                    })
+                  }
+                />
+              </Show>
+              <Show when={(summary()?.more ?? 0) > 0}>
+                <div class="px-3 py-2 text-xs leading-relaxed text-fg-3">
+                  {summary()?.more} more changed files are not listed. Stage all includes them.
+                </div>
+              </Show>
+              <Show when={summary()?.files.length === 0}>
+                <div class="px-4 py-6 text-center text-sm text-fg-3">
+                  Nothing has changed since the last commit.
+                </div>
+              </Show>
+            </div>
+
+            <div class="flex-shrink-0 border-t border-glass-stroke px-2.5 py-2">
+              <textarea
+                placeholder="Commit message"
+                aria-label="Commit message"
+                value={message()}
+                onInput={(e) => setMessage(e.currentTarget.value)}
+                rows={2}
+                class="glass-inset w-full resize-none rounded-md px-2.5 py-1.5 text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
+              />
+              <div class="mt-2 flex items-center gap-1.5">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  class="flex-1"
+                  leadingIcon={<Check class="ui-icon-sm" />}
+                  disabled={
+                    stagedFiles().length === 0 || !message().trim() || busy() !== ""
+                  }
+                  onClick={handleCommit}
+                >
+                  {busy() === "commit" ? "Committing…" : "Commit"}
+                </Button>
+              </div>
+            </div>
+          </Tabs.Content>
+
+          <Tabs.Content value="history" class="min-h-0 flex-1 overflow-auto scroll outline-none">
+            <Show when={summary()}>
+              {(s) => (
+                <CommitHistory
+                  root={project()?.rootPath ?? ""}
+                  head={s().head}
+                  onOpenFile={(commit, detail, file) =>
+                    openChange({ from: "commit", commit, parent: detail.parent, ...file })
+                  }
+                />
+              )}
+            </Show>
+          </Tabs.Content>
+        </Tabs>
+
+        <Show when={error()}>
+          <div
+            role="alert"
+            class="max-h-[30%] flex-shrink-0 select-text overflow-auto scroll border-t border-glass-stroke px-2.5 py-2 text-xs text-[var(--color-err)]"
+          >
+            {error()}
           </div>
-          <Show when={error()}>
-            <div class="mt-2 select-text text-xs text-[var(--color-err)]">{error()}</div>
-          </Show>
-        </div>
+        </Show>
+        <FileChangeDialog
+          change={change()}
+          busy={busy() !== ""}
+          perform={(action) => perform("file", action)}
+          onClose={() => setChange(null)}
+        />
       </Show>
     </div>
   );
 };
 
-const BranchHeader: Component<{
-  summary: ipc.GitStatusSummary | null;
-  busy: "" | GitAction;
-  onPush: () => void;
-  onPull: () => void;
-  onFetch: () => void;
-}> = (props) => (
-  <div class="flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-2.5 py-2">
-    <GitBranch class="ui-icon-sm text-fg-3" />
-    <span class="mono text-sm text-fg-1">
-      {props.summary && (props.summary.branch ?? "(detached)")}
-    </span>
-    <Show when={props.summary?.upstream}>
-      <span class="ml-1 flex items-center gap-1 text-[10px] text-fg-3">
-        <Show when={(props.summary?.ahead ?? 0) > 0}>
-          <ChevronUp class="ui-icon-sm" />
-          <span>{props.summary?.ahead}</span>
-        </Show>
-        <Show when={(props.summary?.behind ?? 0) > 0}>
-          <ChevronDown class="ui-icon-sm" />
-          <span>{props.summary?.behind}</span>
-        </Show>
-      </span>
-    </Show>
-    <div class="ml-auto flex items-center gap-1">
-      <RemoteButton label="Fetch" action="fetch" busy={props.busy} onClick={props.onFetch}>
-        <RefreshCw class="ui-icon-sm" />
-      </RemoteButton>
-      <RemoteButton label="Pull" action="pull" busy={props.busy} onClick={props.onPull}>
-        <ArrowDown class="ui-icon-sm" />
-      </RemoteButton>
-      <RemoteButton label="Push" action="push" busy={props.busy} onClick={props.onPush}>
-        <Send class="ui-icon-sm" />
-      </RemoteButton>
-    </div>
-  </div>
-);
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+const TAB =
+  "flex-1 rounded px-2 py-1 text-xs font-medium text-fg-3 outline-none hover:text-fg-2 focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] data-[selected]:bg-[var(--color-control-fill-hover)] data-[selected]:text-fg-1";
+
+/** How far the branch and its twin on the remote are apart, in words. */
+const distance = (s: ipc.GitStatusSummary | null): string | null => {
+  if (!s?.upstream) return null;
+  const parts = [
+    s.ahead > 0 && `${commits(s.ahead)} to push`,
+    s.behind > 0 && `${commits(s.behind)} to pull`,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+};
 
 const RemoteButton: ParentComponent<{
   label: string;
@@ -367,6 +493,7 @@ const FileSection: Component<{
   actionIcon: JSX.Element;
   actionLabel: string;
   onAction: (path: string) => void;
+  onOpen: (file: ipc.GitFileStatus) => void;
 }> = (props) => (
   <section class="border-b border-glass-stroke" aria-label={props.title}>
     <div class="label-xs flex items-center gap-2 bg-[var(--color-control-fill)]/50 px-3 py-1.5 text-fg-3">
@@ -389,9 +516,15 @@ const FileSection: Component<{
       {(file) => (
         <div class="flex items-center gap-2 border-t border-glass-stroke/40 px-3 py-1.5">
           <ChangeKindBadge {...props.badge(file)} />
-          <span class="mono select-text truncate text-sm text-fg-1">{file.path}</span>
+          <button
+            type="button"
+            title={`Show what changed in ${file.path}`}
+            onClick={() => props.onOpen(file)}
+            class="mono min-w-0 flex-1 truncate rounded text-left text-sm text-fg-1 hover:text-[var(--color-accent-1)]"
+          >
+            {file.path}
+          </button>
           <IconButton
-            class="ml-auto"
             size="sm"
             label={`${props.actionLabel} ${file.path}`}
             disabled={props.busy}
@@ -403,35 +536,4 @@ const FileSection: Component<{
       )}
     </For>
   </section>
-);
-
-const KIND_LABEL: Record<ipc.GitChangeKind, string> = {
-  added: "A",
-  modified: "M",
-  deleted: "D",
-  renamed: "R",
-  typechange: "T",
-  none: "",
-};
-
-const KIND_COLOR: Record<ipc.GitChangeKind, string> = {
-  added: "var(--color-ok)",
-  modified: "var(--color-warn)",
-  deleted: "var(--color-err)",
-  renamed: "var(--color-accent-2)",
-  typechange: "var(--color-warn)",
-  none: "var(--color-fg-3)",
-};
-
-const ChangeKindBadge: Component<{ kind: ipc.GitChangeKind; untracked: boolean }> = (props) => (
-  <span
-    class="mono inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-semibold"
-    style={{
-      color: KIND_COLOR[props.kind],
-      background: `color-mix(in srgb, ${KIND_COLOR[props.kind]} 13%, transparent)`,
-    }}
-    title={props.untracked ? "Untracked" : props.kind}
-  >
-    {props.untracked ? "U" : KIND_LABEL[props.kind]}
-  </span>
 );

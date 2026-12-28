@@ -6,6 +6,7 @@ import { Button } from "~/components/primitives/Button";
 import { installDismiss } from "~/lib/dismiss";
 import { localAuthor } from "~/lib/reviews/identity";
 import { createThread } from "~/lib/reviews/types";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
@@ -13,6 +14,7 @@ import {
   clearReviewCompose,
   requestThreadPanel,
   reviewComposeIntent,
+  reviewsReadOnly,
   type ReviewComposeIntent,
 } from "~/stores/review-store";
 
@@ -62,7 +64,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
 
   const submit = (): void => {
     const body = draft().trim();
-    if (body === "") return;
+    if (body === "" || reviewsReadOnly() !== null) return;
     const v = view;
     if (!v || !v.dom.isConnected || openRel === null || activeFile()?.path !== openPath) {
       return close();
@@ -112,7 +114,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
             {isTodo ? "New TODO" : "New comment"}
           </span>
           <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
-            Mod+Enter to add
+            {formatShortcutForDisplay("Mod+Enter")} to add
           </span>
         </div>
         <textarea
@@ -130,15 +132,26 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
+              // The same keys compile when they reach the window.
+              e.stopPropagation();
               submit();
             }
           }}
         />
+        <Show when={reviewsReadOnly()}>
+          <div role="alert" class="text-xs text-[var(--color-warn)]">
+            Comments in this project cannot be saved right now. The Review panel says why.
+          </div>
+        </Show>
         <div class="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={close}>
             Cancel
           </Button>
-          <Button size="sm" disabled={draft().trim() === ""} onClick={submit}>
+          <Button
+            size="sm"
+            disabled={draft().trim() === "" || reviewsReadOnly() !== null}
+            onClick={submit}
+          >
             {isTodo ? "Add TODO" : "Add comment"}
           </Button>
         </div>

@@ -77,7 +77,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 
 ### Version control, sync, and export
 
-- [Git in Typeward](/projects/git/): stage, commit, clone, fetch, pull, and push over HTTPS, using your own git identity and credential helper. Typeward ships its own git library, so you need no git installation.
+- [Git in Typeward](/projects/git/): commit, compare, restore, switch branches, clone, pull, and push over HTTPS, using your own git identity and credential helper. Typeward ships its own git library, so you need no git installation.
 - [Cloud sync with WebDAV](/projects/cloud-sync/): optional sync against a WebDAV server you control, such as Nextcloud, ownCloud, or a NAS. No Typeward server is involved.
 - [Exporting your work](/projects/exports/): PDF, a source bundle, a PDF with your annotations, and Word or HTML through pandoc.
 

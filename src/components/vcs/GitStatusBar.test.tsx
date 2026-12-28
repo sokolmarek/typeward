@@ -11,7 +11,7 @@ vi.mock("~/ipc", async () => {
     gitAvailable: () => true,
     gitStatus: async () => {
       if (h.branch === null) throw "repository at /A could not be opened";
-      return { branch: h.branch, upstream: null, ahead: 0, behind: 0, files: [] };
+      return { branch: h.branch, upstream: null, ahead: 0, behind: 0, head: null, files: [], more: 0 };
     },
     gitInit: async () => {
       h.inits++;
