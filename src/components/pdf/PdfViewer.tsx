@@ -138,9 +138,28 @@ interface PagePlace {
   y: number;
 }
 
-/** Ctrl/Cmd+wheel zoom bounds — matches the Settings default-zoom range. */
-const WHEEL_ZOOM_MIN = 0.25;
-const WHEEL_ZOOM_MAX = 4;
+/** A place on or next to a page: points into it, and pixels beside it, because
+ *  the gaps around the pages do not grow with them. */
+interface Offset {
+  inside: number;
+  beside: number;
+}
+const offsetFrom = (px: number, size: number, scale: number): Offset => {
+  const inside = Math.min(Math.max(px, 0), size);
+  return { inside: inside / scale, beside: px - inside };
+};
+
+interface RowLayout {
+  tops: number[];
+  heights: number[];
+  lefts: number[];
+  widths: number[];
+}
+
+/** Bounds of a zoom by hand. */
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 4;
+const REDRAW_DELAY_MS = 120;
 
 /** Pre-render this many CSS px above/below the viewport so a quick scroll
  *  doesn't reveal blank pages before they paint. */
@@ -269,15 +288,17 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       { defer: true },
     ),
   );
-  // Captured at the moment a zoom starts so the content under the viewport top
-  // stays put across the reflow (scrollTop is in CSS px, which the zoom scales).
-  let zoomAnchorTop = 0;
-  let zoomAnchorLeft = 0;
-  let zoomAnchorScale = scale();
-  // Cursor point (scroll-container-relative CSS px) of a ctrl/cmd+wheel zoom.
-  // The scale effect consumes it once to keep that point stationary instead
-  // of anchoring the viewport's top-left like toolbar zooms do.
-  let wheelAnchor: { x: number; y: number } | null = null;
+  // The point of the pane that the next zoom keeps in place: the pointer, or
+  // the middle between two fingers. Without one it is the top of the pane.
+  let zoomPoint: { x: number; y: number } | null = null;
+  /** What was at that point before the zoom that is under way. */
+  let zoomAnchor: {
+    at: { x: number; y: number };
+    page: number;
+    x: Offset;
+    y: Offset;
+  } | null = null;
+  let redrawTimer: number | undefined;
   let observer: IntersectionObserver | null = null;
 
   // Cap device-pixel-ratio on small/touch viewports — full dpr on a 3× phone
@@ -356,19 +377,18 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // order, so index i ↔ page i+1. Reads happen inside scroll/rAF handlers,
   // i.e. post-layout; the effect below invalidates on anything that can move
   // rows (page set, zoom, pane resize).
-  let rowLayout: { tops: number[]; heights: number[] } | null = null;
-  const getRowLayout = (): { tops: number[]; heights: number[] } | null => {
+  let rowLayout: RowLayout | null = null;
+  const getRowLayout = (): RowLayout | null => {
     if (rowLayout) return rowLayout;
     if (!scrollEl || !isShown()) return null;
-    const boxes = scrollEl.querySelectorAll<HTMLElement>("[data-page]");
+    const boxes = [...scrollEl.querySelectorAll<HTMLElement>("[data-page]")];
     if (boxes.length === 0) return null;
-    const tops = new Array<number>(boxes.length);
-    const heights = new Array<number>(boxes.length);
-    for (let i = 0; i < boxes.length; i++) {
-      tops[i] = boxes[i].offsetTop;
-      heights[i] = boxes[i].offsetHeight;
-    }
-    rowLayout = { tops, heights };
+    rowLayout = {
+      tops: boxes.map((box) => box.offsetTop),
+      heights: boxes.map((box) => box.offsetHeight),
+      lefts: boxes.map((box) => box.offsetLeft),
+      widths: boxes.map((box) => box.offsetWidth),
+    };
     return rowLayout;
   };
   createEffect(() => {
@@ -441,25 +461,27 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     });
   };
 
+  /** One step of a zoom by hand, around a point of the window. */
+  const zoomAround = (wanted: number, clientX: number, clientY: number) => {
+    if (!scrollEl || pageSizes().length === 0) return;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wanted));
+    if (next === untrack(scale)) return;
+    const rect = scrollEl.getBoundingClientRect();
+    zoomPoint = { x: clientX - rect.left, y: clientY - rect.top };
+    // A number, so that it lets go of Fit width and Fit page.
+    chooseZoom(next * 100);
+    zoomPoint = null;
+  };
+
   // Ctrl/Cmd+wheel zooms the PDF pane — preventDefault deliberately shadows
   // the webview's global ctrl+scroll zoom inside this pane only; wheel without
   // the modifier stays native scroll. Steps are multiplicative (smooth for
   // both mouse notches and trackpad pinch, which webviews deliver as
-  // ctrl+wheel), clamped to 25–400%, anchored to the cursor via wheelAnchor.
+  // ctrl+wheel).
   const onWheelZoom = (e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    if (!scrollEl || pageSizes().length === 0) return;
-    const cur = untrack(scale);
-    const next = Math.min(
-      WHEEL_ZOOM_MAX,
-      Math.max(WHEEL_ZOOM_MIN, cur * Math.exp(-e.deltaY * 0.0015)),
-    );
-    if (next === cur) return;
-    const rect = scrollEl.getBoundingClientRect();
-    wheelAnchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    // Numeric mode so a wheel zoom detaches from fit-width/fit-page intent.
-    chooseZoom(next * 100);
+    zoomAround(untrack(scale) * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
   };
 
   // WebKit (WKWebView/Safari) delivers trackpad pinch as proprietary gesture
@@ -474,23 +496,44 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
   const onGestureChange = (e: Event) => {
     e.preventDefault();
-    if (gestureBaseScale === null || !scrollEl || pageSizes().length === 0) return;
+    if (gestureBaseScale === null) return;
     const g = e as Event & { scale: number; clientX: number; clientY: number };
-    const cur = untrack(scale);
-    const next = Math.min(
-      WHEEL_ZOOM_MAX,
-      Math.max(WHEEL_ZOOM_MIN, gestureBaseScale * g.scale),
-    );
-    if (next === cur) return;
-    const rect = scrollEl.getBoundingClientRect();
-    wheelAnchor = { x: g.clientX - rect.left, y: g.clientY - rect.top };
-    chooseZoom(next * 100);
+    zoomAround(gestureBaseScale * g.scale, g.clientX, g.clientY);
   };
   const onGestureEnd = (e: Event) => {
     e.preventDefault();
     gestureBaseScale = null;
   };
   const hasGestureEvents = typeof window !== "undefined" && "GestureEvent" in window;
+
+  // Two fingers on a touch screen, where there are no gesture events. What was
+  // between the fingers stays between them, so they move the page as well.
+  let pinch: { distance: number; scale: number; x: number; y: number } | null = null;
+  const onTouch = (e: TouchEvent) => {
+    if (e.touches.length !== 2) {
+      pinch = null;
+      return;
+    }
+    // Otherwise the first finger scrolls, and the browser keeps the moves of
+    // both to itself.
+    e.preventDefault();
+    const [a, b] = e.touches;
+    const x = (a.clientX + b.clientX) / 2;
+    const y = (a.clientY + b.clientY) / 2;
+    const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (!pinch) {
+      pinch = { distance: Math.max(distance, 1), scale: untrack(scale), x, y };
+      return;
+    }
+    if (scrollEl) {
+      scrollEl.scrollTop -= y - pinch.y;
+      scrollEl.scrollLeft -= x - pinch.x;
+    }
+    pinch.x = x;
+    pinch.y = y;
+    zoomAround((pinch.scale * distance) / pinch.distance, x, y);
+  };
+  const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
 
   // Ref on the scroll container. It's the IntersectionObserver root and mounts
   // exactly once (the AI/console panes overlay it rather than unmounting it),
@@ -506,6 +549,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       el.addEventListener("gesturestart", onGestureStart);
       el.addEventListener("gesturechange", onGestureChange);
       el.addEventListener("gestureend", onGestureEnd);
+    } else {
+      for (const type of TOUCH_EVENTS) el.addEventListener(type, onTouch, { passive: false });
     }
     observer?.disconnect();
     observer = new IntersectionObserver(onIntersect, {
@@ -625,20 +670,17 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       scale,
       (s) => {
         if (!engine.hasDocument()) return;
-        if (scrollEl && zoomAnchorScale > 0) {
-          const ratio = s / zoomAnchorScale;
-          if (wheelAnchor) {
-            // Keep the content point under the cursor stationary: the point's
-            // content-space offset (scroll + cursor) scales by the ratio, then
-            // the cursor's viewport offset is subtracted back out.
-            scrollEl.scrollTop = (zoomAnchorTop + wheelAnchor.y) * ratio - wheelAnchor.y;
-            scrollEl.scrollLeft = (zoomAnchorLeft + wheelAnchor.x) * ratio - wheelAnchor.x;
-            wheelAnchor = null;
-          } else {
-            scrollEl.scrollTop = zoomAnchorTop * ratio;
-          }
+        const layout = getRowLayout();
+        if (scrollEl && zoomAnchor && layout) {
+          const { at, page, x, y } = zoomAnchor;
+          scrollEl.scrollTop = layout.tops[page - 1] + y.inside * s + y.beside - at.y;
+          scrollEl.scrollLeft = layout.lefts[page - 1] + x.inside * s + x.beside - at.x;
         }
-        engine.rescale();
+        // A zoom by hand is many small steps. The pages are stretched on the
+        // way and drawn again once it pauses.
+        window.clearTimeout(redrawTimer);
+        if (zoomPoint) redrawTimer = window.setTimeout(engine.rescale, REDRAW_DELAY_MS);
+        else engine.rescale();
         // Pages move without a scroll event when the view is at the top.
         trackScrollPage();
       },
@@ -649,9 +691,25 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const applyScale = (s: number) => {
     const cur = untrack(scale);
     if (s === cur) return;
-    zoomAnchorTop = scrollEl?.scrollTop ?? 0;
-    zoomAnchorLeft = scrollEl?.scrollLeft ?? 0;
-    zoomAnchorScale = cur;
+    const layout = getRowLayout();
+    zoomAnchor = null;
+    if (scrollEl && layout) {
+      const at = zoomPoint ?? { x: scrollEl.clientWidth / 2, y: 0 };
+      const [x, y] = [scrollEl.scrollLeft + at.x, scrollEl.scrollTop + at.y];
+      const page = pageIndexAt(layout.tops, y);
+      const i = page - 1;
+      zoomAnchor = {
+        at,
+        page,
+        x: offsetFrom(x - layout.lefts[i], layout.widths[i], cur),
+        y: offsetFrom(y - layout.tops[i], layout.heights[i], cur),
+      };
+    } else if (scrollEl && !isShown() && laidOut) {
+      // The place is taken up again when the pages come back.
+      whenShown ??= places.get(laidOut) ?? null;
+    }
+    // Not left to the effect above, which can run after the one that needs it.
+    rowLayout = null;
     setScale(s);
   };
   let zoomSaveTimer: number | undefined;
@@ -1210,12 +1268,15 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     if (scrollRaf) cancelAnimationFrame(scrollRaf);
     window.clearTimeout(holdTimer);
+    window.clearTimeout(redrawTimer);
     scrollEl?.removeEventListener("scroll", trackScrollPage);
     scrollEl?.removeEventListener("wheel", onWheelZoom);
     if (hasGestureEvents) {
       scrollEl?.removeEventListener("gesturestart", onGestureStart);
       scrollEl?.removeEventListener("gesturechange", onGestureChange);
       scrollEl?.removeEventListener("gestureend", onGestureEnd);
+    } else {
+      for (const type of TOUCH_EVENTS) scrollEl?.removeEventListener(type, onTouch);
     }
     cancelClick();
     engine.dispose();
@@ -1323,6 +1384,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           style={{
             background: "var(--color-overlay-dim)",
             "scrollbar-gutter": "stable",
+            // Two fingers are ours, see onTouch.
+            "touch-action": "pan-x pan-y",
             display: previewMode() === "pdf" ? undefined : "none",
           }}
         >
@@ -1361,7 +1424,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
               </div>
             }
           >
-            <div class="flex flex-col items-center gap-4 py-6">
+            {/* As wide as its widest page. A centered page that sticks out of
+                its container on the left cannot be scrolled to. */}
+            <div class="flex w-max min-w-full flex-col items-center gap-4 px-6 py-6">
               <For each={pageSizes()}>
                 {(sz, i) => {
                   const pageNum = i() + 1;

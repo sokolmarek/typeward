@@ -45,12 +45,18 @@ describe("PDF viewer", () => {
   let show: IntersectionObserverCallback;
   const onResize: (() => void)[] = [];
   // The others live on Element, so removing ours brings them back.
-  const offsetTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop")!;
+  const own = Object.getOwnPropertyDescriptors(HTMLElement.prototype) as Record<
+    string,
+    PropertyDescriptor | undefined
+  >;
+  /** Between two pages. */
+  let gap = 0;
   const measured: string[] = [];
 
   beforeEach(() => {
     localStorage.clear();
     onResize.length = 0;
+    gap = 0;
     writeSavedZoom(PDF, 110);
     setPreviewMode("pdf");
     vi.stubGlobal(
@@ -94,17 +100,25 @@ describe("PDF viewer", () => {
       });
       measured.push(name);
     };
+    const sizeOf = (el: HTMLElement, side: "width" | "height") => parseFloat(el.style[side]) || 0;
     const tops = new WeakMap<Element, number>();
+    const lefts = new WeakMap<Element, number>();
     measure("clientHeight", () => 600);
     // Wide enough for a page of 600 points with the margin beside it.
     measure("clientWidth", () => 648);
     measure("scrollHeight", () => 3 * 880);
-    measure("offsetTop", (el) => (Number(el.dataset.page ?? 1) - 1) * 880);
+    measure("offsetTop", (el) => (Number(el.dataset.page ?? 1) - 1) * (sizeOf(el, "height") + gap));
+    measure("offsetHeight", (el) => sizeOf(el, "height"));
+    measure("offsetWidth", (el) => sizeOf(el, "width"));
+    // In the middle of the pane, or behind the margin when there is no room.
+    measure("offsetLeft", (el) => Math.max(24, (648 - sizeOf(el, "width")) / 2));
+    measure("scrollLeft", (el) => lefts.get(el) ?? 0, (el, left) => lefts.set(el, left));
     measure("scrollTop", (el) => tops.get(el) ?? 0, (el, top) => tops.set(el, top));
   });
   afterEach(() => {
     for (const name of measured.splice(0)) {
-      if (name === "offsetTop") Object.defineProperty(HTMLElement.prototype, name, offsetTop);
+      const before = own[name];
+      if (before) Object.defineProperty(HTMLElement.prototype, name, before);
       else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
     }
     vi.useRealTimers();
@@ -190,6 +204,56 @@ describe("PDF viewer", () => {
     }
     expect(zoom().textContent).toContain("100%");
     expect([pages().scrollTop, pageBox()]).toEqual([1000, "2"]);
+  });
+
+  /** The page and the points into it that are at a place of the pane. */
+  const under = (x: number, y: number) => {
+    const page = document.querySelector<HTMLElement>("[data-page='3']")!;
+    const scale = parseFloat(page.style.width) / 600;
+    return [
+      (pages().scrollLeft + x - page.offsetLeft) / scale,
+      (pages().scrollTop + y - page.offsetTop) / scale,
+    ].map(Math.round);
+  };
+
+  it("zooms around the pointer, however many pages are above", async () => {
+    gap = 16;
+    render(() => <PdfViewer path={PDF} />);
+    await frame();
+    await scrollPagesTo(2 * (880 + gap) + 200);
+    const before = under(300, 250);
+    for (const deltaY of [-300, -300, 200, -500]) {
+      fireEvent.wheel(pages(), { ctrlKey: true, deltaY, clientX: 300, clientY: 250 });
+      expect(under(300, 250)).toEqual(before);
+    }
+    expect(zoom().textContent).not.toContain("110%");
+  });
+
+  it("zooms with two fingers and follows them", async () => {
+    gap = 16;
+    render(() => <PdfViewer path={PDF} />);
+    await frame();
+    await scrollPagesTo(2 * (880 + gap) + 200);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...at: [number, number][]) =>
+      fireEvent[type](pages(), {
+        touches: at.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY })),
+      });
+    // One finger scrolls, which is the browser's business.
+    expect(touch("touchStart", [200, 200])).toBe(true);
+    expect(touch("touchMove", [200, 180])).toBe(true);
+
+    const before = under(300, 200);
+    expect(touch("touchStart", [200, 200], [400, 200])).toBe(false);
+    expect(touch("touchMove", [100, 260], [500, 260])).toBe(false);
+    expect(zoom().textContent).toContain("220%");
+    expect(under(300, 260)).toEqual(before);
+    touch("touchEnd", [100, 260]);
+    // The next pinch starts from there.
+    touch("touchStart", [100, 260], [300, 260]);
+    touch("touchMove", [150, 260], [250, 260]);
+    expect(zoom().textContent).toContain("110%");
+    await new Promise((r) => setTimeout(r, 350));
+    expect(readSavedZoom(PDF)).toBeCloseTo(110);
   });
 
   it("shows the pages for a jump from the editor", async () => {
