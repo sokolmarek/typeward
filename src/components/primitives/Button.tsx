@@ -70,7 +70,7 @@ export const Button: Component<ButtonProps> = (props) => {
       aria-busy={local.loading || undefined}
       onClick={onClick}
       class={[
-        "lift inline-flex items-center justify-center font-medium transition disabled:opacity-[var(--ui-disabled-opacity)] disabled:cursor-not-allowed aria-disabled:opacity-[var(--ui-disabled-opacity)] aria-disabled:cursor-progress",
+        "lift inline-flex items-center justify-center font-medium transition pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-[var(--ui-disabled-opacity)] disabled:cursor-not-allowed aria-disabled:opacity-[var(--ui-disabled-opacity)] aria-disabled:cursor-progress",
         VARIANT[local.variant ?? "secondary"],
         SIZE[local.size ?? "md"],
         local.class ?? "",

@@ -210,7 +210,7 @@ export const AppearancePanel: Component = () => {
                   tabindex={active() ? 0 : -1}
                   disabled={customThemeActive()}
                   onClick={() => setAccent(a)}
-                  class="lift flex items-center gap-2.5 rounded-lg bg-[var(--color-control-fill)] px-3 py-2"
+                  class="lift flex items-center gap-2.5 rounded-lg bg-[var(--color-control-fill)] px-3 py-2 pointer-coarse:min-h-11"
                   style={{
                     "box-shadow": active()
                       ? "0 0 0 2px var(--color-accent-1)"
@@ -282,7 +282,7 @@ export const AppearancePanel: Component = () => {
                       // device out of the coarse-pointer auto-default.
                       latchDensityChoice();
                     }}
-                    class={`h-7 rounded px-3 text-xs capitalize ${
+                    class={`h-7 pointer-coarse:min-h-11 rounded px-3 text-xs capitalize ${
                       active()
                         ? "accent-grad font-semibold"
                         : "text-fg-2 hover:bg-[var(--color-control-fill)]"

@@ -186,7 +186,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
             setPreviousRoute("/projects");
             navigate("/settings");
           }}
-          class="lift glass-soft flex h-7 w-full items-center justify-center gap-1.5 rounded-md text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
+          class="lift glass-soft flex h-7 w-full pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-md text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
         >
           <Settings size={11} style={{ opacity: 0.7 }} />
           <span>Settings</span>

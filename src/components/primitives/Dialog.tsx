@@ -137,7 +137,7 @@ export const Dialog: Component<DialogProps> = (props) => {
               </div>
               <KDialog.CloseButton
                 aria-label="Close dialog"
-                class="lift -m-2 rounded-md p-2 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
+                class="lift -m-2 flex items-center justify-center rounded-md p-2 pointer-coarse:min-w-11 pointer-coarse:min-h-11 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <X size={14} />
               </KDialog.CloseButton>

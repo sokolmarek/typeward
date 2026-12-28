@@ -197,7 +197,7 @@ const SettingsScreen: Component = () => {
             type="button"
             onClick={goBack}
             title={`Back to ${backLabel()} (Esc)`}
-            class="lift flex h-7 items-center gap-1.5 rounded-md px-2 text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
+            class="lift flex h-7 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
           >
             <ArrowLeft size={12} style={{ opacity: 0.6 }} />
             <span>{backLabel()}</span>

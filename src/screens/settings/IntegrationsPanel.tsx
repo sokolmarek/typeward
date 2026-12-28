@@ -251,7 +251,7 @@ const ZoteroWebRow: Component = () => {
                 e.preventDefault();
                 openAppLink("https://www.zotero.org/settings/keys");
               }}
-              class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
+              class="lift flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
               Get key
               <ExternalLink class="ui-icon-sm" />
@@ -943,7 +943,7 @@ const AiProviderRow: Component<{
                 e.preventDefault();
                 if (props.provider.keyUrl) openAppLink(props.provider.keyUrl);
               }}
-              class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
+              class="lift flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
               Get key
               <ExternalLink class="ui-icon-sm" />

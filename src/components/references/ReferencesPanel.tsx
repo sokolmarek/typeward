@@ -381,7 +381,7 @@ export const ReferencesPanel: Component = () => {
 
         <Show when={selectedNodeId()}>
           <div class="flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-2.5 py-2">
-            <div class="glass-inset flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
+            <div class="glass-inset flex h-7 pointer-coarse:min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
               <Search class="ui-icon-sm flex-shrink-0 text-fg-3" />
               <input
                 type="search"
@@ -544,7 +544,7 @@ const FlatSelect: Component<{
             aria-haspopup="listbox"
             aria-expanded={open()}
             title={props.selectedName}
-            class="glass-inset flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+            class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
           >
             <Dynamic component={props.icon} class="ui-icon-sm flex-shrink-0 text-fg-3" />
             <span
@@ -563,7 +563,7 @@ const FlatSelect: Component<{
           aria-haspopup="listbox"
           aria-expanded={open()}
           title={props.selectedName}
-          class="glass-inset flex h-7 flex-shrink-0 items-center gap-0.5 rounded-md px-1.5"
+          class="glass-inset flex h-7 pointer-coarse:min-h-11 flex-shrink-0 items-center gap-0.5 rounded-md px-1.5"
         >
           <Dynamic component={props.icon} class="ui-icon-sm flex-shrink-0 text-fg-3" />
           <ChevronDown class="ui-icon-sm flex-shrink-0 text-fg-3" />
@@ -644,7 +644,7 @@ const TreeSelect: Component<{
         aria-haspopup="listbox"
         aria-expanded={open()}
         title={nodePath(props.selected?.id ?? null, props.nodes)}
-        class="glass-inset flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+        class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
       >
         <Folder class="ui-icon-sm flex-shrink-0 text-fg-3" />
         <span

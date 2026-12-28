@@ -46,7 +46,7 @@ export const LibraryViewControls: Component = () => {
           onClick={() => setSortOpen((v) => !v)}
           aria-haspopup="listbox"
           aria-expanded={sortOpen()}
-          class="lift glass-soft flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill)]"
+          class="lift glass-soft flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill)]"
         >
           <span>
             Sort: <span class="text-fg-1">{SORT_LABEL[defaultSort()]}</span>
@@ -76,7 +76,7 @@ export const LibraryViewControls: Component = () => {
                       setDefaultSort(key);
                       setSortOpen(false);
                     }}
-                    class={`lift flex w-full items-center justify-between rounded-md px-2.5 text-left text-sm ${
+                    class={`lift flex w-full pointer-coarse:min-h-11 items-center justify-between rounded-md px-2.5 text-left text-sm ${
                       active()
                         ? "bg-[var(--color-control-fill-hover)] text-fg-1"
                         : "text-fg-2 hover:bg-[var(--color-control-fill)]"
@@ -128,7 +128,7 @@ const ViewToggleButton: Component<{
     aria-label={props.label}
     aria-pressed={props.active}
     title={props.label}
-    class={`flex h-7 w-7 items-center justify-center rounded ${
+    class={`flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded ${
       props.active
         ? "bg-[var(--color-selection-bg)] text-fg-1"
         : "text-fg-2 hover:bg-[var(--color-control-fill)]"

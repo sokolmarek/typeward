@@ -427,7 +427,7 @@ const ProjectsScreen: Component = () => {
                   <button
                     type="button"
                     onClick={() => setImportError(null)}
-                    class="-m-1.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded p-1.5 text-fg-3 hover:text-fg-1"
+                    class="-m-1.5 flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded p-1.5 text-fg-3 hover:text-fg-1"
                     aria-label="Dismiss"
                   >
                     <X size={14} />

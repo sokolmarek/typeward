@@ -41,7 +41,7 @@ export function SelectRoot<T extends string | number>(props: {
       itemComponent={(item) => (
         <KSelect.Item
           item={item.item}
-          class="flex cursor-default items-center gap-2 rounded px-2.5 py-1.5 text-sm text-fg-1 outline-none data-[highlighted]:bg-[var(--color-control-fill-hover)]"
+          class="flex cursor-default items-center gap-2 rounded px-2.5 py-1.5 text-sm text-fg-1 outline-none pointer-coarse:min-h-11 data-[highlighted]:bg-[var(--color-control-fill-hover)]"
         >
           <KSelect.ItemLabel class="flex-1">{item.item.rawValue.label}</KSelect.ItemLabel>
           <KSelect.ItemIndicator>
@@ -65,7 +65,7 @@ export function SelectRoot<T extends string | number>(props: {
 
 /** The button that shows the choice and opens the list. */
 export const SelectControl = (): JSX.Element => (
-  <KSelect.Trigger class="glass-inset flex h-8 w-[180px] items-center gap-2 rounded-md px-2.5 text-left text-sm text-fg-1 hover:bg-[var(--color-control-fill)]">
+  <KSelect.Trigger class="glass-inset flex h-8 w-[180px] pointer-coarse:min-h-11 items-center gap-2 rounded-md px-2.5 text-left text-sm text-fg-1 hover:bg-[var(--color-control-fill)]">
     <KSelect.Value<SelectOption<string | number>> class="min-w-0 flex-1 truncate">
       {(state) => state.selectedOption().label}
     </KSelect.Value>
