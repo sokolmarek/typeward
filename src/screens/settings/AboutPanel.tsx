@@ -25,14 +25,14 @@ export const AboutPanel: Component = () => {
         title="About Typeward"
         subtitle="The installed build and how updates are handled."
       >
-        <Row label="Version" hint="The version of Typeward you're running.">
+        <Row setting="version" hint="The version of Typeward you're running.">
           <span class="mono select-text text-sm text-fg-1">
             {__APP_VERSION__}
           </span>
         </Row>
         <Show when={!isTauriMobile()}>
           <Row
-            label="Check for updates"
+            setting="check-updates"
             hint="Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent."
           >
             <Button
@@ -46,7 +46,7 @@ export const AboutPanel: Component = () => {
             </Button>
           </Row>
           <ToggleRow
-            label="Check automatically"
+            setting="auto-updates"
             hint="Shortly after launch, look for a newer release and prompt you to install it. The check is a plain HTTPS GET to GitHub with no identifiers, and updates never install without your confirmation."
             checked={updatesCheckAutomatically()}
             onChange={setUpdatesCheckAutomatically}

@@ -39,10 +39,10 @@ const resetAppData = async (): Promise<void> => {
   window.location.reload();
 };
 
-export const SecurityPanel: Component = () => {
+export const ResetPanel: Component = () => {
   return (
     <div class="space-y-3">
-      <Card title="Danger zone">
+      <Card setting="reset-app-data">
         <div class="flex items-center gap-4 px-5 py-4">
           <div
             class="flex h-9 w-9 items-center justify-center rounded-md"
@@ -50,14 +50,9 @@ export const SecurityPanel: Component = () => {
           >
             <Trash2 size={14} style={{ color: "var(--color-err)" }} />
           </div>
-          <div class="flex-1">
-            <div class="text-base font-medium" style={{ color: "var(--color-err)" }}>
-              Reset local app data
-            </div>
-            <div class="mt-0.5 text-xs text-fg-2">
-              Restores default settings and clears local UI state. Your project
-              files on disk are untouched; the app reloads afterwards.
-            </div>
+          <div class="flex-1 text-sm leading-relaxed text-fg-2">
+            Restores default settings and clears local UI state. Your project
+            files on disk are untouched; the app reloads afterwards.
           </div>
           <Button
             variant="danger"

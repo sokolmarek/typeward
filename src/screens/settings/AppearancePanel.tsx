@@ -2,7 +2,6 @@ import { Check } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import { withShortcut } from "~/commands/registry";
-import { Slider } from "~/components/forms/Slider";
 import { isTauriMobile } from "~/lib/platform";
 import { handleRadiogroupKeydown } from "~/lib/radiogroup-nav";
 import { latchDensityChoice, setUiScale, uiScale } from "~/stores/settings-store";
@@ -36,7 +35,7 @@ import {
   themeSetting,
 } from "~/themes/theme-store";
 import { CustomThemesCard } from "./CustomThemesCard";
-import { Card, Row, ToggleRow } from "./panel-parts";
+import { Card, Row, SliderRow, ToggleRow } from "./panel-parts";
 import { SystemThemeTile, THEME_META, ThemeTile } from "./theme-tiles";
 
 // OS-level Reduce Motion forces data-motion="reduced" via motion.css
@@ -127,7 +126,7 @@ export const AppearancePanel: Component = () => {
   return (
     <div class="space-y-3">
       <Card
-        title="Theme"
+        setting="theme"
         subtitle="Built-in themes. Disabled while a custom theme is active."
       >
         <Show when={customThemeActive()}>
@@ -174,7 +173,7 @@ export const AppearancePanel: Component = () => {
       </Card>
 
       <Card
-        title="Accent"
+        setting="accent"
         subtitle="The signature gradient on buttons, active items, and highlights."
       >
         <Show when={customThemeActive()}>
@@ -244,14 +243,14 @@ export const AppearancePanel: Component = () => {
           </For>
         </div>
         <ToggleRow
-          label="Gradient"
+          setting="accent-gradient"
           hint="Blend both accent stops across buttons, active items, and highlights. Off uses the solid accent color."
           checked={accentGradient()}
           onChange={setAccentGradient}
         />
         <Show when={THEME_ROSTER[theme()].category === "styled"}>
           <ToggleRow
-            label="Glow"
+            setting="glow"
             hint="Soft accent glow behind primary buttons and card hovers."
             checked={glowEffects()}
             onChange={setGlowEffects}
@@ -265,7 +264,7 @@ export const AppearancePanel: Component = () => {
       </Show>
 
       <Card title="Density & motion">
-        <Row label="UI density" hint="Affects padding and row heights across the app.">
+        <Row setting="density" hint="Affects padding and row heights across the app.">
           <div
             role="radiogroup"
             aria-label="UI density"
@@ -300,24 +299,24 @@ export const AppearancePanel: Component = () => {
             </For>
           </div>
         </Row>
-        <div class="border-t border-glass-stroke px-5 py-4">
-          <Slider
-            label="Interface scale"
-            value={uiScale()}
-            onChange={setUiScale}
-            min={90}
-            max={150}
-            step={5}
-            unit="%"
-          />
-          <div class="mt-1.5 text-xs leading-relaxed text-fg-3">
-            Scales text and controls together. From anywhere:{" "}
-            {withShortcut("Zoom In", "core.zoomIn")}, {withShortcut("Zoom Out", "core.zoomOut")},
-            and {withShortcut("Reset Zoom", "core.zoomReset")}.
-          </div>
-        </div>
+        <SliderRow
+          setting="ui-scale"
+          value={uiScale()}
+          onChange={setUiScale}
+          min={90}
+          max={150}
+          step={5}
+          unit="%"
+          hint={
+            <>
+              Scales text and controls together. From anywhere:{" "}
+              {withShortcut("Zoom In", "core.zoomIn")}, {withShortcut("Zoom Out", "core.zoomOut")},
+              and {withShortcut("Reset Zoom", "core.zoomReset")}.
+            </>
+          }
+        />
         <ToggleRow
-          label="Animations"
+          setting="animations"
           hint={
             osPrefersReducedMotion()
               ? "Your system's Reduce Motion setting is on, so animations stay off regardless of this toggle."
@@ -330,7 +329,7 @@ export const AppearancePanel: Component = () => {
             would be a silent no-op there — same gating as Glow. */}
         <Show when={THEME_ROSTER[theme()].category === "styled"}>
           <ToggleRow
-            label="Ambient lights"
+            setting="ambient-lights"
             hint="Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop."
             checked={ambientLights()}
             onChange={setAmbientLights}

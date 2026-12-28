@@ -61,13 +61,13 @@ export const CustomThemesCard: Component = () => {
       subtitle="JSON theme files layered over a built-in base. Edit a file, hit Reload, and the app re-skins live. See the sample for the full token vocabulary."
     >
       <ToggleRow
-        label="Enable custom themes"
+        setting="custom-themes"
         hint="While a custom theme is active the built-in theme and accent pickers above are bypassed."
         checked={customThemesEnabled()}
         onChange={setCustomThemesEnabled}
       />
       <Show when={customThemesEnabled()}>
-        <div class="border-t border-glass-stroke px-5 py-4">
+        <div class="border-t border-glass-stroke px-5 py-4" data-setting="custom-theme">
           <Show
             when={customThemes().length > 0}
             fallback={
@@ -149,7 +149,7 @@ export const CustomThemesCard: Component = () => {
           </Show>
         </div>
         <Row
-          label="Theme files"
+          setting="theme-files"
           hint="One .json per theme in the app's themes folder. The file name becomes the theme id."
         >
           <div class="flex items-center gap-1.5">

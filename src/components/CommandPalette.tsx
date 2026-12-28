@@ -1,5 +1,5 @@
 import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
-import { Command, FileText, Sparkles } from "lucide-solid";
+import { Command, FileText, Settings, Sparkles } from "lucide-solid";
 import type { Component } from "solid-js";
 import {
   For,
@@ -10,8 +10,9 @@ import {
   createSignal,
   on,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { EditorCommand, Project } from "~/adapters/types";
-import { closePalette } from "~/commands/actions";
+import { closePalette, openSettings } from "~/commands/actions";
 import {
   navigateTo,
   noteRecentCommand,
@@ -27,6 +28,13 @@ import { isTextFile } from "~/lib/file-kinds";
 import { scoreFields } from "~/lib/fuzzy";
 import { shortcutTokens } from "~/lib/shortcuts";
 import {
+  SECTIONS,
+  type SettingsHit,
+  isSection,
+  searchSettings,
+  sectionsHere,
+} from "~/screens/settings/settings-index";
+import {
   activateFileByRelPath,
   project,
   requestGotoSource,
@@ -41,14 +49,15 @@ import { fsVersion } from "~/stores/watcher-store";
  * from projects-store, and (when a project is open) the project's text files
  * for quick-open — a "file:" query prefix (what Mod+P seeds) narrows to files
  * only. Matching is the scored fuzzy matcher in lib/fuzzy; with a query the
- * results flatten into one rank-ordered list, without one the grouped view
- * returns with a "Recently used" section on top. Arrow keys navigate; Enter
+ * results flatten into one rank-ordered list, with the settings in a group of
+ * their own. Without one the grouped view returns with a "Recently used"
+ * section on top. Arrow keys navigate; Enter
  * runs the highlighted row. Esc dismissal goes through `core.closePalette`
  * from the keyboard router.
  */
 
 interface PaletteRow {
-  kind: "command" | "project" | "file";
+  kind: "command" | "project" | "file" | "setting";
   /** Stable id used for selection state. */
   id: string;
   /** Display title. */
@@ -61,6 +70,8 @@ interface PaletteRow {
   group: string;
   run: () => void;
 }
+
+const ROW_ICON = { command: Command, project: Command, file: FileText, setting: Settings };
 
 // Per-field fuzzy weights: title hits outrank subtitle hits outrank id/group.
 const W_TITLE = 1;
@@ -238,6 +249,18 @@ export const CommandPalette: Component = () => {
       },
     });
 
+    const toSettingRow = ({ id, label, section }: Omit<SettingsHit, "score">): PaletteRow => ({
+      kind: "setting",
+      id: `setting:${id}`,
+      title: label,
+      subtitle: isSection(id) ? undefined : SECTIONS[section].label,
+      group: "Settings",
+      run: () => {
+        closePalette();
+        openSettings(id);
+      },
+    });
+
     let fileHits: FileHit[] = [];
     // File rows only make sense with the editor mounted — from the Projects/
     // Settings screens their goto intent has no consumer (same gate as the
@@ -287,11 +310,15 @@ export const CommandPalette: Component = () => {
       const cmdRows = visibleCommands.map((c) =>
         toCommandRow(c, c.group ?? "Commands"),
       );
-      return [...recentRows, ...projectRows, ...cmdRows];
+      const settingRows = sectionsHere().map((id) =>
+        toSettingRow({ id, label: SECTIONS[id].label, section: id }),
+      );
+      return [...recentRows, ...projectRows, ...cmdRows, ...settingRows];
     }
 
     // Ranked mode: one flat list across commands, projects, and files,
-    // highest score first; ties break toward shorter titles.
+    // highest score first; ties break toward shorter titles. Settings stay
+    // together, above that list only when one of them is the best match.
     const scored: Array<{ row: PaletteRow; score: number }> = [];
     for (const c of visibleCommands) {
       const score = scoreFields(q, [
@@ -317,10 +344,15 @@ export const CommandPalette: Component = () => {
       ]);
       if (score !== null) scored.push({ row: toFileRow(f, "Results"), score });
     }
-    return scored
+    const results = scored
       .sort((a, b) => b.score - a.score || a.row.title.length - b.row.title.length)
       .slice(0, RANKED_ROW_CAP)
       .map((s) => s.row);
+    const settings = searchSettings(q);
+    const settingRows = settings.map(toSettingRow);
+    return (settings[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [...settingRows, ...results]
+      : [...results, ...settingRows];
   });
 
   // Group rows by their `group` field while preserving order — render
@@ -408,10 +440,10 @@ export const CommandPalette: Component = () => {
             <Sparkles size={14} style={{ opacity: 0.6 }} />
             <input
               ref={(el) => (inputRef = el)}
-              placeholder="Search commands, files, and projects…"
+              placeholder="Search commands, files, projects, and settings…"
               value={query()}
               role="combobox"
-              aria-label="Search commands, files, and projects"
+              aria-label="Search commands, files, projects, and settings"
               aria-expanded="true"
               aria-controls="palette-listbox"
               aria-activedescendant={
@@ -473,12 +505,7 @@ export const CommandPalette: Component = () => {
                               class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-fg-2"
                               style={{ background: "var(--color-control-fill)" }}
                             >
-                              <Show
-                                when={row.kind === "file"}
-                                fallback={<Command size={12} />}
-                              >
-                                <FileText size={12} />
-                              </Show>
+                              <Dynamic component={ROW_ICON[row.kind]} size={12} />
                             </div>
                             <div class="min-w-0 flex-1">
                               <div class="truncate text-base text-fg-1">

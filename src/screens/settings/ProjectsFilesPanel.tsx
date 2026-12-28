@@ -50,7 +50,7 @@ export const ProjectsFilesPanel: Component = () => {
       <Show when={!isTauriMobile()}>
         <Card title="Storage" subtitle="Where Typeward keeps your work on this machine.">
           <Row
-            label="Projects folder"
+            setting="projects-folder"
             hint="New projects are created here. Existing projects stay where they are."
           >
             <div class="flex items-center gap-2">
@@ -75,7 +75,7 @@ export const ProjectsFilesPanel: Component = () => {
 
       <Card title="File tree">
         <ToggleRow
-          label="Show hidden files"
+          setting="hidden-files"
           hint="List files whose name starts with a dot, the .typeward folder, and the auxiliary files of a LaTeX compile."
           checked={showHiddenFiles()}
           onChange={setShowHiddenFiles}
@@ -84,25 +84,25 @@ export const ProjectsFilesPanel: Component = () => {
 
       <Card title="Projects screen">
         <ToggleRow
-          label="Enable Spaces"
+          setting="spaces"
           hint="Show the Spaces grouping in the projects sidebar."
           checked={enableSpaces()}
           onChange={setEnableSpaces}
         />
         <ToggleRow
-          label="Enable Tags"
+          setting="tags"
           hint="Show the Tags list in the projects sidebar."
           checked={enableTags()}
           onChange={setEnableTags}
         />
         <ToggleRow
-          label="Notifications panel default"
+          setting="notifications-default"
           hint="Show the right-side notifications drawer on every projects-screen visit."
           checked={notificationsPanelDefault()}
           onChange={setNotificationsPanelDefault}
         />
         <ToggleRow
-          label="Word count on project cards"
+          setting="card-words"
           hint="Show how many words each project has. Reads the files of every project when the library loads."
           checked={projectCardWords()}
           onChange={setProjectCardWords}

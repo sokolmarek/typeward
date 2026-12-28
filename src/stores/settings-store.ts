@@ -220,6 +220,13 @@ const DEFAULT_PROFILE: ProfileFields = {
 const [editorSettings, setEditorSettings] = createSignal<EditorSettings>({
   ...DEFAULT_EDITOR,
 });
+
+const updateEditorSetting = <K extends keyof EditorSettings>(
+  key: K,
+  value: EditorSettings[K],
+): void => {
+  setEditorSettings((prev) => ({ ...prev, [key]: value }));
+};
 const [projectsRoot, setProjectsRoot] = createSignal<string>("");
 const [compileEngine, setCompileEngine] = createSignal<CompileEngine>(
   defaultCompileEngine(),
@@ -1079,6 +1086,7 @@ export {
   setTypstEngine,
   setCompileOffline,
   setEditorSettings,
+  updateEditorSetting,
   setHistoryMaxVersions,
   setIntegrationsSettings,
   setOnboarded,

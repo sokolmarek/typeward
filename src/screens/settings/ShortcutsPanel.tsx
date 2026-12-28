@@ -21,7 +21,7 @@ import {
   setRecordingShortcut,
   shortcutOverrides,
 } from "~/stores/shortcut-store";
-import { Card, Row } from "./panel-parts";
+import { Card, ListRow } from "./panel-parts";
 
 const list = (titles: string[]): string => new Intl.ListFormat("en").format(titles);
 
@@ -84,7 +84,7 @@ export const ShortcutsPanel: Component = () => {
   return (
     <div class="space-y-3">
       <Card
-        title="Keyboard shortcuts"
+        setting="shortcuts"
         subtitle="Choose the keys of any command. Commands for a project or a PDF only work while one is open."
         action={
           <Button
@@ -169,7 +169,7 @@ const ShortcutRow: Component<{
   // Words, where the hint draws signs a screen reader has no good name for.
   const spoken = () => shortcut()?.replace("Mod", isMac ? "Command" : "Ctrl") ?? "none";
   return (
-    <Row label={props.entry.title} hint={props.entry.subtitle}>
+    <ListRow command={props.entry.id} label={props.entry.title} hint={props.entry.subtitle}>
       <div class="flex items-center gap-2">
         <Show when={shortcut()} fallback={<span class="text-xs text-fg-3">None</span>}>
           {(keys) => <KbdHint shortcut={keys()} size="md" always />}
@@ -196,7 +196,7 @@ const ShortcutRow: Component<{
           Change
         </Button>
       </div>
-    </Row>
+    </ListRow>
   );
 };
 
@@ -320,30 +320,30 @@ const ShortcutDialog: Component<{
 };
 
 const MouseCard: Component = () => (
-  <Card title="With the mouse" subtitle="Keys to hold while you click. These cannot be changed.">
-    <Row
+  <Card setting="mouse-keys" subtitle="Keys to hold while you click. These cannot be changed.">
+    <ListRow
       label="Add a cursor"
       hint="Click in the source while you hold the key, once for every cursor. Off in visual editing."
     >
       <KbdHint shortcut="Alt" size="md" always />
-    </Row>
-    <Row
+    </ListRow>
+    <ListRow
       label="Select a column"
       hint="Drag across the lines of the source while you hold the keys. Off in visual editing."
     >
       <KbdHint shortcut="Shift+Alt" size="md" always />
-    </Row>
-    <Row
+    </ListRow>
+    <ListRow
       label="Follow a definition"
       hint="Click a label, a citation, or another name in the source while you hold the key."
     >
       <KbdHint shortcut="Mod" size="md" always />
-    </Row>
-    <Row
+    </ListRow>
+    <ListRow
       label="Jump to source"
       hint="Double-click (or Shift+click) anywhere on the PDF preview to jump the editor to that line."
     >
       <KbdHint shortcut="Shift" size="md" always />
-    </Row>
+    </ListRow>
   </Card>
 );

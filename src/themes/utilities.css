@@ -652,6 +652,20 @@ body {
   );
 }
 
+/* The setting a search or a link led to. It is a state, not an animation, so
+   it shows for as long with motion reduced. */
+[data-setting],
+[data-command] {
+  transition: background-color 300ms ease;
+}
+[data-found] {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+[data-found]:not(section) {
+  background-color: var(--color-selection-bg);
+}
+
 .no-emoji {
   font-variant-emoji: text;
 }

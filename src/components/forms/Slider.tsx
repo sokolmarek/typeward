@@ -23,7 +23,7 @@ export const Slider: Component<SliderProps> = (props) => {
     >
       <div class="flex items-center justify-between">
         {props.label ? (
-          <KSlider.Label class="text-sm font-medium text-fg-1">
+          <KSlider.Label class="text-base font-medium text-fg-1">
             {props.label}
           </KSlider.Label>
         ) : (

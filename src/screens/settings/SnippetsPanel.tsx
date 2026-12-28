@@ -71,7 +71,7 @@ export const SnippetsPanel: Component = () => {
   return (
     <div class="space-y-3">
       <Card
-        title="Your snippets"
+        setting="own-snippets"
         subtitle="Text you use often. Type its trigger and press Tab, or pick it in the command palette. Give one a shortcut under Keyboard."
         action={
           <div class="flex flex-shrink-0 gap-2">
@@ -147,7 +147,7 @@ export const SnippetsPanel: Component = () => {
         </For>
       </Card>
       <Card
-        title="Built-in snippets"
+        setting="builtin-snippets"
         subtitle="Copy one to change it. With the same trigger, yours is used instead."
       >
         <For
