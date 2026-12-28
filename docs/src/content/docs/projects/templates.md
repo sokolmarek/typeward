@@ -121,7 +121,7 @@ Edit `template.json` by hand to turn a captured project into a real template:
 
 - Each entry in `variables` becomes a field in the gallery's second step, labeled with its `label` and prefilled with its `default`. Set `"multiline": true` for a text area.
 - A file listed in `files` with `"template": true` gets `{{key}}` substitution at creation time. A placeholder whose key you never declared resolves to empty text.
-- `"language": true` adds the **Document language** field. The placeholder `{{languageSetup}}` in a file with `"template": true` then becomes the line that sets the language, or empty text for English.
+- `"language": true` adds the **Document language** field. Put the placeholder `{{languageSetup}}` on a line of its own in a file with `"template": true`. It becomes the lines that set up the language. For English, that is nothing in Typst and the lines for the font encoding in LaTeX.
 - Files you do not list are copied verbatim, so a `.cls` file, a figure, or a `.bib` file is never at risk of accidental expansion.
 - Typeward re-reads the folder every time the gallery opens, so a hand-edited manifest shows up the next time you open **Pick a template**.
 

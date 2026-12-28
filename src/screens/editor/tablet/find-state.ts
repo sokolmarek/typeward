@@ -14,6 +14,10 @@ export type Scope = "file" | "pdf";
 export const finding = (): Scope | null =>
   pdfControls()?.search.active() ? "pdf" : findIsOpen() ? "file" : null;
 
+/** What the Find button looks through first. */
+export const firstScope = (): Scope =>
+  editorLayout() === "preview" || !activeFile() ? "pdf" : "file";
+
 const [replacing, setReplacing] = createSignal(false);
 export { replacing, setReplacing };
 

@@ -146,8 +146,9 @@ travel with it.
   - Typeward's own additions to that tree, which are not part of TeX Live:
     copies of the Latin Modern font metrics under the names of the EC fonts,
     metrics for CM Unicode made from its AFM files, font definition files for
-    Cyrillic, Vietnamese and Greek, one font map for all of it, and a subset of
-    the ICU collation data (Unicode License).
+    Cyrillic and Vietnamese, font definition files for Greek that take the place
+    of those of `cbfonts-fd` under the same names, one font map for all of it,
+    and a subset of the ICU collation data (Unicode License).
 
   The languages, fonts and packages come unmodified from the archives of TeX Live
   2023 at

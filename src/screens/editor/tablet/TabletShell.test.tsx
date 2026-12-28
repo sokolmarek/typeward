@@ -167,10 +167,25 @@ describe("a sheet", () => {
 
   it.each(["Find", "Symbols"])("makes room for %s", async (tool) => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(await screen.findByRole("dialog", { name: "More" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: tool }));
-    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "More" })).toBeNull());
+    tap("More");
+    expect(dialog("More")).not.toBeNull();
+    tap(tool);
+    await vi.waitFor(() => expect(dialog("More")).toBeNull());
+  });
+
+  it("has Undo, Redo and Find for a bar without the room", async () => {
+    const { view } = await show();
+    const before = view.state.doc.toString();
+    view.dispatch({ changes: { from: 0, insert: "new " }, userEvent: "input.type" });
+    tap("More");
+    const more = within(dialog("More")!);
+    fireEvent.click(more.getByRole("button", { name: "Undo" }));
+    expect(view.state.doc.toString()).toBe(before);
+    fireEvent.click(more.getByRole("button", { name: "Redo" }));
+    expect(view.state.doc.toString()).toBe(`new ${before}`);
+    fireEvent.click(more.getByRole("button", { name: "Find" }));
+    await vi.waitFor(() => expect(dialog("More")).toBeNull());
+    expect(bar().getByRole("textbox", { name: "Find in the file" })).toBeTruthy();
   });
 
   it("closes after a file was chosen in it", async () => {

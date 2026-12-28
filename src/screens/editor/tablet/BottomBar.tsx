@@ -1,5 +1,4 @@
 import { redo, undo } from "@codemirror/commands";
-import type { EditorView } from "@codemirror/view";
 import {
   Braces,
   Ellipsis,
@@ -24,7 +23,7 @@ import { inBackground } from "~/lib/in-background";
 import { exportProject } from "~/lib/export-project";
 import { isTauriAndroid } from "~/lib/platform";
 import { activeFile, openFiles } from "~/stores/editor-store";
-import { getActiveEditorView, selectedRanges } from "~/stores/editor-view-store";
+import { selectedRanges } from "~/stores/editor-view-store";
 import { pdfControls } from "~/stores/pdf-controls-store";
 import { editorLayout, previewMode } from "~/stores/ui-store";
 import { softKeyboardOpen, viewportWidth } from "~/stores/viewport-store";
@@ -38,14 +37,10 @@ import { FindTools } from "./FindTools";
 import { barFace, isWriting } from "./bar-face";
 import { LEAVE_OUT, createBarFit } from "./bar-fit";
 import { buildState, goodPdf } from "./build-state";
-import { canFind, finding, followFind, startFind, stopFind } from "./find-state";
-import { openPanel, setTools, showPanel, tools } from "./state";
+import { canFind, finding, firstScope, followFind, startFind, stopFind } from "./find-state";
+import { edit, openPanel, setTools, showPanel, tools } from "./state";
 
 const run = (id: string) => inBackground(getCommand(id)?.run());
-const edit = (change: (view: EditorView) => unknown) => {
-  const view = getActiveEditorView();
-  if (view) change(view);
-};
 
 /**
  * Everything one taps in the editor. The buttons on the left never move, Compile
@@ -67,8 +62,6 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
   );
   const writing = () => isWriting(face());
   const pdfAlone = () => editorLayout() === "preview";
-  /** What the Find button looks through first. */
-  const scope = () => (pdfAlone() || !activeFile() ? "pdf" : "file");
   followFind();
   // A new selection has a bar of its own. The tools come back with a tap on Aa.
   createEffect(
@@ -134,8 +127,8 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
         <BarButton
           label={t("Find")}
           on={finding() !== null}
-          disabled={!canFind(scope())}
-          onClick={() => (finding() ? stopFind() : startFind(scope()))}
+          disabled={!canFind(firstScope())}
+          onClick={() => (finding() ? stopFind() : startFind(firstScope()))}
         >
           <Search size={22} />
         </BarButton>

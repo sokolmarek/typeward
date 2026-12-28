@@ -1,12 +1,16 @@
+import { redo, undo } from "@codemirror/commands";
 import {
   Bell,
   Command,
   FileCog,
   History,
   LayoutTemplate,
+  Redo2,
+  Search,
   Settings,
   Share2,
   Sparkles,
+  Undo2,
 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
@@ -38,11 +42,14 @@ import {
   setUiScale,
   uiScale,
 } from "~/stores/settings-store";
+import { editorLayout } from "~/stores/ui-store";
+import { BarButton } from "./BarButton";
 import { Sheet } from "./Sheet";
 import { SheetRow } from "./SheetRow";
 import { Stepper } from "./Stepper";
 import { goodPdf } from "./build-state";
-import { showPanel } from "./state";
+import { canFind, firstScope, startFind } from "./find-state";
+import { edit, showPanel } from "./state";
 
 const EXPORTS: { kind: ExportKind; label: Msg; when?: () => boolean }[] = [
   { kind: "share", label: msg("Share the PDF"), when: isTauriAndroid },
@@ -98,6 +105,24 @@ export const MoreSheet: Component = () => {
         </div>
         <div class="px-3 py-1.5">
           <WordCounts />
+        </div>
+        {/* A narrow bar has no room for them. */}
+        <div class="flex items-center gap-1 px-1">
+          <Show when={editorLayout() !== "preview" && activeFile()}>
+            <BarButton label={t("Undo")} onClick={() => edit(undo)}>
+              <Undo2 size={22} />
+            </BarButton>
+            <BarButton label={t("Redo")} onClick={() => edit(redo)}>
+              <Redo2 size={22} />
+            </BarButton>
+          </Show>
+          <BarButton
+            label={t("Find")}
+            disabled={!canFind(firstScope())}
+            onClick={leave(() => startFind(firstScope()))}
+          >
+            <Search size={22} />
+          </BarButton>
         </div>
         <Show when={activeFile()?.relPath.endsWith(".tex")}>
           <SheetRow label={t("Edit as")} value={<VisualModeToggle />} />

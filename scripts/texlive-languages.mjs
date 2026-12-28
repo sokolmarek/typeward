@@ -325,7 +325,7 @@ function cbGreek(tables, archive, files, mapLines) {
       )) {
       fonts.push([series, shape, font]);
     }
-    files.set(path, fontTable("LGR", family, "CB Greek at one size", fonts, settingOf(family)));
+    files.set(path, fontTable("LGR", family, "CB Greek at one size, changed for Typeward", fonts, settingOf(family)));
   }
 }
 

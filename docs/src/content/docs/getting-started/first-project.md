@@ -49,7 +49,7 @@ You should now see `main.tex` open in the source pane, with your project's files
 
 Typeward created the folder under your projects root, `Documents/Typeward` by default, and named it after the project. If instead the folder name differs from the name you typed, Typeward replaced everything other than letters, digits, hyphens, and underscores with a hyphen.
 
-For every language other than English, the starter file loads the language, for example with `\usepackage[czech]{babel}`. LaTeX then hyphenates by the rules of that language and writes words such as "Contents" in it. Change that line to change the language later. Arabic, Chinese, Hebrew, Hindi, Japanese, Korean, Persian, and Thai need another LaTeX engine or other fonts, so the dialog offers them for [Typst projects](/getting-started/typst/) only.
+For every language other than English, the starter file loads the language, for example with `\usepackage[czech]{babel}`. LaTeX then hyphenates by the rules of that language and writes words such as "Contents" in it. Change that line to change the language later. A language with another alphabet, such as Russian or Greek, also needs other font lines above it. Arabic, Chinese, Hebrew, Hindi, Japanese, Korean, Persian, and Thai need another LaTeX engine or other fonts, so the dialog offers them for [Typst projects](/getting-started/typst/) only.
 
 Your `.tex` files, `.bib` files, and figures stay ordinary files that other tools can open, sync, or track with git, and compile output lands beside them. Typeward keeps its own bookkeeping in the project's `.typeward` folder. See [Files and folders](/projects/files-and-folders/).
 

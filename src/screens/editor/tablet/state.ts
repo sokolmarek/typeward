@@ -1,4 +1,6 @@
+import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
+import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
   filesDrawerOpen,
   logsSheetOpen,
@@ -25,6 +27,11 @@ export function showPanel(panel: Panel | null): void {
 
 export const togglePanel = (panel: Panel): void =>
   showPanel(openPanel() === panel ? null : panel);
+
+export const edit = (change: (view: EditorView) => unknown): void => {
+  const view = getActiveEditorView();
+  if (view) change(view);
+};
 
 const [tools, setTools] = createSignal<Tools | null>(null);
 export { setTools, tools };

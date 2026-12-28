@@ -132,7 +132,7 @@ export JAVA_HOME="/opt/android-studio/jbr"
    npm run fetch:texlive
    ```
 
-   The script downloads about 145 MB from an archive of TeX Live and builds the language support from it. On Linux it needs the `xz` program.
+   The script downloads about 145 MB: the engines from a release of texlive-wasm, and the languages, fonts, and packages from an archive of TeX Live. It then builds the language support from them. On Linux it needs the `xz` program.
 
 2. Build an APK that you can install next to a released copy.
 
