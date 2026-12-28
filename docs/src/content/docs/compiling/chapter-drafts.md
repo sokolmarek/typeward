@@ -8,7 +8,7 @@ This guide shows you how to compile one chapter of a long LaTeX project and reus
 ## Known limitations
 
 - Chapter drafts act only on chapters pulled in with `\include`. In a project whose parts are all `\input`, a draft compiles the whole document, which is slower than a normal compile.
-- **Draft this chapter** runs from the command palette only. No keyboard shortcut, no toolbar button, and no build menu entry starts a draft.
+- **Draft this chapter** runs from the command palette. No toolbar button and no build menu entry starts a draft. The command comes without a keyboard shortcut, and you can give it one under **Settings → Keyboard**.
 - Typeward drafts one chapter at a time, and no badge in the preview pane marks the result as a draft.
 - No bibliography pass runs. A draft reuses the `.bbl` file from your last full build, so a source you have cited since that build stays unresolved. Citation numbers can shift once you compile in full again.
 - A draft runs the engine binary twice and nothing else, whatever the project's recipe is set to, because `latexmk` cannot drive the `\includeonly` form. See [Per-project build configuration](/compiling/build-configuration/).

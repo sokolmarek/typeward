@@ -19,9 +19,9 @@ Start from the row that matches what you already have.
 
 ## Plain-folder projects
 
-A Typeward project is a plain folder on your disk, and your `.tex`, `.typ`, `.bib`, and figure files sit in it as ordinary files. You can open them in another tool, back them up however you like, or hand the project to a co-author as a zip. New projects go under the projects root, which is `Documents/Typeward` by default. You can point it at any folder.
+A Typeward project is a plain folder on your disk, and your `.tex`, `.typ`, `.bib`, and figure files sit in it as ordinary files. You can open them in another tool, back them up however you like, or hand the project to a co-author as a zip. New projects go under the projects root, which is `Documents/Typeward` by default. You can move it to any other folder inside Documents.
 
-Typeward keeps its own bookkeeping in the project's `.typeward` folder: project metadata, autosave snapshots, the aggregated bibliography, and similar files. See [Data locations, credentials, and uninstall](/reference/data-locations/).
+Typeward keeps its own bookkeeping in the project's `.typeward` folder: project metadata, crash-recovery snapshots, the aggregated bibliography, and similar files. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
 ## Local compiles
 
@@ -33,13 +33,16 @@ Typeward runs without an account, and it collects nothing about how you use it.
 
 - There is no account of any kind. No sign-in screen exists, Typeward runs no server, and there is nothing to subscribe to.
 - There is no telemetry and no crash reporting.
-- There is one automatic network request: a check for a newer release on GitHub shortly after launch. It carries no identifiers, and you can turn it off. Every other connection goes to a service you set up. See [How updates work](/reference/updates/).
+- There is one automatic network request: a check for a newer release on GitHub shortly after launch. It carries no identifiers, and you can turn it off. See [How updates work](/reference/updates/).
+- Every other connection goes to a service you set up, or fetches something you need: packages during a compile, a citation you look up, or a dictionary you download.
 
-Optional integrations use your own credentials. Zotero, Mendeley, a WebDAV server, and AI providers keep theirs in your operating system's keyring, and git uses the same credential helper your command line uses. Typeward stores none of them in a plain file, and sends them nowhere except to the service you pointed them at. See [Privacy and network behavior](/reference/privacy-and-network/).
+Optional integrations use your own credentials. Zotero, Mendeley, and a WebDAV server keep theirs in your operating system's keyring, and git uses the same credential helper your command line uses. Typeward stores none of them in a plain file, and sends them nowhere except to the service you pointed them at. See [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Source available
 
-Typeward is licensed under the MIT License with the Commons Clause condition. You may use it for anything including commercial work, read the source, modify it, fork it, and redistribute it free of charge. The one right the clause withholds is selling Typeward itself. The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and the current release is [v0.1.1](https://github.com/sokolmarek/typeward/releases), a public beta. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
+Typeward is licensed under the MIT License with the Commons Clause condition. You may use it for anything including commercial work, read the source, modify it, fork it, and redistribute it free of charge. The one right the clause withholds is selling Typeward itself.
+
+The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and the current release is [v0.1.1](https://github.com/sokolmarek/typeward/releases), a public beta. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
 
 For the license, the third-party notices, and how to contribute, see [License and third-party components](/reference/license/).
 
@@ -52,7 +55,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 - [Editor overview](/editor/overview/): syntax highlighting, one tab per open file, the **Files** tab and the **Outline** in the sidebar, and the command palette on `Ctrl+K` (`Cmd+K` on macOS).
 - [Search, replace, and navigation](/editor/search-and-navigation/): find and replace in one file or in the whole project, and jump by file name or heading.
 - [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): built-in completion for `\ref` and `\cite` that needs no extra tooling, snippets of your own, and a symbol palette. The texlab and tinymist language servers add to it when they are on your PATH.
-- [Visual editing for LaTeX](/editor/visual-editing/): work through a rendered view of your source, per file, with the file on disk staying the verbatim source you wrote.
+- [Visual editing for LaTeX](/editor/visual-editing/): work through a rendered view of your `.tex` files, with the file on disk staying the verbatim source you wrote.
 - [Themes and appearance](/editor/themes/): six built-in themes, plus custom JSON themes.
 - [Focus mode and keybindings](/editor/focus-and-vim/): focus mode, plus Vim or Emacs keybindings for the source pane.
 - [Keyboard shortcuts](/reference/keyboard-shortcuts/): every shortcut of the app, and how to change one.
@@ -60,7 +63,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 ### Citations and cross-references
 
 - [How references work](/references/how-references-work/): Zotero (local and web), Mendeley, and DOI or arXiv lookup, aggregated into one bibliography per project.
-- [Labels, references, and navigation](/editor/latex-navigation/): jump from a `\ref` or `\cite` to where it is defined, preview the target on hover, list every use of a label, and rename one across the project.
+- [Labels, references, and navigation](/editor/latex-navigation/): jump from a `\ref` or `\cite` to where it is defined, preview the target on hover, and rename a label across the project.
 
 ### Compilation and preview
 
@@ -74,7 +77,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 - [Project templates](/projects/templates/): built-in LaTeX and Typst templates, plus saving any project back out as a template of your own.
 - [Importing from Overleaf](/getting-started/import-from-overleaf/): bring an existing project over from a zip export, or clone the git bridge.
 - [Version history](/projects/version-history/): local per-file history with diff and restore.
-- [Autosave and crash recovery](/projects/autosave-recovery/): autosave snapshots kept in the project's `.typeward` folder.
+- [Autosave and crash recovery](/projects/autosave-recovery/): edits reach the disk after a short pause, and what could not be saved is offered back after a crash.
 - [Review comments and TODOs](/editor/review-comments/): comments anchored to lines in your source, kept in the project's `.typeward` folder rather than in the text.
 
 ### Version control, sync, and export
@@ -92,6 +95,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 
 Every feature these docs describe ships in the build you downloaded. These are the limits of that build.
 
+- The ARM64 builds for Windows and Linux come without the Tectonic engine, so on those you install a LaTeX engine yourself. See [Choosing a compile engine](/getting-started/compile-engines/).
 - The releases are desktop builds only. An Android app for tablets is part of the source code, and you can [build it yourself](/getting-started/build-from-source/#build-for-an-android-tablet).
 - Typeward pulls fast-forward only and has no merge-conflict UI. Resolve a diverged history with an outside git client. See [Git in Typeward](/projects/git/).
 - Typeward is a single-user editor with no real-time collaboration. Git and cloud sync cover asynchronous co-authoring.

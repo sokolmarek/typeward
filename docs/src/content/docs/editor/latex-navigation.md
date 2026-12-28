@@ -11,9 +11,8 @@ Open a LaTeX project before you start. Typeward builds its index and registers t
 
 - Typst projects build no index, so key completion, the built-in jumps and hover previews, the two label warnings, **Find references**, and **Rename label** are LaTeX-only. Typst projects get completion, diagnostics, jumps, and hover documentation from tinymist.
 - Completion, hover previews, jumping, and the two label warnings run only in the files the editor treats as LaTeX: `.tex` and `.bib`. Class and style files (`.cls`, `.sty`, `.def`, and `.clo`) open as plain text, so none of that runs inside them.
-- The scan skips the project's `.typeward` folder, so a citation key that exists only in the generated `.typeward/citations/library.bib` never completes, and `Ctrl+click` (`Cmd+click` on macOS) does not jump to it. Insert those keys from the **Refs** tab. They still resolve when the document compiles. See [How references work](/references/how-references-work/).
 - The scan stops at 2000 files, 8 MB per file, and 50,000 entries.
-- **Find references** returns at most 5000 occurrences.
+- **Find references** returns at most 5000 occurrences, and says so when there may be more.
 
 ## Complete a label or citation key
 
@@ -22,7 +21,7 @@ Type inside the brace argument of a reference or citation command, and the index
 - The `\ref` family: `\ref`, `\eqref`, `\cref`, `\Cref`, `\pageref`, `\autoref`, `\nameref`, `\vref`, `\labelcref`, ranges such as `\crefrange`, starred variants, and friends.
 - The `\cite` family: `\cite` and its variants, such as `\citep`, `\citet`, `\textcite`, `\autocite`, `\footcite`, and `\parencite`, optional `[..]` arguments included.
 
-Completion is comma-aware, so each slot in `\cite{einstein1905,bohr1913}` completes on its own. Every suggestion carries a hint: the section the label sits under, or the title of the `.bib` entry. Typeward serves the list from memory and never caps it, so the full set of matches appears at once.
+Completion is comma-aware, so each slot in `\cite{einstein1905,bohr1913}` completes on its own. A suggestion carries a hint when the index has one: the section the label sits under, or the title of the `.bib` entry. Typeward serves the list from memory and never caps it, so the full set of matches appears at once.
 
 This completion is always on in LaTeX projects, with or without texlab. The **Autocomplete** toggle under **Settings → Editor** does not affect it, because that toggle governs only snippets. For where citation keys come from in the first place, see [How references work](/references/how-references-work/).
 
@@ -45,25 +44,25 @@ A newly typed label resolves from the file you are editing and shows no title li
 
 ## List every use of a label
 
-From the command palette, **Find references** lists every `\label` and `\ref` of the key under the cursor across the project. It has no keyboard shortcut and no context menu entry, and it registers only while a LaTeX project is open.
+From the command palette, **Find references** lists every `\label` and `\ref` of the key under the cursor across the project. It comes without a keyboard shortcut, has no context menu entry, and registers only while a LaTeX project is open.
 
 1. Place the cursor on a `\label` or a `\ref`-family key.
 2. Press `Ctrl+K` (`Cmd+K` on macOS) to open the command palette.
 3. Under **Refactor**, select **Find references**.
 4. In the **References** dialog, select a row to jump to that line.
 
-The dialog opens showing the key followed by `, scanning…`, then settles into a count in the form `eq:mass, 4 occurrences in 2 files`. The dialog groups occurrences by file, one row per hit, carrying the line number and the source line trimmed at 160 characters. The row holding the defining `\label` carries a `def` badge, which the app renders in capitals.
+The dialog opens showing the key followed by `, looking for its uses…`, then settles into a count in the form `eq:mass, 4 occurrences in 2 files`. The dialog groups occurrences by file, one row per hit, carrying the line number and the source line trimmed at 160 characters. The row holding the defining `\label` carries a `def` badge, which the app renders in capitals.
 
-Selecting a row opens the file if needed and closes the dialog, and **Close** dismisses it. When nothing matches, the dialog reads `No references found.` If the command cannot run, a toast names the condition that failed: `Open a LaTeX file to find references.` or `Place the cursor on a \label or \ref to find its references.`
+Selecting a row opens the file if needed and closes the dialog, and **Close** dismisses it. When nothing matches, the dialog reads `No references found.` A TeX file that is not saved as UTF-8, or is larger than 8 MB, is not searched, and the dialog names it. If the command cannot run, a toast names the condition that failed: `Open a LaTeX file to find references.` or `Place the cursor on a \label or \ref to find its references.`
 
 ## Rename a label across the project
 
-From the command palette, **Rename label** renames the `\label` under the cursor and every `\ref` to it across the project. Like **Find references**, it has no keyboard shortcut and no context menu entry, and it registers only while a LaTeX project is open.
+From the command palette, **Rename label** renames the `\label` under the cursor and every `\ref` to it across the project. Like **Find references**, it comes without a keyboard shortcut, has no context menu entry, and registers only while a LaTeX project is open.
 
 1. Place the cursor inside the brace argument of a `\label` or a `\ref`-family command.
 2. Press `Ctrl+K` to open the command palette.
 3. Under **Refactor**, select **Rename label**.
-4. In the **Rename label** dialog, type the new key over the seeded value, in the field whose placeholder reads `new label key`.
+4. In the **Rename label** dialog, type the new key over the seeded value in the **New label** field.
 5. Select **Rename**, or press `Enter`, to rewrite every occurrence.
 
 The dialog seeds its input from the key under the cursor. While it counts, it reads `Renaming eq:mass (Scanning references…)`, and then `Renaming eq:mass (4 occurrences in 2 files)`. **Cancel** closes it without changes.
@@ -111,14 +110,14 @@ Without texlab, everything on this page still works in full. For what texlab add
 
 ## Keep the index current
 
-Typeward scans a LaTeX project once when it opens and caches the result, so reopening a project is cheap. Two kinds of entries go in:
+Typeward scans a LaTeX project when it opens and keeps the result in memory until you close the project. Two kinds of entries go in:
 
 - Labels from `\label{...}` in TeX-family files: `.tex`, `.ltx`, `.cls`, `.sty`, `.def`, and `.clo`.
-- Citation keys from the project's `.bib` files, each with the title from its entry. The walk skips `.typeward`, `.git`, and `node_modules`, so the generated `library.bib` contributes nothing.
+- Citation keys from the project's `.bib` files, each with the title from its entry. The generated `library.bib` counts too, so the keys of your reference managers complete. Nothing else in `.typeward`, `.git`, or `node_modules` is read.
 
 Typeward skips commented-out labels. Each label carries the title of the nearest sectioning command that precedes it, from `\part` down to `\subparagraph`, starred forms included.
 
-From then on the index maintains itself. Typeward watches the project files and rescans about 400 ms after the last write, so saving ten files in a row costs a single scan. Typeward reads the labels in the file you are editing live at query time, so a label you typed seconds ago completes and resolves before any rescan runs.
+From then on the index maintains itself. Typeward watches the project files and rescans about half a second after the last write, so saving ten files in a row costs a single scan. Typeward reads the labels in the file you are editing live at query time, so a label you typed seconds ago completes and resolves before any rescan runs.
 
 **Find references** and **Rename label** walk the same file set as the index. Typeward still finds, jumps to, lists, and renames a label defined in a class file.
 

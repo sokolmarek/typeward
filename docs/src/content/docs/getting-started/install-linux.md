@@ -97,7 +97,6 @@ Typeward has no account and no sign-in, so nothing about the app itself needs a 
 
 - A WebDAV password for [cloud sync](/projects/cloud-sync/)
 - A Zotero Web API key, or a Mendeley client secret and token, for [reference managers](/references/connecting-reference-managers/)
-- An API key for a cloud [AI provider](/ai/overview/)
 
 GNOME desktops get Secret Service from `gnome-keyring`, and KDE Plasma gets it from KWallet, so nothing needs setting up there. Minimal and window-manager setups (i3, Sway, and similar) often run no keyring service at all. To store integration credentials on one of those, install and start `gnome-keyring` or KWallet.
 

@@ -16,16 +16,16 @@ The MIT License is the base grant, so you may do all of the following with the c
 - Run Typeward for any purpose, private or commercial, on as many machines as you like. There is no key, no registration, and no account to create.
 - Read the source of every part of the application you are running.
 - Change the source, run your modified version, and fork the project.
-- Deploy Typeward across an organisation, commercial or otherwise, at no cost.
+- Deploy Typeward across an organization, commercial or otherwise, at no cost.
 - Redistribute Typeward, original or modified, free of charge, with the license and copyright notices intact.
 
 ## The Sell condition
 
 The Commons Clause withholds exactly one right that the MIT License would otherwise grant: you may not **Sell** Typeward.
 
-In the words of the clause, to Sell means providing a product or service to third parties, for a fee or other consideration, whose value derives entirely or substantially from the functionality of Typeward. Charging for hosting or for consulting and support around Typeward counts as selling it. Every other permission above survives untouched, including commercial use of the application itself.
+In the words of the clause, to Sell means providing a product or service to third parties for a fee or other consideration. The value of that product or service derives entirely or substantially from the functionality of Typeward. Charging for hosting or for consulting and support around Typeward counts as selling it. Every other permission survives untouched, including commercial use of the application itself.
 
-The condition applies to Typeward's own code. It places no condition on the third-party components listed below, which remain available to you under their own terms.
+The condition applies to Typeward's own code. It places no condition on the [third-party components](#third-party-components), which remain available to you under their own terms.
 
 One practical consequence is worth knowing: package repositories that accept only licenses approved by the Open Source Initiative do not carry software under the Commons Clause. Debian, Fedora, Homebrew core, and F-Droid will not distribute Typeward, so the releases page is the install route. See [Install on Windows](/getting-started/install-windows/), [Install on macOS](/getting-started/install-macos/), and [Install on Linux](/getting-started/install-linux/).
 
@@ -39,7 +39,9 @@ A release is one build per platform and architecture, and every feature in that 
 
 Projects are ordinary folders on your disk. For everything Typeward writes to disk, see [Data locations, credentials, and uninstall](/reference/data-locations/).
 
-Optional third-party services are the only part of Typeward that reaches the network. [Reference manager accounts](/references/connecting-reference-managers/), [cloud sync](/projects/cloud-sync/), [git remotes](/projects/git/), and the [AI assistant](/ai/overview/) each stay off until you configure them with your own credentials, and Typeward stores those credentials in the operating system keyring rather than in a settings file. [DOI and arXiv lookup](/references/connecting-reference-managers/#add-a-citation-by-doi-or-arxiv-id) is the exception: it needs no account and no credentials, and it reaches the network only at the moment you look an identifier up.
+[Reference manager accounts](/references/connecting-reference-managers/), [cloud sync](/projects/cloud-sync/), [git remotes](/projects/git/), and the [AI assistant](/ai/overview/) are optional, and each stays off until you configure it. Typeward stores their credentials in the operating system keyring rather than in a settings file, and leaves git credentials to your own credential helper.
+
+A few features reach the network without an account, such as the update check, package downloads, and [DOI and arXiv lookup](/references/connecting-reference-managers/#add-a-citation-by-doi-or-arxiv-id). [Privacy and network behavior](/reference/privacy-and-network/) lists all of them.
 
 ## Source and releases
 
@@ -66,11 +68,11 @@ GitHub attests each asset at build time. Running `gh attestation verify <file> -
 
 - Typeward carries no Windows Authenticode signature and no Apple notarization. SmartScreen and Gatekeeper warn about the installers, and the release notes say so under a heading about code signing. Operating-system code signing is separate from the updater signature, which every release does carry. See [How updates work](/reference/updates/).
 - Merge-conflict resolution for git pulls and real-time collaboration are not implemented, and no mobile build is published. Nothing is held back for a paid tier, because Typeward has none.
-- The 0.1 releases are the first builds published outside the machine they were developed on, so their notes ask you to expect rough edges on other setups and to open an issue for anything you hit.
+- The 0.1 releases are the first builds published outside the machine they were developed on. Their notes ask you to expect rough edges on other setups and to open an issue for anything you hit.
 
 ## Third-party components
 
-Typeward links and bundles third-party code, each piece under its own license. `THIRD-PARTY-NOTICES.md` in the repository root lists them. The packaged application as a whole therefore carries no single license: the MIT grant with the Commons Clause covers Typeward's own code, and each third-party component is governed by the license named against it. These are the notable entries.
+Typeward links and bundles third-party code, each piece under its own license. `THIRD-PARTY-NOTICES.md` in the repository root lists them. The packaged application as a whole therefore carries no single license. The MIT grant with the Commons Clause covers Typeward's own code, and the license named against each third-party component governs that component. These are the notable entries.
 
 | Component | License |
 | --- | --- |
@@ -89,13 +91,15 @@ Typeward links and bundles third-party code, each piece under its own license. `
 | libgit2, the C library | GPL-2.0-only WITH a linking exception |
 | Tectonic | MIT |
 
-No third-party component is redistributed in the Typeward repository as source. Every dependency resolves from its registry at build time.
+Apart from the build files of the Android project, no third-party component is redistributed in the Typeward repository. Every other dependency resolves from its registry at build time.
 
 Three entries need more explanation than a row holds.
 
-libgit2 provides git support in Typeward and is GPL-2.0-only, which on its own would force its terms onto anything it is linked into. It ships a linking exception giving unlimited permission to link the compiled library into combinations with other programs and to distribute those combinations without restriction, and that exception is what makes shipping it inside an MIT-licensed application lawful. libgit2 is used unmodified, and [the libgit2 repository](https://github.com/libgit2/libgit2) is the corresponding source. See [Git in Typeward](/projects/git/).
+libgit2 provides git support in Typeward and is GPL-2.0-only, which on its own would force its terms onto anything it is linked into. It ships a linking exception. That exception gives unlimited permission to link the compiled library into combinations with other programs, and to distribute those combinations without restriction. It is what makes shipping libgit2 inside Typeward lawful. libgit2 is used unmodified, and [the libgit2 repository](https://github.com/libgit2/libgit2) is the corresponding source. See [Git in Typeward](/projects/git/).
 
-`tao` is the second. Unlike the rest of the Tauri stack it offers no MIT option, so Apache-2.0 governs it. Apache-2.0 conflicts with nothing in MIT, but it carries obligations MIT does not: preserve the license and any `NOTICE` file with redistributions, state significant changes, and accept its patent grant along with the termination clause attached to it. PDF.js, `harper-core`, and the Typst compiler crates are Apache-2.0 on the same footing, and DOMPurify is taken under its Apache-2.0 option.
+`tao` is the second. Unlike the rest of the Tauri stack it offers no MIT option, so Apache-2.0 governs it. Apache-2.0 conflicts with nothing in MIT, but it carries obligations MIT does not. You preserve the license and any `NOTICE` file with redistributions and state significant changes. You also accept its patent grant along with the termination clause attached to it.
+
+PDF.js, `harper-core`, and the Typst compiler crates are Apache-2.0 on the same footing, and DOMPurify is taken under its Apache-2.0 option.
 
 `spellbook` is the third. MPL-2.0 covers its own files and asks that their source stay available, which [the spellbook repository](https://github.com/helix-editor/spellbook) provides, because Typeward uses the crate unmodified. It does not extend to the rest of the app.
 
@@ -115,11 +119,12 @@ Three kinds of software sit outside the main dependency table.
 
 Issues and pull requests are welcome in [the Typeward repository](https://github.com/sokolmarek/typeward).
 
-`CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Architectural seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read `src-tauri/CLAUDE.md`. The folders below it have notes of their own.
+`CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read `src-tauri/CLAUDE.md`. The folders below both have notes of their own.
 
-Five checks must pass before a change lands, and CI runs all of them:
+Six checks must pass before a change lands, and CI runs all of them:
 
 - TypeScript typecheck
+- Frontend lint
 - Frontend test suite
 - `cargo fmt` in check mode
 - `cargo clippy` with warnings denied

@@ -5,19 +5,22 @@ description: "Every region of the editor named once: top bar, sidebar, Outline, 
 
 The editor shows one project: the sidebar lists its files, the source pane holds the file you are editing, and the preview pane renders the compiled PDF. Selecting a project in the [projects library](/projects/library/) opens the editor on that project, and the project pill in the top bar switches to another one. This page names every region once, and the rest of these docs reuse those names.
 
-![Screenshot of the Typeward editor with a project open, showing every region this page names.](../../../assets/screens/app/editor.png)
+![Screenshot of the Typeward editor with a project open, showing where the regions this page names are.](../../../assets/screens/app/editor.png)
 
 ## Top bar
 
-The project pill carries the project name, and selecting it opens the **Recent** list of your other projects and **Back to all projects**. The **Search files and commands…** field in the middle opens the command palette, which finds the files of the project and everything that Typeward can do. See [Search from the command palette](/editor/search-and-navigation/#search-from-the-command-palette). The dot beside it reads **Saved** or **Unsaved** for the active file. Typeward saves that file for you while **Autosave** is on. See [Autosave and crash recovery](/projects/autosave-recovery/).
+The project pill carries the project name, and selecting it opens the **Recent** list of your other projects and **Back to all projects**. The **Search files and commands…** field in the middle opens the command palette, which finds the files of the project and everything that Typeward can do. See [Search from the command palette](/editor/search-and-navigation/#search-from-the-command-palette).
+
+The dot beside that field reads **Saved** or **Unsaved** for the active file. Typeward saves that file for you while **Autosave** is on. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
 The rest of the top bar holds these controls:
 
 - **Compile** is here while the preview pane and its own compile button are not on screen, for example in the **Editor only** layout.
+- The branch chip names the current git branch in a project that is a git repository. See [Git in Typeward](/projects/git/#open-the-scm-tab).
 - The sync badge shows the sync state in projects backed by a WebDAV server, and is absent in every other project. Select it for the details and for **Sync now**. See [Cloud sync with WebDAV](/projects/cloud-sync/).
 - **Project history** opens the local version history popover. See [Version history](/projects/version-history/).
 - **Layout** sets the pane arrangement and the position of the logs panel.
-- **Notifications** opens a drawer that keeps what you may have missed: available updates, project deadlines, sync conflicts, and new review comments from co-authors. Compile messages arrive as toasts only.
+- **Notifications** opens a drawer that keeps what you may have missed: available updates, project deadlines, sync conflicts, and new review comments from co-authors. The problems of a compile are in the logs panel, not here.
 - **Settings**, or `Ctrl+,` (`Cmd+,` on macOS) from anywhere, opens **Settings**. **Settings → Editor** holds font size, line numbers, autosave, and the **Keybindings** setting. The compile defaults are under **Settings → Compile & preview**. See [Settings reference](/reference/settings/).
 
 ## Sidebar
@@ -34,7 +37,7 @@ The sidebar footer holds a **Project settings** gear and live word counts. **Wor
 
 ## Outline
 
-The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses, and it is hidden while the **Search** tab is open. A file with no headings reads **No headings in this file.**, and a file type with no heading structure, such as `.bib`, `.txt`, or `.json`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
+The **Outline** section of the sidebar shows the active file's heading tree, and selecting an entry jumps the cursor there. The section collapses, and it is hidden while the **Search** tab is open. A file with no headings reads **No headings in this file.** A file type with no heading structure, such as `.bib` or `.txt`, reads **Outline unavailable for this file type.** See [Search, replace, and navigation](/editor/search-and-navigation/).
 
 ## File tabs
 
@@ -55,8 +58,8 @@ When the active file takes prose formatting (`.tex`, `.sty`, `.cls`, `.typ`, `.m
 The source pane is the text editor itself. Each part of it has its own guide:
 
 - [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): completion from the built-in project index and from the optional language servers, your own snippets, the symbol palette, and the insert commands behind the format toolbar.
-- [Labels, references, and navigation](/editor/latex-navigation/): `Ctrl+click` (`Cmd+click` on macOS) or `F12` jumps from a `\ref` or `\cite` to its definition, plus hover previews, warnings for undefined and duplicate labels, and a project-wide label rename.
-- [Search, replace, and navigation](/editor/search-and-navigation/): find and replace with `Ctrl+F` (`Cmd+F` on macOS), go to file with `Ctrl+P` (`Cmd+P` on macOS), the command palette with `Ctrl+K` (`Cmd+K` on macOS), and the **Outline**.
+- [Labels, references, and navigation](/editor/latex-navigation/): `Ctrl+click` (`Cmd+click` on macOS) or `F12` jumps from a `\ref` or `\cite` to its definition. The page also covers hover previews, label warnings, and a project-wide label rename.
+- [Search, replace, and navigation](/editor/search-and-navigation/): find and replace in a file or in the project, go to a file or a line, the command palette, and the **Outline**.
 - [Spelling and grammar](/editor/grammar-checking/): a check on your own machine in the language of your document, off until you turn it on.
 - [Editor context menu](/editor/context-menu/): what right-clicking offers in the source pane.
 - [Focus mode and keybindings](/editor/focus-and-vim/): `Ctrl+Shift+D` (`Cmd+Shift+D` on macOS) hides the surrounding regions, and the **Keybindings** setting switches the source pane to Vim or Emacs bindings.
@@ -64,7 +67,7 @@ The source pane is the text editor itself. Each part of it has its own guide:
 
 ## Preview pane
 
-The preview pane renders the compiled PDF. Its toolbar holds the compile button, a compile-options caret, page navigation, and zoom. The button reads **Compile** until a PDF is showing, **Recompile** afterwards, and **Stop** while a cancelable compile runs. See [PDF preview](/preview/pdf-preview/).
+The preview pane renders the compiled PDF. Its toolbar holds the compile button, a compile-options caret, page navigation, zoom, **Find in PDF**, and **PDF outline**. The button reads **Compile** until a PDF is showing, **Recompile** afterwards, and **Stop** while a cancelable compile runs. See [PDF preview](/preview/pdf-preview/).
 
 Three more controls share that toolbar:
 
@@ -82,14 +85,16 @@ Either position carries five tabs, most of them badged with a count: **All logs*
 
 ## Status bar
 
-The status bar shows the cursor position and the language of the active file. In LaTeX projects it also names the effective engine, for example **pdfLaTeX**. Select the name to open the build menu. See [Per-project build configuration](/compiling/build-configuration/). Two indicators sit at its end:
+The status bar shows the cursor position and the language of the active file. In LaTeX projects it also names the effective engine, for example **pdfLaTeX**. Select the name to open the build menu. See [Per-project build configuration](/compiling/build-configuration/). Four indicators can appear at its end, each only when it has something to say:
 
+- **Not saved** and a file name mean that Typeward could not save the file, or that another program changed or deleted it. Select it to try again or to decide what to keep. See [Autosave and crash recovery](/projects/autosave-recovery/).
+- **Restarting texlab** means that the language server crashed and is starting again. **texlab stopped, restart** starts it when you select it. For Typst, both name tinymist. See [Language servers](/editor/autocomplete-and-snippets/#language-servers).
 - The spelling indicator counts spelling and grammar problems, for example **3 problems**, or says why the file is not checked, for example **No Czech dictionary**. It appears only while the check is on, and selecting it opens the **Spelling** tab. See [Spelling and grammar](/editor/grammar-checking/).
 - The compile indicator says how the last compile went: how long it took and how many warnings it left, for example **1.5 s, 2 warnings**, or the number of errors. Select it to read them in the logs panel. It is absent until you compile for the first time after opening the project. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 ## Layout and what persists
 
-The **Layout** button in the top bar sets the pane arrangement: **Split view** (the default), **Editor only**, **PDF only**, or **Detached preview**. **Detached preview** moves the PDF into its own window. See [PDF preview](/preview/pdf-preview/). In a window narrower than 1024 pixels, the panes have an arrangement of their own, and the menu offers only the position of the logs.
+The **Layout** button in the top bar sets the pane arrangement: **Split view** (the default), **Editor only**, **PDF only**, or **Detached preview**. **Detached preview** moves the PDF into its own window. See [PDF preview](/preview/pdf-preview/). In a window narrower than 1024 pixels, the panes have an arrangement of their own. The menu then offers only the position of the logs, and **Reattach preview** while the preview is detached.
 
 `F6` moves the keyboard focus to the next pane, in the order sidebar, source, preview, and logs, and `Shift+F6` moves it to the previous one.
 
@@ -99,7 +104,7 @@ Typeward keeps the layout you set, with one exception:
 | --- | --- | --- |
 | Pane arrangement | **Layout → Pane layout** | Kept |
 | Logs position | **Layout → Logs** | Kept |
-| Sidebar width | Drag the sidebar's edge, between 200 and 400 px. Double-click it to reset | Kept |
+| Sidebar width | Drag the sidebar's edge, between 200 and 440 px. Double-click it to reset | Kept |
 | Source and preview split | Drag the divider between the panes. Double-click it to reset | Kept |
 | **Detached preview** | **Layout → Pane layout** | The PDF returns to the preview pane |
 

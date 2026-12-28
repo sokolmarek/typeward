@@ -16,7 +16,7 @@ Typeward ships a small subset of git, and these limits shape every workflow in t
 - Typeward discards or restores one whole file at a time, never single lines of it.
 - Typeward compares text files up to 2 MB. For an image, a PDF, or a larger file, it says only that the file changed.
 - Typeward handles no blame, tags, stashes, submodules, rebases, or reverts.
-- No keyboard shortcut runs a git action, and the command palette offers one: **Initialize repository**.
+- Git actions come without a keyboard shortcut, and the command palette offers only one of them: **Initialize repository**.
 
 None of this locks you in. A Typeward project is a plain folder, and the repository inside it is an ordinary git repository. Any git client, graphical or command line, can work in that folder while Typeward is open, and the panel picks up the result within a couple of seconds. See [Files and folders](/projects/files-and-folders/).
 
@@ -41,7 +41,7 @@ git config --global user.name "Ada Lovelace"
 git config --global user.email "ada@example.com"
 ```
 
-Your Typeward profile name and email are a separate thing. They pre-fill authorship in new projects and never reach a commit.
+Your Typeward profile name and email are a separate thing. The name fills in the author of a project you create from a template and signs your review comments. Neither one reaches a commit.
 
 ## Authenticate with a remote
 
@@ -111,13 +111,13 @@ Overleaf's premium git bridge is an ordinary HTTPS remote, so it goes through th
 
 A **Repository created** message confirms it, and the **SCM** tab appears in the sidebar. The new repository holds no commits yet, so your next step is to [stage and commit your files](#stage-and-commit-a-change).
 
-A `git init` in a terminal works too. Run **Initialize repository** afterwards, or open the project again, to make the **SCM** tab appear. The command never touches a repository that already exists.
+A `git init` in a terminal works too. Run **Initialize repository** afterwards, or open **Settings** and come back to the project, to make the **SCM** tab appear. The command never touches a repository that already exists.
 
 Whichever way the repository is created, Typeward writes the `.typeward/` exclusion into `.git/info/exclude` the first time it touches that repository, so a fresh `git status` never lists that folder.
 
 ## Open the SCM tab
 
-In the sidebar, select **SCM**. The tab appears only when the open project contains a `.git` entry, so a project that is not a repository never shows it. Typeward runs that check when the project opens and after each git action in the app, so a `git init` you run in a terminal does not show up at once.
+In the sidebar, select **SCM**, or run **Show source control** from the command palette. The tab appears only when the open project contains a `.git` entry, so a project that is not a repository never shows it. Typeward runs that check whenever the sidebar comes into view and after each git action in the app. A `git init` you run in a terminal therefore does not show up at once.
 
 The top bar carries the second git surface: a chip showing the current branch name next to the sync badge. An up chevron and a count mean the branch is ahead of its upstream, and a down chevron and a count mean it is behind. The chip's tooltip reads `Tracking {upstream} · ahead {n} · behind {n}`, or `No upstream configured` when the branch tracks nothing. The chip disappears on projects that are not repositories.
 
@@ -198,7 +198,7 @@ Typeward writes that version into your project as an uncommitted change, and you
 
 A branch holds a separate line of commits, for example for a revision that a reviewer asked for. The branch menu at the start of the SCM panel lists your branches and those that exist only on the remote.
 
-To create a branch:
+To create a branch in a repository that has at least one commit:
 
 1. Open the branch menu and select **New branch…**.
 2. In **Branch name**, type a name. Typeward turns spaces into dashes.
@@ -223,7 +223,7 @@ Three icon buttons sit in the panel header: **Fetch**, **Pull**, and **Push**. E
 - **Uncommitted changes.** Typeward tests for these only once the fetch has brought something new. The message names the files. Commit or [discard them](#discard-the-changes-to-a-file), then pull again. Changes in the project's `.typeward` folder do not count.
 - **A file in the way.** A pull never overwrites a file git does not track, not even one your `.gitignore` lists. The message names the file. Move or rename it, then pull again. This can be a file in `.typeward` too, if someone committed theirs.
 - **A diverged branch.** Your branch and the remote have both moved, so the two need a merge. Merge with a git client outside Typeward, then come back.
-- **An unfinished operation.** While a merge, a rebase, or something similar is open in another git client, Typeward neither pulls nor commits. Finish or abort it there first.
+- **An unfinished operation.** While a merge, a rebase, or something similar is open in another git client, Typeward does not pull, commit, or change branches. Finish or abort it there first.
 
 ### Open tabs after a pull or a branch switch
 
@@ -265,8 +265,8 @@ Every message in this table comes from Typeward's git, and the last column is th
 | `Could not save "{file}": {reason}` | A file with unsaved edits could not be written, so the git action stopped | Close whatever holds the file open, then try again |
 | `destination already exists: {path}` | A folder of that name is already under your projects root | Pick a different project name, or remove the existing folder |
 | `Cloned to {path}, but no LaTeX/Typst entry was found. Add a main.tex/main.typ, then open the folder.` | The clone succeeded but has no top-level `.tex` or `.typ` | Add one at the top level, then import the folder |
-| `Paste a repository URL first.` | The URL field is empty, or no projects root is set | Fill in the URL. If it is filled, set a projects root in **Settings** |
-| `Could not derive a project name from the URL. Fill in Name.` | The URL has no usable last path segment | Type a name into the **Project name** field |
+| `Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.` | Typeward does not know your projects folder until the settings load | Do what the message says |
+| `Could not derive a project name from the URL. Fill in Project name.` | The URL has no usable last path segment | Type a name into the **Project name** field |
 
 ## See also
 

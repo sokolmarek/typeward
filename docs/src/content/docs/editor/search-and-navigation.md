@@ -3,7 +3,7 @@ title: Search, replace, and navigation
 description: Find and replace in a file or in the whole project, go to a line, open a file by name, use the Outline, cycle tabs, and search from the command palette.
 ---
 
-This guide shows you how to find text in a file or in the whole project, jump to a line or a file by name, and move around a project from the keyboard. To jump from a `\ref` or `\cite` key to its target, or to list every use of a label with **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
+This guide shows you how to find text in a file or in the whole project. It also covers jumping to a line or a file by name, and moving around from the keyboard. To jump from a `\ref` or `\cite` key to its target, or to list every use of a label with **Find references**, see [Labels, references, and navigation](/editor/latex-navigation/).
 
 Open a project in the editor before you start. Every route here except the command palette acts on an open project.
 
@@ -29,7 +29,7 @@ The search panel opens in the source pane and acts on the file in the active tab
 The panel also carries the **match case**, **regexp**, and **by word** checkboxes, plus the **next**, **previous**, and **all** buttons.
 
 :::tip
-`Ctrl+D` selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
+`Ctrl+D` (`Cmd+D` on macOS) selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
 :::
 
 ## Search the whole project
@@ -40,7 +40,9 @@ The **Search** tab of the sidebar finds text in every file of the project.
 2. Type your text in the **Search in all files** field. The matches appear by file, with the line number and the text around each one.
 3. Select a match to open its file there.
 
-Text you have not saved yet is searched as it is on screen, and the list follows the files as they change. From the field, `Down` moves into the list. `Up`, `Down`, `Home`, and `End` move through it, `Left` and `Right` close and open a file, and `Enter` opens the match. `Esc` in the field returns to the source pane. To end a long search early, select **Stop searching**. `Enter` in the field searches again.
+Text you have not saved yet is searched as it is on screen, and the list follows the files as they change. From the field, `Down` moves into the list. `Up`, `Down`, `Home`, and `End` move through it, `Left` and `Right` close and open a file, and `Enter` opens the match. `Esc` in the field returns to the source pane.
+
+To end a long search early, select **Stop searching**. `Enter` in the field searches again.
 
 Three buttons in the field change what matches:
 
@@ -113,11 +115,11 @@ To move the cursor to the bracket matching the one beside it, press `Ctrl+Shift+
 
 1. Press `Ctrl+P` (`Cmd+P` on macOS) to run **Go to file**, which opens the command palette prefilled with the `file:` prefix.
 2. Type part of a file name, and the matches rank by file name first and project-relative path second.
-3. Press `Enter` to open the file in a new tab at line 1, or to activate its existing tab with the cursor and scroll position intact.
+3. Press `Enter` to open the file in a new tab, or to activate its existing tab with the cursor and scroll position intact. A new tab starts at line 1, or where the cursor was if you closed the file earlier in this session.
 
 The `file:` prefix switches the palette to files-only matching, so typing `file:` yourself in the `Ctrl+K` (`Cmd+K` on macOS) palette does the same thing.
 
-**Go to file** indexes text files only: `.tex`, `.typ`, `.md`, `.bib`, `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`, `.txt`, `.csv`, `.json`, `.yaml`/`.yml`, and `.toml`. Indexing stops at 2000 files and 12 folder levels deep, and skips dot-directories such as `.git` and `.typeward`, along with `node_modules`, `build`, `out`, and `dist`.
+**Go to file** indexes text files only: `.tex`, `.typ`, `.md`, `.markdown`, `.bib`, `.cls`, `.sty`, `.bst`, `.def`, `.ldf`, `.fd`, `.clo`, `.cnf`, `.txt`, `.csv`, `.json`, `.yaml`/`.yml`, and `.toml`. Indexing stops at 2000 files and 12 folder levels deep, and skips dot-directories such as `.git` and `.typeward`, along with `node_modules`, `build`, `out`, and `dist`.
 
 Typeward caches the index and refreshes it when files change on disk. **Go to file** runs only while a project is open in the editor.
 
@@ -141,11 +143,11 @@ What counts as a heading depends on the file format.
 
 When a language server is running for the file, texlab for LaTeX or tinymist for Typst, the **Outline** uses its document symbols instead of the built-in parser. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
-A file with no headings shows **No headings in this file.** File types with no heading structure, such as `.bib`, `.txt`, and `.json`, show **Outline unavailable for this file type.**
+A file with no headings shows **No headings in this file.** File types with no heading structure, such as `.bib` and `.txt`, show **Outline unavailable for this file type.**
 
 ## Fold sections and blocks
 
-A section, an environment, or a Typst heading or block that spans several lines can be folded to its first line. Rest the pointer on the line numbers and select the arrow beside the line, or use the keyboard:
+A section, an environment, a Typst heading or block, or a Markdown section that spans several lines can be folded to its first line. Rest the pointer on the line numbers and select the arrow beside the line, or use the keyboard:
 
 - `Ctrl+Shift+[` (`Cmd+Shift+[` on macOS) folds what the cursor is in, and `Ctrl+Shift+]` (`Cmd+Shift+]` on macOS) unfolds it.
 - `Ctrl+Alt+[` and `Ctrl+Alt+]` (`Cmd+Alt+[` and `Cmd+Alt+]` on macOS) fold and unfold the whole file.
@@ -170,14 +172,14 @@ Opening a file that already has a tab, from the file tree, **Go to file**, or th
 
 ## Search from the command palette
 
-From anywhere in the app, `Ctrl+K` opens the command palette, whose field reads **Search commands, files, and projects…**. The search field in the top bar opens it too, which is the way on a tablet without a keyboard.
+From anywhere in the app, `Ctrl+K` opens the command palette, whose field reads **Search commands, files, projects, and settings…**. The search field in the top bar opens it too, which is the way on a tablet without a keyboard.
 
-- With an empty query, the palette lists your recently used commands, then up to five projects under **Recent projects**, then every available command under its own group.
-- With a query, the palette fuzzy-matches commands, projects, and the current project's text files into one ranked **Results** list.
+- With an empty query, the palette lists your recently used commands, then up to five projects under **Recent projects**, then every available command under its own group. The sections of **Settings** and your snippets come last.
+- With a query, the palette fuzzy-matches commands, projects, and the current project's text files into one ranked **Results** list. The settings that match have their own **Settings** group, which comes first when a setting is the best match.
 
-What you can do with the mouse in the editor is a command too: the layouts, the tabs of the sidebar and of the logs panel, the exports, and creating, renaming, or moving a file. You do not need the exact name. The words may come in any order, and a command also answers to other words for it, so **WYSIWYG** finds **Toggle visual editing**.
+What you can do with the mouse in the editor is a command too. That includes the layouts, the tabs of the sidebar and of the logs panel, and the exports. It also includes creating, renaming, or moving a file. You do not need the exact name. The words may come in any order, and a command also answers to other words for it, so **WYSIWYG** finds **Toggle visual editing**.
 
-Selecting a project switches to it. Selecting a file opens or activates its tab, exactly as **Go to file** does. `Escape` closes the palette.
+Selecting a project switches to it. Selecting a file opens or activates its tab, exactly as **Go to file** does. Selecting a setting opens **Settings** at it. `Escape` closes the palette.
 
 ![Screenshot of the command palette narrowing to matching commands as you type a query.](../../../assets/screens/app/palette.png)
 
@@ -185,7 +187,7 @@ Selecting a project switches to it. Selecting a file opens or activates its tab,
 
 1. Press `Ctrl+P` to open **Go to file**.
 2. Type three letters of a file name that has no tab open.
-3. Press `Enter` to open the file in a new tab at line 1.
+3. Press `Enter` to open the file in a new tab.
 
 You should now see that file's heading structure in the **Outline**, with the heading holding your cursor highlighted.
 

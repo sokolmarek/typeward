@@ -3,7 +3,7 @@ title: Choosing a compile engine
 description: How Typeward picks a LaTeX engine on first launch, what a TeX distribution adds over the bundled Tectonic engine, and where to change the choice.
 ---
 
-This page explains how to choose between the two engines Typeward compiles LaTeX with: the TeX distribution on your machine, or the Tectonic engine bundled with the app. Switching between them is a setting rather than an install, for everyone. The bundled Tectonic engine ships in the macOS builds and in every x86_64 build; the Windows ARM64 and Linux ARM64 builds ship without it, so on those install a TeX distribution or the `tectonic` command-line tool yourself. For Typst projects, see [Typst projects](/getting-started/typst/).
+This page explains how to choose between the two engines Typeward compiles LaTeX with: the TeX distribution on your machine, or the Tectonic engine bundled with the app. Switching between them is a setting rather than an install, for everyone. The bundled Tectonic engine ships in the macOS builds and in every x86_64 build. The Windows ARM64 and Linux ARM64 builds ship without it, so on those install a TeX distribution or the `tectonic` command-line tool yourself. For Typst projects, see [Typst projects](/getting-started/typst/).
 
 ## The engine to pick
 
@@ -12,7 +12,6 @@ Pick the engine that matches what your machine already has and what your documen
 - You already have TeX Live, MacTeX, or MiKTeX installed: **System TeX**.
 - You want to start writing now, with nothing to install: **Tectonic**.
 - Your document needs XeLaTeX or LuaLaTeX: install a TeX distribution, then pick that engine in the project's build menu.
-- You want source and PDF jumping: install a TeX distribution, whichever engine you compile with day to day.
 - You want chapter drafts for a long document: install a TeX distribution and set the project's engine to **pdfLaTeX**, **XeLaTeX**, or **LuaLaTeX**.
 
 The global choice is the **Default engine** picker under **Settings → Compile & preview**, which offers **System TeX** and **Tectonic**. Its hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." Any project can override that choice from its build menu, and the per-project choice wins. See [Per-project build configuration](/compiling/build-configuration/).
@@ -25,7 +24,7 @@ Typeward has no fixed default engine. At first launch it probes your machine for
 - **Tectonic** when none of them is, and Tectonic comes with your build or is on your `PATH`.
 - **System TeX** when the probe finds nothing at all, so that LaTeX compiles as soon as you install a TeX distribution.
 
-A machine that already has TeX Live, MacTeX, or MiKTeX therefore starts on **System TeX**. A machine with no TeX at all starts on **Tectonic** in most builds and compiles anyway. The probe also runs when you select **Go to the library** on the first-run screen. You can change the engine in **Settings** at any time.
+A machine that already has TeX Live, MacTeX, or MiKTeX therefore starts on **System TeX**. A machine with no TeX at all starts on **Tectonic** in most builds and compiles anyway. You can change the engine in **Settings** at any time.
 
 ## The check on the first-run screen
 
@@ -35,8 +34,9 @@ The first-run screen runs the same probe and leads with one answer:
 | --- | --- |
 | **Ready to compile LaTeX and Typst** | A TeX distribution or Tectonic was found. The line under the heading names which of them compiles LaTeX. |
 | **Ready for Typst. LaTeX needs one more thing.** | Your build has no Tectonic, and the probe found no LaTeX engine. The line under the heading links to TeX Live and Tectonic. |
+| **Ready for Typst. LaTeX could not be checked.** | The probe itself failed. The line under the heading gives the reason. |
 
-After an install, select **Check again**, which repeats the probe. If Typeward still does not find the engine, restart it, because a running app keeps the `PATH` it started with. The first-run screen opens again and repeats the probe.
+After an install or a failed probe, select **Check again**, which repeats the probe. If Typeward still does not find the engine, restart it, because a running app keeps the `PATH` it started with. The first-run screen opens again and repeats the probe.
 
 **Details** lists every tool the probe looked for: **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, **latexmk**, **Tectonic**, and **Typst**. Each row shows the version the tool reports, **Not installed**, or **Does not run**. A missing tool in that list is no error, because one LaTeX engine is enough. **Does not run** is what `latexmk` shows on a MiKTeX install without Perl. Typeward compiles LaTeX there all the same: see [System TeX](#system-tex).
 
@@ -56,6 +56,8 @@ The **Default engine** picker carries a live status line for the engine you have
 | **Tectonic** | tectonic 0.17.0 found | The bundled engine, or a `tectonic` on your `PATH`, is ready. |
 | **Tectonic** | tectonic isn't installed and this build doesn't include it. Install it, or switch the engine | This build shipped without the bundled engine, and none is installed. Install the `tectonic` command-line tool, or use **System TeX**. |
 
+On a machine without any Tectonic, the last two **System TeX** lines do not name it. They read "latexmk found but no TeX engine. Install a TeX distribution" and "No TeX installation detected. Install a TeX distribution to compile LaTeX".
+
 The first Tectonic line is what a normal desktop build reports, because the probe checks the bundled copy before it checks your `PATH`.
 
 ## System TeX
@@ -66,7 +68,9 @@ The first Tectonic line is what a normal desktop build reports, because the prob
 - Your own `latexmkrc` in your home folder applies. One that comes with a project does not, until you allow it: see [Project latexmkrc](/compiling/build-configuration/#project-latexmkrc).
 - You get the full CTAN package ecosystem exactly as your distribution provides it, which suits complex documents, journal classes, and anything you previously compiled elsewhere.
 
-If `latexmk` cannot be started, or exits non-zero, Typeward runs the engine binary directly (`pdflatex`, `xelatex`, or `lualatex`). Some MiKTeX installs ship `latexmk` without a working Perl, which is the case this covers. Typeward then does what `latexmk` would do. It runs `bibtex`, `biber`, and `makeindex` when the document needs them, and repeats the engine until references settle, five passes at most. The build log echoes every command it runs, as `$ latexmk ...` or `$ pdflatex ...`. It marks the fallback with a `--- falling back to pdflatex ---` line, so you can always see which binary produced the PDF.
+If `latexmk` is missing or fails, Typeward runs the engine binary directly (`pdflatex`, `xelatex`, or `lualatex`). Some MiKTeX installs ship `latexmk` without a working Perl, which is the case this covers. Typeward then does what `latexmk` would do. It runs `bibtex`, `biber`, and `makeindex` when the document needs them, and repeats the engine until references settle, five passes at most.
+
+The build log echoes every command it runs, as `$ latexmk ...` or `$ pdflatex ...`. After a failed `latexmk`, a `--- falling back to pdflatex ---` line marks the switch, so you can always see which binary produced the PDF.
 
 The PDF lands in the project root, named after the main file: `thesis.tex` produces `thesis.pdf`. That holds even when the main file sits in a subfolder, so `chapters/thesis.tex` still writes `thesis.pdf` at the top of the project.
 

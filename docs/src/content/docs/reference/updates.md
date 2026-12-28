@@ -9,7 +9,7 @@ This page explains how Typeward moves you to a newer version, what an update che
 
 With **Check automatically** on, Typeward runs one silent check about ten seconds after launch. The delay keeps the check off the startup path, so it never slows the window appearing. Failures on this path stay silent, so an offline launch or an unreachable manifest never interrupts you.
 
-If a newer version exists, two things happen. A notification appears naming the new version, in the form **Typeward 0.2.0 is available** with the body **You're on 0.1.0. Open Settings to install it.**, and the **Update available** dialog opens. That notification is shown once per version, so a release you keep postponing does not announce itself at every launch, while a newer release does. The dialog does not block the app, so you can keep working and decide later.
+If a newer version exists, two things happen. A notification names the new version, in the form **Typeward 0.2.0 is available** with the body **You're on 0.1.0. Open Settings to install it.** The **Update available** dialog opens as well. Select **Later** to close it and keep working. Typeward asks once per version. After that the notification stays in the drawer, and **Check now** in **Settings → About** opens the dialog again.
 
 With the toggle off, no automatic check runs, and manual checks from **Check now** still work. The toggle is a local setting stored with the rest of your preferences on this machine, and nothing about it travels anywhere. See [Settings reference](/reference/settings/).
 
@@ -38,13 +38,13 @@ That signature is separate from operating-system code signing, which the install
 
 ## The manual check
 
-A manual check always reports its outcome, unlike the silent one. **Settings → About** has a **Check for updates** row with a **Check now** button, which shows **Checking…** while it runs. The result is then one of three: the **Update available** dialog, a **You're up to date** toast reading **No newer version available.**, or a **Couldn't check for updates** error carrying the reason.
+A manual check always reports its outcome, unlike the silent one. **Settings → About** has a **Check for updates** row with a **Check now** button, which shows **Checking…** while it runs. The result is the **Update available** dialog, a **You're up to date** toast reading **No newer version available.**, or a **Couldn't check for updates** error with the reason.
 
 ## Installs from a .deb or .rpm package
 
 A release publishes one signed artifact per package type, and a `.deb` can only be updated by a `.deb`. The release manifest carries entries for the `.deb`, `.rpm`, and AppImage builds on both architectures, so an in-app update works for each of them.
 
-Should a release ever omit the artifact matching how you installed, a check says so rather than failing. On a copy installed from a `.deb` or `.rpm`, the message reads **Updates come from your package manager**, and it points you at installing the new version the same way or downloading it from the releases page. On any other install kind, the message reads **No update available for this build**.
+Should a release ever omit the artifact matching how you installed, a check says so rather than failing. On a copy installed from a `.deb` or `.rpm`, the message reads **Updates come from your package manager**. Install the new version the same way, or download it from the releases page. On any other install kind, the message reads **No update available for this build**.
 
 ## Moving from v0.1.0
 
@@ -62,9 +62,9 @@ If you built Typeward yourself, pull the repository and repeat the [Build from s
 
 ## Builds with no update key
 
-The update public key lives in the app configuration and is read at build time. A build without it, such as a fork that strips the key, keeps the updater dormant rather than broken: no launch check runs, and **Check now** answers with an information toast reading **Updates aren't configured yet**, with the body **This build predates automatic updates. Grab new versions from the Typeward releases page.** No request leaves the machine in that state.
+The update public key lives in the app configuration and is read at build time. A build without it, such as a fork that strips the key, keeps the updater dormant rather than broken. No launch check runs, and **Check now** answers with an information toast reading **Updates aren't configured yet**. Its body reads **This build predates automatic updates. Grab new versions from the Typeward releases page.** No request leaves the machine in that state.
 
-Published releases carry the key, so this applies to your own builds rather than to an installer from the releases page.
+Published releases carry the key, and so does a build from the unchanged source. This applies only to a build that removed it.
 
 ## The version you are running
 

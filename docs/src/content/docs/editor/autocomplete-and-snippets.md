@@ -19,7 +19,7 @@ No language server is required, and Typeward downloads none for you. Compiling, 
 
 ## Reference and citation completion
 
-Typeward keeps an in-memory index of every `\label` definition and every BibTeX key in the project, and completes keys from it as you type. When you open a LaTeX project, Typeward scans TeX-family files (`.tex`, `.ltx`, `.cls`, `.sty`, `.def`, `.clo`) for `\label{...}` definitions and `.bib` files for citation keys.
+Typeward keeps an in-memory index of every `\label` definition and every BibTeX key in the project, and completes keys from it as you type. When you open a LaTeX project, Typeward scans TeX-family files (`.tex`, `.ltx`, `.cls`, `.sty`, `.def`, `.clo`) for `\label{...}` definitions and `.bib` files for citation keys. The `library.bib` that Typeward generates from your reference managers is one of them.
 
 The index refreshes when the file watcher sees changes on disk. Typeward overlays the labels in the file you are editing on top of it, so a label you typed a second ago already completes.
 
@@ -30,7 +30,7 @@ Start typing a key inside a reference or citation argument and the list appears.
 
 Both families take comma-separated key lists, and the source fires on the key segment under the cursor, so the second key in `\cite{einstein1905,` completes as readily as the first.
 
-Each suggestion carries a detail line. For a label, the detail is the title of the nearest preceding sectioning command. A key such as `fig:setup` therefore reads as the figure's section rather than as a bare key. For a citation, the detail is the `title` field of the BibTeX entry.
+A suggestion carries a detail line when the index has one. For a label, the detail is the title of the nearest preceding sectioning command. A key such as `fig:setup` therefore reads as the figure's section rather than as a bare key. For a citation, the detail is the `title` field of the BibTeX entry.
 
 The list is never capped. Every label in the project is reachable, however many there are, and lookup is a synchronous in-memory read, so results appear without a round trip.
 
@@ -38,7 +38,7 @@ Completion works the same with or without texlab. When texlab is running, it han
 
 ## Reference warnings
 
-Without a language server attached, Typeward checks the references in a LaTeX file against the index. Two warnings can appear in the gutter and under the text, about half a second after you stop typing:
+Without a language server attached, Typeward checks the references in a LaTeX file against the index. Two warnings can appear under the text, about half a second after you stop typing:
 
 - `Reference to undefined label "sec:method"` when a reference key matches no `\label` anywhere in the project.
 - `Label "sec:method" is defined more than once` when a label repeats within the file or is also defined in another file.
@@ -64,7 +64,6 @@ An attached server adds these things, as far as it offers them:
 - Completion for everything outside the reference and citation contexts: command and environment names in LaTeX, Typst syntax in `.typ` files. Suggestions appear as you type, and `Ctrl+Space` asks for them explicitly, a literal `Ctrl` on every platform. On macOS, ``Alt+` `` and `Alt+I` do the same.
 - Diagnostics as you type, underlined in the source as errors, warnings, or info notes according to the severity the server reports.
 - Document symbols, which feed **Outline** in the sidebar. Without a server, **Outline** falls back to a built-in parser. See [Search, replace, and navigation](/editor/search-and-navigation/).
-
 - Documentation of the command, function, or package under the pointer.
 - Go to definition, with `F12` or `Ctrl+click` (`Cmd+click` on macOS), across the files of the project. A definition outside the project folder, such as one in a package, is named in a message and not opened.
 - **Format document**, `Shift+Alt+F`, which lays out the source of the active file as one step to undo. For `.tex` files, texlab hands this to `latexindent`, which has to work on your computer as well. In `.bib` files it needs nothing else.
@@ -73,7 +72,9 @@ An attached server adds these things, as far as it offers them:
 
 There is no settings page for language servers, no enable switch, and no configuration Typeward pushes to them. Presence on `PATH` is the whole switch, and the servers run on their own defaults.
 
-One session runs per language per project. Sessions stop when the project closes. A server that crashes is started again after a moment, and the status bar reads **Restarting texlab** or **Restarting tinymist** until then. After four crashes within five minutes Typeward leaves it stopped, says so, and offers **Restart**. **Restart language server** in the command palette does the same at any time. When a session finishes starting after a file is already open, the editor reattaches without losing your undo history, cursor, or scroll position.
+One session runs per language per project. Sessions stop when the project closes. A server that crashes is started again after a moment, and the status bar reads **Restarting texlab** or **Restarting tinymist** until then. After four crashes within five minutes Typeward leaves it stopped, says so, and offers **Restart**. The status bar then reads **texlab stopped, restart**, and selecting it starts the server as well.
+
+**Restart language server** in the command palette does the same at any time. When a session finishes starting after a file is already open, the editor reattaches without losing your undo history, cursor, or scroll position.
 
 A missing server is never an error, and Typeward continues without it and says nothing. If completion beyond `\ref` and `\cite` never appears, the server is missing from your `PATH`. Install it, confirm that it runs in a terminal, then run **Restart language server** from the command palette. If Typeward still does not find it, restart Typeward, so that it sees your new `PATH`. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
@@ -89,7 +90,7 @@ The first part follows the **Auto-close brackets** setting and the last one **Br
 
 ## Math preview
 
-In a LaTeX file, a formula appears in a card above the line as it will be typeset, while the cursor is in it or the pointer rests on it. The preview knows the commands that you define with `\newcommand`, `\renewcommand`, `\providecommand`, `\DeclareMathOperator`, and `\def`, in the main file, in the files it takes in, and in packages that are part of the project.
+In a LaTeX file, a formula appears in a card above the line as it will be typeset, while the cursor is in it or the pointer rests on it. The preview knows the commands that you define with `\newcommand`, `\renewcommand`, `\providecommand`, `\DeclareMathOperator`, and `\def`. It looks for them in the main file, in the files it takes in, and in packages that are part of the project.
 
 - A formula that is incomplete, or that needs a package the preview does not know, shows no card and no error. While you edit a formula, the last complete version stays until the cursor leaves.
 - Commands with an optional argument are not understood.
@@ -115,7 +116,7 @@ A snippet is a piece of text that you use often, with places to fill in. Typewar
 
 Insert one in any of these ways:
 
-- Type its trigger, such as `fig`, and press `Tab`. The trigger has to stand on its own: `fig` at the end of `config` stays text, and so does a trigger inside the braces of `\ref`, `\cite`, `\begin`, and other commands that take a name.
+- Type its trigger, such as `fig`, and press `Tab`. The trigger has to stand on its own, so `fig` at the end of `config` stays text. So does a trigger inside the braces of `\ref`, `\cite`, `\begin`, and other commands that take a name.
 - Pick it from the completion list. The list opens once you have typed a whole trigger, and `Ctrl+Space` shows every snippet for the file.
 - Run it by name from the command palette, under the **Snippets** group. Select text first, and a snippet with a place for the selection goes around it.
 
@@ -214,7 +215,7 @@ The toolbar sits under the file tabs whenever the active file takes prose format
 
 Typeward hides the buttons a dialect lacks rather than graying them out. For `.tex` files the toolbar also carries the **Source** and **Visual** switch. See [Visual editing for LaTeX](/editor/visual-editing/).
 
-Every toolbar action is also a command in the command palette. **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline code**, **Heading**, **Bulleted list**, **Numbered list**, **Block quote**, **Insert inline math**, **Insert equation**, **Insert figure**, **Insert table**, **Insert link**, and **Insert citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
+Every toolbar action is also a command in the command palette, `Ctrl+K` (`Cmd+K` on macOS). **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline code**, **Heading**, **Bulleted list**, **Numbered list**, **Block quote**, **Insert inline math**, **Insert equation**, **Insert figure**, **Insert table**, **Insert link**, and **Insert citation**. They come without a keyboard shortcut, because only bold, italic, and underline have one from the start. You can [give each of them one](/reference/keyboard-shortcuts/#change-a-shortcut).
 
 Focus mode hides the toolbar with the rest of the editor chrome, and `Ctrl+B`, `Ctrl+I`, and `Ctrl+U` keep working. See [Focus mode and keybindings](/editor/focus-and-vim/).
 
@@ -222,7 +223,7 @@ Focus mode hides the toolbar with the rest of the editor chrome, and `Ctrl+B`, `
 
 - Reference and citation completion is LaTeX only. Typeward clears the index in Typst projects, where tinymist completes everything except snippets.
 - Snippets are for the source. In [visual editing](/editor/visual-editing/), triggers do not expand and the snippet commands are not in the palette.
-- Only `.tex` and `.bib` files open with the LaTeX editor language. A `.sty` or `.cls` file contributes its labels to the index but gets no suggestions of its own.
+- Only `.tex` and `.bib` files open with the LaTeX editor language. A `.sty` or `.cls` file contributes its labels to the index but is offered only snippets.
 
 ## See also
 

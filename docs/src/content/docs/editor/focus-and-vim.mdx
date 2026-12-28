@@ -22,7 +22,7 @@ Three routes toggle focus mode.
 - Run **Toggle focus mode** from the command palette, which opens with `Ctrl+K` (`Cmd+K` on macOS).
 - On macOS, select **View → Focus Mode** in the menu bar.
 
-In the palette, the command sits in the **View** group under the subtitle "Hide editor chrome: just source and page".
+In the palette, the command sits in the **View** group under the subtitle "Only the source and the page".
 
 To leave focus mode, press the shortcut again or select the **Exit focus** pill in the lower right of the window. `Escape` never leaves focus mode.
 
@@ -35,7 +35,7 @@ Every shortcut keeps working while the chrome is hidden. `Ctrl+B` (`Cmd+B` on ma
 Focus mode also hides the logs panel in the **Bottom drawer** position, so where a failed compile reports depends on your **Logs** setting.
 
 - With **In preview panel**, the default, the logs sit beside the PDF in the preview pane, and a failed compile switches that pane to the logs panel.
-- With **Bottom drawer**, a failed compile raises a **Compile failed** toast whose **View errors** button leaves focus mode and opens the logs panel at the **Errors** tab.
+- With **Bottom drawer**, or while the preview pane is not on screen, a failed compile raises a **Compile failed** toast. Its **View errors** button leaves focus mode and opens the logs panel at the **Errors** tab.
 
 ## Switch the source pane to Vim or Emacs
 
@@ -68,7 +68,7 @@ Typeward stores your choice on this machine, in the same [local settings file](/
 
 In the source pane, Vim and Emacs take the keys they know, and a shortcut of the app gets the rest. Outside the source pane, every shortcut of the app works as usual. A key never does both.
 
-With **Emacs**, two commands stay with the app, on whatever keys you give them: **Compile**, `Ctrl+Enter` (`Cmd+Enter` on macOS), and the command palette, `Ctrl+K` (`Cmd+K` on macOS). On Windows and Linux, that means `Ctrl+K` does not delete to the end of the line, unless you move the palette to other keys. `C-x C-s` saves and compiles, like **Save** in the app.
+With **Emacs**, two commands stay with the app, on whatever keys you give them: **Compile**, `Ctrl+Enter` (`Cmd+Enter` on macOS), and the command palette, `Ctrl+K` (`Cmd+K` on macOS). On Windows and Linux, that means `Ctrl+K` does not delete to the end of the line, unless you move the palette to other keys. `C-x C-s` runs **Save and compile**.
 
 On Windows and Linux, these shortcuts of the app do something else in the source pane while Emacs is on:
 
@@ -80,7 +80,7 @@ On Windows and Linux, these shortcuts of the app do something else in the source
 | `Ctrl+B` / `Ctrl+U` | Bold / underline | Moves back / repeats the next key |
 | `Ctrl+D` | Selects the next occurrence | Deletes the next character |
 
-With **Vim**, `Ctrl+P` moves up a line in normal and visual mode, and `Ctrl+W` deletes the word before the cursor in insert mode and starts a window command in normal mode. `Ctrl+S`, `Ctrl+Enter`, and `Ctrl+K` keep saving, compiling, and opening the palette.
+With **Vim**, `Ctrl+P` and `Ctrl+N` move up and down a line in normal and visual mode. There, `Ctrl+B` and `Ctrl+F` move by a page, `Ctrl+U` and `Ctrl+D` by half a page, and `Ctrl+I` through the jump list. In insert mode, `Ctrl+W` deletes the word before the cursor, and `Ctrl+U` the line up to the cursor. In normal mode, `Ctrl+W` does nothing. `Ctrl+S`, `Ctrl+Enter`, and `Ctrl+K` keep saving, compiling, and opening the palette.
 
 Every command that lost its keys still runs from the command palette. You can also give it other keys: see [Change a shortcut](/reference/keyboard-shortcuts/#change-a-shortcut). On macOS the app uses `Cmd`, so nearly nothing collides.
 

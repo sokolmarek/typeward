@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Compile failures, missing engines and language servers, SyncTeX, credential problems, and how to read Typeward's logs when something breaks.
 ---
 
-This page covers the failures you can hit while compiling, editing, exporting, and connecting an integration, and it names the exact message Typeward shows for each one. Typeward reports every failure inside the running app: compile problems in the logs panel, and everything else as a toast at the moment it happens. For questions that are not failures, see [FAQ](/troubleshooting/faq/).
+This page covers the failures you can hit while compiling, editing, exporting, and connecting an integration, and it names the exact message Typeward shows for each one. Typeward reports every failure inside the running app: compile problems in the logs panel, and most other problems as a toast at the moment they happen. For questions that are not failures, see [FAQ](/troubleshooting/faq/).
 
 ## Start here
 
@@ -19,7 +19,8 @@ Find your symptom, then open the section that fixes it.
 | The build fails after a change to the bibliography setup | [`Stale auxiliary files are blocking this build`](/troubleshooting/troubleshooting/#stale-auxiliary-files-are-blocking-this-build) |
 | Citations come out as question marks | [`bibtex exit: not found on PATH`](/troubleshooting/troubleshooting/#bibtex-exit-not-found-on-path) |
 | Citations in a chapter draft stay unresolved | [Citations stay unresolved in a chapter draft](/troubleshooting/troubleshooting/#citations-stay-unresolved-in-a-chapter-draft) |
-| A document needs shell-escape | [`shell-escape requested but this project is not trusted`](/troubleshooting/troubleshooting/#shell-escape-requested-but-this-project-is-not-trusted) |
+| A document needs shell-escape | [`You must invoke LaTeX with the -shell-escape flag`](/troubleshooting/troubleshooting/#you-must-invoke-latex-with-the--shell-escape-flag) |
+| A card says that files changed that git uses to run programs | [A document changed files that git runs](/troubleshooting/troubleshooting/#a-document-changed-files-that-git-runs) |
 | Completion, hover, and jump to definition do nothing | [Completions never appear](/troubleshooting/troubleshooting/#completions-never-appear) |
 | The PDF does not jump to the matching source line | [Double-clicking the PDF does not jump to the source](/troubleshooting/troubleshooting/#double-clicking-the-pdf-does-not-jump-to-the-source) |
 | The preview shows an older PDF than your source | [`Preview is stale`](/troubleshooting/troubleshooting/#preview-is-stale) |
@@ -35,11 +36,11 @@ Typeward keeps no error log on disk and sends nothing anywhere on its own, so ev
 
 The logs panel is a tab next to the preview pane by default, and the **Layout** menu can move it to a **Bottom drawer** under the source pane. Its five tabs are **All logs**, **Errors**, **Warnings**, **Info**, and **Spelling**.
 
-**All logs** holds the raw compiler output, streamed live while the build runs. Every engine except Tectonic echoes each command before its output (`$ latexmk ...`). The **Errors**, **Warnings**, and **Info** tabs hold the diagnostics parsed out of that log, and each card jumps to the file and line it was attributed to. Diagnostics that came from a distribution or package file stay collapsed behind a **Show N from packages and classes** toggle. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+**All logs** holds the raw compiler output, streamed live while the build runs. With a TeX distribution or an installed `typst`, the log shows each command before its output (`$ latexmk ...`). The **Errors**, **Warnings**, and **Info** tabs hold the diagnostics parsed out of that log, and each card jumps to the file and line it was attributed to. Diagnostics that came from a distribution or package file stay collapsed behind a **Show N from packages and classes** toggle. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 The status bar shows the compile indicator: a duration with a check when the build succeeded, the number of errors with a red mark when it failed. Selecting it opens the logs panel, on the **Errors** tab after a failure. When no logs panel is on screen (focus mode, an editor-only layout, or a detached preview), a failed compile raises a **Compile failed** toast with a **View errors** action.
 
-Everything else surfaces as a toast at the moment it happens. Typeward writes no diagnostics log, no crash report, and no usage data, and **Settings** has no Diagnostics panel.
+Most other problems surface as a toast at the moment they happen. An export that you start from the **Export** menu shows its error in that menu. Typeward writes no diagnostics log, no crash report, and no usage data, and **Settings** has no Diagnostics panel.
 
 ## Engines and external tools
 
@@ -56,11 +57,12 @@ Two fixes work, cheapest first:
 
 Both options are covered in [Choosing a compile engine](/getting-started/compile-engines/).
 
-To confirm what Typeward itself can see, open **Settings → Compile & preview**. The status line under the engine picker reports what was found:
+To confirm what Typeward itself can see, open **Settings → Compile & preview**. With **Default engine** set to **System TeX**, the status line under the engine picker reports what was found:
 
 - `No TeX installation detected; the Tectonic engine runs without one`
 - `latexmk is missing, so Typeward repeats the engine itself`, which compiles documents in full
-- A line naming the engine versions it resolved
+- `latexmk does not run without Perl, so Typeward repeats the engine itself`, which does the same
+- The version of `latexmk`, for example `latexmk 4.88 · pdflatex found`
 
 The **Re-check** button probes again without restarting the app.
 
@@ -106,7 +108,7 @@ On Windows and Linux, Typeward inherits the environment of whatever launched it,
 
 ### A package is missing
 
-A log line like `File 'xyz.sty' not found` means the document wants a package your setup does not have. What to do next depends on the engine.
+A log line like `File 'xyz.sty' not found` or `Tectonic failed to download "xyz.sty"` means the document wants a package your setup does not have. What to do next depends on the engine.
 
 | Engine | What to do |
 | --- | --- |
@@ -114,11 +116,11 @@ A log line like `File 'xyz.sty' not found` means the document wants a package yo
 | **MiKTeX** | Enable on-the-fly package installation. |
 | **TeX Live** | Run `tlmgr install <package>`. |
 
-If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Compile & preview**. While it is on, Tectonic compiles from its cache and downloads nothing.
+If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Compile & preview**. While it is on, Tectonic compiles from its cache and downloads nothing. The built-in Typst compiler follows the same switch, and its error names the package that is not on your computer.
 
 ### `latexmk timed out after 10 minutes`
 
-The log ends with `! latexmk timed out after 10 minutes; build aborted.`, and a Typst build writes the equivalent `error:` line. Ten minutes is Typeward's hard ceiling on a single compiler run, and on the deadline Typeward kills the whole process tree.
+The log ends with `latexmk timed out after 10 minutes; build aborted.`, and a Typst build writes the equivalent `error:` line. Ten minutes is Typeward's hard ceiling on a single compiler run, and on the deadline Typeward kills the whole process tree.
 
 A document that hits the ceiling is almost always looping. The log capture keeps both the head and the tail of the output, so the last TeX lines before the stall survive even in an enormous log.
 
@@ -134,11 +136,11 @@ To clear it:
 2. At the bottom of the build menu, select **Clean auxiliary files**.
 3. Compile again.
 
-**Clean auxiliary files** deletes the `.aux`, `.bbl`, `.log`, and `.synctex` family and leaves the PDF alone. See [Per-project build configuration](/compiling/build-configuration/).
+**Clean auxiliary files** deletes what the next compile makes again, such as the `.aux` and `.log` files, and leaves the PDF alone. See [Per-project build configuration](/compiling/build-configuration/).
 
 ### `bibtex exit: not found on PATH`
 
-The build log contains `[bibtex exit: not found on PATH; citations left unresolved]`, or the same line for `biber`, and your citations come out as question marks. The document or the recipe asked for a bibliography pass, and that tool is not installed.
+The build log contains `[bibtex exit: not found on PATH; citations left unresolved]`, or the same line for `biber`, and your citations come out as question marks. The document or the recipe asked for a bibliography pass, and that tool is not installed. The line for `makeindex` ends in `the index is not up to date` instead.
 
 Install `bibtex` or `biber` with your TeX distribution. If the document does not use the tool that the message names, switch the recipe in the build menu to **Latexmk (auto)**, which picks the right one.
 
@@ -148,9 +150,9 @@ Tectonic runs its own bibliography passes and ignores the recipe entirely.
 
 A chapter draft never runs a bibliography pass. Citations added since the last full build therefore stay unresolved until you compile the whole document again. See [Chapter drafts](/compiling/chapter-drafts/).
 
-### `shell-escape requested but this project is not trusted`
+### `You must invoke LaTeX with the -shell-escape flag`
 
-The full line reads `shell-escape requested but this project is not trusted on this machine; approve it in the build menu`. Shell-escape lets a document run arbitrary programs while it compiles, so Typeward makes it a per-project, per-machine decision.
+A package such as `minted` has to start another program, and the document compiled with shell-escape off. Shell-escape lets a document run arbitrary programs while it compiles, so Typeward makes it a per-project, per-machine decision. Without the approval, Typeward compiles with shell-escape off, whatever the project asks for.
 
 To approve it:
 
@@ -168,6 +170,17 @@ The card says `it changed after you allowed it` when you approved an earlier ver
 It says `latexmk did not run on this computer` when you allowed the file, but Typeward had to run the engine directly. Install `latexmk` together with Perl, then compile again. The **All logs** tab shows what `latexmk` said.
 
 To allow it, read the file, then turn on **Project latexmkrc** in the build menu and approve the native prompt that follows. See [Per-project build configuration](/compiling/build-configuration/#project-latexmkrc).
+
+### A document changed files that git runs
+
+The **Errors** tab shows a card that begins with `While this document compiled, files changed that git uses to run programs:`, followed by up to five file names. It appears after a build that you stopped, too. A document may write files into its project while it compiles, and some TeX distributions let it write into the `.git` folder too. Git runs a hook from there at your next commit.
+
+If you or a tool of yours changed those files at the same moment, ignore the card. It stays until the files change again or Typeward restarts. Otherwise do this before you use git in the project:
+
+1. Delete each named file that is in a `hooks` folder.
+2. Open every other named file, such as `.git/config`, in a text editor, and remove each line that you do not recognize.
+3. If the list ends with `and 3 more` or another number, check the rest of the `hooks` folder too.
+4. Find out where the document comes from before you compile it again.
 
 ### The project folder contains a program named like a TeX tool
 
@@ -187,7 +200,7 @@ To restore full completion:
 
 1. Install `texlab` for a LaTeX project, or `tinymist` for a Typst project.
 2. Confirm that the server runs in a terminal.
-3. Run **Restart language server** from the command palette. If the server had never been found before, a message names the reason when it still does not start.
+3. Run **Restart language server** from the command palette. If the server still does not start, a message names the reason.
 4. Restart Typeward if your `PATH` has changed, because a running app keeps the old one.
 
 If the server stays invisible after a restart, see [Typeward cannot see a tool you installed](/troubleshooting/troubleshooting/#typeward-cannot-see-a-tool-you-installed).
@@ -253,13 +266,13 @@ To fix it:
 
 ### `No comment could be placed in the PDF`
 
-The **PDF + annotations** export finds the place of a comment through SyncTeX in a LaTeX project, and through the built-in compiler in a Typst project. This message means that neither knew the lines of your comments. Compile the project, then export again.
+The **PDF + annotations** export finds the place of a comment through SyncTeX in a LaTeX project, and through the built-in compiler in a Typst project. This message means that neither knew the lines of your comments. Compile the project, then export again. An installed `typst` records no positions, so in a Typst project set **Typst compiler** to **Built in** first.
 
 For what a LaTeX project needs, see [Double-clicking the PDF does not jump to the source](/troubleshooting/troubleshooting/#double-clicking-the-pdf-does-not-jump-to-the-source). For the export itself, see [Exporting your work](/projects/exports/).
 
 ## Integrations and credentials
 
-Typeward has no account and no sign-in of its own. The only secrets it stores are the ones an optional integration needs: a Zotero Web API key, a Mendeley token, a WebDAV app password, an AI provider key. Those go into the OS keyring under service names beginning with `typeward.`, never into a file. Typeward can only write, probe, and delete them, never read them back.
+Typeward has no account and no sign-in of its own. The only secrets it stores are the ones an optional integration needs: a Zotero Web API key, a Mendeley sign-in, or a WebDAV app password. Those go into the OS keyring under service names beginning with `typeward.`, never into a file. The interface can write, probe, and delete them, and it can never read them back.
 
 Nothing in the editor depends on the keyring. Editing, compiling, preview, templates, exports, and version history work with no keyring at all. [Git in Typeward](/projects/git/) authenticates through your own git credential helper rather than through Typeward's keyring entries.
 
@@ -269,11 +282,11 @@ A credential you saved is gone the next time the integration needs it, or saving
 
 To start clean:
 
-1. Under **Settings → Integrations**, open **References**, **Cloud storage**, or **AI providers**.
-2. Disconnect the integration, which deletes its keyring entry.
+1. Under **Settings → Integrations**, open **References** or **Cloud storage**.
+2. Select **Disconnect** for the integration, which deletes its keyring entry.
 3. Connect it again.
 
-You can also delete `typeward.*` entries by hand in Credential Manager, Keychain Access, Seahorse, or KWallet. Which entry belongs to what is listed in [Data locations](/reference/data-locations/), and the per-provider setup steps are in [Connecting reference managers](/references/connecting-reference-managers/), [Cloud sync](/projects/cloud-sync/), and [AI assistant](/ai/overview/).
+You can also delete `typeward.*` entries by hand in Credential Manager, Keychain Access, Seahorse, or KWallet. Which entry belongs to what is listed in [Data locations](/reference/data-locations/), and the per-provider setup steps are in [Connecting reference managers](/references/connecting-reference-managers/) and [Cloud sync](/projects/cloud-sync/).
 
 ### Saving an integration credential fails with `keyring error`
 

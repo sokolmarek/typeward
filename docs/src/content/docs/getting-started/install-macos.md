@@ -103,10 +103,10 @@ Your settings, projects, and version history are untouched either way, because t
 
 Drag **Typeward** from **Applications** to the Trash. Uninstalling removes the app and nothing else: your projects under `~/Documents/Typeward`, your settings, and your version history all stay where they are. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
 
-Uninstalling also leaves any credentials you stored in the macOS Keychain. Typeward has no account and stores no session. The Keychain holds only the credentials of optional integrations you connect yourself: a WebDAV password, a Zotero API key, or an AI provider key. Typeward never writes those credentials into a plain file. See [Privacy and network behavior](/reference/privacy-and-network/).
+Uninstalling also leaves any credentials you stored in the macOS Keychain. Typeward has no account and stores no session. The Keychain holds only the credentials of optional integrations you connect yourself: a WebDAV password, a Zotero API key, or a Mendeley token. Typeward never writes those credentials into a plain file. See [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Next steps
 
-- [Your first project](/getting-started/first-project/): create a project from a template and compile a PDF.
+- [Your first project](/getting-started/first-project/): create a project and compile your first PDF.
 - [Typst projects](/getting-started/typst/): compile with the built-in Typst compiler, or with a `typst` command-line tool of your own.
 - [Keyboard shortcuts](/reference/keyboard-shortcuts/): every binding, with Cmd accelerators on a Mac and the common commands also in the menu bar. These docs write each shortcut Ctrl-first: `Ctrl+K` (`Cmd+K` on macOS).

@@ -20,6 +20,8 @@ Reopen the project. What you get back depends on the **Autosave** setting that w
 - **Restore all** puts each snapshot back into its open buffer and marks the file unsaved. Your next save rewrites the file on disk. The snapshots stay until that save clears them, so closing the app straight away leaves you a second chance.
 - **Discard all** deletes the snapshots after a confirmation. The deletion is permanent, because the unsaved edits they hold are the only copy.
 
+If you close the dialog without a choice, the snapshots stay and the dialog returns the next time you open the project. Saving one of the files in the meantime removes its snapshot.
+
 Snapshots older than their file never appear in the dialog. The file was saved after the snapshot was taken, so the snapshot holds nothing new. Typeward deletes those on the same pass.
 
 ## Autosave
@@ -69,7 +71,7 @@ Different kinds of loss are covered by different mechanisms, and only the first 
 | You typed and never saved, then the app stopped | Crash recovery snapshot |
 | You saved, then overwrote or mangled the file | [Version history](/projects/version-history/) |
 | You saved, and want a checkpoint that carries a message | [Git in Typeward](/projects/git/), or any git client, because a project is a plain folder |
-| You deleted the project folder | [Version history](/projects/version-history/), which lives in app data rather than in the project |
+| You deleted the project folder | Your system trash first, then [Version history](/projects/version-history/#find-your-history-on-disk), which lives in app data rather than in the project |
 
 ## See also
 

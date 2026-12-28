@@ -3,7 +3,7 @@ title: AI assistant
 description: "An optional AI assistant, off by default: local Ollama chat and editor actions, with credentials in the OS keyring and nothing sent until you ask."
 ---
 
-This page explains what the AI assistant does, what turns it on, and what leaves your machine when you use it. Typeward can connect the editor to an AI provider that you configure and pay for yourself, and the assistant is off until you turn it on. For an on-device checker that flags one issue at a time instead, see [Spelling and grammar](/editor/grammar-checking/).
+This page explains what the AI assistant does, what turns it on, and what leaves your machine when you use it. Typeward can connect the editor to Ollama, a program that runs AI models on your own machine. The assistant is off until you turn it on. For an on-device checker that flags one issue at a time instead, see [Spelling and grammar](/editor/grammar-checking/).
 
 ## The master switch
 
@@ -33,7 +33,7 @@ The three cloud providers answer under an API key that you supply. **Ollama (loc
 ## Known limitations
 
 - **Settings** lists one provider row, **Ollama (local)**. Typeward ships the three cloud providers, streaming and key storage included, and the settings panel does not list them, so **Settings** takes no cloud API key.
-- Neither the chat pane toggle nor any of the seven editor actions has a keyboard shortcut.
+- The chat pane and the seven editor actions come without a keyboard shortcut. You can give one to **Open AI chat** and to each action. See [Change a shortcut](/reference/keyboard-shortcuts/#change-a-shortcut).
 - A conversation takes its title from the first non-empty line of your first message, capped at 60 characters. There is no rename.
 
 ## Local models with Ollama
@@ -42,7 +42,7 @@ Ollama is a daemon that serves models from your own machine. Both setup steps ha
 
 Typeward probes the daemon live rather than trusting a saved value. The **Ollama (local)** row reads **Checking…** while it probes, then **Ready** with the number of models and the first few model ids once the daemon answers.
 
-Turning on **AI assistant** while the daemon runs makes Ollama the active provider, and its button reads **Active**. Select the button to stop using Ollama. It then reads **Use this**, and opening the page again leaves it that way.
+Turning on **AI assistant** while the daemon runs and has at least one model makes Ollama the active provider, and its button reads **Active**. Select the button to stop using Ollama. It then reads **Use this**, and opening the page again leaves it that way.
 
 If the daemon is not running, the row reads **Not reachable** and says that Ollama is not running. Start the daemon, then select **Re-check**. A daemon without a model gets its own message, with the command that pulls one.
 
@@ -62,13 +62,15 @@ Ollama needs no key and has no keyring entry.
 
 The chat pane is a conversation with the active provider, shown in place of the PDF. With the assistant on, the preview pane toolbar gains an **AI** toggle (the sparkles icon) that swaps the PDF for the chat and back. While a reply is streaming the toggle carries a small activity dot, so you can switch back to the PDF and still see that the model is answering.
 
-**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated. **Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. The badge **cut off at the length limit** means that the model could not finish, so ask it to continue.
+**Ask the assistant…** is the composer placeholder. Send with the **Send** button or `Ctrl+Enter` (`Cmd+Enter` on macOS). Replies stream in as they are generated.
+
+**Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. The badge **cut off at the length limit** means that the model could not finish, so ask it to continue.
 
 The header carries the provider label, a conversation switcher, and a model picker. Typeward fetches model lists from the provider each time rather than hardcoding them, so a retired model never lingers in the picker. If the list cannot load, the picker reads **Models unavailable**. With no provider active, the pane shows **No AI provider configured** and points you at **Settings**.
 
 Hovering a reply reveals **Copy message**, plus three actions that reach the editor:
 
-- **Insert at cursor** inserts the whole reply, or only the block body when the reply is exactly one fenced code block. Selected text stays, and the reply goes after it.
+- **Insert at cursor** inserts the whole reply, or only the block body when the reply contains exactly one fenced code block. Selected text stays, and the reply goes after it.
 - **Apply to selection (diff preview)** opens the same diff dialog the editor actions use, with the reply as the result and no request sent. Without a selection the button reads **Apply to selection (select text in the editor first)** and is disabled.
 - **Regenerate**, on the last reply only, drops that reply and streams again with the selected provider and model.
 
@@ -82,7 +84,7 @@ The history dropdown in the chat header lists this project's conversations, with
 
 Switching projects while the pane is open aborts any reply in flight, writes pending saves to the project you are leaving, and loads the new project's conversations. With no project open the assistant still works, and the conversation lives only in memory.
 
-The project's `.typeward` folder never travels: Typeward excludes it from [git](/projects/git/), [cloud sync](/projects/cloud-sync/) rejects it, and [project exports](/projects/exports/) skip it. Chat history stays on the machine that produced it.
+Chat history stays on the machine that produced it: Typeward excludes it from [git](/projects/git/), [cloud sync](/projects/cloud-sync/) rejects it, and [project exports](/projects/exports/) skip it.
 
 ## Image attachments
 
@@ -126,11 +128,11 @@ The diff dialog is where a transform action lands before it touches your file. T
 - **Copy** puts the result on the clipboard.
 - **Stop** ends the stream early, and what has arrived stays on screen.
 
-**Replace** needs a complete reply. It stays disabled when you stopped the reply, when the model reached its length limit, and when the provider reported an error, because the missing end would delete part of your text. The dialog says which of these happened.
+**Replace** needs a complete reply. It stays disabled when you stopped the reply, when the model reached its length limit, and when the provider reported an error. The missing end would delete part of your text. The dialog says which of these happened.
 
 You can keep editing while the action runs. Typeward finds the passage again when you apply the reply, even if it moved. If the passage itself changed, or you switched to another file, only **Copy** remains available. An empty response shows **Nothing came back from the provider.**
 
-**Continue writing** uses the same dialog with a plain-text preview instead of a diff, and its line reads **Review the draft, then insert it at the cursor.** It drops **Replace**, and offers **Copy** and **Insert at cursor** in place of **Insert below**, with **Stop** available while the stream runs. The text goes to where the cursor was when you started the action, or after the selection if you had one.
+**Continue writing** uses the same dialog with a plain-text preview instead of a diff. Its line reads **Review the draft, then insert it at the cursor.** It offers **Copy** and **Insert at cursor**, and **Stop** while the stream runs. The text goes to where the cursor was when you started the action, or after the selection if you had one.
 
 **Explain this** and **Ask about selection** route into the chat pane instead, opening it. **Explain this** sends one visible message immediately, so what you see in the transcript is what was sent. **Ask about selection** quotes the selection into the composer, one `> ` prefix per line, below anything you already typed there. It sends nothing until you do.
 
@@ -144,8 +146,8 @@ Typeward sends nothing in the background. A request happens only when you use th
 
 - Sending a chat message.
 - Invoking an editor action.
-- Filling the model picker, which happens when the pane opens with a provider active.
-- Verifying a key as you save it.
+- Filling the model picker, which happens when the pane opens with a provider active. Ollama is also asked whether the selected model accepts images.
+- Opening **Settings → Integrations → AI providers** with the assistant on, which asks Ollama for its models.
 
 Every request goes to the provider you configured and to no one else.
 

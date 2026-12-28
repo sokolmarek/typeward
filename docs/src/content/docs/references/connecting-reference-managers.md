@@ -29,7 +29,7 @@ Each row carries a status badge.
 | **Checking…** | The probe is still running. Only **Zotero (local)** shows this. |
 | **Not reachable** | The probe could not reach the Zotero app. Only **Zotero (local)** shows this. |
 
-Only **Zotero (local)** is probed continuously. The two web rows are checked once, when you connect them, so their badge keeps reading **Ready** afterwards even if the machine goes offline or you revoke the key. Read it as "credentials saved", not "reachable right now". A refresh that fails reports the real reason.
+Only **Zotero (local)** is probed again, each time you open the card and when you select **Re-check**. The two web rows are checked once, when you connect them, so their badge keeps reading **Ready** afterwards even if the machine goes offline or you revoke the key. Read it as "credentials saved", not "reachable right now". A refresh that fails reports the real reason.
 
 You can enable more than one source at a time. Typeward pulls everything you configure into a single BibTeX file per project.
 
@@ -42,7 +42,7 @@ The local connection talks to the Zotero desktop app over loopback HTTP on port 
 3. Wait for the **Zotero (local)** badge to change from **Checking…** to **Ready**.
 4. Turn on the **Zotero (local)** switch.
 
-The switch stays disabled until the probe succeeds, because a source that cannot answer has nothing to contribute. When the badge reads **Not reachable**, a **Re-check** button appears next to the switch. Start Zotero, turn on the Advanced setting, then select **Re-check**. A row that is already enabled can be switched off whether or not it is reachable.
+The switch stays disabled until the probe succeeds, because a source that cannot answer has nothing to contribute. While Typeward cannot read the library, a **Re-check** button appears next to the switch. Start Zotero, turn on the Advanced setting, then select **Re-check**. A row that is already enabled can be switched off whether or not it is reachable.
 
 Typeward asks for no library ID. It finds your personal library (**My Library**) and every group library on its own, along with each library's collections. Collections you moved to Zotero's trash are filtered out, so deleted folders never linger in the picker.
 
@@ -50,7 +50,7 @@ Refreshing the library while Zotero is closed fails for that source with:
 
 > Zotero isn't reachable on 127.0.0.1:23119. Start Zotero 7 and enable "Allow other applications on this computer to communicate with Zotero" (Settings → Advanced). The Better BibTeX plugin is optional.
 
-Other configured sources still refresh, and the Zotero entries from the last refresh stay in the library. The **Refs** tab in the sidebar disappears once every configured source is proven unreachable, which in practice means Zotero is your only source and Zotero is closed.
+Other configured sources still refresh, and the Zotero entries from the last refresh stay in the library. The **Refs** tab in the sidebar disappears once every configured source is proven unreachable, which in practice means Zotero is your only source and Zotero is closed. Start Zotero, then open the **References** card again to bring the tab back.
 
 ### Let Better BibTeX supply the citation keys
 
@@ -77,7 +77,7 @@ Two errors can appear on the row:
 
 Typeward deletes a rejected key rather than saving it. On success the badge turns **Ready**, the hint becomes **Connected as user 1234567.**, and a **Disconnect** button replaces the fields. Selecting **Disconnect** deletes the key from the keyring and clears the user ID.
 
-Typeward stores the key in the operating system keyring and writes only the numeric user ID to `settings.json`. It discovers the personal library plus every group library that key can read, and each library's collections. Exports stop at 5000 entries per library, a deliberate ceiling on how much one refresh pulls.
+Typeward stores the key in the operating system keyring and writes only the numeric user ID to `settings.json`. It discovers the personal library plus every group library that key can read, and each library's collections. A library with more than 20,000 entries is too large for this route, and its export stops with an error. Attachments and notes inside an entry do not count.
 
 Unlike the local connection, this one needs the network. See [Privacy and network behavior](/reference/privacy-and-network/).
 
@@ -113,11 +113,11 @@ While you are in the browser, Typeward runs a small local server on the redirect
 
 After a successful return, Typeward fetches your profile, the badge turns **Ready**, and the hint becomes **Connected as Your Name.**
 
-If the redirect port is already taken, Typeward reports that the port is in use and suggests either freeing it or registering a redirect URL on a different port. On macOS, AirPlay Receiver listens on port 5000 by default. Turn AirPlay Receiver off, or register a redirect URL on another port in both places. Any other failure appears as an error line on the row, in Mendeley's own words.
+If the redirect port is already taken, Typeward reports that the port is in use and suggests either freeing it or registering a redirect URL on a different port. On macOS, AirPlay Receiver listens on port 5000 by default. Turn AirPlay Receiver off, or register a redirect URL on another port in both places. Any other failure appears as an error line on the row.
 
 ### Manage the saved connection
 
-Typeward stores the access and refresh tokens in the operating system keyring, under your Mendeley profile ID. Only the profile ID, the display name, the client ID, and the redirect URL land in `settings.json`. The tokens refresh themselves shortly before they expire, without a new browser round trip. Selecting **Disconnect** deletes the token from the keyring and keeps the client ID and the redirect URL, so reconnecting later does not mean retyping them.
+Typeward stores the access and refresh tokens in the operating system keyring, under your Mendeley profile ID. Only the profile ID, the display name, the client ID, and the redirect URL land in `settings.json`. The tokens refresh themselves shortly before they expire, without a new browser round trip. Selecting **Disconnect** deletes the token from the keyring and keeps the client ID, the client secret, and the redirect URL, so reconnecting later does not mean retyping them.
 
 ## Add a citation by DOI or arXiv ID
 
@@ -149,7 +149,9 @@ Typeward reports one of four results:
 
 If a reference manager did not answer, the dialog says so and keeps the citations it had.
 
-Typeward sends every DOI to `doi.org` with a request for BibTeX, and the registration agency answers with the publisher's own entry. arXiv identifiers from 2022 onward carry an auto-assigned DOI, so Typeward tries `10.48550/arXiv.<id>` first. The answer to such a lookup has a web address for a key, which Typeward replaces with the first author and the year, as in `Chiang_2024`. When another paper in the library has that key, the new one gets a letter after it, as in `Chiang_2024a`. Older papers fall back to the arXiv API and become a `@misc` entry keyed `arxiv` plus the identifier with the version suffix and every non-alphanumeric character stripped, so `math.GT/0309136` becomes `arxivmathGT0309136`.
+Typeward sends every DOI to `doi.org`, and the registration agency answers with the BibTeX entry of the publisher. An arXiv paper usually has a DOI as well, so Typeward tries `10.48550/arXiv.<id>` first. The answer to such a lookup has a web address for a key, which Typeward replaces with the first author and the year, as in `Chiang_2024`. When another paper in the library has that key, the new one gets a letter after it, as in `Chiang_2024a`.
+
+A paper that `doi.org` does not know comes from the arXiv API instead, as a `@misc` entry. Its key is `arxiv` plus the letters and digits of the identifier, without the version, so `math.GT/0309136` becomes `arxivmathGT0309136`.
 
 Typeward appends added entries to `<project>/.typeward/citations/local.bib` and folds them into the aggregated library on the same refresh. They belong to the project rather than to any account, so they survive changing or removing reference managers, and they keep compiling once you are offline. The lookup itself needs the network.
 
@@ -178,12 +180,16 @@ Each source you connected shows the **Ready** badge on its row, and the **Zotero
 | Symptom | Where to look |
 | --- | --- |
 | **Zotero (local)** shows **Not reachable** | Zotero is closed, or **Allow other applications on this computer to communicate with Zotero** is off in Zotero's **Settings → Advanced**. Fix either, then select **Re-check**. |
+| **Zotero (local)** shows **Ready**, but its library does not load | Zotero is running, but **Allow other applications on this computer to communicate with Zotero** is off, and the row says so while its switch is on. Turn the setting on, select **Re-check**, then refresh the library. |
 | The **Zotero (local)** switch will not move | The probe has not succeeded yet. The switch unlocks once the badge reads **Ready**. |
 | Citation keys changed shape after you installed Better BibTeX | Expected. Better BibTeX supplies its own keys for the personal library. Refresh the library, then update any citations you already inserted. |
 | **Connect** on **Zotero Web API** reports a rejected status | The key or the user ID is wrong, or the key has no read access to the library. Create a fresh read-only key at zotero.org/settings/keys. |
-| A Zotero library seems to stop partway | Web exports stop at 5000 entries per library. |
+| `A Zotero library with more than 20000 entries is too large.` | Use **Zotero (local)**, which has no such limit. |
+| The **Refs** tab stays away after you started Zotero | Typeward did not look again. Open the **References** card in **Settings**, which checks at once. |
 | The **Mendeley** row has no **Sign in** button | The client ID or the client secret is missing, and the row says which. Enter the ID, or paste the secret and select **Save secret**. |
-| The Mendeley browser tab reads **Sign-in failed.** | The redirect URL registered at dev.mendeley.com and the one in Typeward differ, or the browser took longer than five minutes. |
+| The Mendeley browser tab reads **Sign-in failed.** | Mendeley answered with an error, for example because access was refused. The row shows what it said. |
+| The Mendeley row reads `callback timed out after 300s` | The redirect URL registered at dev.mendeley.com and the one in Typeward differ, or the browser took longer than five minutes. |
+| The browser tab reads **Signed in.**, but the Mendeley row reads `token exchange failed` | Check that the client secret belongs to the same Mendeley application as the client ID. |
 | Mendeley reports that the redirect port is in use | Another program holds that port. On macOS, AirPlay Receiver holds port 5000 unless you turn it off. |
 | DOI lookup returns an error | The identifier may not be registered, or the machine is offline. Both cases surface the message the lookup received. |
 

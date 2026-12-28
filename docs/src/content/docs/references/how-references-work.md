@@ -32,7 +32,9 @@ Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode, so
 
 ## Credentials and network access
 
-There is no account of any kind, and no Typeward server in the picture. The services you connect use your own credentials, which Typeward stores in the OS keyring and never writes into `settings.json`. Nothing is switched on by default. Until you enable a source under **Settings → Integrations → References**, the reference features send nothing off your machine. Opening that card does probe Zotero over loopback on `127.0.0.1:23119`, so each row can show whether the desktop app is reachable. That probe runs whether or not the switch is on, carries no credential, and never leaves your machine.
+There is no account of any kind, and no Typeward server in the picture. The services you connect use your own credentials, which Typeward stores in the OS keyring and never writes into `settings.json`. Nothing is switched on by default. Until you enable a source under **Settings → Integrations → References**, the reference features send nothing off your machine.
+
+Opening that card does probe Zotero over loopback on `127.0.0.1:23119`, so the **Zotero (local)** row can show whether the desktop app is reachable. That probe runs whether or not the switch is on, carries no credential, and never leaves your machine.
 
 **Zotero (local)** works offline, because it talks to the desktop app over loopback. **Zotero Web API**, **Mendeley**, and DOI and arXiv lookup need the network. The generated `library.bib` and `local.bib` live inside the project, so compiling a document that cites them needs no network. [Privacy and network behavior](/reference/privacy-and-network/) lists every host the reference features are allowed to contact.
 
@@ -71,13 +73,13 @@ Entries you want to maintain yourself belong in a `.bib` file of your own, next 
 
 ## The Refs tab
 
-The **Refs** tab in the sidebar browses the sources you have connected. It appears once at least one source is configured. It disappears only after Typeward has proven that every configured source is unreachable (Zotero enabled but not running, for example). The sidebar then falls back to **Files**.
+The **Refs** tab in the sidebar browses the sources you have connected. It appears once at least one source is configured. It disappears only after Typeward has proven that every configured source is unreachable (Zotero enabled but not running, for example). The sidebar then falls back to **Files**. To bring the tab back, start Zotero, then open **Settings → Integrations → References**, which checks again.
 
 The panel holds these controls:
 
 - A reference manager selector, with the placeholder **Select a reference manager…**. Typeward offers only reachable managers, and hides the selector when one manager is configured. The manager names read **Zotero (local)**, **Zotero (account 1234567)**, and **Mendeley (Your Name)**.
 - A combined library and folder tree, which appears only after you pick a manager. Its placeholder reads **Loading libraries…** while the libraries arrive, then **Select a library…**. Libraries appear immediately, and each library's folders merge into the tree as they load. The tooltip shows the full **Library / Folder / Subfolder** path. Until a manager is picked, the panel body reads **Choose a reference manager above.**
-- A search box, with the placeholder **Search references…**. Filtering runs inside Typeward over the cached export, and matches citation key, title, authors, and year. Typeward caps results at 200 per query. Matches past that are not listed and nothing on screen marks the cut, so narrow the search to reach them.
+- A search box, with the placeholder **Search references…**. Filtering runs inside Typeward over the cached export, and matches citation key, title, authors, and year. The list shows the first 200 matches, and its last line says how many more there are. Narrow the search to reach them.
 - A refresh button in the panel header, and an **Add from DOI** button at the bottom of the panel.
 
 Each result row shows the citation key, the year, the title, and up to three authors. Selecting a row inserts the citation at the cursor, in the syntax of the project format:
@@ -88,8 +90,6 @@ Each result row shows the citation key, the year, the title, and up to three aut
 | Typst | `@key` |
 
 The panel remembers which manager you picked per project, and which library you last browsed per manager. Those are browsing preferences only. `library.bib` always aggregates every configured source's full catalog, not only the folder you are browsing.
-
-When nothing is set up, the panel reads **No reference providers configured.** and points you to **Connect Zotero or Mendeley in Settings → Integrations to start.**
 
 ## Citations in your document
 
@@ -107,13 +107,13 @@ Typeward writes the library, and you point your document at it the way you would
 #bibliography(".typeward/citations/library.bib")
 ```
 
-The bundled engine deliberately does not skip `.typeward` when it gathers project files, so `library.bib` resolves during a compile. With **System TeX**, the bibliography pass in the built-in recipes is best-effort. When `biber` or `bibtex` is not installed, the build log notes the failed tool and the PDF is still produced, with citations unresolved. See [Choosing a compile engine](/getting-started/compile-engines/) for which engine you are on.
+`library.bib` is an ordinary file in the project folder, so every engine can read it during a compile. With **System TeX**, the bibliography pass in the built-in recipes is best-effort. When `biber` or `bibtex` is not installed, the build log notes the failed tool and the PDF is still produced, with citations unresolved. See [Choosing a compile engine](/getting-started/compile-engines/) for which engine you are on.
 
 ### Citation autocomplete
 
 In LaTeX projects, Typeward's own project index serves `\cite` completion, rather than a language server. The index scans the `.tex` and `.bib` files in the project tree and offers their keys, which is why completion works with no language server installed. See [Labels, references, and navigation](/editor/latex-navigation/).
 
-That index skips the `.typeward` folder. Keys that exist only in the generated `library.bib` are missing from `\cite` completion, and `Ctrl+click` (`Cmd+click` on macOS) does not jump to them. Insert those keys from the **Refs** tab instead. They resolve normally when the document compiles.
+That index includes the generated `library.bib`, so the keys of your reference managers complete in `\cite` after the next refresh. For a key that is also in a `.bib` file of your own, `Ctrl+click` (`Cmd+click` on macOS) jumps to your file.
 
 In Typst projects, completion comes from the tinymist language server, and Typeward adds no citation completion source of its own.
 
@@ -136,8 +136,9 @@ If the panel cannot reach the manager, it says so directly: **Couldn't load refe
 
 ## Known limitations
 
-- `library.bib` never travels with the project, because `.typeward/` stays out of git commits, cloud sync, project exports, and custom templates. On another machine, configure the same reference sources and refresh before compiling.
+- `library.bib` does not travel with the project, because `.typeward/` stays out of git commits, cloud sync, and custom templates. On another machine, configure the same reference sources and refresh before compiling.
 - Entries fetched by DOI or arXiv lookup live in `local.bib` in the same folder, so they do not travel either. Re-run those lookups on the new machine.
+- A [source bundle](/projects/exports/) is the exception. It carries both files when a source file refers to `.typeward/citations/`.
 - A source that does not answer contributes its last known entries. Anything you added or changed there since then arrives with the next refresh that reaches it.
 
 ## See also

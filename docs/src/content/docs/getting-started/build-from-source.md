@@ -96,7 +96,7 @@ Typeward does not support cross-compiling for another operating system. Build ea
 
 ### Build for ARM64
 
-Windows and Linux ARM64 builds ship without a bundled Tectonic binary, because upstream Tectonic has no build for every ARM target. macOS is the exception: upstream publishes an `aarch64-apple-darwin` binary, so an Apple Silicon build bundles Tectonic like any other macOS build. To build for Windows or Linux on ARM64, skip `npm run fetch:tectonic` and pass the config overlay that drops the binary.
+Windows and Linux ARM64 builds ship without a bundled Tectonic binary, because upstream Tectonic has no build for every ARM target. macOS is the exception. Upstream publishes an `aarch64-apple-darwin` binary, so an Apple Silicon build bundles Tectonic like any other macOS build. To build for Windows or Linux on ARM64, skip `npm run fetch:tectonic` and pass the config overlay that drops the binary.
 
 ```sh
 npm run tauri build -- --config src-tauri/tauri.no-tectonic.conf.json
@@ -179,7 +179,7 @@ Typeward bundles none of these tools, and the build needs none of them.
 
 ## Contribute a change
 
-File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Architectural seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read `src-tauri/CLAUDE.md`. The folders below it have notes of their own.
+File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read `src-tauri/CLAUDE.md`. The folders below both have notes of their own.
 
 Every change must pass these checks before it lands, and CI runs all of them.
 

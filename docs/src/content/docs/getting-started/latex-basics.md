@@ -84,7 +84,7 @@ Press `Ctrl+S`. The preview pane shows one bulleted list and one numbered list.
 
 Inline math goes between dollar signs (`$`), as in `The area is $A = \pi r^2$.`
 
-For displayed, numbered math, use the `equation` environment. The template preloads `amsmath`, so the environment needs no extra setup, and the format toolbar's **Equation** button inserts an empty one.
+For displayed, numbered math, use the `equation` environment. The template preloads `amsmath`, so the environment needs no extra setup, and **Insert equation** in the format toolbar inserts an empty one.
 
 ```latex
 \begin{equation}
@@ -103,7 +103,7 @@ If instead a reference prints as `??`, it points at a label that does not exist.
 
 ## Add a figure
 
-The template preloads `graphicx`, which provides `\includegraphics`. To bring an image into the project, right-click the file tree in the **Files** tab and select **Add files here…**. The format toolbar's **Figure** button inserts the skeleton with empty slots. Filled in, it looks like this:
+The template preloads `graphicx`, which provides `\includegraphics`. To bring an image into the project, right-click the empty area below the files in the **Files** tab and select **Add files…**. **Insert figure** in the format toolbar inserts the skeleton with empty slots. Filled in, it looks like this:
 
 ```latex
 \begin{figure}[h]
@@ -115,7 +115,7 @@ The template preloads `graphicx`, which provides `\includegraphics`. To bring an
 ```
 
 :::tip
-Dragging an image onto the Typeward window adds it to the project as well.
+Dropping an image on the source pane saves it in the project's folder for pictures, such as `figures`, and inserts the whole figure for you.
 :::
 
 ## Add a table
@@ -143,8 +143,8 @@ The bracketed placement hint is only a suggestion. `[h]` asks for here if possib
 Anything LaTeX cannot do on its own arrives through a `\usepackage` line in the preamble. The template already loads `amsmath`, `graphicx`, and `hyperref`.
 
 1. In the preamble, add `\usepackage{booktabs}`.
-2. In the table, swap `\hline` for `\toprule` and `\bottomrule`.
-3. Press `Ctrl+S`. The table rules redraw in the booktabs style.
+2. In the table, replace `\hline` with `\midrule`.
+3. Press `Ctrl+S`. The line under the table header redraws in the booktabs style, with more space around it.
 
 If instead the compile stops with `File 'something.sty' not found`, the package is missing from your TeX distribution. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/) for the per-distribution fix.
 
@@ -155,14 +155,14 @@ This section breaks the document on purpose, so that the first real error is fam
 1. In `main.tex`, change `\textbf` to `\texbf`.
 2. Press `Ctrl+S`.
 
-The compile fails with `Undefined control sequence`, and the preview pane keeps showing the last good PDF under a **Preview is stale** ribbon.
+The compile fails with `Undefined control sequence`, and the logs panel takes the place of the PDF. Its **Errors** tab lists each parsed error as a card, and **All logs** holds the raw output.
 
-Open the logs panel, which sits in a tab next to the preview pane by default. The **Errors** tab lists each parsed error as a card, and **All logs** holds the raw output.
+To see the last good PDF again, select **Logs** in the preview toolbar. The ribbon above the page reads "Preview is stale. Showing the last successful compile", and its **View errors** button leads back to the errors.
 
 LaTeX errors cascade, so fix the first line starting with an exclamation mark (`!`) and compile again before working through the rest. Two steps put this project back on a clean compile:
 
 1. In `main.tex`, change `\texbf` back to `\textbf`.
-2. Press `Ctrl+S`. The preview pane renders the article again, with no stale ribbon.
+2. Press `Ctrl+S`. The preview pane shows the article again, with no ribbon above it.
 
 ## Next steps
 

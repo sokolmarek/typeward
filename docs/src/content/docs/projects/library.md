@@ -38,6 +38,8 @@ A library with no projects reads **Your documents will be here** and offers four
 | **Start from a template** | Opens the [template gallery](/projects/templates/). |
 | **Open a folder** | Does the same as **Import folder** in the sidebar. |
 
+While projects are still in the trash, the same screen also offers **Show the trash**.
+
 A view with nothing in it says why:
 
 - A search without a result reads `No results for "<text>"` and offers **Clear search**. Within a space, a tag, the archive, or the trash, it names the part that was searched and adds **Search all projects**.
@@ -72,8 +74,8 @@ Two buttons at the top of the sidebar bring a project into the library.
 Import picks the root file from the folder's top level and never searches subfolders. It takes the first of these that exists:
 
 1. `main.tex`.
-2. The `.tex` file that is a whole document, with a `\documentclass` and a `\begin{document}`. With several of them, a file that others name in a `% !TEX root` comment comes first, then a usual name such as `thesis.tex` or `paper.tex`, then the alphabet.
-3. Any other `.tex` file, in alphabetical order.
+2. The `.tex` file that is a whole document, with a `\documentclass` and a `\begin{document}`. With several of them, a file that others name in a `% !TEX root` comment comes first, then a usual name such as `thesis.tex` or `paper.tex`, then the alphabet. A file of the class `subfiles` or `standalone` counts as a part of a document.
+3. Any other `.tex` file. One with only a `\begin{document}` comes first, then one with only a `\documentclass`, then the rest, each group in the order of step 2.
 4. `main.typ`, then any other `.typ` file, in alphabetical order.
 
 The choice also sets the project format, so a folder of Typst sources imports as a Typst project. If the top level holds no `.tex` and no `.typ` file, the import fails. To pick another file later, see [Files and folders](/projects/files-and-folders/).
@@ -84,9 +86,11 @@ Import works only for folders inside your projects root. Anywhere else, the app 
 
 **Edit tags…** in a project's context menu opens the tag editor, headed **Tags** with the project name. It holds removable chips, an **Add a tag…** field where `Enter` commits, and suggestions drawn from the tags on your other projects. A project holds up to 32 tags of up to 48 characters each, and duplicates that differ only in case collapse into one.
 
-Each project carries at most one deadline, a date with no time. Set it in the **Deadline (optional)** field when you create the project, or later from the calendar button on the card or row. That button stays hidden until you point at a project that has no deadline. The popover holds a **Deadline** switch and a date field. Turning the switch off removes the deadline.
+Each project carries at most one deadline, a date with no time. Set it in the **Deadline (optional)** field when you create the project, or later from the calendar button on the card or row, or from its context menu. The button stays hidden until you point at a project that has no deadline. The popover holds a **Deadline** switch and a date field. Turning the switch off removes the deadline.
 
 An overdue deadline shows in the error color, and a deadline due within seven days shows in the warning color. Sorting by **Deadline** brings the next thing due to the top of the library.
+
+Typeward also reminds you in the **Notifications** drawer, behind the bell button in the library's top bar. You get at most one reminder at each stage: within seven days, within three days, the day before, on the day, and once the deadline has passed. Archived and trashed projects send none.
 
 ## Project context menu
 
@@ -97,6 +101,7 @@ Right-click a card or a row, or select its **...** button, to open the project c
 | **Open** | Opens the project in the editor. |
 | **Move to space** | Assigns the project to one of your spaces, or to **None**. |
 | **Edit tags…** | Opens the tag editor. |
+| **Set a deadline…** or **Change deadline…** | Opens the deadline popover. |
 | **Rename…** | Changes the display name only. The folder on disk keeps its name and path. |
 | **Duplicate** | Copies the project into a new folder under your projects root, named `<name> copy` by default. |
 | **Archive** / **Unarchive** | Hides the project from every view except **Archived projects**, and marks it with an **Archived** chip. |
@@ -104,7 +109,7 @@ Right-click a card or a row, or select its **...** button, to open the project c
 
 A trashed project's menu is different: it offers **Restore** and **Delete permanently…**.
 
-A duplicate carries over the tags, space, deadline, and build settings, and it starts unarchived and never-opened. It does not carry the git or cloud binding, so the copy is a plain local folder. Typeward skips `.git`, `.svn`, `.hg`, and `node_modules`, and of the project's `.typeward` folder only `citations/` travels, so snapshots, review threads, and build output stay behind.
+A duplicate carries over the tags, space, deadline, spelling languages, and build settings, and it starts unarchived and never-opened. It does not carry the git or cloud binding, so the copy is a plain local folder. Typeward skips `.git`, `.svn`, `.hg`, and `node_modules`, and of the project's `.typeward` folder only `citations/` travels, so snapshots, review threads, and build output stay behind.
 
 ## Trash and permanent delete
 
@@ -122,12 +127,13 @@ Change the root under **Settings → Projects & files**, in the **Storage** card
 
 Typeward keeps your view and sort choices between sessions, so the library opens the way you left it. On a narrow window the sidebar collapses into a drawer behind a **Library filters** button.
 
-Three settings under **Settings → Projects & files** change what the library shows.
+Four settings under **Settings → Projects & files** change what the library shows.
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
 | **Enable Spaces** | On | Shows the **Spaces** group in the sidebar. |
 | **Enable Tags** | On | Shows the **Tags** list in the sidebar. |
+| **Notifications panel default** | Off | Opens the **Notifications** drawer every time you come to the library. |
 | **Word count on project cards** | Off | Adds the word count of the project to every card. |
 
 The word count starts at the root file and follows every file it includes, in the same way as the counts [in the editor](/editor/overview/). It reads those files of every project when the library loads.

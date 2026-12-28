@@ -7,7 +7,7 @@ This guide shows you how to preview a Markdown file, and what the preview does w
 
 For the compiled PDF of a LaTeX or Typst project, see [PDF preview](/preview/pdf-preview/).
 
-Markdown is a supporting format, not a project type. A project is LaTeX or Typst, and `.md` files live inside it as ordinary project files: a `README.md`, notes, or a to-do list. See [What is Typeward](/getting-started/what-is-typeward/).
+Markdown is a supporting format, not a project type. A project is LaTeX or Typst, and `.md` and `.markdown` files live inside it as ordinary project files: a `README.md`, notes, or a to-do list. See [What is Typeward](/getting-started/what-is-typeward/).
 
 ## Known limitations
 
@@ -28,7 +28,7 @@ The preview pane follows the active tab, so you never turn it on.
 - Select a `.md` file in the **Files** tab, and the preview pane shows the file rendered.
 - Switch back to a `.tex` or `.typ` tab, and the compiled PDF returns.
 
-The Markdown preview appears wherever the PDF preview would, so the **Layout** menu applies unchanged. **Editor only** hides the preview pane, and **Split view** brings it back.
+The Markdown preview appears wherever the PDF preview would, so the **Layout** menu applies unchanged. **Editor only** hides the preview pane, and **Split view** brings it back. A detached preview window is the exception, because it shows the PDF only.
 
 No compile runs, because the preview is display-only. `Ctrl+Enter` (`Cmd+Enter` on macOS) still compiles the project's main file, never the Markdown file.
 
@@ -73,7 +73,7 @@ A `.md` file gets Markdown syntax highlighting, and **Outline** lists the headin
 | **Insert inline math**, **Insert equation** | `$...$` and `$$...$$`, rendered live by the preview. |
 | **Insert figure**, **Insert table**, **Insert link** | `![]()`, a table skeleton, `[text]()`. |
 | **Insert citation** | Pandoc-style `[@key]`. The preview shows it literally, as any plain-Markdown tool would. |
-| **Toggle comment** (context menu) | Wraps the selection in `<!-- ... -->`. Because HTML never renders, the commented text still shows in the preview as literal text. |
+| **Toggle comment** (context menu) | Wraps the selected lines in `<!-- ... -->`. Because HTML never renders, the commented text still shows in the preview as literal text. |
 
 The **Refs** tab inserts the project's citation syntax, not the file's. In a LaTeX project it writes `\cite{key}` even into a `.md` file, and in a Typst project it writes `@key`. See [How references work](/references/how-references-work/).
 

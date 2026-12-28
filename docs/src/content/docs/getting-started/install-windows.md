@@ -84,9 +84,9 @@ Your settings, projects, and version history survive either route, because they 
 
 ## Uninstalling
 
-Uninstall Typeward from Windows Settings or from its Start menu entry. Uninstalling removes the app and leaves your projects in place, by design. Projects live under `Documents\Typeward` by default, and in any other folder you have pointed Typeward at.
+Uninstall Typeward from Windows Settings or from its Start menu entry. Uninstalling removes the app and leaves your projects in place, by design. Projects live in your projects root, which is `Documents\Typeward` unless you chose another folder in **Settings**.
 
-Uninstalling also leaves the app data folder, which holds your settings, version history, custom themes, and templates. Windows Credential Manager keeps any credentials you saved for optional integrations, such as a WebDAV password, a Zotero API key, or an AI provider key. Typeward never writes those credentials to plain files. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
+Uninstalling also leaves the app data folder, which holds your settings, version history, custom themes, and templates. To remove it as well, select **Delete the application data** in the uninstaller, which is off by default. Windows Credential Manager keeps any credentials you saved for optional integrations, such as a WebDAV password, a Zotero API key, or a Mendeley token. Typeward never writes those credentials to plain files. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
 
 ## Next steps
 

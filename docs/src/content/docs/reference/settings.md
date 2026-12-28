@@ -5,7 +5,7 @@ description: Every section of Typeward's Settings, with exact labels, defaults, 
 
 This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open settings** in the command palette. It opens on the section you used last, and on **Appearance** the first time.
 
-**Search settings** finds every setting by its name and by other words for it. Typing `vim` finds **Keybindings**, and typing `dark mode` finds **Theme**. Select a result, or press `Enter` for the first one, and **Settings** opens its section, scrolls to the row, and highlights it for a moment. The command palette finds the same settings from every screen.
+**Search settings** finds every setting by its name and by other words for it. Typing `vim` finds **Keybindings**, and typing `dark mode` finds **Theme**. Commands are found by their names as well, under **Shortcuts**, and open at their row in **Keyboard**. Select a result, or press `Enter` for the first one, and **Settings** opens its section, scrolls to the row, and highlights it for a moment. The command palette finds the same settings from every screen.
 
 `Escape` clears the search first. Otherwise it closes **Settings** and returns to the editor or the projects library, wherever you came from.
 
@@ -17,7 +17,7 @@ This page lists every section of Typeward's **Settings**, in the app's own order
 
 #### Theme
 
-The card subtitle reads "System matches your computer: Daylight when it is light, Lamplight when it is dark."
+The card subtitle reads "System matches your device: Daylight when it is light, Lamplight when it is dark."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ The card subtitle reads "JSON theme files layered over a built-in base. Edit a f
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Enable custom themes** | Off | "While a custom theme is active the built-in theme and accent pickers above are bypassed." |
-| **Theme files** | None | "One .json per theme in the app's themes folder. The file name becomes the theme id." The buttons are **Open folder**, **Create sample**, and **Reload**. Selecting a theme tile activates it, and selecting the active tile deactivates it. Reloading is manual: nothing watches the folder. |
+| **Theme files** | None | Appears once **Enable custom themes** is on. "One .json per theme in the app's themes folder. The file name becomes the theme id." The buttons are **Open folder**, **Create sample**, and **Reload**. Selecting a theme tile activates it, and selecting the active tile deactivates it. Reloading is manual: nothing watches the folder. |
 
 The themes folder sits beside `settings.json` in the app data folder. The token vocabulary, the size limits, and how to write a theme file are on [Themes](/editor/themes/).
 
@@ -63,7 +63,7 @@ The **Interface scale** slider is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zo
 
 **Editor** holds two cards: **Editing** and **Saving**.
 
-![Screenshot of the Editor section of Settings, where the source pane and saving are set up.](../../../assets/screens/app/settings-editor.png)
+![Screenshot of the Editor section of Settings, where you choose how the source pane works.](../../../assets/screens/app/settings-editor.png)
 
 #### Editing
 
@@ -194,7 +194,7 @@ Four toggles change what the [projects library](/projects/library/) shows.
 
 ## Integrations
 
-Every integration is off or unconfigured out of the box, and every one uses credentials you supply. Those credentials live in the operating system keyring rather than in `settings.json`. Provider rows carry an uppercase status chip: **Ready**, **Not configured**, **Not reachable**, **Checking…**, or **Error**.
+Every integration is off or unconfigured out of the box. The credentials you supply live in the operating system keyring rather than in `settings.json`. Provider rows carry an uppercase status chip: **Ready**, **Not configured**, **Not reachable**, or **Checking…**.
 
 ### References
 
@@ -202,9 +202,9 @@ The card subtitle reads "Connect a reference manager to autocomplete \cite{…} 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Zotero (local)** | Off | Reads your libraries from the Zotero app on the same machine, with no login. The switch stays disabled until the local probe succeeds, and a **Re-check** button appears while Zotero is unreachable. The hint reads "Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically." |
-| **Zotero Web API** | Not configured | Needs a numeric **User id** (placeholder "e.g. 1234567") and a read-only **API key** created on [Zotero's API keys page](https://zotero.org/settings/keys), which the **Get key** link opens in your browser. **Connect** validates the key against Zotero's API before storing it in the keyring, and deletes it again if Zotero rejects it. Once connected, the row reads "Connected as user {id}." and offers **Disconnect**. |
-| **Mendeley** | Not configured | Kept for migration only. The row says so itself: "Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration." It needs the **Client ID** of an app that you register at `dev.mendeley.com`, and a **Redirect URL** (default `http://localhost:5000/callback`) that matches the one in that app character for character. The app's **Client secret** goes to the keyring. **Sign in** appears once the ID and the secret are there, and completes the OAuth round trip. |
+| **Zotero (local)** | Off | Reads your libraries from the Zotero app on the same machine, with no login. The switch stays disabled until the local probe succeeds, and a **Re-check** button appears while Typeward cannot read the library. The hint reads "Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically." |
+| **Zotero Web API** | Not configured | Needs a numeric **User id** (placeholder "e.g. 1234567") and a read-only **API key** created on [Zotero's API keys page](https://zotero.org/settings/keys), which the **Get key** link opens in your browser. **Connect** stores the key in the keyring, tries it against Zotero's API, and deletes it again if Zotero rejects it. Once connected, the row reads "Connected as user {id}." and offers **Disconnect**. |
+| **Mendeley** | Not configured | Kept for migration only. The row says so itself: "Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration." It needs the **Client ID** of an app that you register at `dev.mendeley.com`. The **Redirect URL** (default `http://localhost:5000/callback`) has to match the one in that app character for character. The app's **Client secret** goes to the keyring. **Sign in** appears once the ID and the secret are there, and completes the OAuth round trip. |
 
 See [How references work](/references/how-references-work/) and [Connecting reference managers](/references/connecting-reference-managers/).
 
@@ -237,7 +237,7 @@ The nav item is **AI providers**, and the card inside it is titled **AI**. The c
 
 With the master switch on, one provider row appears: **Ollama (local)**, which needs no key and no account. Its hint reads "Models that run through the Ollama app on this computer. No account and no key."
 
-While the daemon is running, the row shows the number of models with the first few names. Turning on **AI assistant** makes Ollama the active provider, and its button reads **Active**. Select it to stop using Ollama, after which the button reads **Use this**.
+While the daemon is running, the row shows the number of models with the first few names. Turning on **AI assistant** then makes Ollama the active provider, if it has at least one model, and its button reads **Active**. Select it to stop using Ollama, after which the button reads **Use this**.
 
 While the daemon is not running, the row says so. **Re-check** looks again in either state.
 
@@ -256,21 +256,23 @@ The card subtitle reads "Stored on this machine. Fills in new projects and signs
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Picture** | None | **Change picture** opens a file dialog titled "Choose a profile picture". PNG, JPEG, WebP, or GIF up to 8 MB. **Remove** appears once a picture is set. |
-| **Display name** | Your computer account name | The author of new projects, and the name on your review comments. |
+| **Display name** | Your computer account name | The author in a new project from a template, and the name on your review comments. |
 | **Email** | Empty | Placeholder "e.g. you@example.com". |
-| **Affiliation** | Empty | Placeholder "e.g. Department of Physics". |
+| **Affiliation** | Empty | The institute in a new project from the **Beamer slides** template. Placeholder "e.g. Department of Physics". |
 
 Typeward copies the image into its app data folder, so moving or renaming the original does not break it. Only one avatar file is kept, so switching formats deletes the previous one. A file over 8 MB is refused with "image is too large (max 8 MB)".
 
 With no picture set, the circle shows up to two initials from your display name. It falls back to the local part of your email when the name is empty, and to a generic icon when both fields are empty.
 
-A footnote in the card says where the name goes: "The name and email pre-fill the author of new projects, and the name signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
+A footnote in the card says where the name goes: "The name and affiliation fill in templates that ask for them. The name also signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config." Typeward never writes these values into a commit. See [Git in Typeward](/projects/git/).
 
 ### Reset app data
 
 **Reset app data** holds one action, **Reset local app data**. Its card reads "Restores default settings and clears local UI state. Your project files on disk are untouched; the app reloads afterwards." The **Reset** button asks first, in a dialog titled "Reset local app data" whose buttons are **Reset and reload** and **Cancel**. The dialog reads "Reset Typeward to its defaults? Settings, theme preferences, and local UI state are cleared; project files on disk are untouched. The app reloads afterwards."
 
-Confirming closes the open project first, and asks about unsaved edits if **Autosave** is off. It then resets `settings.json` to defaults, clears the app's local UI state, deletes the stored profile picture, and reloads the window. Projects, files, version history, and keyring credentials stay as they are.
+Confirming closes the open project first, and asks about unsaved edits if **Autosave** is off. It then resets `settings.json` to defaults, clears the app's local UI state, deletes the stored profile picture, and reloads the window. Projects, files, version history, snippets, custom themes, dictionaries, and keyring credentials stay as they are.
+
+After the reload, the first-run screen opens and **Projects folder** is back at its default.
 
 There are no crash-report, telemetry, analytics, or feedback settings in this section or anywhere else in the app. See [Privacy and network](/reference/privacy-and-network/).
 
@@ -284,11 +286,13 @@ The **About Typeward** card carries the subtitle "The installed build and how up
 | **Check for updates** | Read-only | **Check now** looks for a newer release immediately. The hint is exact: "Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent." The button reads "Checking…" while it runs. |
 | **Check automatically** | On | "Shortly after launch, look for a newer release and prompt you to install it. The check is a plain HTTPS GET to GitHub with no identifiers, and updates never install without your confirmation." The check runs about ten seconds after launch. |
 
-Release builds carry an update signing key, so both controls are live: a newer release raises the **Update available** dialog, and nothing installs until you confirm it. You can also install new versions by hand from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases). A build made without the signing key, such as your own build from source, keeps the updater dormant and answers **Check now** with an information toast reading **Updates aren't configured yet**. See [How updates work](/reference/updates/).
+Release builds carry an update signing key, so both controls are live: a newer release raises the **Update available** dialog, and nothing installs until you confirm it. You can also install new versions by hand from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases). A fork that strips the signing key keeps the updater dormant and answers **Check now** with an information toast reading **Updates aren't configured yet**. See [How updates work](/reference/updates/).
 
 ## How these values are stored
 
-Everything in **Settings** is written to `settings.json` in Typeward's app data folder. Writes are debounced by 250 ms, and a failed write raises a **Couldn't save settings** toast. If Typeward cannot read the file at launch, it raises **Couldn't load your settings** with a **Retry** action and leaves the file alone. A hand-edited value outside the allowed range is clamped, or falls back to the default, the next time the app loads it, so a bad edit cannot wedge the app. See [Data locations](/reference/data-locations/) for the exact path.
+Typeward writes the values in **Settings** to `settings.json` in its app data folder. Snippets, dictionaries, your own words, and theme files are separate files in the same folder.
+
+Writes are debounced by 250 ms, and a failed write raises a **Couldn't save settings** toast. If Typeward cannot read the file at launch, it raises **Couldn't load your settings** with a **Retry** action and leaves the file alone. A hand-edited value outside the allowed range is clamped, or falls back to the default, the next time the app loads it, so a bad edit cannot wedge the app. See [Data locations](/reference/data-locations/) for the exact path.
 
 Nothing here syncs. There is no account, no Typeward server, and no settings sync of any kind, so every value belongs to the machine you set it on. Passwords, API keys, and OAuth tokens never reach `settings.json`, because they go to the operating system keyring (Windows Credential Manager, Apple Keychain, or the Secret Service on Linux).
 
@@ -299,9 +303,9 @@ The one thing that moves between machines is project files, and only if you conn
 Some preferences are set where you use them and never appear in **Settings**, though they land in the same `settings.json`:
 
 - The projects library view mode and sort order
-- The dashboard cards, their arrangement, and your Spaces
+- Your Spaces
 - The editor's split layout, logs panel position, and sidebar width
-- The active AI provider and its per-provider model
+- The AI model you picked in the chat
 - The templates you used recently
 
 **Reset local app data** clears these along with everything else.

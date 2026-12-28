@@ -25,6 +25,7 @@ Some files never leave the machine that made them.
 | Version history | The app data folder rather than the project, so it is per machine too. See [Version history](/projects/version-history/). |
 | Conflict copies | Beside the file they belong to, on the machine where the conflict was found |
 | Build output | The local project. LaTeX auxiliary files, SyncTeX data, and the PDF that a compile writes are recreated on each machine. A PDF you use as a figure syncs like any other file |
+| Files of the operating system | This machine: `.DS_Store`, `Thumbs.db`, and `desktop.ini` |
 | Symbolic links | This machine. Neither the link nor what it leads to is uploaded, because it can lead anywhere on the disk |
 | Version control and dependency folders | Neither side: `.git`, `.svn`, `.hg`, and `node_modules` are not uploaded, and they are not downloaded when another program put them in the remote folder |
 
@@ -43,7 +44,7 @@ A bare host is accepted in **Server URL**, and Typeward adds `https://` and a tr
 
 Connecting runs three checks in order. Typeward validates and screens the host, writes the password to the operating system keyring, then makes one probe request to confirm the credentials. Nothing is saved unless all three pass. If the probe fails, the stored password is deleted again and the form shows "WebDAV sign-in failed. Check the username and app password." Leaving a field empty gives "Server URL, username, and app password are all required."
 
-The **Cloud storage** card names **WebDAV** as its provider, and that row reads unconfigured until an account is connected. A connected account is listed as `username@host`, with a **Disconnect** button beside it.
+The **Cloud storage** card names **WebDAV** as its provider, and that row reads **Not configured** until an account is connected. A connected account is listed as `username@host`, with a **Disconnect** button beside it.
 
 HTTPS is mandatory, including for servers on your own network. An `http://` address is rejected with a message that WebDAV requires https.
 
@@ -80,11 +81,13 @@ What happens on create depends on what the remote folder already holds.
 
 | Remote folder | Result |
 | --- | --- |
-| Holds files, including a `.tex` or `.typ` | Everything downloads first and is recorded as the sync baseline, so the first poll has nothing to argue with |
-| Holds files, but no `.tex` or `.typ` | The same download, plus a starter `main.tex` or `main.typ` written locally, which uploads when the project opens |
+| Holds files, with a `.tex` or `.typ` at its top level | Everything downloads first and is recorded as the sync baseline, so the first poll has nothing to argue with |
+| Holds files, but no `.tex` or `.typ` at its top level | The same download, plus a starter `main.tex` or `main.typ` written locally, which uploads when the project opens |
 | Empty | The normal starter project, which uploads when the project opens |
 
-The project itself lives in a cache folder inside your projects root, under `.remote-cache/webdav/<project-id>/`. When the remote folder already held files, that cache folder is the project root. When the remote folder was empty, the starter project sits one level deeper, in a subfolder named after the project. It is a normal Typeward project, down to the project's `.typeward` folder, the file watcher, and the compile pipeline. The binding to the server is stored with the project, so opening it later resumes sync automatically. The library lists it next to your other projects, with a **Cloud** chip whose tooltip names the remote folder and the account. See [The projects library](/projects/library/).
+The project itself lives in a cache folder inside your projects root, under `.remote-cache/webdav/<project-id>/`. When the remote folder already held files, that cache folder is the project root. When the remote folder was empty, the starter project sits one level deeper, in a subfolder named after the project.
+
+It is a normal Typeward project, down to the project's `.typeward` folder, the file watcher, and the compile pipeline. The binding to the server is stored with the project, so opening it later resumes sync automatically. The library lists it next to your other projects, with a **Cloud** chip whose tooltip names the remote folder and the account. See [The projects library](/projects/library/).
 
 ## Check that it worked
 
@@ -113,12 +116,14 @@ Connection trouble is deliberately not treated as an error. Dropped connections,
 Typeward syncs on its own while the project is open. To sync at once, for example before you shut the laptop, select **Sync now** in the panel behind the badge, or run **Sync now** from the command palette. It saves your open files, fetches what changed on the server, compares the whole project folder, and uploads what differs.
 
 - Pull: once as soon as the project opens, then every 60 seconds for as long as it stays open. WebDAV offers no change feed for files, so each poll re-walks the remote folder and compares revisions against the last snapshot.
-- Push: on save, and after every file operation in the **Files** tab: new file, add, rename, move, duplicate, and delete. Autosave is on by default at a 500 ms idle pause, and uploads coalesce on a further 1.5 second debounce. An edit typically reaches the server about two seconds after you stop typing.
+- Push: on save, and after every file operation in the **Files** tab, which means new file, add, rename, move, duplicate, and delete. Autosave is on by default at a 500 ms idle pause, and uploads coalesce on a further 1.5 second debounce. An edit typically reaches the server about two seconds after you stop typing.
 - Changes by other programs: a file that you add, edit, rename, or delete outside Typeward, for example in Explorer, a figure editor, or Zotero. Typeward uploads it once the file has stopped changing, usually within 10 seconds. A large change, such as a copied folder or a switch of git branches, takes a little longer and goes up as one result.
 
 With autosave off, only real saves push: `Ctrl+S` (`Cmd+S` on macOS), which is **Save and compile**, and the save-all that runs before a compile. Crash-recovery snapshots never push. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
-Opening a project also runs a catch-up pass, after the first pull. Typeward compares every tracked file against the hash it recorded at the last sync and queues anything that differs, together with files that have never synced. That recovers uploads lost to an offline save, a project switch, or a quit at the wrong moment, and it picks up what other programs changed while the project was closed. Tracked files that are now missing locally are deleted on the server in the same pass, but only after the new files have arrived there. A file you renamed is therefore never absent from the server.
+Opening a project also runs a catch-up pass, after the first pull. Typeward compares every tracked file against the hash it recorded at the last sync and queues anything that differs, together with files that have never synced. That recovers uploads lost to an offline save, a project switch, or a quit at the wrong moment. It also picks up what other programs changed while the project was closed.
+
+Tracked files that are now missing locally are deleted on the server in the same pass, but only after the new files have arrived there. A file you renamed is therefore never absent from the server.
 
 ## Answer a question about missing files
 
@@ -152,7 +157,9 @@ Select **Resolve** on the toast, or **Resolve conflicts…** in the panel behind
 | **Keep theirs** | The server's version ends up at the real path, and yours is discarded. If the server had deleted the file, the deletion is accepted |
 | **Open both** | Opens the file and its conflict copy as tabs, so you can merge by hand. Offered for text files only |
 
-**Keep mine** and **Keep theirs** delete one version for good, so each asks first and names the version you are about to lose. The one exception is **Keep mine** for a file the server deleted, which loses nothing. Your choice uploads on its own, and an open tab of the file shows the version you kept. Text in that tab that is not saved yet belongs to your version: **Keep mine** keeps and saves it, and **Keep theirs** says that it will be lost before it does anything. If sync brings in a newer version while the dialog is asking, nothing is discarded, and you choose again with that version in view.
+**Keep mine** and **Keep theirs** delete one version for good, so each asks first and names the version you are about to lose. The one exception is **Keep mine** for a file the server deleted, which loses nothing. Your choice uploads on its own, and an open tab of the file shows the version you kept.
+
+Text in that tab that is not saved yet belongs to your version. **Keep mine** keeps and saves it, and **Keep theirs** says that it will be lost before it does anything. If sync brings in a newer version while the dialog is asking, nothing is discarded, and you choose again with that version in view.
 
 **Open both** is usually what you want for a `.tex` or `.typ` file. Merge into the real file, not the copy, and save it. The merge uploads like any other save. Then open the resolver again and clear the conflict: select **Keep current file** when it is offered, or **Keep mine** when the row says that your version is in place.
 
@@ -170,11 +177,11 @@ When nothing is outstanding the dialog reads "All conflicts are resolved." Close
 | Connect timeout | 15 seconds |
 | Stall timeout | 60 seconds without data, not a deadline for the whole transfer, so large files on a slow uplink still finish |
 
-Exceeding the tree cap fails the pass with "Remote folder listing exceeded 20000 entries. Pick a narrower project folder, or check the server for a directory loop." Because every poll walks the whole tree, point sync at a project folder rather than at the root of everything you own.
+Exceeding the tree cap fails the pass with "Remote folder listing exceeded 20000 entries. Pick a narrower project folder, or check the server for a directory loop." Every poll walks the whole tree, so point sync at a project folder rather than at the root of everything you own.
 
 Several safeguards run without any action from you.
 
-- An upload never overwrites a version Typeward has not seen. If another device changed the file inside the poll window, or created one with the same name, Typeward fetches that version first and treats the pair as a normal conflict, with both kept. Servers that send no usable ETag cannot make that check part of the upload, so Typeward asks for the file's current state right before it uploads.
+- An upload never overwrites a version Typeward has not seen. Another device may have changed the file inside the poll window, or created one with the same name. Typeward then fetches that version first and treats the pair as a normal conflict, with both kept. Servers that send no usable ETag cannot make that check part of the upload, so Typeward asks for the file's current state right before it uploads.
 - A download lands beside the project's own records first and replaces your file only when it is complete. An edit you save in the meantime is noticed and kept.
 - Missing parent folders on the server are created automatically on upload.
 - The sync cursor and the file manifest are written by atomic replace, so a crash or a power cut cannot leave a half-written baseline.
@@ -190,7 +197,7 @@ Several safeguards run without any action from you.
 3. Select the badge when it reads **Sync error**, and read the reason in the panel. Then select **Sync now** to try again at once.
 4. Reconnect the account under **Settings → Integrations → Cloud storage** when the badge reads **Sync off**.
 5. If a file has not uploaded, select **Sync now**, which compares the whole project folder. Files in the table under [Known limitations](#known-limitations) stay on the machine by design.
-6. Read the badge for "N file(s) couldn't be synced and will be retried". The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`. On Windows and macOS it can also be two remote files whose names differ only in letter case, such as `Fig.png` and `fig.png`, because the disk can hold only one of them. Both stay untouched on the server. Rename one of them there.
+6. Look in the panel for a reason such as "2 files couldn't be synced and will be retried", followed by the file names. The usual cause on Windows is a remote file whose name Windows reserves, such as `aux.tex`. On Windows and macOS it can also be two remote files whose names differ only in letter case, such as `Fig.png` and `fig.png`. The disk can hold only one of them, and both stay untouched on the server. Rename one of them there.
 
 ## Disconnect a server
 

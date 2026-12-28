@@ -15,7 +15,7 @@ This guide shows you how to turn on the spelling and grammar check, get a dictio
 
 In **Settings → Spelling and grammar**, turn on **Check spelling and grammar**.
 
-While it is off, the check never runs and shows nothing in the editor.
+While it is off, the check never runs and shows nothing in the editor, and the section hides its other settings.
 
 ## Get a dictionary
 
@@ -27,11 +27,11 @@ When Typeward finds that your document is in a language without a dictionary, it
 
 Typeward checks the open files again as soon as the dictionary is there. Nothing is downloaded until you select the button, and the check itself never needs a connection.
 
-You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list: British and American English, Czech, Danish, Dutch, French, German, Hungarian, Italian, Norwegian Bokmål, Polish, European and Brazilian Portuguese, Slovak, Spanish, Swedish, and Ukrainian. The cross next to an installed dictionary removes it.
+You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list. It holds British and American English, Czech, Danish, Dutch, French, German, Hungarian, Italian, Norwegian Bokmål, Polish, European and Brazilian Portuguese, Slovak, Spanish, Swedish, and Ukrainian. The cross next to an installed dictionary removes it.
 
 ### Import a dictionary from disk
 
-For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`, and the name is the language code, as in `hr_HR.aff` and `hr_HR.dic` for Croatian.
+For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`. The name is the language code, as in `hr_HR.aff` and `hr_HR.dic` for Croatian.
 
 1. Put both files in one folder.
 2. In **Settings → Spelling and grammar**, select **Import from disk**.
@@ -41,7 +41,7 @@ Typeward copies the files, so you can delete the originals. A file that is not a
 
 ## Choose the languages of a project
 
-Typeward reads the language from the main file of the project.
+Typeward reads the language from the main file of the project. When that file names none, Typeward looks in the files that it loads.
 
 | Format | Where the language comes from |
 | --- | --- |
@@ -69,7 +69,7 @@ The check reads your prose and leaves the markup out.
 - **Left out**: commands, labels, references, citation keys, file names, math, code, comments, and web addresses.
 - **Left out among words**: abbreviations in capitals and words with digits.
 
-Typeward checks `.tex`, `.typ`, `.md`, and `.txt` files. A paragraph in which most words are unknown counts as text in another language and is left alone. The grammar rules look only at paragraphs in English.
+Typeward checks `.tex`, `.typ`, `.md`, `.markdown`, and `.txt` files. A paragraph in which most words are unknown counts as text in another language and is left alone. The grammar rules look only at paragraphs in English.
 
 The check runs about 400 ms after you stop typing, in the files you have open. A long English document takes a few seconds the first time, and the results appear bit by bit.
 
@@ -130,7 +130,7 @@ Each one works without the other.
 
 | What you see | What to do |
 | --- | --- |
-| No underlines at all | Turn on **Check spelling and grammar**, and make sure that the file is a `.tex`, `.typ`, `.md`, or `.txt` file. |
+| No underlines at all | Turn on **Check spelling and grammar**, and make sure that the file is a `.tex`, `.typ`, `.md`, `.markdown`, or `.txt` file. |
 | **No Czech dictionary** in the status bar | Select it, then download the dictionary. |
 | **Language not clear** in the status bar | Select it, then select **Choose the language**. |
 | Right words of a second language are marked | Add that language under **Languages** in **Project settings**. |

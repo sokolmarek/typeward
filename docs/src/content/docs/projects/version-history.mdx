@@ -38,7 +38,7 @@ The diff compares against the open buffer when the file has a tab, and against t
 
 <Clip
   name="version-history"
-  label="The Project history button opening the popover, and picking a version to show its diff against the current file"
+  label="Screencast of the Project history button opening the panel, and of a selected version compared with the current file."
 />
 
 When you confirm, Typeward saves the open buffer first if it holds unsaved changes. It then records the file's current state as a new version, always, even inside the five-minute window. Only then does it write the selected version to disk and into the open buffer.
@@ -96,7 +96,7 @@ That location has five consequences:
 - History stays on your machine. There is no account and no server to send it to, and history never appears in a project export, in your project folder, or in your commits.
 - History is per machine. Copying a project folder to another computer does not carry its history along.
 - History follows a file or folder that you rename or move in the file tree. Doing the same outside Typeward leaves the versions under the old name, still listed in the panel.
-- History survives the project folder. If you delete or clobber the folder, the recorded versions are still in app data, which is the scenario history exists for.
+- History survives the project folder. If you delete or clobber the folder, the recorded versions are still in app data, which is the scenario history exists for. To reach them, restore the folder from your system trash, or create a project in the same place with the name the folder had. The panel then lists the old versions.
 - History is keyed to the project folder's path. Renaming a project inside Typeward keeps its history, but moving or renaming the folder outside the app starts a fresh history at the new location.
 
 ## Use history alongside git

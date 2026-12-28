@@ -54,9 +54,9 @@ Abstract fields are text areas. Every other field is a single line, and pressing
 Four rules govern what those fields do:
 
 - **Defaults prefill.** Where the template carries a default, the field starts filled. **Title** and **Paper title** both start as `Untitled`.
-- **The author field prefills from your profile.** A variable named `author` with no default in the template takes the display name from **Settings → Profile → Display name**. That covers **Basic article**, **Beamer slides**, and **Typst article**. The IEEE template's variable is named `authors`, so it starts empty.
+- **Two fields prefill from your profile.** The author field of every template takes the name from **Settings → Profile → Display name**. **Institute** in **Beamer slides** takes the text of **Affiliation** in the same card.
 - **Blank fields are fine.** An empty field substitutes as empty text. Creation never fails because you skipped the abstract, and you can fill it in later in the source.
-- **Substitution happens once, at creation.** Files the template marks as templated carry `{{variable}}` placeholders that Typeward replaces with what you typed. Everything else in the template folder is copied byte for byte, which is why the IEEE template's `references.bib` arrives untouched.
+- **Substitution happens once, at creation.** Files the template marks as templated carry `{{variable}}` placeholders that Typeward replaces with what you typed. A character that would stop the compile, such as the `&` in `R&D`, gets a backslash, and markup you type on purpose still works. Everything else in the template folder is copied byte for byte, which is why the IEEE template's `references.bib` arrives untouched.
 
 In the four templates with fields, the root file (`main.tex` or `main.typ`) is the templated one. Prefilled or not, every field stays editable. Once the project exists it is ordinary LaTeX or Typst, with no link back to the template.
 
@@ -64,7 +64,7 @@ In the four templates with fields, the root file (`main.tex` or `main.typ`) is t
 
 Any project you have open can become a template of your own. The **Save project as template** dialog describes the capture as "Capture the current project's files as a reusable custom template. Build output and .typeward/.git metadata are excluded."
 
-The command palette is the only way in. The command carries no keyboard shortcut and no menu entry, and it is listed only while a project is open.
+The command palette is the only way in. The command comes without a keyboard shortcut, has no menu entry, and is listed only while a project is open.
 
 1. Open the project you want to capture.
 2. Press `Ctrl+K` (`Cmd+K` on macOS) to open the command palette.
@@ -73,7 +73,7 @@ The command palette is the only way in. The command carries no keyboard shortcut
 5. Optional: Fill in **Description (optional)**, which carries the placeholder "What this template is for."
 6. Select **Save template**.
 
-The dialog reports `Saved "<name>". It now appears under Custom in the template gallery.` and the remaining button becomes **Done**. An empty name gives `Give the template a name.` instead, and a name already taken gives `A custom template with this name already exists. Pick a different name.`
+The dialog reports `Saved "<name>". It now appears under Custom in the template gallery.` and the remaining button becomes **Done**. A name already taken gives `A custom template with this name already exists. Pick a different name.` instead. **Save template** stays disabled while **Name** is empty.
 
 ### Check what the capture includes
 

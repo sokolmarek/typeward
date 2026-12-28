@@ -3,7 +3,7 @@ title: PDF preview
 description: The preview toolbar, search in the PDF, links and the outline, zoom, the ribbons, SyncTeX jumps, and the detached preview window.
 ---
 
-The preview pane shows the compiled PDF with a real text layer, so you can select and copy text straight off the page. The **Layout** button in the top bar sets where the pane lives. **Split view**, the default, keeps it beside the source pane, **PDF only** gives it the whole window, and **Detached preview** moves it into a window of its own. Opening a Markdown file swaps the pane to the [Markdown preview](/preview/markdown-preview/) for as long as that tab is active.
+The preview pane shows the compiled PDF with a real text layer, so you can select and copy text straight off the page. The **Layout** button in the top bar sets where the pane lives. **Split view**, the default, keeps it beside the source pane, **PDF only** hides the source pane, and **Detached preview** moves it into a window of its own. Opening a Markdown file swaps the pane to the [Markdown preview](/preview/markdown-preview/) for as long as that tab is active.
 
 ![Screenshot of the preview pane showing a compiled page and the toolbar controls this page names.](../../../assets/screens/app/pdf-pane.png)
 
@@ -27,7 +27,9 @@ The toolbar runs left to right:
 - **Find in PDF**.
 - Page navigation, and then the **Zoom** dropdown.
 
-In a narrow pane, the controls you need least move into a **More** menu at the end of the toolbar. The compile button, search, the page number, and zoom always stay in the toolbar.
+In a narrow pane, the controls you need least move into a **More** menu at the end of the toolbar. The compile button, **Export**, search, the page number, and zoom always stay in the toolbar.
+
+The **PDF** group of the command palette turns pages, zooms, and opens the search and the outline as well. To give one of those commands a shortcut, find it under **Settings → Keyboard**.
 
 ## Compile button
 
@@ -48,8 +50,8 @@ Chevrons step to the previous and next page. The current-page box is editable: t
 ## Find text in the PDF
 
 1. Select a page in the preview, and press `Ctrl+F` (`Cmd+F` on macOS). The **Find in PDF** button in the toolbar does the same from anywhere.
-2. Type the text. Typeward searches the whole document, marks every match, and scrolls to the first one after the page you are reading.
-3. Press `Enter` for the next match and `Shift+Enter` for the previous one. `F3` and `Shift+F3` do the same while the focus is on the pages.
+2. Type the text. Typeward searches the whole document, marks every match, and scrolls to the first one on the page you are reading or after it.
+3. Press `Enter` for the next match and `Shift+Enter` for the previous one. `F3` and `Shift+F3` do the same while the focus is on the pages, and so do `Ctrl+G` and `Ctrl+Shift+G` (`Cmd+G` and `Cmd+Shift+G` on macOS).
 4. Press `Escape` to close the search and return to the pages.
 
 The counter shows your position, such as `3 of 27`, with a plus sign while the search is still reading a long document. When you select a few words on a page first, the search starts with them.
@@ -70,7 +72,7 @@ Hover over a link to see where it leads, in the lower corner of the pane.
 
 Links to other places in the document need a package that writes them. In LaTeX, that is `hyperref`. Typst writes them for references and for the contents list.
 
-After a jump, select **Back to where you were** or press `Alt+Left` to return. Typeward remembers up to 50 places until you open another document. Double-clicking a link still jumps to its source.
+After a jump, select **Back to where you were** or press `Alt+Left` (`Option+Left` on macOS) to return. Typeward remembers up to 50 places until you open another document. Double-clicking a link still jumps to its source.
 
 Select **PDF outline** to list the bookmarks of the document. The entry you are reading is marked. Move with the arrow keys, press `Enter` to go to an entry, and press `Escape` to close the list. In a narrow pane, the list lies over the pages and closes after you choose an entry.
 
@@ -92,9 +94,9 @@ When you open a project, Typeward looks for the PDF a previous build left on dis
 
 | Situation | What the pane shows |
 | --- | --- |
-| A previous build left a PDF on disk | Those pages, under an accent-tinted **From last build. Nothing compiled yet this session** ribbon with a **Compile** link |
+| A previous build left a PDF on disk | Those pages, under an accent-tinted **From last build. Nothing compiled yet this session** ribbon |
 | A compile failed while an earlier PDF was on screen | The earlier pages, under a warning-tinted **Preview is stale. Showing the last successful compile** ribbon with a **View errors** link into the logs panel |
-| No build has produced a PDF | A **Compile to render PDF** button instead of pages |
+| No build has produced a PDF | A **Compile to render PDF** button instead of pages. While a first compile downloads packages, the pane also says that this can take a minute or two |
 
 A preview restored from disk carries no build duration, and the **Errors** tab reads **Showing the last build**, adding that compiling refreshes the preview and surfaces diagnostics.
 
@@ -125,15 +127,15 @@ A successful compile swaps the new PDF in without disturbing you. Rendering is d
 
 Typeward restores your scroll position in two steps. When the compile starts, it inverse-searches the top of the current viewport against the PDF still on screen and records the source file and line you were reading. Once the new PDF loads, the raw scroll offset goes back first. Typeward then refines the view so that same source line sits near the top of the viewport. Your reading position therefore survives an edit that adds or removes pages earlier in the document.
 
-That refinement needs the same position data as the jumps. Where none is available, such as a Tectonic-only install, the raw scroll offset restore is the silent fallback. The position can then drift when the page count changes.
+That refinement needs the same position data as the jumps. Where none is available, such as after a compile with **SyncTeX** off, the raw scroll offset restore is the silent fallback. The position can then drift when the page count changes.
 
 ## Detached preview window
 
 The **Layout** button in the top bar (a grid icon) offers **Pane layout → Detached preview**. It opens the PDF in its own window and collapses the in-app pane, so the source pane takes the full width. That helps on a second monitor.
 
-The detached window is PDF-only, with no **Export** menu, no **Logs** or **AI** toggles, and no **Stop** button. It keeps **Recompile**, search, links, the outline, page navigation, zoom, double-click inverse search, forward-search targets, and the review and TODO highlight bands with their selection chip. Every action relays back to the main window, which stays the single source of truth. The detached window also follows the main window's theme and accent.
+The detached window is PDF-only, with no **Export** menu, no **Logs** or **AI** toggles, and no **Stop** button. It keeps **Recompile**, search, links, the outline, page navigation, zoom, double-click inverse search, forward-search targets, and the review and TODO highlight bands with their selection chip. To stop a build, select **Stop compiling** in the top bar of the main window. Every action relays back to the main window, which stays the single source of truth. The detached window also follows the main window's theme and accent.
 
-To return to the split view, select the floating **Reattach** pill or close the window. Choosing any in-pane layout from the **Layout** menu while detached closes the window too. Detached preview is not offered on tablet-sized screens.
+To return to the split view, select the floating **Reattach** pill or close the window. Choosing any in-pane layout from the **Layout** menu while detached closes the window too. In a window narrower than 1024 pixels, the **Layout** menu has no **Pane layout** section. Run **Detach preview** from the command palette there, and select **Reattach preview** in the menu to return.
 
 ## See also
 

@@ -77,9 +77,10 @@ roadmap.
       installed: the compiler is built in, and a `typst` CLI on your PATH is
       used instead when there is one.
 - [x] **PDF preview with source sync.** Forward search from the cursor, inverse
-      search by double-clicking the page, in LaTeX and Typst, with text search,
-      links, and the outline of the document. Compile errors and warnings are
-      marked in the source, with the raw log a click away.
+      search by double-clicking the page, in LaTeX and with the built-in Typst
+      compiler, with text search, links, and the outline of the document.
+      Compile errors and warnings are marked in the source, with the raw log a
+      click away.
 - [x] **Search, snippets, and symbols.** Find and replace in the whole project
       with a preview and a way back, your own snippets, a symbol palette for
       LaTeX and Typst, and shortcuts you can change, Vim and Emacs bindings
@@ -89,10 +90,10 @@ roadmap.
       build's cross-references (`\includeonly`), so one chapter of a
       book-length project redraws in seconds with its references and page
       numbers intact.
-- [x] **A visual editor for `.tex`.** A hidden-source WYSIWYG mode toggled per
-      file: the document on disk stays the verbatim source, and markup is
-      edited through a popover rather than rendered inline. Source mode is
-      always one click away.
+- [x] **A visual editor for `.tex`.** A hidden-source WYSIWYG mode that you turn
+      on for all `.tex` files: the document on disk stays the verbatim source,
+      and markup is edited through a popover rather than rendered inline. Source
+      mode is always one click away.
 - [x] **Language servers.** texlab for LaTeX and tinymist for Typst, if they
       are on your PATH: completion, diagnostics, hover, go-to-definition.
 - [x] **Spelling and grammar on device.** Spelling in the language of your
@@ -115,8 +116,7 @@ roadmap.
       bridge at `git.overleaf.com` with the same clone dialog.
 - [x] **References.** Zotero (local or Web) and Mendeley are aggregated into a
       single `library.bib` inside the project, alongside DOI and arXiv
-      lookups, so `\cite{}` completion works through the normal language
-      server.
+      lookups, and `\cite{}` completes the keys in it.
 - [x] **WebDAV sync.** Bidirectional sync against Nextcloud, ownCloud, or any
       WebDAV host, with conflict detection that preserves both sides. No
       registered app needed.
@@ -216,7 +216,8 @@ npm run tauri build
 A system TeX distribution (TeX Live, MiKTeX, MacTeX) and the `typst` CLI are
 both optional and neither is bundled. Install them if you want to use them;
 Tectonic covers LaTeX with no TeX install at all, and the built-in compiler
-covers Typst. Forward and inverse search work with both.
+covers Typst. Forward and inverse search work with these two and with a TeX
+distribution, not with an installed `typst`.
 
 One exception: **ARM64 builds for Windows and Linux do not include Tectonic**
 (upstream ships no Windows ARM binary), so on those a TeX distribution or a
@@ -230,7 +231,7 @@ npm run tauri build -- --config src-tauri/tauri.no-tectonic.conf.json
 ## Contributing
 
 Issues and pull requests are welcome. `CLAUDE.md` is the guide to the codebase.
-Read "Architectural seams" in `src/CLAUDE.md` before adding a format or an
+Read "Seams" in `src/CLAUDE.md` before adding a format or an
 integration, and `src-tauri/CLAUDE.md` before touching compilation, IPC, the
 outbound HTTP allowlist, or anything that handles a path from a project. The
 folders below have notes of their own. Report security problems privately, see `SECURITY.md`.
@@ -260,7 +261,7 @@ grant: you may not **Sell** Typeward, meaning you may not charge a fee for a
 product or service whose value derives entirely or substantially from its
 functionality, hosting and support offerings included. Everything else stays:
 use it for anything including commercial work, copy it, modify it, fork it, run
-it across your organisation, and redistribute it free of charge.
+it across your organization, and redistribute it free of charge.
 
 That condition puts Typeward in the source available category rather than OSI
 open source, so package repositories that accept only OSI-approved licenses
@@ -268,6 +269,6 @@ open source, so package repositories that accept only OSI-approved licenses
 [releases here](#install) instead.
 
 Typeward bundles and links third-party components under their own licenses;
-`THIRD-PARTY-NOTICES.md` lists them. Nothing third-party is redistributed in
-this repository as source: every dependency resolves from its registry at
-build time.
+`THIRD-PARTY-NOTICES.md` lists them. Apart from the build files of the Android
+project, nothing third-party is redistributed in this repository: every
+dependency resolves from its registry at build time.

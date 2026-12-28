@@ -7,7 +7,7 @@ This guide shows you how to change Typeward's appearance: the theme, the accent 
 
 Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS) and select **Appearance**. That screen holds every control in this guide.
 
-![Screenshot of the Appearance section of Settings, where the theme, accent, density, and custom-theme controls live.](../../../assets/screens/app/settings-appearance.png)
+![Screenshot of the Appearance section of Settings, where you choose the theme and the accent color.](../../../assets/screens/app/settings-appearance.png)
 
 ## Pick a built-in theme
 
@@ -54,7 +54,7 @@ The **Density & motion** card holds four controls.
 Each of the four carries one condition:
 
 - **UI density**: on a touch device, the first launch starts at **Comfortable** instead. Picking any density yourself opts that device out of the automatic choice.
-- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom In**, **Zoom Out**, and **Reset Zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
+- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom in**, **Zoom out**, and **Reset zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
 - **Animations**: when your system's Reduce Motion setting is on, animations stay off regardless of this toggle.
 - **Ambient lights**: the row appears only while a **Styled** theme is active, since the **Basic** themes have no blobs to dim.
 

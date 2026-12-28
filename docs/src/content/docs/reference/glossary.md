@@ -29,7 +29,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Preamble**: everything in a LaTeX file before `\begin{document}`, meaning the document class, the package loads, and the settings that apply document-wide. See [LaTeX basics in Typeward](/getting-started/latex-basics/).
 
-**Project index**: the map Typeward keeps of every `\label` defined in a LaTeX project's TeX files and every citation key in its `.bib` files. It serves `\ref` and `\cite` completion, jump to definition, hover previews, and the undefined-label warnings, with or without a language server. See [Labels, references, and navigation](/editor/latex-navigation/).
+**Project index**: the map Typeward keeps of every `\label` defined in a LaTeX project's TeX files and every citation key in its `.bib` files, the generated `library.bib` included. It serves `\ref` and `\cite` completion, jump to definition, hover previews, and the undefined-label warnings, with or without a language server. See [Labels, references, and navigation](/editor/latex-navigation/).
 
 **Projects root**: the folder Typeward creates projects in and lists projects from, `Documents/Typeward` by default. Change it under **Settings → Projects & files**. The projects root must stay inside your Documents folder. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
@@ -41,7 +41,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Staging**: git's holding area for the changes that go into the next commit. In the **SCM** tab, **Stage** moves a file from **Changes** to **Staged**, and **Unstage** moves it back. A commit records only what is staged. See [Git in Typeward](/projects/git/).
 
-**SyncTeX**: the position map a LaTeX compile writes alongside the PDF. Typeward reads it to jump from a source line to its place in the output, and from a click in the preview pane back to the source. Every LaTeX engine writes it, and Typst has a map of its own instead. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+**SyncTeX**: the position map a LaTeX compile writes alongside the PDF. Typeward reads it to jump from a source line to its place in the output, and from a double-click in the preview pane back to the source. Every LaTeX engine writes it, and Typst has a map of its own instead. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 **Tectonic**: the self-contained LaTeX engine bundled with Typeward's macOS builds and with the x64 Windows and Linux builds. The ARM64 Windows and Linux packages ship without it, so install a TeX distribution or your own `tectonic` command there. It compiles without a TeX distribution installed, downloading the packages a document needs on first use and caching them for later compiles. Tectonic is XeLaTeX-based, and Typeward runs it in its untrusted mode unless you approve shell-escape for the project. See [Choosing a compile engine](/getting-started/compile-engines/).
 
@@ -49,9 +49,9 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **texlab**: the language server for LaTeX files, picked up automatically from your `PATH` when installed. It adds command and environment completion, its own diagnostics, documentation on hover, go to definition, formatting, and the symbols that fill **Outline**. Label and citation navigation come from Typeward's own project index and do not need it. See [Troubleshooting](/troubleshooting/troubleshooting/).
 
-**tinymist**: the language server for Typst files, picked up from your `PATH` the same way texlab is. It is the only source of as-you-type completion and diagnostics for `.typ` files, which the project index does not cover. See [Typst projects](/getting-started/typst/).
+**tinymist**: the language server for Typst files, picked up from your `PATH` the same way texlab is. Apart from snippets, it is the only source of as-you-type completion and diagnostics for `.typ` files, which the project index does not cover. See [Typst projects](/getting-started/typst/).
 
-**`.typeward` folder**: a hidden folder inside every project where Typeward keeps per-project metadata, crash-recovery snapshots, the aggregated bibliography, and staged export artifacts. Its `project.json` is what marks a folder as a Typeward project. The whole folder stays out of git commits, exports, and templates. See [Data locations, credentials, and uninstall](/reference/data-locations/).
+**`.typeward` folder**: a hidden folder inside every project where Typeward keeps per-project metadata, crash-recovery snapshots, the aggregated bibliography, and staged export artifacts. Its `project.json` is what marks a folder as a Typeward project. The folder stays out of git commits, cloud sync, templates, and exports, except that a source bundle carries the bibliography a document loads from it. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
 **Typst**: a newer typesetting language, and the second document format Typeward supports alongside LaTeX. Typst projects compile with the compiler inside Typeward, or with a `typst` command-line tool you installed. They have their own templates, preview, and language server. See [Typst projects](/getting-started/typst/).
 

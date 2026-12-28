@@ -7,7 +7,7 @@ This guide shows you how to export a project as a PDF, a source bundle, a PDF ca
 
 ## Before you start
 
-In the preview pane toolbar, select **Export** to open the **Export as** menu. The menu belongs to the preview pane, so it is unavailable in the **Editor only** layout and in the detached preview window. The command palette, `Ctrl+K` (`Cmd+K` on macOS), has the same five exports in its **Export** group, whatever the layout.
+In the preview pane toolbar, select **Export** to open the **Export as** menu. The menu belongs to the preview pane, so it is unavailable in the **Editor only** layout and in the detached preview window. The command palette, `Ctrl+K` (`Cmd+K` on macOS), has the same five exports in its **Export** group, whatever the layout. It lists **Export PDF** and **Export PDF + annotations** only while they can run.
 
 Each row states what it produces and what it needs before it will run.
 
@@ -33,7 +33,7 @@ Typeward disables the **Export PDF** and **PDF + annotations** rows when their r
 
 ## Export the compiled PDF
 
-1. Compile the project with `Ctrl+Enter` (`Cmd+Enter` on macOS). Until a compile has produced a PDF, the **Export PDF** row stays disabled with the hint **Compile first**.
+1. Compile the project with `Ctrl+Enter` (`Cmd+Enter` on macOS). Until a compile has produced a PDF, and after a compile that failed, the **Export PDF** row stays disabled with the hint **Compile first**.
 2. In the **Export as** menu, select **Export PDF**.
 3. In the save dialog, choose a file name and a destination, then save. The dialog suggests the compiled PDF's own file name.
 
@@ -44,13 +44,14 @@ See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 1. In the **Export as** menu, select **Source bundle (.zip)**. Its hint reads **Sources only; excludes build junk, .git and .typeward**.
 2. In the save dialog, choose a file name and a destination, then save. The dialog suggests `<project name>-source.zip`.
 
-The bundle leaves out three kinds of file:
+The bundle leaves out four kinds of file:
 
 - the project's `.typeward` folder, version-control metadata (`.git`, `.svn`, `.hg`), and `node_modules`
 - symlinks
 - LaTeX auxiliary files: `.aux`, `.log`, `.out`, `.toc`, `.lof`, `.lot`, `.fls`, `.fdb_latexmk`, `.blg`, `.bcf`, `.nav`, `.snm`, `.vrb`, and anything with `.synctex` in the name
+- the compiled PDF, which has the name of the main file
 
-Everything else goes in: `.tex` and `.bib` files, figures, and any classes or styles you keep in the project folder. A `.bbl` file goes in too, because a project without its `.bib` file needs it to print the bibliography. When a source file refers to `.typeward/citations/`, the bundle also holds the `.bib` files from that folder. Your [reference library](/references/how-references-work/) stays out when no document uses it. A compiled PDF ships too, which is usually what a co-author wants. Delete or move it first when you are uploading to a submission system that objects to a stray PDF.
+Everything else goes in: `.tex` and `.bib` files, figures, and any classes or styles you keep in the project folder. A `.bbl` file goes in too, because a project without its `.bib` file needs it to print the bibliography. When a source file refers to `.typeward/citations/`, the bundle also holds the `.bib` files from that folder. Your [reference library](/references/how-references-work/) stays out when no document uses it. To send the compiled PDF along with the sources, run **Export PDF** as well.
 
 ## Export a PDF with your review comments
 
@@ -63,7 +64,7 @@ In a LaTeX project, the places come from the SyncTeX data that a compile writes,
 
 Until both requirements are met, the row stays disabled and its hint names the one that is missing:
 
-- **Compile first**: no compile has produced a PDF yet.
+- **Compile first**: no compile has produced a PDF yet, or the last compile failed.
 - **No open comments to place**: every thread is resolved, or the project has none.
 
 ## Export to Word or HTML
@@ -80,7 +81,9 @@ Treat the result as a draft for collaborators who need `.docx`, not as a replace
 
 The exported file appears exactly where you pointed the save dialog. Typeward keeps no fixed export folder, and canceling the dialog exports nothing.
 
-After **PDF + annotations**, a toast reports how many comments were placed. A comment can fail to place even when the export succeeds, usually because that source line left nothing in the PDF. Failures arrive in a second toast, **N comments couldn't be placed**, which lists at most five of them as `file:line: reason`. Comments past the five-hundredth carry the reason `annotation limit reached (max 500)`, and the first 500 are still placed. Typeward spends at most one minute on finding the places, and the comments left over carry the reason `finding the places took too long`. When no comment can be placed, the export fails and names the reason.
+After **PDF + annotations**, a toast reports how many comments were placed. A comment can fail to place even when the export succeeds, usually because that source line left nothing in the PDF. Failures arrive in a second toast, **N comments couldn't be placed**, which lists at most five of them as `file:line: reason`. Comments past the five-hundredth carry the reason `annotation limit reached (max 500)`, and the first 500 are still placed.
+
+Typeward spends at most one minute on finding the places, and the comments left over carry the reason `finding the places took too long`. When no comment can be placed, the export fails and names the reason.
 
 :::note[Exports are staged inside the project first]
 Typeward builds the zip, the annotated PDF, and the pandoc exports inside the project's `.typeward/build/` folder (`source-bundle.zip`, `annotated.pdf`, `export.docx`, `export.html`) before copying them to the destination you chose. **Export PDF** copies straight from the compiled PDF, with no staged copy. Those staged files stay on your machine, because the `.typeward` folder is excluded from source bundles and from git commits. See [Data locations, credentials, and uninstall](/reference/data-locations/).

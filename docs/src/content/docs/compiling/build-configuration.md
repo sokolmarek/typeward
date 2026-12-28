@@ -30,7 +30,7 @@ The build menu picks a concrete engine for one project. The global **Default eng
 | **LuaLaTeX** | The Lua-extended engine, also `fontspec`-capable. Selectable here, never in **Settings**. |
 | **Tectonic** | The bundled, self-contained engine. It needs no TeX distribution and downloads packages on demand. |
 
-With the default recipe, the three **System TeX** engines run through `latexmk` from your TeX distribution, with `-pdf`, `-xelatex`, or `-lualatex`. If `latexmk` is missing or fails, Typeward calls the engine binary (`pdflatex`, `xelatex`, or `lualatex`) directly and marks the switch in the log. It repeats the engine and runs `bibtex`, `biber`, and `makeindex` as the document needs them.
+With the default recipe, the three **System TeX** engines run through `latexmk` from your TeX distribution, with `-pdf`, `-xelatex`, or `-lualatex`. If `latexmk` is missing or fails, Typeward calls the engine binary (`pdflatex`, `xelatex`, or `lualatex`) directly. After a failure, the log marks the switch. Typeward repeats the engine and runs `bibtex`, `biber`, and `makeindex` as the document needs them.
 
 The engine also decides whether chapter drafts are available. **Draft this chapter** needs one of the **System TeX** engines. With **Tectonic** selected it refuses with `chapter drafts need a latexmk/pdflatex engine (Tectonic has no \includeonly fast path)`. See [Chapter drafts](/compiling/chapter-drafts/).
 
@@ -58,7 +58,7 @@ Shell-escape is off until you turn it on. It lets the document run external prog
 
 Typeward stores the answer in its app data on that machine, never in the project folder, so a project you cloned or downloaded cannot arrive with the permission already granted. See [Data locations](/reference/data-locations/).
 
-Decline the dialog and compiles run without the flag. A stored refusal shows as **Blocked on this machine. Re-approve…** in the menu, and selecting it clears the block and asks again.
+Decline the dialog and compiles run without the flag. A stored refusal shows as **Blocked on this machine. Re-approve…** in the menu and in **Project settings**, and selecting it clears the block and asks again.
 
 With **Tectonic**, the same grant is what switches the engine out of its hardened mode. Without the grant Tectonic compiles with `--untrusted`; with it Typeward passes `-Z shell-escape` instead.
 
@@ -70,11 +70,17 @@ Approve shell-escape only for projects whose sources you trust. Every program th
 
 A `latexmkrc` or `.latexmkrc` file configures `latexmk`, and it is a program: `latexmk` runs the code in it before every compile. Typeward therefore leaves out one that comes with a project until you allow it. Your own file, in your home folder, keeps working.
 
-The **Project latexmkrc** toggle appears in the build menu when three things are true: the project carries such a file next to its main file or in the project folder, the recipe is **Latexmk (auto)**, and the engine is one of the **System TeX** engines. Turning it on raises a native confirmation dialog, and the answer covers this project on this machine. It is a separate decision from shell-escape: approving one never approves the other.
+The **Project latexmkrc** toggle appears in the build menu when three things are true:
+
+- The project carries such a file next to its main file or in the project folder.
+- The recipe is **Latexmk (auto)**.
+- The engine is one of the **System TeX** engines.
+
+Turning it on raises a native confirmation dialog, and the answer covers this project on this machine. It is a separate decision from shell-escape: approving one never approves the other.
 
 The approval covers the file as it was when you gave it. If the file changes later, for example through a pull or a sync, Typeward stops using it until you turn the toggle on again. Read the file before you do: Typeward does not check other files that a `latexmkrc` loads.
 
-While the file is left out, each compile adds a card to the **Info** tab that says so.
+While the file is left out, each compile adds a card that says so. It is in the **Info** tab after a good build and in the **Warnings** tab after a failed one.
 
 :::danger[An approved file runs with your permissions]
 Read the file before you allow it, and allow it only for projects whose sources you trust.
@@ -94,9 +100,7 @@ Typeward forgets both approvals when a project is deleted, and when a new projec
 
 **Compile after autosave** follows the global setting, which ships off. On, an autosave recompiles the project. `Ctrl+S` (`Cmd+S` on macOS) compiles either way. If you save while a compile is running, Typeward compiles once more when it ends, so the PDF catches up with your last edit.
 
-:::note[The PDF toolbar changes the global values, not this project's]
-The **Compile options** popover in the PDF toolbar edits the global **Compile after autosave** and **Stop on first error** settings. The per-project values live in the build menu and in the **Build** section of **Project settings…**.
-:::
+The PDF toolbar changes the global values, not the ones of this project. Its **Compile options** popover edits the global **Compile after autosave** and **Stop on first error** settings. The per-project values live in the build menu and in the **Build** section of **Project settings…**.
 
 ## Clean auxiliary files
 

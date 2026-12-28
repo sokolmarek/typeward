@@ -11,27 +11,30 @@ Yes. Typeward is source available, licensed under the MIT License with the Commo
 
 ## Do I need to install LaTeX?
 
-Usually not. The macOS, Windows x64, and Linux x86_64 builds bundle the **Tectonic** engine, so a new project compiles with nothing else installed. The ARM64 Windows and ARM64 Linux builds ship without it, because upstream Tectonic has no build for every ARM target, so on those install a TeX distribution or a `tectonic` command of your own. See [Install on Windows](/getting-started/install-windows/) and [Install on Linux](/getting-started/install-linux/). If you already have TeX Live, MacTeX, or MiKTeX, Typeward can use it instead, which adds the full CTAN ecosystem. See [Choosing a compile engine](/getting-started/compile-engines/).
+Usually not. The macOS, Windows x64, and Linux x86_64 builds bundle the **Tectonic** engine, so a new project compiles with nothing else installed. The ARM64 Windows and ARM64 Linux builds ship without it, because upstream Tectonic has no build for every ARM target. On those, install a TeX distribution or a `tectonic` command of your own. See [Install on Windows](/getting-started/install-windows/) and [Install on Linux](/getting-started/install-linux/).
+
+If you already have TeX Live, MacTeX, or MiKTeX, Typeward can use it instead, which adds the full CTAN ecosystem. See [Choosing a compile engine](/getting-started/compile-engines/).
 
 ## Do I need an account?
 
-No. Typeward has no sign-up, no sign-in screen, and no server behind it. Optional connections to Zotero, Mendeley, a WebDAV server, a git remote, or an AI provider use credentials you supply, which Typeward stores in your operating system keyring. See [Data locations](/reference/data-locations/).
+No. Typeward has no sign-up, no sign-in screen, and no server behind it. Optional connections to Zotero Web, Mendeley, or a WebDAV server use credentials you supply, which Typeward stores in your operating system keyring. A git remote uses your own git credential helper. See [Data locations](/reference/data-locations/).
 
 ## Does Typeward send telemetry?
 
-No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. Apart from an update check on GitHub after launch, which you can turn off, Typeward connects only to services you set up. See [Privacy and network behavior](/reference/privacy-and-network/).
+No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. It checks GitHub for an update after launch, which you can turn off. Every other connection serves something you asked for: a service you set up, a DOI lookup, or the download of a package or a dictionary. See [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Is my document content used to train AI models?
 
-No. Typeward trains nothing and uploads nothing on its own, and the AI assistant stays off until you turn it on. Once you configure a provider, only the text you send in a chat message or an editor action reaches that provider, under your own API key and their terms. A local Ollama model keeps even that text on your machine. See [AI assistant](/ai/overview/).
+No. Typeward trains nothing and uploads nothing on its own, and the AI assistant stays off until you turn it on. The provider that **Settings** offers is Ollama, a program on your own machine. It receives your chat messages, and for an editor action the selection with some text around it. See [AI assistant](/ai/overview/).
 
 ## Does Typeward work offline?
 
-Yes, for everything local: editing, compiling with a TeX distribution, PDF and Markdown preview, templates, [spelling and grammar](/editor/grammar-checking/), autosave, and [version history](/projects/version-history/). Four parts of Typeward reach the network.
+Yes, for everything local: editing, compiling with a TeX distribution or the built-in Typst compiler, PDF and Markdown preview, templates, [spelling and grammar](/editor/grammar-checking/), autosave, and [version history](/projects/version-history/). These parts of Typeward need a connection at times.
 
 | Feature | Needs a connection | Works offline |
 | --- | --- | --- |
 | Compiling with **Tectonic** | The first compile that needs a TeX package it has not cached | Every compile once those packages are cached |
+| Typst packages | The first compile that imports an `@preview` package | Every compile after that |
 | References | Zotero Web, Mendeley, and DOI or arXiv lookups | Zotero on the same machine, and the bibliography inside the project |
 | Cloud sync and git remotes | Reaching the server, which sync retries on its own | Editing in the local project folder |
 | Spelling in a language other than English | Downloading its dictionary, once | Every check after that |
@@ -44,7 +47,7 @@ In plain folders you can open with any other tool, under `Documents/Typeward` by
 
 ## Can I write Typst?
 
-Yes. A project is either LaTeX or Typst, and a Typst project gets the same editor: completion and diagnostics from tinymist, **Outline**, version history, references, and exports. Typeward contains a Typst compiler, so there is nothing else to install. See [Typst projects](/getting-started/typst/).
+Yes. A project is either LaTeX or Typst, and a Typst project gets the same editor: **Outline**, version history, references, and exports. Typeward contains a Typst compiler, so compiling needs nothing else. Completion comes from `tinymist`, which you install yourself. See [Typst projects](/getting-started/typst/).
 
 ## Can I use my Zotero or Mendeley library?
 
@@ -52,7 +55,9 @@ Yes. Zotero on the same machine connects over its local server with no key, and 
 
 ## Can I keep using git?
 
-Yes, and git is built in. The **SCM** tab in the sidebar commits, compares and restores files, switches branches, and pulls and pushes over HTTPS. Typeward can also clone a repository when you create a project. Commits use the identity in your own gitconfig, remote access uses your own git credential helper, and any other git client works on the same repository. Typeward pulls fast-forward only and has no merge-conflict interface. See [Git in Typeward](/projects/git/).
+Yes, and git is built in. The **SCM** tab in the sidebar commits, compares and restores files, switches branches, and pulls and pushes over HTTPS. Typeward can also clone a repository when you create a project.
+
+Commits use the identity in your own gitconfig, remote access uses your own git credential helper, and any other git client works on the same repository. Typeward pulls fast-forward only and has no merge-conflict interface. See [Git in Typeward](/projects/git/).
 
 ## Can I use Typeward with my existing Overleaf projects?
 
@@ -72,7 +77,9 @@ Not as a download. The releases hold desktop builds for Windows, macOS, and Linu
 
 ## How do I update Typeward?
 
-Typeward can do it for you. A release build looks for a newer version about ten seconds after launch and raises the **Update available** dialog if it finds one, and nothing downloads until you select **Install and relaunch**. **Check now** under **Settings → About** runs the same check on demand. To update by hand instead, download the newer installer from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases) and install it the way you installed the current version. See [How updates work](/reference/updates/).
+Typeward can do it for you. A release build looks for a newer version about ten seconds after launch and raises the **Update available** dialog if it finds one. Nothing downloads until you select **Install and relaunch**. **Check now** under **Settings → About** runs the same check on demand.
+
+To update by hand instead, download the newer installer from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases) and install it the way you installed the current version. See [How updates work](/reference/updates/).
 
 ## Why does Windows or macOS warn me when I install Typeward?
 

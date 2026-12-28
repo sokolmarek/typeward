@@ -3,14 +3,15 @@ title: Data locations, credentials, and uninstall
 description: Every file and keyring entry Typeward writes, where each one lives on Windows, macOS, and Linux, and how to remove all of it.
 ---
 
-This page lists every file, folder, and keyring entry Typeward writes on your machine, and what removing each one costs you. See [Privacy and network behavior](/reference/privacy-and-network/) for what does and does not leave the machine. Typeward writes to five places, all of them on your own disk.
+This page lists every file, folder, and keyring entry Typeward writes on your machine, and what removing each one costs you. See [Privacy and network behavior](/reference/privacy-and-network/) for what does and does not leave the machine. Typeward writes to six places, all of them on your own disk.
 
 | Store | Where it lives | What it holds |
 | --- | --- | --- |
 | Your projects | One folder per project under your projects root | Your files, the compile output beside them, and one `.typeward` folder per project |
 | App data folder | A `com.typeward.app` folder in the platform app data location | Settings, version history, themes, snippets, custom templates, dictionaries, your own words, profile picture, shell-escape approvals |
+| Downloaded Typst packages | A `typst-packages` folder in the platform's local app data location | The `@preview` packages that the built-in Typst compiler downloaded |
 | Window state file | `.window-state.json` in the platform config location | Window size, position, and maximized state |
-| Webview storage | The platform webview's own profile storage | Theme, accent color, and the last reference manager and library per project |
+| Webview storage | The platform webview's own profile storage | Interface state, such as the theme and the open tabs of each project |
 | Credentials | Your operating system's keyring, under service names starting with `typeward.` | One entry per connected integration |
 
 There is no account of any kind, no Typeward server, and no copy of your work held anywhere you cannot reach. There is no telemetry file, no crash log, no analytics database, and no local record of an account, because none of those features exist.
@@ -21,7 +22,7 @@ Projects are plain folders. Your projects root is `%USERPROFILE%\Documents\Typew
 
 Typeward records that location as `projectsRoot` in `settings.json`. The **Projects folder** row of the **Storage** card, in **Settings → Projects & files**, carries a **Change…** button that moves it. A projects root has to sit inside your `Documents` folder. Typeward rejects anything outside it on save, and falls back to the default when a stored root no longer validates. A new root changes where new projects are created, and existing projects stay where they are.
 
-Inside a project you keep your own files (`.tex`, `.typ`, `.bib`, figures) alongside everything a compile produces. Compiled output stays next to your sources. Typeward writes `main.pdf`, `main.aux`, `main.log`, and the other auxiliary files into the folder that holds `main.tex`, exactly as `latexmk` would.
+Inside a project you keep your own files (`.tex`, `.typ`, `.bib`, figures) alongside everything a compile produces. Compiled output stays next to your sources. With **System TeX**, `main.pdf`, `main.aux`, `main.log`, and the other auxiliary files land at the top of the project folder. Tectonic and the Typst compilers write the PDF beside the main file, also when that file is in a subfolder.
 
 ### The project's .typeward folder
 
@@ -29,18 +30,18 @@ Typeward adds one `.typeward` folder to every project, holding its own bookkeepi
 
 | Path | Contents |
 | --- | --- |
-| `.typeward/project.json` | Project metadata: name, root path and root file, format, build overrides, tags, deadline, space, archived and trashed state, last-opened time, connected integrations, and a schema version |
+| `.typeward/project.json` | Project metadata: name, root path and root file, format, spelling languages, build overrides, tags, deadline, space, archived and trashed state, last-opened time, connected integrations, and a schema version |
 | `.typeward/snapshots/` | [Crash-recovery snapshots](/projects/autosave-recovery/) of unsaved edits, one `<file>.snap` per file |
 | `.typeward/reviews/<author id>.json` | [Comment threads](/editor/review-comments/), one file per installation, signed with the profile's display name |
 | `.typeward/build/` | Staged [export artifacts](/projects/exports/) (source bundle, annotated PDF, Word and HTML output) before they are copied to your chosen destination |
 | `.typeward/citations/library.bib` | The aggregated [reference library](/references/how-references-work/), rewritten on every refresh |
 | `.typeward/citations/local.bib` | Entries added by DOI and arXiv lookup, which survive provider changes |
 | `.typeward/ai/conversations/` | [AI assistant](/ai/overview/) chat history, one JSONL file per conversation, newest 30 kept per project |
-| `.typeward/integrations/` | Sync bookkeeping for [cloud-backed projects](/projects/cloud-sync/) only: the poll cursor, `idmap.json`, and `sync-state.json` |
+| `.typeward/integrations/` | Sync bookkeeping for [cloud-backed projects](/projects/cloud-sync/) only: the poll cursor, `sync-state.json`, and a `staging` folder for files that are being downloaded |
 
 The `.typeward` folder does not travel with a project. Typeward excludes it from git through `.git/info/exclude` rather than your own `.gitignore`, and skips it in cloud sync, in zip exports, and in custom templates. One exception: a source bundle holds the `.bib` files from `.typeward/citations/` when a document refers to them.
 
-Deleting it loses that bookkeeping, not your documents. A fresh clone or export arrives with no comments, no history of AI chats, and no `library.bib` until you refresh references on the new machine.
+Deleting it loses that bookkeeping, not your documents. A fresh clone arrives with no comments, no history of AI chats, and no `library.bib` until you refresh references on the new machine.
 
 ### Cloud-backed projects
 
@@ -85,6 +86,18 @@ That folder holds one file or subfolder per kind of app data.
 
 Version history lives here rather than in the project's `.typeward` folder on purpose. It has to survive the case it exists for, which is a project folder that was deleted or overwritten. Keeping it outside the project also keeps it out of git status, cloud sync, and exports.
 
+## Downloaded packages
+
+The built-in Typst compiler keeps the `@preview` packages it downloads in a folder of its own. Deleting that folder costs you only a new download, at the next compile that needs a package from it.
+
+| Operating system | Package folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\com.typeward.app\typst-packages` |
+| macOS | `~/Library/Application Support/com.typeward.app/typst-packages` |
+| Linux | `~/.local/share/com.typeward.app/typst-packages` |
+
+The compiler also reads the packages that a `typst` command-line tool keeps on your machine, and never changes them. Tectonic, which is a program of its own, keeps the packages it downloads in its own cache. On Windows that cache is in `%LOCALAPPDATA%\TectonicProject\Tectonic`.
+
 ## Window state file
 
 Typeward saves the window size, position, and maximized state to `.window-state.json` in the app config folder.
@@ -99,9 +112,9 @@ On Windows and macOS that is the same folder as the app data. On Linux the two d
 
 ## Webview storage
 
-The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. It also holds which reference manager and library each project last had open, which of its files were open in tabs, and the symbols and commands you used last.
+The webview keeps a small amount of local storage of its own. It holds your theme and accent color, so the window paints in the right colors before settings load. For each project, it holds the last reference manager and library, the PDF zoom, the files that were open in tabs, and the cursor position in each. It also holds your notifications, and the symbols and commands you used last.
 
-That storage lives in the platform webview's own profile, which Typeward does not configure and which differs by operating system. **Reset local app data** clears it, along with resetting settings.
+That storage lives in the platform webview's own profile, which differs by operating system. On Windows it is in `%LOCALAPPDATA%\com.typeward.app`, and on Linux it is in the app data folder. **Reset local app data** clears it, along with resetting settings.
 
 ## Credentials
 
@@ -138,12 +151,13 @@ Without a Secret Service provider, Linux installs cannot store integration crede
 
 ### Credential removal
 
-Disconnecting an integration deletes its keyring entry and clears the matching fields in `settings.json`.
+Disconnecting an integration deletes its keyring entry and clears the account from `settings.json`.
 
 | Credential | Where to remove it |
 | --- | --- |
 | Zotero Web API key | Select **Disconnect** on the **Zotero Web API** row in **Settings → Integrations → References** |
-| Mendeley token and client secret | Select **Disconnect** on the **Mendeley** row in **Settings → Integrations → References** |
+| Mendeley token | Select **Disconnect** on the **Mendeley** row in **Settings → Integrations → References** |
+| Mendeley client secret | **Disconnect** keeps it for your next sign-in. Delete the `typeward.mendeley` entry with the account `app-secret` in your operating system's credential store |
 | WebDAV app password | Select **Disconnect** on the account in **Settings → Integrations → Cloud storage** |
 | AI provider key | Remove the stored key in **Settings → Integrations → AI providers**, where only **Ollama (local)** is shown and it stores no key |
 
@@ -153,11 +167,13 @@ To confirm nothing is left, search for `typeward` in the credential store for yo
 
 In **Settings → Reset app data**, **Reset local app data** restores default settings and clears local UI state. The confirmation dialog is titled **Reset local app data** and carries the buttons **Reset and reload** and **Cancel**. An open project is closed first, so Typeward asks about unsaved edits when **Autosave** is off. The app reloads afterwards.
 
-A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage. It never touches your project files, your version history, your custom themes, your saved templates, your dictionaries, your shell-escape approvals, or your keyring entries. To clear anything in that list, remove it by hand.
+A reset rewrites `settings.json` with the defaults, deletes your stored profile picture, and clears the webview's local storage.
+
+A reset never touches your project files, version history, custom themes, snippets, saved templates, dictionaries, personal words, shell-escape approvals, or keyring entries. To clear anything in that list, remove it by hand.
 
 ## Complete uninstall
 
-Uninstalling removes the program and nothing else. No installer on any platform opts into deleting app data, so your settings, history, themes, templates, keyring entries, and every project folder survive the uninstall.
+Uninstalling removes the program and nothing else, unless you ask for more. Your settings, history, themes, snippets, templates, keyring entries, and every project folder survive it. On Windows, the uninstaller offers **Delete the application data**, off by default. Selecting it also deletes the two `com.typeward.app` folders under `%APPDATA%` and `%LOCALAPPDATA%`, with your settings and version history in them.
 
 Remove the program the way your operating system removes any app.
 
@@ -171,12 +187,13 @@ On Debian and Ubuntu, `dpkg -l | grep -i typeward` names the installed package, 
 
 Everything else comes off by hand:
 
-1. Delete the app data folder for your operating system, which removes your settings, version history, themes, custom templates, profile picture, dictionaries, and shell-escape approvals.
+1. Delete the app data folder for your operating system, which removes your settings, version history, themes, snippets, custom templates, profile picture, dictionaries, personal words, and shell-escape approvals.
 2. On Linux, delete `~/.config/com.typeward.app` as well, which holds `.window-state.json`. On Windows and macOS that folder is the one you deleted in step 1.
-3. Delete any remaining `typeward.` entries from the credential store for your operating system.
-4. Delete your project folders yourself, including `.remote-cache` under your projects root, because Typeward never deletes them for you.
+3. On Windows, delete `%LOCALAPPDATA%\com.typeward.app` as well, which holds the downloaded Typst packages and the webview storage.
+4. Delete any remaining `typeward.` entries from the credential store for your operating system.
+5. Delete your project folders yourself, including `.remote-cache` under your projects root, because Typeward never deletes them for you.
 
-Your webview's own storage may leave a small cache behind in a platform-specific location. It holds nothing but the interface state listed under Webview storage.
+On macOS, the webview's own storage may leave a small cache behind in a location of its own. It holds nothing but the interface state listed under [Webview storage](#webview-storage). If you compiled with Tectonic, its package cache stays as well. See [Downloaded packages](#downloaded-packages).
 
 Nothing else needs cleaning up. No account exists to delete and no server holds a copy. A project you synced to a WebDAV server or pushed to a git remote still exists there until you delete it on that service yourself.
 

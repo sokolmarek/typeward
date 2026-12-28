@@ -5,7 +5,7 @@ description: "No telemetry, no crash reporting, no account, and no Typeward serv
 
 This page lists every network request Typeward can make, what starts it, and what it sends.
 
-A fresh install makes one request of its own accord: the update check covered under [Update checks](#update-checks), which runs about ten seconds after launch while **Check automatically** is on. Turning that toggle off leaves a fresh install making no network requests at all. Nothing else reaches the network until you configure a feature that uses it. Typeward has no account system, no backend, and no server of its own to talk to. Your files never go to Typeward, because there is no Typeward server to receive them.
+A fresh install makes one request of its own accord: the update check covered under [Update checks](#update-checks), which runs about ten seconds after launch while **Check automatically** is on. Turning that toggle off leaves a fresh install making no network requests of its own. Every other request follows from something you do, such as a compile that needs a new package, or from a service you connected. Typeward has no account system, no backend, and no server of its own to talk to. Your files never go to Typeward, because there is no Typeward server to receive them.
 
 Typeward has none of the following.
 
@@ -19,25 +19,25 @@ Typeward has none of the following.
 
 ## Outbound requests
 
-Every feature in this table is off, or unconfigured, until you set it up. Your files reach a third party only through a service you connected yourself with your own credentials: your WebDAV server, your git remote, or your AI provider.
+The services in this table are off, or unconfigured, until you set them up. The lookups, the package downloads, and the dictionary downloads need no setup, and they run only when you use them. Your files reach a third party only through a service you connected yourself with your own credentials: your WebDAV server, your git remote, or your AI provider.
 
 | Feature | Host | When it happens | What is sent |
 | --- | --- | --- | --- |
-| Zotero, local | `127.0.0.1:23119` on your own machine | Off until you enable **Zotero (local)**, apart from the reachability probe: opening **Settings → Integrations → References**, or selecting **Re-check** there, sends a request to that port whether or not the integration is enabled. Once enabled, also whenever you browse the **Refs** tab or refresh the reference library. | Requests to the Zotero desktop app for your libraries, collections, and their BibTeX. Loopback only, and no credential is ever attached to a loopback host. |
+| Zotero, local | `127.0.0.1:23119` on your own machine | Off until you enable **Zotero (local)**, apart from the reachability probe. Opening **Settings → Integrations → References**, or selecting **Re-check** there, sends a request to that port whether or not the integration is enabled. Once enabled, also whenever you browse the **Refs** tab or refresh the reference library. | Requests to the Zotero desktop app for your libraries, collections, and their BibTeX. Loopback only, and no credential is ever attached to a loopback host. |
 | Zotero Web API | `api.zotero.org` | Off until you paste a read-only API key and your numeric user id. Then on browsing and library refreshes. | Your Zotero API key and the library or collection being read |
 | Mendeley | `api.mendeley.com`, including its OAuth endpoints | Off until you enter the details of your Mendeley app and sign in. Then on browsing and library refreshes. | Your OAuth token and the folder and document ids being read. Sign-in, and only sign-in, also sends the client secret to the token endpoint. |
-| DOI lookup | `doi.org`, then whichever registration agency it redirects to (`api.crossref.org`, `data.crossref.org`, `data.crosscite.org`, `data.datacite.org`) | Only when you add a citation from a DOI | The identifier you typed. These hosts are metadata-only: no credential may bind to them, and raw authorization headers are rejected. |
-| arXiv lookup | `export.arxiv.org` | Only when you add an older arXiv id that has no minted DOI | The arXiv id |
-| AI assistant, cloud provider | `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com` | Off by default. The assistant must be on, that provider active, and your own key stored. Fires when you send a message, invoke an editor action, open the chat pane (the model list), or save a key (a verification probe). | The prompt described in [What an AI request contains](#what-an-ai-request-contains), plus your API key, which is attached inside Rust and pinned to that provider's host |
-| AI assistant, local Ollama | Loopback port `11434`, or the loopback port you set | Off by default. The same triggers as a cloud provider. | The same prompt content, over loopback, to the daemon on your machine. No key, no account. |
-| Cloud sync | The WebDAV server you connected, and only that one | Off until you add a server under **Settings → Integrations → Cloud storage**. Then, while a cloud-backed project is open, a pull runs when it opens and every 60 seconds after. A push follows about 1.5 seconds after a save or a change in the **Files** tab, a change by another program follows within seconds, and files that have never synced upload when the project opens. **Sync now** runs both at once. | Project file contents in both directions, plus HTTP Basic credentials for that server. Never the project's `.typeward` folder, and never your settings. |
+| DOI lookup | `doi.org`, then whichever registration agency it redirects to (`api.crossref.org`, `data.crossref.org`, `data.crosscite.org`, `data.datacite.org`) | Only when you add a citation by DOI or arXiv ID | The identifier you typed. These hosts are metadata-only: no credential may bind to them, and raw authorization headers are rejected. |
+| arXiv lookup | `export.arxiv.org` | Only when you add an arXiv id for which `doi.org` has no answer | The arXiv id |
+| AI assistant, cloud provider | `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com` | Off by default. The assistant must be on, that provider active, and your own key stored. Fires when you send a message, invoke an editor action, or open the chat pane (the model list). | The prompt described in [What an AI request contains](#what-an-ai-request-contains), plus your API key, which is attached inside Rust and pinned to that provider's host |
+| AI assistant, local Ollama | Loopback port `11434`, or the loopback port you set | Off by default. The same triggers as a cloud provider, and also when you open **Settings → Integrations → AI providers** with the assistant on. | The same prompt content, over loopback, to the daemon on your machine. No key, no account. |
+| Cloud sync | The WebDAV server you connected, and only that one | Off until you add a server under **Settings → Integrations → Cloud storage**. Then, while a cloud-backed project is open, a pull runs when it opens and every 60 seconds after. A push follows about 1.5 seconds after a save or a change in the **Files** tab. A change by another program follows within seconds, and files that have never synced upload when the project opens. **Sync now** runs both at once. | Project file contents in both directions, plus HTTP Basic credentials for that server. Never the project's `.typeward` folder, and never your settings. |
 | Git | The HTTPS remote you configured (`github.com`, `git.overleaf.com`, GitLab, a self-hosted host) | Only when you clone, fetch, pull, or push | Repository contents, and whatever credential your own git credential helper hands over for that host. Typeward stores no git credentials. |
 | Tectonic package fetches | Tectonic's own package bundle | Only when you compile with the Tectonic engine and it needs a package it has not cached | A package request from the Tectonic subprocess. Nothing about your files. |
 | Typst package downloads | `packages.typst.org` | Only when the built-in Typst compiler meets an `@preview` package that is not on your machine yet, and never with **Compile offline** on | The name and version of the package. Nothing about your files. |
 | Spelling dictionaries | `raw.githubusercontent.com` | Only when you select **Download** for a dictionary | A request for the two files of that dictionary, from the LibreOffice collection. Nothing about your files. |
 | Update check | `github.com` | About ten seconds after launch while **Check automatically** is on, and whenever you select **Check now**. | Nothing beyond the request itself. No account, no install identifier, no version report. |
 
-Each of those features has a page that covers its setup and behavior in full: [How references work](/references/how-references-work/), [Connecting Zotero, Mendeley, and DOI lookup](/references/connecting-reference-managers/), [Cloud sync with WebDAV](/projects/cloud-sync/), and [Git in Typeward](/projects/git/).
+For the setup and behavior of each feature, see [How references work](/references/how-references-work/), [Connecting Zotero, Mendeley, and DOI lookup](/references/connecting-reference-managers/), [Cloud sync with WebDAV](/projects/cloud-sync/), and [Git in Typeward](/projects/git/).
 
 An Overleaf zip import makes no network requests at all. Cloning the Overleaf git bridge is an ordinary git clone of `https://git.overleaf.com/<projectId>`, so the Git row covers it. See [Importing from Overleaf](/getting-started/import-from-overleaf/).
 
@@ -47,7 +47,7 @@ Typeward can also hand an address to your default browser, which is a handoff to
 
 The update check is the only request Typeward starts without you asking. It is a plain HTTPS `GET` of `latest.json`, a manifest attached to the newest release in the `sokolmarek/typeward` repository on GitHub. It carries no identifier of any kind: no account, no install id, and no report of the version you are on. GitHub sees a download of a public file, as it would for anyone fetching that address.
 
-The check runs about ten seconds after launch while **Check automatically** is on, which is the default, and it runs on demand whenever you select **Check now** under **Settings → About → Check for updates**. Turning **Check automatically** off stops the launch check, and the toggle is stored locally with the rest of your preferences.
+The check runs about ten seconds after launch while **Check automatically** is on, which is the default. It also runs whenever you select **Check now** under **Settings → About → Check for updates**. Turning **Check automatically** off stops the launch check, and the toggle is stored locally with the rest of your preferences.
 
 Finding a newer release downloads nothing. Typeward raises the **Update available** dialog and waits, and the download starts only when you select **Install and relaunch**. New versions are also available by hand from [the Typeward releases page](https://github.com/sokolmarek/typeward/releases). See [How updates work](/reference/updates/).
 
@@ -71,7 +71,7 @@ The editor actions are **Rewrite**, **Fix grammar & style**, **Make concise**, *
 
 | What is sent | Cap |
 | --- | --- |
-| The selected text | 16 KB |
+| The selected text | 16,000 characters, over which the action is refused |
 | Up to 40 lines of surrounding text on each side | 3 KB per side |
 | The preamble of the file | 4 KB |
 | Compile diagnostics that overlap the selection, plus a log excerpt, sent by **Explain this** only | 4 KB together |
@@ -84,11 +84,11 @@ You can attach at most 4 images per message, 5 MB each and 15 MB per request. Ty
 
 ### Model lists
 
-Typeward fetches the model list live from the provider when the chat pane opens with a provider active, and once more when you save a key so it can be verified. These requests carry your key and nothing about your files.
+Typeward fetches the model list live from the provider when the chat pane opens with a provider active. It also asks Ollama for its models while **AI providers** is open in **Settings**, and whether the selected model accepts images. These requests carry nothing about your files.
 
 ### Stored conversations
 
-Typeward saves conversations per project as JSONL under `<project>/.typeward/ai/conversations/` and keeps the newest 30. Image bytes never reach that file, so a reloaded conversation shows a placeholder instead of the picture. Typeward excludes the whole `.typeward` folder from git commits, from cloud sync, and from project exports, so saved conversations never travel on their own. Full detail is on [AI assistant](/ai/overview/).
+Typeward saves conversations per project as JSONL under `<project>/.typeward/ai/conversations/` and keeps the newest 30. Image bytes never reach that file, so a reloaded conversation shows a placeholder instead of the picture. Typeward keeps them out of git commits, cloud sync, and project exports, so saved conversations never travel on their own. Full detail is on [AI assistant](/ai/overview/).
 
 ## Package downloads by your TeX and Typst tools
 
@@ -128,7 +128,11 @@ The window Typeward renders its interface in cannot reach the internet. Its cont
 
 The requests Typeward itself makes go through one HTTP client in Rust with a fixed host allowlist. Typeward checks the initial URL and re-checks every redirect hop, up to ten hops. The list is exactly `api.zotero.org`, `doi.org`, `api.crossref.org`, `data.crossref.org`, `data.crosscite.org`, `data.datacite.org`, `export.arxiv.org`, `api.mendeley.com`, `generativelanguage.googleapis.com`, `api.openai.com`, and `api.anthropic.com`. Any other host is refused with `blocked outbound URL`.
 
-Dictionary downloads use the same client. Their addresses are fixed in the app down to one revision of the collection, no redirect is followed, and Typeward compares every file with a checksum before it keeps it.
+Three kinds of download are outside that list, each with a source that is fixed in the app:
+
+- **Dictionaries.** Their addresses name one revision of the collection. No redirect is followed, and Typeward compares every file with a checksum before it keeps it.
+- **Typst packages.** They come from `packages.typst.org` over HTTPS. No redirect is followed, and a package over 64 MiB is refused.
+- **Updates.** They come from this project's GitHub releases, and Typeward installs one only when its signature verifies. See [How updates work](/reference/updates/).
 
 ### Loopback traffic
 
@@ -156,7 +160,7 @@ Git remotes are HTTPS only. Typeward rejects `file://`, `ssh://`, and `user@host
 
 ### Headers and response caps
 
-Every request Typeward makes identifies itself as `Typeward/<version>` and carries nothing else about you. Typeward reads response bodies through a capped stream, 32 MiB for text and 128 MiB for binary. It sanitizes assistant replies before rendering and strips `<a>` and `<img>` tags, so model output can neither navigate anywhere nor load a remote image.
+Requests identify themselves as `Typeward/<version>` and carry nothing else about you. Update checks and git requests come from other components, which send their own name instead. Typeward reads response bodies through a capped stream, 32 MiB for text and 256 MiB for a file from cloud sync. It sanitizes assistant replies before rendering and strips `<a>` and `<img>` tags, so model output can neither navigate anywhere nor load a remote image.
 
 ## Credentials
 
@@ -166,7 +170,7 @@ The interface cannot read them. It can only write a credential, check that one e
 
 Git is the exception in the other direction. Typeward stores no git credentials at all and defers entirely to your credential helper.
 
-Removing a credential means disconnecting that integration in **Settings**, which deletes its keyring entry. [Data locations](/reference/data-locations/) lists every entry by name, along with everything Typeward writes to disk.
+Removing a credential means disconnecting that integration in **Settings**, which deletes its keyring entry. The Mendeley client secret is the exception, because it stays for your next sign-in. [Data locations](/reference/data-locations/) lists every entry by name, along with everything Typeward writes to disk.
 
 ## See also
 

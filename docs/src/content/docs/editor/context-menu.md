@@ -7,7 +7,7 @@ The editor context menu offers the actions that apply to the text you clicked: t
 
 ## Menu items
 
-The menu works the same way in LaTeX, Typst, and Markdown projects, and it offers only what applies where you clicked. Items that need a selection are disabled without one, and items that do not apply to the current file are hidden entirely. These are the items, in the order the menu lists them:
+The menu works the same way in LaTeX, Typst, and Markdown files, and it offers only what applies where you clicked. Items that need a selection are disabled without one, and items that do not apply to the current file are hidden entirely. These are the items, in the order the menu lists them:
 
 | Item | What it does | Availability |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Once the AI assistant is on, a fifth group of items appears at the end of the me
 - **Continue writing** drafts the next passage from the cursor and offers to insert it. It is the only AI item that appears without a selection.
 - **Explain this** and **Ask about selection** open the assistant chat pane. **Explain this** sends its question at once, and **Ask about selection** quotes the selection into the composer and waits for yours.
 
-Every AI item except **Continue writing** is hidden until you select text, and none of them has a keyboard shortcut. The command palette lists the same seven under **AI**, with longer titles such as **Rewrite selection**. For what each action sends and what the dialog does, see [AI assistant](/ai/overview/).
+Every AI item except **Continue writing** is hidden until you select text, and all of them come without a keyboard shortcut. The command palette lists the same seven under **AI**, with longer titles such as **Rewrite selection**. For what each action sends and what the dialog does, see [AI assistant](/ai/overview/).
 
 ## Keyboard control
 

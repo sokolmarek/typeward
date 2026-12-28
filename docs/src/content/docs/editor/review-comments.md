@@ -19,7 +19,7 @@ This guide shows you how to anchor a comment or a TODO to a stretch of text, rep
 3. In the popover headed **New comment** or **New TODO**, type your note in the field reading **Add a note…**.
 4. Select **Add comment** or **Add TODO**, or press `Ctrl+Enter` (`Cmd+Enter` on macOS), and the thread appears in its sidebar tab.
 
-Two other routes open the same popover. The [editor context menu](/editor/context-menu/) carries **Add comment** and **Add TODO** in its Review section. The command palette, opened with `Ctrl+K` (`Cmd+K` on macOS), carries **Add Review Comment** and **Add TODO**. Both routes need a selection, the same as the shortcuts.
+Two other routes open the same popover. The [editor context menu](/editor/context-menu/) carries **Add comment** and **Add TODO** in its Review section. The command palette, opened with `Ctrl+K` (`Cmd+K` on macOS), carries **Add review comment** and **Add TODO**. Both routes need a selection, the same as the shortcuts.
 
 **Cancel** or `Escape` discards the draft. Typeward creates the thread only when you submit, so an abandoned popover leaves nothing behind.
 
@@ -101,7 +101,7 @@ Where a keyword counts as a marker depends on the file type.
 | --- | --- |
 | `.tex`, `.bib` | After the first unescaped `%`, plus `\todo{...}` anywhere on the line |
 | `.typ` | After `//` |
-| `.md` | Inside an HTML comment, for example `<!-- NOTE: check later -->` |
+| `.md`, `.markdown` | Inside an HTML comment, for example `<!-- NOTE: check later -->` |
 
 The keywords are case-sensitive and matched as whole words, so `TODO_LIST` never counts. A keyword in ordinary text is ignored, so `\section{TODO list}` produces nothing. The text after the keyword becomes the entry, with a leading colon (`:`) or exclamation mark (`!`) dropped and a 200-character cap.
 
@@ -113,7 +113,7 @@ You should now see the new thread in its sidebar tab, and a marker beside its an
 
 ## If it does not work
 
-1. Confirm that some text is selected. **Add Review Comment** and **Add TODO** need a selection and do nothing without one.
+1. Confirm that some text is selected. **Add review comment** and **Add TODO** need a selection and do nothing without one.
 2. When a toast reads `Couldn't anchor the comment`, compile the project and select the text again. Its detail names the cause: `SyncTeX couldn't map that selection to source. Recompile with SyncTeX enabled.` SyncTeX is on by default. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 3. When a marker you typed is missing from the **TODO** tab, save the file and give the scan a moment to rerun.
 4. When a card reads **(anchor lost)**, select the text the thread belongs to now, then use its **Re-anchor** button.

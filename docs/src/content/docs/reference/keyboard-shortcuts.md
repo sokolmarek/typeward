@@ -53,7 +53,7 @@ These shortcuts, and those in the three sections that follow, apply while the so
 | Insert symbol | `Ctrl+Shift+S` | `Cmd+Shift+S` |
 | Request completions | `Ctrl+Space` | `Ctrl+Space` |
 | Toggle line comment | `Ctrl+/` | `Cmd+/` |
-| Toggle block comment | `Shift+Alt+A` | `Shift+Alt+A` |
+| Toggle block comment | `Shift+Alt+A` | `Ctrl+Shift+A` |
 | Move line up / down | `Alt+Up` / `Alt+Down` | `Alt+Up` / `Alt+Down` |
 | Copy line up / down | `Shift+Alt+Up` / `Shift+Alt+Down` | `Shift+Alt+Up` / `Shift+Alt+Down` |
 | Delete line | `Ctrl+Shift+K` | `Cmd+Shift+K` |
@@ -141,6 +141,7 @@ These shortcuts apply while the focus is on an entry in the **Files** tab.
 | Extend the selection | `Shift+Up` / `Shift+Down` or `Shift+click` | `Shift+Up` / `Shift+Down` or `Shift+click` |
 | Select all entries | `Ctrl+A` | `Cmd+A` |
 | Back to a single entry | `Esc` | `Esc` |
+| Open the menu of an entry | `Shift+F10` or the menu key | `Shift+F10` |
 
 Typing the first letters of a name moves to the next entry that starts with them. See [Files and folders](/projects/files-and-folders/#rename-move-or-delete-a-file).
 
@@ -154,11 +155,12 @@ These shortcuts write the file, start a compile, and jump into the PDF.
 | Compile | `Ctrl+Enter` | `Cmd+Enter` |
 | Jump to PDF | `Ctrl+J` | `Cmd+J` |
 | Find in PDF | `Ctrl+F` | `Cmd+F` |
-| Next / previous match in the PDF | `F3` / `Shift+F3` | `F3` / `Shift+F3` |
+| Next match in the PDF | `F3` or `Ctrl+G` | `F3` or `Cmd+G` |
+| Previous match in the PDF | `Shift+F3` or `Ctrl+Shift+G` | `Shift+F3` or `Cmd+Shift+G` |
 | Go back after a jump in the PDF | `Alt+Left` | `Option+Left` |
 
 - **Save and compile** writes every open file with unsaved changes to disk, and it always starts a compile afterward. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
-- The three PDF rows apply while the focus is in the preview. Select a page to put it there. In the source pane, `Ctrl+F` searches the file. See [PDF preview](/preview/pdf-preview/).
+- The four PDF rows apply while the focus is in the preview. Select a page to put it there. In the source pane, `Ctrl+F` searches the file. See [PDF preview](/preview/pdf-preview/).
 - **Jump to PDF** needs SyncTeX in a LaTeX project and the built-in compiler in a Typst project. The inverse direction is a mouse gesture, not a key: double-click a page in the preview pane, or `Shift+click` it, to jump to the matching source line.
 - **Stop compiling** comes with no shortcut. While a compile runs, the **Compile** button in the preview toolbar turns into **Stop**. On macOS, **Compile → Stop Compile** in the menu bar does the same.
 
@@ -177,17 +179,26 @@ See [Review comments and TODOs](/editor/review-comments/).
 
 ## Command palette
 
-`Ctrl+K` opens the palette on every screen, including the projects library and **Settings**. The palette is the complete list of what the app can do. It hides commands whose conditions are not met, so every row it shows can run.
+`Ctrl+K` opens the palette on every screen, including the projects library and **Settings**. To open it with the mouse, select the search field in the top bar, or the command button inside that field in the projects library. The palette is the complete list of what the app can do. It hides commands whose conditions are not met, so every row it shows can run.
 
-With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label, and the sections of **Settings** come last.
+With an empty query, the palette browses by group. **Recently used** holds up to eight commands you ran from the palette and survives a restart. **Recent projects** holds up to five. Every runnable command follows, under its group label. The sections of **Settings** and your snippets come last.
 
 The groups are **Navigation**, **Project**, **File**, **Editor**, **References**, **Review**, **View**, **Format**, **Build**, **Refactor**, **Export**, **PDF**, **Snippets**, and **AI**. The **Snippets** group holds the [snippets](/editor/autocomplete-and-snippets/#snippets) for the active file. The **AI** group appears only when the assistant is turned on. See [AI assistant](/ai/overview/).
 
-Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. A **Settings** group follows with every setting that matches, and selecting one opens **Settings** at its row. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
+Start typing and the view flattens into one ranked **Results** list across commands, projects, and files. Every setting that matches is in a **Settings** group, which comes first when a setting is the best match and last otherwise. Selecting one opens **Settings** at its row. `Up` and `Down` move through the list and wrap around, `Enter` runs the highlighted row, and `Esc` closes the palette.
 
 `Ctrl+P` opens the same palette pre-seeded with a `file:` prefix, which narrows it to text files in the open project. Removing the prefix returns you to the full search.
 
-Many commands come with no shortcut and run from the palette until you give them one. They include **Save project as template**, **Project history**, **Sync now**, **Add citation from DOI or arXiv**, **Refresh reference library**, **Open review panel**, **Draft this chapter**, **Rename label**, **Find references**, **Paste as table**, **Restart language server**, **Project settings**, **Clean auxiliary files**, the commands for layouts, files, logs, and exports, every Format command except **Bold**, **Italic**, and **Underline**, and every AI command. **Insert inline math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
+Many commands come with no shortcut and run from the palette until you give them one. They include:
+
+- **Save project as template**, **Project history**, **Project settings**, and **Sync now**
+- **Add citation from DOI or arXiv** and **Refresh reference library**
+- **Draft this chapter**, **Clean auxiliary files**, and **Restart language server**
+- **Rename label**, **Find references**, **Paste as table**, and **Open review panel**
+- The commands for layouts, files, logs, exports, and the PDF
+- Every Format command except **Bold**, **Italic**, and **Underline**, and every AI command
+
+**Insert inline math** has no shortcut on purpose, because the obvious key would be `Cmd+M` on macOS, which minimizes the window.
 
 ## macOS menu bar
 
@@ -205,7 +216,7 @@ On macOS, Typeward installs a native menu bar. Its items use the same keys as th
 | Compile → Stop Compile | None |
 | Compile → Jump to PDF | `Cmd+J` |
 
-**Close Window** is the one shortcut with no Windows or Linux equivalent. The Edit menu carries the standard system **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, and **Select All** entries.
+**Close Window** is the one shortcut with no Windows or Linux equivalent. **Close Tab** closes the window too when no file is open. The Edit menu carries the standard system **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, and **Select All** entries.
 
 The menu follows the shortcuts you choose under **Settings → Keyboard**. Quit and **Close Window** are not commands of Typeward, so their keys stay.
 

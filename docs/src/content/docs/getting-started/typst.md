@@ -16,11 +16,11 @@ Nothing. Every desktop build of Typeward contains a Typst compiler, so a Typst p
 
 These features belong to the LaTeX side of the app, and a Typst project does not get them.
 
-- **System TeX**, **Tectonic**, the build menu, the engine name in the status bar, and the **Build** section of **Project settings…** are all LaTeX-only.
+- **System TeX**, **Tectonic**, the build menu, the engine name in the status bar, and the **Build** section of **Project settings** are all LaTeX-only.
 - An installed `typst` records no link between source and PDF. Jumping in either direction, review highlights on the PDF, and the **PDF + annotations** export all need the built-in compiler.
 - Chapter drafts stay LaTeX-only, because **Draft this chapter** is built on LaTeX's `\includeonly`. See [Chapter drafts](/compiling/chapter-drafts/).
 - The visual editor renders `.tex` files only. See [Visual editing for LaTeX](/editor/visual-editing/).
-- The LaTeX label index skips `.typ` files. `\ref` and `\cite` completion with no result cap, `Ctrl+click` (`Cmd+click` on macOS) go-to-definition, **Rename label**, and **Find references** belong to [LaTeX navigation](/editor/latex-navigation/).
+- The label index skips `.typ` files. Key completion without a server, **Rename label**, and **Find references** belong to [LaTeX navigation](/editor/latex-navigation/), and go to definition in a `.typ` file needs `tinymist`.
 
 ## Choose the Typst compiler
 
@@ -48,9 +48,9 @@ A Typst project starts the same way as a LaTeX one, from `Ctrl+N` (`Cmd+N` on ma
 
 A template start is the other route, through **Template** in the dialog's "Or start from:" strip. Two built-in Typst templates ship. **Typst article** has **Title** and **Author** variables that substitute into `main.typ` at create time, and **Typst sample** is a finished page to change. Any Typst project can become a reusable template of your own through **Save project as template**. See [Project templates](/projects/templates/).
 
-Existing folders import as Typst projects too. **Import folder** and repository clones look for a root file at the top level in this order: `main.tex`, then any other `.tex`, then `main.typ`, then any other `.typ`. A folder with no `.tex` and at least one `.typ` therefore opens as a Typst project.
+Existing folders import as Typst projects too. **Import folder** and repository clones look for a main file at the top level. They take `main.tex`, then the `.tex` file that looks most like a whole document, then `main.typ`, then any other `.typ`. A folder with no `.tex` and at least one `.typ` therefore opens as a Typst project.
 
-You can change the main file later in **Project settings…**, where the picker lists the project's `.typ` files and refuses one whose extension does not match the format. See [Files and folders](/projects/files-and-folders/).
+You can change the main file later. Select **Project settings** at the bottom of the sidebar, then pick one of the project's `.typ` files under **Main file**. See [Files and folders](/projects/files-and-folders/).
 
 ## The compile loop
 
@@ -103,7 +103,7 @@ Typeward starts tinymist, the Typst language server, when a Typst project opens 
 - Go to definition with `F12` or `Ctrl+click` (`Cmd+click` on macOS), across files
 - **Format document** with `Shift+Alt+F`
 
-Completion in a Typst project comes from tinymist or not at all. If the binary is missing, the source pane continues without it. There is no error, no notification, and no setting to switch it on: presence on `PATH` is the only control.
+Without tinymist, the completion list holds only [snippets](/editor/autocomplete-and-snippets/#snippets). There is no error, no notification, and no setting to switch it on: presence on `PATH` is the only control. If you install tinymist while a project is open, run **Restart language server** from the command palette.
 
 Typeward sends the server no configuration of its own, so it runs on its defaults. Typeward resolves tinymist from `PATH` only, never from the project folder.
 
@@ -111,7 +111,7 @@ The **Outline** still fills without tinymist. The built-in parser reads `=` head
 
 ### Markup the format toolbar writes
 
-The format toolbar and the matching command palette entries insert Typst markup in `.typ` files. Three of those actions carry a shortcut: `Ctrl+B` (`Cmd+B` on macOS) for bold, `Ctrl+I` (`Cmd+I` on macOS) for italic, and `Ctrl+U` (`Cmd+U` on macOS) for underline. The rest are toolbar buttons and palette commands with no shortcut.
+The format toolbar and the matching command palette entries insert Typst markup in `.typ` files. The three text styles come with a shortcut: `Ctrl+B` (`Cmd+B` on macOS) for bold, `Ctrl+I` (`Cmd+I` on macOS) for italic, and `Ctrl+U` (`Cmd+U` on macOS) for underline. **Insert symbol** has `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS). The rest are toolbar buttons and palette commands that come without one.
 
 Each action inserts a fixed piece of Typst markup.
 

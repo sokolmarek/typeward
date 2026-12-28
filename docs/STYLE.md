@@ -20,7 +20,7 @@ These are absolute. A page that breaks one is not finished.
    contains an em dash, quote it exactly and flag it in the pull request so the app can be fixed.
    Never silently alter a quoted UI string.
 2. **No contractions in prose.** Write "do not", "cannot", "it is", "you will". The only exception
-   is a UI string quoted verbatim (for example the toast `Remapping isn't supported yet.`).
+   is a UI string quoted verbatim (for example the toast **Couldn't load your settings**).
 3. **Sentence case for every heading**, including the frontmatter `title`. Capitalize proper nouns
    and exact UI labels only.
 4. **Frontmatter `description` is at most 160 characters**, one sentence, ending with a period. It
@@ -150,7 +150,7 @@ storage, persistence, and internals never precede the thing the reader came for.
   "top-left". Starlight reflows, so those statements go wrong at narrow widths. Write "next to
   **Compile**" or "in the sidebar footer", and refer to a figure as "the preceding screenshot".
 - **Menu paths** use the arrow, bolded as one run, at most three segments:
-  **Settings → Editor → Compilation**. Never `>`.
+  **Settings → Compile & preview → Stop on first error**. Never `>`.
 - **Punctuation characters** are named before they are shown: "type a backslash (`\`)".
 - **Realistic examples only**: `\cite{einstein1905}`, `results-plot.pdf`. Never `foo` or `image.png`.
 
@@ -306,12 +306,12 @@ Use the left column everywhere, including headings, alt text, and frontmatter de
 | file | document, source file | One file on disk. "Main file" is the compile root. |
 | compile (verb) | build, typeset, render | One verb for the action. "Build" survives only inside fixed names such as **build menu**. |
 | build menu | build settings popover, build configuration popover, engine popover | The menu opened from the engine name in the status bar. Name the control engine name, name the menu build menu. |
-| engine | compiler, backend | pdfLaTeX, XeLaTeX, LuaLaTeX, Tectonic. Typst projects compile with the `typst` command-line tool. |
+| engine | compiler, backend | pdfLaTeX, XeLaTeX, LuaLaTeX, Tectonic. Typst projects compile with the built-in compiler, or with the `typst` command-line tool when one is installed. |
 | **System TeX** | system TeX, system-TeX | It is a UI option, so it is bold and exactly cased. Use "TeX distribution" for the software installed on the machine. |
 | logs panel | console, log pane, output panel | One name for the surface holding **All logs**, **Errors**, **Warnings**, **Info**, and **Spelling**. |
 | preview pane | preview panel, PDF pane, viewer | Matches [Editor overview](/editor/overview/). Quote **In preview panel** only as a verbatim **Layout** option. |
 | source pane | editor pane, text pane, code pane | Matches the tour page. |
-| sidebar | left panel, file panel | The tabbed region. Its tabs are **Files**, **Refs**, **SCM**, **Review**, and **TODO**, always bold and exact. |
+| sidebar | left panel, file panel | The tabbed region. Its tabs are **Files**, **Search**, **Refs**, **SCM**, **Review**, and **TODO**, always bold and exact. **Refs** and **SCM** show only when they apply. |
 | **Outline** | outline panel, document outline, structure tree | The section below the sidebar tabs, named as the app names it. |
 | status bar | bottom bar, footer | One name. |
 | top bar | header, title bar, toolbar | One name. |
@@ -342,7 +342,7 @@ of the feature and before the steps, never at the bottom of the page. Each bulle
 declarative present-tense fact:
 
 - Typeward pulls fast-forward only. Diverged histories fail with an error.
-- Typst projects produce no SyncTeX data, so the PDF does not highlight comment threads.
+- Typst projects build no index, so **Rename label** works in LaTeX projects only.
 
 Banned in those bullets and everywhere else: "coming soon", "in a future release", "we plan to",
 "on the roadmap", "currently", "for now", any release date, and any version number that has not
