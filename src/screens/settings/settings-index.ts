@@ -101,6 +101,12 @@ export const SETTINGS = defineSettings({
     label: "UI density",
     words: "compact cozy comfortable spacing row height",
   },
+  layout: {
+    section: "appearance",
+    label: "Layout",
+    words: "tablet desktop touch bottom bar interface",
+    only: "mobile",
+  },
   "ui-scale": {
     section: "appearance",
     label: "Interface scale",

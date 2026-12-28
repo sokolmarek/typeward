@@ -1,0 +1,53 @@
+import { createSignal } from "solid-js";
+import {
+  filesDrawerOpen,
+  logsSheetOpen,
+  setFilesDrawerOpen,
+  setLogsSheetOpen,
+} from "~/stores/viewport-store";
+import type { Tools } from "./bar-face";
+
+/** What can lie over the panes. Files and log have commands that open them in
+ *  every layout, so their state is in viewport-store. */
+export type Panel = "files" | "log" | "openFiles" | "more" | "page" | "history";
+
+const [own, setOwn] = createSignal<Exclude<Panel, "files" | "log"> | null>(null);
+
+export const openPanel = (): Panel | null =>
+  filesDrawerOpen() ? "files" : logsSheetOpen() ? "log" : own();
+
+/** One at a time. */
+export function showPanel(panel: Panel | null): void {
+  setFilesDrawerOpen(panel === "files");
+  setLogsSheetOpen(panel === "log");
+  setOwn(panel === "files" || panel === "log" ? null : panel);
+}
+
+export const togglePanel = (panel: Panel): void =>
+  showPanel(openPanel() === panel ? null : panel);
+
+const [tools, setTools] = createSignal<Tools | null>(null);
+export { setTools, tools };
+
+/** The share of the height that the text has below the PDF, on an upright
+ *  tablet. The one beside the PDF is `centerSplit`, as on a computer. */
+export const DEFAULT_UPRIGHT_SHARE = 0.45;
+const UPRIGHT_KEY = "typeward.uprightShare";
+const readUpright = (): number => {
+  try {
+    const value = Number(localStorage.getItem(UPRIGHT_KEY));
+    return value > 0 && value < 1 ? value : DEFAULT_UPRIGHT_SHARE;
+  } catch {
+    return DEFAULT_UPRIGHT_SHARE;
+  }
+};
+const [uprightShare, setShare] = createSignal(readUpright());
+export { uprightShare };
+export function setUprightShare(share: number): void {
+  setShare(share);
+  try {
+    localStorage.setItem(UPRIGHT_KEY, String(share));
+  } catch {
+    // It lasts until the app is closed.
+  }
+}

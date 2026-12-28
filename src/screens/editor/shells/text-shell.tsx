@@ -16,6 +16,7 @@ import {
   setReviewPanelIntent,
 } from "~/stores/review-store";
 import { searchPanelWanted, setSearchPanelWanted } from "~/stores/search-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import { integrationsSettings } from "~/stores/settings-store";
 import {
   hideConsoleAfterErrors,
@@ -36,6 +37,7 @@ import {
   sidebarIsDrawer,
 } from "~/stores/viewport-store";
 import { LIGHT_THEMES, theme } from "~/themes/theme-store";
+import { TabletShell } from "../tablet/TabletShell";
 import { DesktopLayout, TabletLayout, TwoPaneLayout } from "./layouts";
 
 // The failed build the console was last opened for. Outlives the shell: coming
@@ -149,6 +151,20 @@ export const TextShell: Component<{
           build menu and a command. */}
       <ProjectSettingsDialog />
       <Switch>
+        <Match when={isTabletLayout()}>
+          <TabletShell
+            leftTab={leftTab()}
+            setLeftTab={setLeftTab}
+            outlineCollapsed={outlineCollapsed()}
+            setOutlineCollapsed={setOutlineCollapsed}
+            onSelectFile={handleSelectFile}
+            onCompile={compile}
+            pdfPath={pdfPath()}
+            previewKind={previewKind()}
+            mdBaseDir={mdBaseDir()}
+            mdTheme={mdTheme()}
+          />
+        </Match>
         <Match when={paneTier() === "three"}>
           <DesktopLayout
             leftTab={leftTab()}

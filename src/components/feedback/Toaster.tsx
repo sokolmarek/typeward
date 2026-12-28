@@ -15,6 +15,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import { pendingToasts, type ToastKind, type ToastRequest } from "~/lib/toast";
+import { isTabletLayout } from "~/stores/layout-mode";
 
 export { notifyError, errorText } from "~/lib/toast";
 
@@ -153,7 +154,8 @@ export const Toaster: Component = () => {
         class="scroll"
         style={{
           position: "fixed",
-          bottom: "calc(16px + var(--safe-bottom))",
+          // Clear of the bar with everything on it in the tablet layout.
+          bottom: `calc(${isTabletLayout() ? 68 : 16}px + var(--safe-bottom))`,
           right: "16px",
           "z-index": "9999",
           display: "flex",

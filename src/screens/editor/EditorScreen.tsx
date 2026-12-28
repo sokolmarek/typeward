@@ -290,7 +290,11 @@ const EditorScreen: Component = () => {
               </div>
             </Show>
             <div
-              class={`safe-page flex min-h-0 flex-1 gap-2 p-2 ${focusMode() ? "safe-page-top" : ""}`}
+              class={
+                isTabletLayout()
+                  ? "flex min-h-0 flex-1"
+                  : `safe-page flex min-h-0 flex-1 gap-2 p-2 ${focusMode() ? "safe-page-top" : ""}`
+              }
             >
               <TextShell onSelectFile={openProjectFile} />
             </div>

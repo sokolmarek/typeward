@@ -40,7 +40,7 @@ export function setLayoutChoice(choice: LayoutChoice): void {
 /** A computer has one layout. A stored choice still counts there, for tests. */
 export const layoutIsOffered = (): boolean => isTauriMobile();
 
-const automaticLayout = (): Layout => "desktop";
+const automaticLayout = (): Layout => (isTauriMobile() ? "tablet" : "desktop");
 
 export const layout = (): Layout => {
   const choice = layoutChoice();

@@ -45,6 +45,7 @@ import {
   setUiScale,
   uiScale,
 } from "~/stores/settings-store";
+import { isTabletLayout, layoutIsOffered, setLayoutChoice } from "~/stores/layout-mode";
 import { openNotifications } from "~/stores/notifications-store";
 import { setFocusMode, toggleFocusMode } from "~/stores/ui-store";
 import { isVisualEligibleFile } from "~/adapters/languages";
@@ -347,10 +348,31 @@ const CORE_COMMANDS: EditorCommand[] = [
     shortcut: "Mod+Shift+D",
     group: "View",
     scope: "global",
-    when: () => project() !== null && editorOnScreen(),
+    // The tablet layout has only its one bar, which is needed.
+    when: () => project() !== null && editorOnScreen() && !isTabletLayout(),
     run: () => {
       toggleFocusMode();
     },
+  },
+  {
+    id: "core.tabletLayout",
+    title: "Use the tablet layout",
+    subtitle: "One bar at the bottom",
+    aliases: ["touch", "interface", "mode"],
+    group: "View",
+    scope: "global",
+    when: () => layoutIsOffered() && !isTabletLayout(),
+    run: () => setLayoutChoice("tablet"),
+  },
+  {
+    id: "core.desktopLayout",
+    title: "Use the desktop layout",
+    subtitle: "Sidebar, tabs and bars at the top",
+    aliases: ["computer", "interface", "mode"],
+    group: "View",
+    scope: "global",
+    when: () => layoutIsOffered() && isTabletLayout(),
+    run: () => setLayoutChoice("desktop"),
   },
   {
     id: "core.toggleVisualMode",

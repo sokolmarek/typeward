@@ -60,6 +60,20 @@ describe("the layout", () => {
     expect([filesDrawerOpen(), logsSheetOpen()]).toEqual([false, false]);
   });
 
+  it("is automatically the one for tablets there, until another is chosen", async () => {
+    vi.resetModules();
+    vi.doMock("~/lib/platform", async (original) => ({
+      ...(await original<typeof import("~/lib/platform")>()),
+      isTauriMobile: () => true,
+    }));
+    const onTablet = await import("./layout-mode");
+    expect(onTablet.isTabletLayout()).toBe(true);
+    onTablet.setLayoutChoice("desktop");
+    expect(onTablet.isTabletLayout()).toBe(false);
+    vi.doUnmock("~/lib/platform");
+    vi.resetModules();
+  });
+
   it("remembers a choice by hand, and nothing for automatic", async () => {
     setLayoutChoice("tablet");
     vi.resetModules();

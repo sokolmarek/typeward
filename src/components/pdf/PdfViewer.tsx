@@ -48,6 +48,7 @@ import { openDocumentLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
 import { pageScale } from "~/lib/interface-size";
 import { matches as matchesShortcut } from "~/lib/shortcuts";
+import { setPdfControls } from "~/stores/pdf-controls-store";
 import { editorSettings } from "~/stores/settings-store";
 import { isTabletViewport } from "~/stores/viewport-store";
 import { isDarkTheme, theme } from "~/themes/theme-store";
@@ -134,6 +135,9 @@ export interface PdfViewerProps {
    * editor-store-backed panes).
    */
   embedded?: boolean;
+  /** No toolbar and narrow margins. The controls are elsewhere on the screen,
+   *  see pdf-controls-store.ts. */
+  bare?: boolean;
 }
 
 /** Where each PDF was left, so that Settings, the library or another project in
@@ -781,7 +785,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     // Behind the logs there is no size to fit to. It changes when they go.
     if (!scrollEl || !isShown() || sizes.length === 0) return;
     const page = sizes[untrack(currentPage) - 1] ?? sizes[0];
-    applyScale(computeFitScale(scrollEl, page, mode));
+    applyScale(computeFitScale(scrollEl, page, mode, props.bare));
   });
 
   // Forward-search: scroll to (page, y) and pulse a highlight ribbon. The
@@ -1040,6 +1044,22 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     onCleanup(() => target.removeEventListener("keydown", listener));
 
     if (props.embedded) return;
+    setPdfControls({
+      page: currentPage,
+      pages: totalPages,
+      setPage: onPage,
+      scale,
+      zoomMode,
+      setZoom: chooseZoom,
+      search,
+      openSearch,
+      closeSearch,
+      hasOutline: () => outline().length > 0,
+      outlineOpen,
+      canGoBack: () => backStack().length > 0,
+      highlightGeometry,
+    });
+    onCleanup(() => setPdfControls(null));
     const hasPdf = () => previewMode() === "pdf" && totalPages() > 0;
     const runs: Record<keyof typeof PDF_COMMANDS, () => void> = {
       "pdf.find": openSearch,
@@ -1337,6 +1357,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
 
   return (
     <div ref={rootRef} class="relative flex h-full min-w-0 flex-col overflow-hidden">
+      <Show when={!props.bare}>
       <PdfToolbar
         host={props}
         loading={loading()}
@@ -1356,6 +1377,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         onBack={goBack}
         highlightGeometry={highlightGeometry}
       />
+      </Show>
 
       <Show when={err() && previewMode() === "pdf"}>
         <div role="status" class="select-text px-3 py-2 text-xs text-[var(--color-err)]">
@@ -1471,7 +1493,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           >
             {/* As wide as its widest page. A centered page that sticks out of
                 its container on the left cannot be scrolled to. */}
-            <div class="flex w-max min-w-full flex-col items-center gap-4 px-6 py-6">
+            <div
+              class={`flex w-max min-w-full flex-col items-center gap-4 ${props.bare ? "p-3" : "p-6"}`}
+            >
               <For each={pageSizes()}>
                 {(sz, i) => {
                   const pageNum = i() + 1;
@@ -1600,7 +1624,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             </div>
           </Show>
         </div>
-          <Show when={search.active() && previewMode() === "pdf"}>
+          <Show when={!props.bare && search.active() && previewMode() === "pdf"}>
             <PdfFindBar
               search={search}
               takesFocus={takesFocus}

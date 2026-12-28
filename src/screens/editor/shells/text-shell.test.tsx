@@ -69,6 +69,7 @@ import {
 import type { Diagnostic } from "~/adapters/types";
 import type { GrammarDiagnostic } from "~/ipc";
 import { setGrammarFileReport } from "~/stores/grammar-store";
+import { setLayoutChoice } from "~/stores/layout-mode";
 import { setIntegrationsSettings } from "~/stores/settings-store";
 import { openProjectSearch } from "~/stores/search-store";
 import {
@@ -171,7 +172,10 @@ describe("in a narrow window", () => {
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     };
     const native = globalThis as { __TAURI_INTERNALS__?: unknown };
-    afterEach(() => delete native.__TAURI_INTERNALS__);
+    afterEach(() => {
+      delete native.__TAURI_INTERNALS__;
+      setLayoutChoice("automatic");
+    });
 
     it("is ready to type in", async () => {
       await pick();
@@ -179,6 +183,7 @@ describe("in a narrow window", () => {
     });
 
     it("does not bring up the keyboard of a tablet", async () => {
+      setLayoutChoice("desktop");
       native.__TAURI_INTERNALS__ = { metadata: { platform: "android" } };
       await pick();
       expect(getActiveEditorView()!.state.doc.toString()).toBe("picked.tex");

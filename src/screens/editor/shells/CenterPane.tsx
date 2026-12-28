@@ -30,6 +30,8 @@ const SymbolPalette = lazy(() =>
 export const CenterPane: Component<{
   /** Goes in front of the tabs. See TabStrip. */
   stripLeading?: JSX.Element;
+  /** The text alone, for a layout that has its tabs and tools elsewhere. */
+  bare?: boolean;
 }> = (props) => {
   // Right-click menu over the editor surface. Only opens when the click landed
   // on CodeMirror's `.cm-content` (App.tsx no longer excludes it from native-
@@ -47,6 +49,11 @@ export const CenterPane: Component<{
     if (!view || !f) return;
     if ((e as PointerEvent).pointerType === "touch") {
       selectForTouchMenu(view, view.posAtCoords({ x: e.clientX, y: e.clientY }));
+      // There the bar has what one does with a selection.
+      if (props.bare && !view.state.selection.main.empty) {
+        e.preventDefault();
+        return;
+      }
     }
     // The menu has what the tooltip over a problem offers. Closing covers only the
     // open ones: one that is about to open stops when the pointer leaves.
@@ -73,11 +80,16 @@ export const CenterPane: Component<{
   };
 
   return (
-    <div data-pane="editor" class="glass flex h-full flex-col overflow-hidden rounded-xl">
-      <TabStrip leading={props.stripLeading} />
+    <div
+      data-pane="editor"
+      class={`flex h-full flex-col overflow-hidden ${props.bare ? "" : "glass rounded-xl"}`}
+    >
+      <Show when={!props.bare}>
+        <TabStrip leading={props.stripLeading} />
 
-      <Show when={activeFile() && !focusMode()}>
-        <FormatToolbar />
+        <Show when={activeFile() && !focusMode()}>
+          <FormatToolbar />
+        </Show>
       </Show>
 
       <div
@@ -87,15 +99,17 @@ export const CenterPane: Component<{
         <EditorPool />
       </div>
 
-      <Show
-        when={softKeyboardOpen()}
-        fallback={
-          <Show when={!focusMode()}>
-            <StatusBar />
-          </Show>
-        }
-      >
-        <KeyRow />
+      <Show when={!props.bare}>
+        <Show
+          when={softKeyboardOpen()}
+          fallback={
+            <Show when={!focusMode()}>
+              <StatusBar />
+            </Show>
+          }
+        >
+          <KeyRow />
+        </Show>
       </Show>
 
       {/* The visual-mode edit popover — the one surface where LaTeX source

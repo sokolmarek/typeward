@@ -3,6 +3,7 @@ import { openSettings } from "~/commands/actions";
 import { withShortcut } from "~/commands/registry";
 import { Button } from "~/components/primitives/Button";
 import {
+  EDITOR_FONT_SIZES,
   editorSettings,
   historyMaxVersions,
   setHistoryMaxVersions,
@@ -23,11 +24,10 @@ const KEYBINDINGS = [
   { value: "emacs", label: "Emacs" },
 ] as const;
 
-const FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20];
 const TAB_SIZES = [2, 4, 8];
 const AUTOSAVE_DELAYS = [300, 500, 1000, 2000];
 
-const withUnit = (values: number[], unit = "") =>
+const withUnit = (values: readonly number[], unit = "") =>
   values.map((value) => ({ value, label: `${value}${unit}` }));
 
 export const EditorPanel: Component = () => (
@@ -36,7 +36,7 @@ export const EditorPanel: Component = () => (
       <SelectRow
         setting="font-size"
         value={editorSettings().fontSize}
-        options={withUnit(FONT_SIZES, " px")}
+        options={withUnit(EDITOR_FONT_SIZES, " px")}
         onChange={(v) => updateEditorSetting("fontSize", v)}
       />
       <ToggleRow

@@ -5,6 +5,7 @@ import { withShortcut } from "~/commands/registry";
 import { scalesPage } from "~/lib/interface-size";
 import { isTauriMobile } from "~/lib/platform";
 import { handleRadiogroupKeydown } from "~/lib/radiogroup-nav";
+import { layoutChoice, layoutIsOffered, setLayoutChoice } from "~/stores/layout-mode";
 import { latchDensityChoice, setUiScale, uiScale } from "~/stores/settings-store";
 import {
   type Density,
@@ -36,7 +37,7 @@ import {
   themeSetting,
 } from "~/themes/theme-store";
 import { CustomThemesCard } from "./CustomThemesCard";
-import { Card, Row, SliderRow, ToggleRow } from "./panel-parts";
+import { Card, Row, SelectRow, SliderRow, ToggleRow } from "./panel-parts";
 import { SystemArtwork, THEME_META, ThemeArtwork, ThemeChoice } from "./theme-tiles";
 
 // OS-level Reduce Motion forces data-motion="reduced" via motion.css
@@ -127,6 +128,26 @@ const CustomThemeOverrideNote: Component = () => (
 export const AppearancePanel: Component = () => {
   return (
     <div class="space-y-3">
+      <Show when={layoutIsOffered()}>
+        <Card title="Layout" subtitle="Only for this tablet. Other devices keep their own.">
+          <SelectRow
+            setting="layout"
+            hint={
+              layoutChoice() === "automatic"
+                ? "The tablet layout, with one bar at the bottom."
+                : "You chose this layout. It does not change by itself."
+            }
+            value={layoutChoice()}
+            options={[
+              { value: "automatic", label: "Automatic" },
+              { value: "tablet", label: "Tablet" },
+              { value: "desktop", label: "Desktop" },
+            ]}
+            onChange={setLayoutChoice}
+          />
+        </Card>
+      </Show>
+
       <Card
         setting="theme"
         subtitle="System matches your device: Daylight when it is light, Lamplight when it is dark."

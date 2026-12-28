@@ -87,22 +87,7 @@ export const FormatToolbar: Component = () => {
           classList={{ "h-12": touchAffordances(), "h-9": !touchAffordances() }}
         >
           <div class="format-tools flex min-w-0 flex-1 items-center gap-0.5">
-            <ToolGroup buttons={STYLE_GROUP} lang={lang()} />
-            <Divider />
-            <ToolGroup buttons={STRUCTURE_GROUP} lang={lang()} />
-            <Divider />
-            <ToolGroup buttons={INSERT_GROUP} lang={lang()} />
-            <IconButton
-              label="Insert symbol"
-              shortcut={shortcutOf("editor.insertSymbol")}
-              touchTarget
-              aria-expanded={symbolsOpen()}
-              aria-haspopup="dialog"
-              data-symbol-button
-              onClick={() => setSymbolsOpen(!symbolsOpen())}
-            >
-              <Omega size={touchAffordances() ? 16 : 13} />
-            </IconButton>
+            <FormatTools lang={lang()} />
           </div>
           <VisualModeToggle />
         </div>
@@ -110,6 +95,28 @@ export const FormatToolbar: Component = () => {
     </Show>
   );
 };
+
+/** The three groups, for this bar and for the one of the tablet layout. */
+export const FormatTools: Component<{ lang: FormattingLanguage }> = (props) => (
+  <>
+    <ToolGroup buttons={STYLE_GROUP} lang={props.lang} />
+    <Divider />
+    <ToolGroup buttons={STRUCTURE_GROUP} lang={props.lang} />
+    <Divider />
+    <ToolGroup buttons={INSERT_GROUP} lang={props.lang} />
+    <IconButton
+      label="Insert symbol"
+      shortcut={shortcutOf("editor.insertSymbol")}
+      touchTarget
+      aria-expanded={symbolsOpen()}
+      aria-haspopup="dialog"
+      data-symbol-button
+      onClick={() => setSymbolsOpen(!symbolsOpen())}
+    >
+      <Omega size={touchAffordances() ? 16 : 13} />
+    </IconButton>
+  </>
+);
 
 /**
  * Source | Visual segmented control, right-aligned; shown only for
@@ -119,7 +126,7 @@ export const FormatToolbar: Component = () => {
  * disabled Visual segment — the setting itself is untouched, so other files
  * stay visual.
  */
-const VisualModeToggle: Component = () => {
+export const VisualModeToggle: Component = () => {
   const relPath = () => activeFile()?.relPath ?? null;
   const eligible = () => {
     const p = relPath();

@@ -146,6 +146,9 @@ export interface EditorSettings {
   visualModeLatex: boolean;
 }
 
+/** The text sizes on offer, in px. */
+export const EDITOR_FONT_SIZES: readonly number[] = [10, 11, 12, 13, 14, 15, 16, 18, 20];
+
 const DEFAULT_EDITOR: EditorSettings = {
   autoCompile: false,
   keybindings: "none",

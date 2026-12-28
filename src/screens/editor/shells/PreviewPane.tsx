@@ -46,6 +46,8 @@ export const PreviewPane: Component<{
   mdBaseDir: string;
   mdTheme: "dark" | "light";
   onCompile: () => void;
+  /** No frame and no toolbar, see PdfViewer. */
+  bare?: boolean;
 }> = (props) => {
   // Show the in-app .md preview only when a markdown tab is active AND the pane
   // is in its default "pdf" mode. Console/AI (and any future pane mode) live
@@ -74,7 +76,10 @@ export const PreviewPane: Component<{
   });
 
   return (
-    <div data-pane="preview" class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div
+      data-pane="preview"
+      class={`flex h-full flex-col overflow-hidden ${props.bare ? "" : "glass rounded-xl"}`}
+    >
       <Switch>
         <Match when={showMarkdown()}>
           <Suspense fallback={null}>
@@ -87,6 +92,7 @@ export const PreviewPane: Component<{
         </Match>
         <Match when={!showMarkdown()}>
           <PdfViewer
+            bare={props.bare}
             path={props.pdfPath}
             version={pdfVersion()}
             onCompile={props.onCompile}

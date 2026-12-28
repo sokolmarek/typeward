@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, IndentIncrease, Redo2, Undo2 } from "lucide-solid";
+import { ArrowLeft, ArrowRight, ArrowRightToLine, Redo2, Undo2 } from "lucide-solid";
+import { nextSnippetField } from "@codemirror/autocomplete";
 import { indentMore, redo, undo, cursorCharLeft, cursorCharRight } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { Component, JSX } from "solid-js";
@@ -41,52 +42,70 @@ const NAMES: Record<string, string> = {
   ",": "comma",
 };
 
-const ACTIONS: { label: string; icon: () => JSX.Element; run: (v: EditorView) => void }[] = [
+interface KeyAction {
+  label: string;
+  icon: () => JSX.Element;
+  run: (v: EditorView) => void;
+}
+const HISTORY: KeyAction[] = [
   { label: "Undo", icon: () => <Undo2 size={18} />, run: undo },
   { label: "Redo", icon: () => <Redo2 size={18} />, run: redo },
+];
+const MOVES: KeyAction[] = [
   { label: "Move left", icon: () => <ArrowLeft size={18} />, run: cursorCharLeft },
   { label: "Move right", icon: () => <ArrowRight size={18} />, run: cursorCharRight },
-  { label: "Indent", icon: () => <IndentIncrease size={18} />, run: indentMore },
+  {
+    // What the key does that an on-screen keyboard does not have.
+    label: "Next field, or indent",
+    icon: () => <ArrowRightToLine size={18} />,
+    run: (v) => nextSnippetField(v) || indentMore(v),
+  },
 ];
 
-/** Shown above an on-screen keyboard, in place of the status bar. */
-export const KeyRow: Component = () => {
-  const symbols = () => {
-    const file = activeFile();
-    return (file && SYMBOLS[languageForFile(file.relPath)]) || PLAIN;
-  };
-  return (
-    <div
-      role="toolbar"
-      aria-label="Symbols"
-      class="scroll flex h-12 flex-shrink-0 items-center gap-1 overflow-x-auto border-t border-glass-stroke px-1.5"
-      // Focus has to stay in the editor, or the keyboard closes on every tap.
-      onMouseDown={(e) => e.preventDefault()}
-    >
-      <For each={symbols()}>
-        {(symbol) => (
-          <Key label={`Insert ${NAMES[symbol]}`} onPress={() => typeText(symbol)}>
-            <span class="mono text-lg">{symbol}</span>
-          </Key>
-        )}
-      </For>
-      <span class="mx-1 h-6 w-px flex-shrink-0 bg-glass-stroke" aria-hidden />
-      <For each={ACTIONS}>
-        {(action) => (
-          <Key
-            label={action.label}
-            onPress={() => {
-              const view = getActiveEditorView();
-              if (view) action.run(view);
-            }}
-          >
-            {action.icon()}
-          </Key>
-        )}
-      </For>
-    </div>
-  );
+const symbols = (): string[] => {
+  const file = activeFile();
+  return (file && SYMBOLS[languageForFile(file.relPath)]) || PLAIN;
 };
+
+/** Shown above an on-screen keyboard, in place of the status bar. */
+export const KeyRow: Component = () => (
+  <div
+    role="toolbar"
+    aria-label="Symbols"
+    class="scroll flex h-12 flex-shrink-0 items-center gap-1 overflow-x-auto border-t border-glass-stroke px-1.5"
+    // Focus has to stay in the editor, or the keyboard closes on every tap.
+    onMouseDown={(e) => e.preventDefault()}
+  >
+    <SymbolKeys history />
+  </div>
+);
+
+/** The keys alone. `history` adds Undo and Redo, for a row that has no others. */
+export const SymbolKeys: Component<{ history?: boolean }> = (props) => (
+  <>
+    <For each={symbols()}>
+      {(symbol) => (
+        <Key label={`Insert ${NAMES[symbol]}`} onPress={() => typeText(symbol)}>
+          <span class="mono text-lg">{symbol}</span>
+        </Key>
+      )}
+    </For>
+    <span class="mx-1 h-6 w-px flex-shrink-0 bg-glass-stroke" aria-hidden />
+    <For each={props.history ? [...HISTORY, ...MOVES] : MOVES}>
+      {(action) => (
+        <Key
+          label={action.label}
+          onPress={() => {
+            const view = getActiveEditorView();
+            if (view) action.run(view);
+          }}
+        >
+          {action.icon()}
+        </Key>
+      )}
+    </For>
+  </>
+);
 
 const Key: Component<{ label: string; onPress: () => void; children: JSX.Element }> = (
   props,

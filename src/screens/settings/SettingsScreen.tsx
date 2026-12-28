@@ -11,8 +11,9 @@ import {
   setSettingsSectionIntent,
   settingsSectionIntent,
 } from "~/stores/nav-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import { toggleNotifications, unreadCount } from "~/stores/notifications-store";
-import { isTabletViewport, touchAffordances } from "~/stores/viewport-store";
+import { isTabletViewport, touchAffordances, viewportWidth } from "~/stores/viewport-store";
 import { AboutPanel } from "./AboutPanel";
 import { AppearancePanel } from "./AppearancePanel";
 import { CompilePanel } from "./CompilePanel";
@@ -50,6 +51,9 @@ const PANELS: Record<SectionId, Component> = {
   reset: ResetPanel,
   about: AboutPanel,
 };
+
+/** An upright tablet has room for the list beside a section. */
+const TWO_LEVELS_TOUCH = 840;
 
 const LAST_SECTION_KEY = "typeward.settings-section";
 
@@ -91,6 +95,8 @@ const SettingsScreen: Component = () => {
   // (level 1), or one section behind a back header (level 2). On a desktop
   // both are there and `drilled` is never read.
   const [drilled, setDrilled] = createSignal(false);
+  const oneLevel = () =>
+    isTabletLayout() ? viewportWidth() < TWO_LEVELS_TOUCH : isTabletViewport();
   let listEl: HTMLElement | undefined;
   let savedListScroll = 0;
   const open = (next: SettingsTarget) => {
@@ -166,7 +172,7 @@ const SettingsScreen: Component = () => {
       }
     }
     e.preventDefault();
-    if (isTabletViewport() && drilled()) backToList();
+    if (oneLevel() && drilled()) backToList();
     else goBack();
   };
   window.addEventListener("keydown", onEscapeKeydown);
@@ -186,16 +192,22 @@ const SettingsScreen: Component = () => {
       <AmbientBackdrop />
 
       <div class="relative z-10 flex h-full flex-col">
-        <TopBar
-          notifications={unreadCount()}
-          onToggleNotifications={toggleNotifications}
-          onOpenSettings={() => {
-            /* already here */
-          }}
-        />
+        <Show when={!isTabletLayout()}>
+          <TopBar
+            notifications={unreadCount()}
+            onToggleNotifications={toggleNotifications}
+            onOpenSettings={() => {
+              /* already here */
+            }}
+          />
+        </Show>
 
         {/* Breadcrumb bar */}
-        <div class="flex h-11 flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-3">
+        <div
+          class={`flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-3 ${
+            isTabletLayout() ? "safe-bar h-13" : "h-11"
+          }`}
+        >
           <button
             type="button"
             onClick={goBack}
@@ -211,12 +223,12 @@ const SettingsScreen: Component = () => {
         </div>
 
         <Show
-          when={isTabletViewport()}
+          when={oneLevel()}
           fallback={
             <div class="safe-page flex min-h-0 flex-1 gap-2 p-2">
               <div
                 class="glass flex flex-col overflow-hidden rounded-xl"
-                style={{ width: "240px", height: "100%" }}
+                style={{ width: isTabletLayout() ? "300px" : "240px", height: "100%" }}
               >
                 <SettingsNav
                   query={query()}

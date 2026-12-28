@@ -1,0 +1,213 @@
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("~/ipc", async () => {
+  const { ipcMock } = await import("~/test/ipc-mock");
+  return ipcMock({
+    asGrammarDialect: vi.fn(() => undefined),
+    grammarCheck: vi.fn(async () => ({
+      diagnostics: [],
+      languages: ["en"],
+      missing: [],
+      unclear: false,
+      complete: true,
+    })),
+    loadSettings: vi.fn(async () => Promise.reject(new Error("no IPC"))),
+    saveSettings: vi.fn(async () => undefined),
+    scanProjectTodos: vi.fn(async () => []),
+  });
+});
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock("~/components/pdf/PdfViewer", () => ({ PdfViewer: () => "pages" }));
+vi.mock("~/components/pdf/PreviewBridge", () => ({ PreviewBridge: () => null }));
+// It needs a router.
+vi.mock("~/components/editor/ProjectSwitcherMenu", () => ({ ProjectSwitcherMenu: () => null }));
+vi.mock("~/components/editor/EditorSidebar", () => ({
+  EditorSidebar: (props: { onSelectFile: (rel: string) => void }) => {
+    const file = document.createElement("button");
+    file.textContent = "picked.tex";
+    file.onclick = () => props.onSelectFile("picked.tex");
+    return file;
+  },
+}));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
+import {
+  openFile,
+  openFiles,
+  resetCompileState,
+  resetTabs,
+  setCompileState,
+  setLastResult,
+  setProject,
+} from "~/stores/editor-store";
+import { getActiveEditorView } from "~/stores/editor-view-store";
+import { setLayoutChoice } from "~/stores/layout-mode";
+import { editorLayout, setEditorLayout } from "~/stores/ui-store";
+import { logsSheetOpen, setSoftKeyboardOpen } from "~/stores/viewport-store";
+import { TextShell } from "../shells/text-shell";
+import { showPanel } from "./state";
+
+const TEXT = "\\textbf{one} and \\textbf{two}";
+const file = (name: string, content = TEXT) => ({
+  path: `/A/${name}`,
+  relPath: name,
+  content,
+  dirty: false,
+});
+
+const show = async () => {
+  const onSelectFile = vi.fn(async () => true);
+  render(() => <TextShell onSelectFile={onSelectFile} />);
+  await vi.waitFor(() => expect(getActiveEditorView()).not.toBeNull());
+  const view = getActiveEditorView()!;
+  // The editor of the test before may have left a selection for this file.
+  view.dispatch({ selection: { anchor: 0 } });
+  return { onSelectFile, view };
+};
+const bar = () => within(screen.getByRole("toolbar", { name: "Editor" }));
+const tap = (name: string | RegExp) => fireEvent.click(bar().getByRole("button", { name }));
+const dialog = (name: string) => screen.queryByRole("dialog", { name });
+const paneHidden = (name: string) =>
+  document.querySelector(`[data-pane="${name}"]`)!.closest("[data-pane-hidden]") !== null;
+
+beforeEach(() => {
+  setLayoutChoice("tablet");
+  setEditorLayout("split");
+  setProject({ rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" });
+  resetTabs();
+  resetCompileState();
+  openFile(file("main.tex"));
+});
+afterEach(() => {
+  cleanup();
+  showPanel(null);
+  setSoftKeyboardOpen(false);
+  setLayoutChoice("automatic");
+});
+
+describe("the panes", () => {
+  it("stay mounted when only one of them is shown", async () => {
+    const { view } = await show();
+    tap("PDF");
+    expect(editorLayout()).toBe("preview");
+    expect([paneHidden("editor"), paneHidden("preview")]).toEqual([true, false]);
+    tap("Text");
+    expect([paneHidden("editor"), paneHidden("preview")]).toEqual([false, true]);
+    expect(getActiveEditorView()).toBe(view);
+  });
+});
+
+describe("the bar", () => {
+  it("offers no tabs and tools above the text", async () => {
+    await show();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getAllByRole("toolbar")).toHaveLength(1);
+  });
+
+  it("keeps Compile as its last button in every state", async () => {
+    const { view } = await show();
+    const last = () => bar().getAllByRole("button").at(-1)!.getAttribute("aria-label");
+    expect(last()).toBe("Compile");
+    setSoftKeyboardOpen(true);
+    expect(bar().getByRole("button", { name: "Insert backslash" })).toBeTruthy();
+    expect(last()).toBe("Compile");
+    view.dispatch({ selection: { anchor: 0, head: 7 } });
+    expect(bar().getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(last()).toBe("Compile");
+    tap("Find");
+    expect(bar().getByRole("textbox", { name: "Find in the file" })).toBeTruthy();
+    expect(last()).toBe("Compile");
+  });
+
+  it("does not take the focus from the text", async () => {
+    await show();
+    const button = bar().getByRole("button", { name: "Undo" });
+    expect(fireEvent.mouseDown(button)).toBe(false);
+  });
+
+  it("shows how many errors the build has, and opens the log", async () => {
+    await show();
+    setLastResult({
+      ok: false,
+      diagnostics: [
+        { severity: "error", message: "Undefined control sequence", file: "main.tex", line: 1 },
+      ],
+      log: "",
+      durationMs: 1,
+    });
+    setCompileState("error");
+    tap(/^Compile failed, 1 error/);
+    expect(logsSheetOpen()).toBe(true);
+    expect(dialog("Logs")).not.toBeNull();
+    tap(/^Compile failed, 1 error/);
+    expect(dialog("Logs")).toBeNull();
+  });
+});
+
+describe("a sheet", () => {
+  it("replaces the one that is open, and goes with Escape", async () => {
+    await show();
+    tap("Files");
+    expect(dialog("Project files")).not.toBeNull();
+    tap("More");
+    expect(dialog("Project files")).toBeNull();
+    expect(dialog("More")).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(dialog("More")).toBeNull();
+  });
+
+  it("closes after a file was chosen in it", async () => {
+    const { onSelectFile } = await show();
+    tap("Files");
+    fireEvent.click(screen.getByRole("button", { name: "picked.tex" }));
+    await vi.waitFor(() => expect(dialog("Project files")).toBeNull());
+    expect(onSelectFile).toHaveBeenCalledWith("picked.tex");
+  });
+
+  it("lists the open files, to go to one or to close it", async () => {
+    openFile(file("other.tex"));
+    await show();
+    tap(/^other.tex. Show the open files/);
+    const sheet = within(dialog("Open files")!);
+    fireEvent.click(sheet.getByRole("button", { name: "Close main.tex" }));
+    await vi.waitFor(() => expect(openFiles().map((f) => f.relPath)).toEqual(["other.tex"]));
+  });
+});
+
+describe("find", () => {
+  const field = () => bar().getByRole<HTMLInputElement>("textbox", { name: "Find in the file" });
+
+  it("goes to a command, counts, and ends with Escape", async () => {
+    const { view } = await show();
+    tap("Find");
+    fireEvent.input(field(), { target: { value: "\\textbf" } });
+    expect(view.state.selection.main).toMatchObject({ from: 0, to: 7 });
+    expect(bar().getByRole("status").textContent).toBe("1 of 2");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(bar().getByRole("status").textContent).toBe("2 of 2");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(bar().queryByRole("textbox")).toBeNull();
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  it("replaces from a second row", async () => {
+    const { view } = await show();
+    tap("Find");
+    fireEvent.input(field(), { target: { value: "\\textbf" } });
+    tap("Replace");
+    fireEvent.input(screen.getByRole("textbox", { name: "Replace with" }), {
+      target: { value: "\\emph" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Replace all" }));
+    expect(view.state.doc.toString()).toBe("\\emph{one} and \\emph{two}");
+  });
+});

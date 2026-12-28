@@ -3,6 +3,7 @@ import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
 import { installDismiss } from "~/lib/dismiss";
 import { usePopoverFocus } from "~/lib/popover-focus";
+import { isTabletLayout } from "~/stores/layout-mode";
 import type { Notification } from "~/stores/notifications-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import {
@@ -57,8 +58,11 @@ export const NotificationsPanel: Component = () => {
       tabindex={-1}
       class="glass outline-none fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
       style={{
-        top: "calc(60px + var(--safe-top))",
-        bottom: "max(0.5rem, var(--safe-bottom))",
+        // Below the bar at the top, or above the one at the bottom.
+        top: isTabletLayout() ? "calc(8px + var(--safe-top))" : "calc(60px + var(--safe-top))",
+        bottom: isTabletLayout()
+          ? "calc(64px + var(--safe-bottom))"
+          : "max(0.5rem, var(--safe-bottom))",
         width: "320px",
         // Near-opaque like the other floating surfaces: a floating bare-glass
         // panel over live page content depends on backdrop-filter sampling

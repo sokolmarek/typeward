@@ -119,6 +119,9 @@ interface EditorSidebarProps {
   onSelectFile: (relPath: string) => Promise<boolean>;
   /** Reports the tab strip's natural width so the shell can fit the sidebar. */
   onTabsMeasured?: (px: number) => void;
+  /** Inside the sheet of the tablet layout: no frame, and what one taps at the
+   *  bottom, within reach. Words and project settings are in its More sheet. */
+  inSheet?: boolean;
 }
 
 /** What the shared NamePromptDialog is currently asking for. */
@@ -677,7 +680,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   );
 
   return (
-    <div data-pane="sidebar" class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div
+      data-pane="sidebar"
+      class={`flex h-full flex-col overflow-hidden ${props.inSheet ? "" : "glass rounded-xl"}`}
+    >
       {/* Tab row — Files / Review / TODO. SCM shows only inside git repos and
           Refs only with a configured citation provider. */}
       <div
@@ -691,11 +697,35 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             activate: (i) => props.setTab(tabDefs()[i].id),
           })
         }
-        class="flex flex-shrink-0 items-center gap-0 overflow-x-auto scroll border-b border-glass-stroke px-2 pt-1.5"
+        class={`flex flex-shrink-0 items-center overflow-x-auto scroll border-glass-stroke px-2 ${
+          props.inSheet ? "order-last justify-around border-t py-1" : "gap-0 border-b pt-1.5"
+        }`}
       >
         <For each={tabDefs()}>
           {(t) => {
             const active = () => props.tab === t.id;
+            const tab = {
+              id: `sidebar-tab-${t.id}`,
+              role: "tab" as const,
+              "aria-controls": "sidebar-tabpanel",
+            };
+            if (props.inSheet) {
+              return (
+                <button
+                  type="button"
+                  {...tab}
+                  aria-selected={active()}
+                  tabIndex={rovingTabIndex(active())}
+                  onClick={() => props.setTab(t.id)}
+                  class={`flex h-12 min-w-16 flex-col items-center justify-center gap-1 rounded-xl px-2 text-xs ${
+                    active() ? "bg-[var(--color-control-fill-hover)] text-fg-1" : "text-fg-2"
+                  }`}
+                >
+                  <Dynamic component={t.icon} size={20} />
+                  <span class="leading-none">{t.count ? `${t.label} ${t.count}` : t.label}</span>
+                </button>
+              );
+            }
             return (
               <button
                 type="button"
@@ -775,7 +805,14 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       </div>
 
       {/* "Files" section header — uppercase label + new-file / new-folder actions. */}
-      <Show when={props.tab === "files"}>
+      <Show when={props.tab === "files" && props.inSheet}>
+        <div class="order-last flex flex-shrink-0 gap-2 border-t border-glass-stroke p-2">
+          <SheetButton icon={FilePlus} label="New file" onClick={() => openNewFilePrompt("")} />
+          <SheetButton icon={FolderPlus} label="Folder" onClick={() => openNewFolderPrompt("")} />
+          <SheetButton icon={Import} label="Import" onClick={() => inBackground(addFiles(""))} />
+        </div>
+      </Show>
+      <Show when={props.tab === "files" && !props.inSheet}>
         <div
           class="label-xs flex flex-shrink-0 items-center justify-between px-3 text-fg-3"
           classList={{
@@ -862,6 +899,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         />
       </Show>
 
+      <Show when={!props.inSheet}>
       <div class="flex-shrink-0 space-y-2.5 border-t border-glass-stroke p-3">
         <div class="flex items-center justify-between">
           <span class="label-xs text-fg-3">Project</span>
@@ -881,6 +919,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         </div>
         <WordCounts />
       </div>
+      </Show>
 
       <Show when={fileMenu.menu()}>
         {(m) => {
@@ -938,6 +977,21 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     </div>
   );
 };
+
+const SheetButton: Component<{
+  icon: Component<{ size?: number; class?: string }>;
+  label: string;
+  onClick: () => void;
+}> = (props) => (
+  <button
+    type="button"
+    onClick={() => props.onClick()}
+    class="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-control-fill)] text-base text-fg-1 active:bg-[var(--color-control-fill-hover)]"
+  >
+    <Dynamic component={props.icon} size={18} class="flex-shrink-0" />
+    <span class="truncate">{props.label}</span>
+  </button>
+);
 
 /**
  * Small prefilled-input dialog shared by new-file / new-folder / rename. The

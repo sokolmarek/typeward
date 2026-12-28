@@ -27,6 +27,7 @@ import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { openSample } from "~/lib/sample-project";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { project as editorProject } from "~/stores/editor-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import { setPreviousRoute } from "~/stores/nav-store";
 import { openNotifications, toggleNotifications, unreadCount } from "~/stores/notifications-store";
 import {
@@ -52,6 +53,7 @@ import { DeadlinePopover } from "./DeadlinePopover";
 import { DeleteConfirmDialog, NameDialog, RestorePromptDialog } from "./dialogs";
 import { EmptyLibrary } from "./EmptyStates";
 import { pickZipProject } from "./import-zip";
+import { LibraryBar, LibraryMoreSheet } from "./LibraryBar";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { ProjectGrid, ProjectList } from "./ProjectCollection";
 
@@ -79,10 +81,11 @@ const ProjectsScreen: Component = () => {
   // drawer (NotificationsPanel house pattern: stays mounted, transform +
   // inert while closed) toggled from the toolbar row.
   const [libraryOpen, setLibraryOpen] = createSignal(false);
+  const sidebarInDrawer = () => isTabletLayout() || isTabletViewport();
   let libraryDrawerRef: HTMLDivElement | undefined;
   installDismiss(
     () => libraryDrawerRef,
-    () => isTabletViewport() && libraryOpen(),
+    () => sidebarInDrawer() && libraryOpen(),
     () => setLibraryOpen(false),
     // The toggle's own click would otherwise close + immediately reopen.
     { ignoreSelector: "[data-library-toggle]" },
@@ -91,7 +94,7 @@ const ProjectsScreen: Component = () => {
   // Crossing back to desktop re-docks the sidebar; a drawer left open would
   // strand its scrim over the library.
   createEffect(() => {
-    if (!isTabletViewport() && libraryOpen()) setLibraryOpen(false);
+    if (!sidebarInDrawer() && libraryOpen()) setLibraryOpen(false);
   });
 
   // Focus contract (LogsSheet pattern): move into the drawer on open; hand
@@ -110,7 +113,7 @@ const ProjectsScreen: Component = () => {
             libraryDrawerRef.contains(active));
         if (focusIsLoose) {
           document
-            .querySelector<HTMLElement>('button[aria-label="Library filters"]')
+            .querySelector<HTMLElement>("[data-library-toggle]")
             ?.focus();
         }
       }
@@ -327,6 +330,10 @@ const ProjectsScreen: Component = () => {
     }
   });
 
+  const toSettings = () => {
+    setPreviousRoute("/projects");
+    navigate("/settings");
+  };
   const toSample = async () => {
     setOpeningSample(true);
     const probe = isTauriMobile() ? null : await ipc.detectTex().catch(() => null);
@@ -359,21 +366,24 @@ const ProjectsScreen: Component = () => {
       <AmbientBackdrop />
 
       <div class="relative z-10 flex h-full flex-col">
-        <TopBar
-          notifications={unreadCount()}
-          search={{ value: search(), onInput: setSearch }}
-          onToggleNotifications={toggleNotifications}
-          onOpenSettings={() => {
-            setPreviousRoute("/projects");
-            navigate("/settings");
-          }}
-        />
+        <Show when={!isTabletLayout()}>
+          <TopBar
+            notifications={unreadCount()}
+            search={{ value: search(), onInput: setSearch }}
+            onToggleNotifications={toggleNotifications}
+            onOpenSettings={toSettings}
+          />
+        </Show>
 
         {/* The sidebar stays pinned to the left edge at every window width;
             the content column fills all remaining width, which the card grid
             spends on more auto-fill columns rather than on wider cards. */}
-        <div class="safe-page relative flex min-h-0 w-full flex-1 gap-2 p-2">
-          <Show when={!isTabletViewport()}>
+        <div
+          class={`relative flex min-h-0 w-full flex-1 gap-2 p-2 ${
+            isTabletLayout() ? "safe-page-top" : "safe-page"
+          }`}
+        >
+          <Show when={!sidebarInDrawer()}>
             <LibrarySidebar
               projects={projects()}
               selection={selection()}
@@ -389,8 +399,8 @@ const ProjectsScreen: Component = () => {
             // editor shell's LogsSheet/FilesDrawer): the scrimmed content
             // must leave the tab order, or Tab walks into the grid behind
             // the "modal" drawer.
-            aria-hidden={isTabletViewport() && libraryOpen()}
-            inert={isTabletViewport() && libraryOpen()}
+            aria-hidden={sidebarInDrawer() && libraryOpen()}
+            inert={sidebarInDrawer() && libraryOpen()}
           >
             <div class="flex items-end justify-between px-2 pt-3">
               <div>
@@ -403,7 +413,7 @@ const ProjectsScreen: Component = () => {
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
-                <Show when={isTabletViewport()}>
+                <Show when={sidebarInDrawer() && !isTabletLayout()}>
                   <IconButton
                     label="Library filters"
                     variant="control"
@@ -503,7 +513,7 @@ const ProjectsScreen: Component = () => {
             </div>
           </div>
 
-          <Show when={isTabletViewport()}>
+          <Show when={sidebarInDrawer()}>
             <Show when={libraryOpen()}>
               <button
                 type="button"
@@ -559,7 +569,25 @@ const ProjectsScreen: Component = () => {
               />
             </div>
           </Show>
+          <Show when={isTabletLayout()}>
+            <LibraryMoreSheet
+              onImport={() => inBackground(importFolder())}
+              onTemplates={() => setGalleryOpen(true)}
+            />
+          </Show>
         </div>
+        <Show when={isTabletLayout()}>
+          <LibraryBar
+            selection={selection()}
+            filtersOpen={libraryOpen()}
+            onFilters={() => setLibraryOpen((open) => !open)}
+            search={search()}
+            onSearch={setSearch}
+            onImport={() => inBackground(importFolder())}
+            onSettings={toSettings}
+            onNew={() => setDialogOpen(true)}
+          />
+        </Show>
       </div>
 
       <Show when={menu()}>

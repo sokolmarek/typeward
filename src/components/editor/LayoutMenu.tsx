@@ -3,6 +3,7 @@ import {
   FileText,
   FileType2,
   Layout as LayoutIcon,
+  PanelBottom,
   SquareArrowOutUpRight,
   Terminal,
 } from "lucide-solid";
@@ -14,6 +15,7 @@ import { installDismiss } from "~/lib/dismiss";
 import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { detachPreview } from "~/lib/preview-window/bridge";
+import { layoutIsOffered, setLayoutChoice } from "~/stores/layout-mode";
 import { panesAreChosen } from "~/stores/viewport-store";
 import {
   type ConsolePosition,
@@ -114,6 +116,18 @@ export const LayoutMenu: Component = () => {
                   hint="PDF in its own window"
                 />
               </Show>
+            </Section>
+            <Divider />
+          </Show>
+          <Show when={layoutIsOffered()}>
+            <Section label="Interface">
+              <LayoutOption
+                active={false}
+                onChoose={() => setLayoutChoice("tablet")}
+                icon={<PanelBottom size={13} />}
+                label="Tablet layout"
+                hint="One bar at the bottom"
+              />
             </Section>
             <Divider />
           </Show>

@@ -117,6 +117,10 @@ export function editorMenuGroups(
   );
 }
 
+/** One action by its id, for a button outside of the menu. */
+export const editorMenuAction = (id: string): EditorMenuAction | undefined =>
+  entries.get(id)?.action;
+
 /** Snapshot the editor state the moment the menu opens. */
 export function buildEditorMenuContext(
   view: EditorView,
