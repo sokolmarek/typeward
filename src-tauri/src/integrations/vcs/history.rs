@@ -666,6 +666,47 @@ mod tests {
     }
 
     #[test]
+    fn long_paths_and_many_equal_entries_are_refused_as_well() {
+        let repo = init_repo("wide");
+        let blobs = [repo.blob(b"x").unwrap(), repo.blob(b"y").unwrap()];
+        let folder = |entries: &[(String, Oid, i32)]| {
+            let mut tree = repo.treebuilder(None).unwrap();
+            for (name, id, mode) in entries {
+                tree.insert(name, *id, *mode).unwrap();
+            }
+            tree.write().unwrap()
+        };
+        let refused = |id: Oid| {
+            let commit = commit_tree(&repo, id);
+            matches!(commit_detail(&repo, commit), Err(GitError::TooManyChanges))
+        };
+
+        let files = folder(&[("a.tex".to_string(), blobs[0], 0o100_644)]);
+        assert!(refused(folder(&[("n".repeat(5_000), files, 0o040_000)])));
+
+        // Two thousand folders with the same four thousand files, of which one
+        // is different in the next commit.
+        let versions = blobs.map(|first| {
+            let files: Vec<_> = (0..4_000)
+                .map(|n| {
+                    let blob = if n == 0 { first } else { blobs[0] };
+                    (format!("{n}.tex"), blob, 0o100_644)
+                })
+                .collect();
+            let files = folder(&files);
+            let folders: Vec<_> = (0..2_000)
+                .map(|n| (format!("{n}"), files, 0o040_000))
+                .collect();
+            folder(&folders)
+        });
+        let [before, after] = versions.map(|id| repo.find_tree(id).unwrap());
+        assert!(matches!(
+            super::super::git::ensure_listable(&repo, Some(&before), &after),
+            Err(GitError::TooManyChanges)
+        ));
+    }
+
+    #[test]
     fn the_log_and_the_search_for_renames_do_not_grow_with_the_repository() {
         let repo = init_repo("long");
         write(&repo, "main.tex", "one\n");

@@ -741,52 +741,64 @@ fn merge_fetched(repo: &Repository, remote_name: &str) -> Result<GitPullResult, 
 
 /// More files than any document has.
 const MAX_CHANGES: usize = 100_000;
+/// Entries of the folders that differ, with the ones that are the same.
+const MAX_ENTRIES_SEEN: usize = 2_000_000;
+/// No checkout could write a longer one.
+const MAX_PATH_BYTES: usize = 4 * 1024;
+const MAX_PATHS_BYTES: usize = 64 * 1024 * 1024;
 
 /// Stops before git2 lists what differs between two trees when that is too much.
 /// A folder can stand in a tree any number of times, so a few small objects can
-/// describe millions of files, and the list has every one of them.
+/// describe millions of files, and the list has every one of them with its whole
+/// path. The check has to stay cheap itself: it holds two folders at a time.
 pub(super) fn ensure_listable(
     repo: &Repository,
     before: Option<&Tree>,
     after: &Tree,
 ) -> Result<(), GitError> {
-    let folder = |entry: &git2::TreeEntry| {
-        (entry.kind() == Some(ObjectType::Tree))
-            .then(|| repo.find_tree(entry.id()))
-            .transpose()
-    };
+    let folder =
+        |entry: &git2::TreeEntry| (entry.kind() == Some(ObjectType::Tree)).then(|| entry.id());
+    let load = |id: Option<Oid>| id.map(|id| repo.find_tree(id)).transpose();
     let twin = |tree: &Option<Tree>, entry: &git2::TreeEntry| {
         tree.as_ref()?
             .get_name_bytes(entry.name_bytes())
             .map(|twin| twin.to_owned())
     };
-    let mut found = 0;
-    let mut open = vec![(before.cloned(), Some(after.clone()))];
-    while let Some((before, after)) = open.pop() {
-        let mut differ = Vec::new();
+    let (mut seen, mut found, mut paths_bytes) = (0, 0, 0);
+    let mut open = vec![(before.map(Tree::id), Some(after.id()), 0)];
+    while let Some((before, after, path_bytes)) = open.pop() {
+        let (before, after) = (load(before)?, load(after)?);
+        seen += [&before, &after]
+            .into_iter()
+            .flatten()
+            .map(Tree::len)
+            .sum::<usize>();
+        if seen > MAX_ENTRIES_SEEN {
+            return Err(GitError::TooManyChanges);
+        }
+        let mut differs = |entry: &git2::TreeEntry, old: Option<Oid>, new: Option<Oid>| {
+            let path_bytes = path_bytes + 1 + entry.name_bytes().len();
+            found += 1;
+            paths_bytes += path_bytes;
+            if found > MAX_CHANGES || path_bytes > MAX_PATH_BYTES || paths_bytes > MAX_PATHS_BYTES {
+                return Err(GitError::TooManyChanges);
+            }
+            if old.is_some() || new.is_some() {
+                open.push((old, new, path_bytes));
+            }
+            Ok(())
+        };
         for entry in after.iter().flatten() {
             match twin(&before, &entry) {
                 Some(old) if old.id() == entry.id() && old.filemode() == entry.filemode() => {}
-                old => differ.push((
-                    old.as_ref().map(&folder).transpose()?.flatten(),
-                    folder(&entry)?,
-                )),
+                old => differs(&entry, old.as_ref().and_then(folder), folder(&entry))?,
             }
         }
         for entry in before.iter().flatten() {
             if twin(&after, &entry).is_none() {
-                differ.push((folder(&entry)?, None));
+                differs(&entry, folder(&entry), None)?;
             }
         }
-        found += differ.len();
-        if found > MAX_CHANGES {
-            return Err(GitError::TooManyChanges);
-        }
-        open.extend(
-            differ
-                .into_iter()
-                .filter(|(old, new)| old.is_some() || new.is_some()),
-        );
     }
     Ok(())
 }
