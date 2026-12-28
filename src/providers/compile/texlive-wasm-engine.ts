@@ -20,6 +20,22 @@ const shortened = (output: string): string =>
     ? output
     : `${output.slice(0, KEPT_HEAD)}\n[...]\n${output.slice(-KEPT_TAIL)}`;
 
+/**
+ * `!!` says that the file index of the tree is complete, which it is. Without it
+ * pdfTeX looks into each of two thousand folders for every optional file that
+ * LaTeX asks about, and that is half the time of a compile.
+ */
+const SETTINGS = {
+  TEXINPUTS: ".;!!/texmf-dist/tex//",
+  TFMFONTS: "!!/texmf-dist/fonts/tfm//",
+  VFFONTS: "!!/texmf-dist/fonts/vf//",
+  T1FONTS: "!!/texmf-dist/fonts/type1//",
+  ENCFONTS: "!!/texmf-dist/fonts/enc//",
+  TEXFONTMAPS: "!!/texmf-dist/fonts/map//",
+  // Otherwise TeX breaks the lines of its log in the middle of file names.
+  max_print_line: "2000",
+};
+
 /** Long enough to look something up in another app and come back. */
 const HIDDEN_BEFORE_DROP_MS = 60_000;
 
@@ -100,8 +116,7 @@ async function run(
       files: [...files].map(([path, content]) => ({ path, content })),
       lazyFetch: false,
       signal,
-      // Otherwise TeX breaks the lines of its log in the middle of file names.
-      env: { max_print_line: "2000" },
+      env: SETTINGS,
     });
     result.log = shortened(result.log);
     result.stdout = shortened(result.stdout);

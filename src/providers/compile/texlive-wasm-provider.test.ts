@@ -1,4 +1,5 @@
 import type { RunResult } from "@typeward/texlive-wasm";
+import { gunzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 import { COMPILE_CANCELLED, beginCompileAttempt, cancelCompile } from "~/commands/compile-runner";
@@ -59,7 +60,7 @@ beforeEach(() => {
   mocks.latexPackagesStatus.mockResolvedValue({ installed: false });
   mocks.latexPackagesNeeded.mockResolvedValue([]);
   mocks.parseLatexLog.mockResolvedValue([]);
-  mocks.runTex.mockResolvedValue(run({ "main.pdf": "%PDF", "main.synctex.gz": "sync" }));
+  mocks.runTex.mockResolvedValue(run({ "main.pdf": "%PDF", "main.synctex": "sync" }));
 });
 
 describe("compileWithTexliveWasm", () => {
@@ -71,6 +72,8 @@ describe("compileWithTexliveWasm", () => {
       "main.pdf",
       "main.synctex.gz",
     ]);
+    const saved = mocks.writeProjectBinaryFile.mock.calls[1][2] as Uint8Array;
+    expect(gunzipSync(saved).toString()).toBe("sync");
   });
 
   it("does not pass on a PDF that would close the app", async () => {

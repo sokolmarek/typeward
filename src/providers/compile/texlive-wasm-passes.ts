@@ -26,6 +26,7 @@ export interface Tools {
 export interface Outcome {
   exitCode: number;
   pdf?: Uint8Array;
+  /** As TeX wrote it, not compressed. */
   synctex?: Uint8Array;
   /** The log of the last TeX run. */
   log: string;
@@ -41,7 +42,7 @@ export interface Outcome {
 const MAX_PASSES = 5;
 
 /** Written for other programs or for people. TeX does not read them back. */
-const NOT_READ_BACK = /\.(log|pdf|synctex\.gz|blg|ilg|bcf|run\.xml|idx)$|^missfont\.log$/;
+const NOT_READ_BACK = /\.(log|pdf|synctex|blg|ilg|bcf|run\.xml|idx)$|^missfont\.log$/;
 
 /** What the next compile may start with. More than that would fill the memory of
  *  a tablet one compile after the other, and no document needs it. */
@@ -213,7 +214,7 @@ export async function runPasses(
   return {
     exitCode: last.exitCode,
     pdf: last.outputs.get(`${job}.pdf`),
-    synctex: last.outputs.get(`${job}.synctex.gz`),
+    synctex: last.outputs.get(`${job}.synctex`),
     log: last.log,
     toolLog,
     generated: carry.files,

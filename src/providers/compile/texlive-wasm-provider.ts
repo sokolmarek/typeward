@@ -138,6 +138,14 @@ function leftOutNotes(project: Project, others: LeftOut[], cause: boolean): Diag
   return notes.map((note, i) => problem(project, cause && i === 0 ? "error" : "warning", note));
 }
 
+async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
+  const { readable, writable } = new CompressionStream("gzip");
+  const writer = writable.getWriter();
+  const written = writer.write(bytes as Uint8Array<ArrayBuffer>).then(() => writer.close());
+  const [compressed] = await Promise.all([new Response(readable).arrayBuffer(), written]);
+  return new Uint8Array(compressed);
+}
+
 /** Whether a path means only itself inside TeX code. */
 const isPlainTexName = (path: string): boolean => !/[{}$%#~^&"\\:\p{Cc}]/u.test(path);
 
@@ -238,7 +246,9 @@ export async function compileWithTexliveWasm(
           // A run that looks for missing files goes on after the first one, to
           // report as many as it can.
           if (build.stopOnFirstError && !searching) args.push("-halt-on-error");
-          if (build.synctex) args.push("-synctex=1");
+          // Below zero means without compression, which would take a fifth of each
+          // run. The browser does it once, and faster.
+          if (build.synctex) args.push("-synctex=-1");
           if (draft) {
             args.push(
               `-jobname=${job}`,
@@ -301,8 +311,9 @@ export async function compileWithTexliveWasm(
     let outputPath: string | undefined;
     if (ok && outcome.pdf) {
       await ipc.writeProjectBinaryFile(project.rootPath, `${job}.pdf`, outcome.pdf);
-      if (outcome.synctex && outcome.synctex.length <= MAX_OUTPUT_BYTES) {
-        await ipc.writeProjectBinaryFile(project.rootPath, `${job}.synctex.gz`, outcome.synctex);
+      const synctex = outcome.synctex && (await gzip(outcome.synctex));
+      if (synctex && synctex.length <= MAX_OUTPUT_BYTES) {
+        await ipc.writeProjectBinaryFile(project.rootPath, `${job}.synctex.gz`, synctex);
       }
       outputPath = `${project.rootPath}/${job}.pdf`;
     }
