@@ -115,6 +115,8 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(DeliverArgs::class.java)
     inBackground(invoke) {
       val uri = Uri.parse(args.uri)
+      // Opening the file for writing empties it, and here it is the source too.
+      if (isProjectFile(uri, File(args.source))) return@inBackground null
       // The picker has already made an empty document. A file that the user chose
       // to replace must survive a failure to open it, so one of unknown size stays.
       val isNew = query(uri, OpenableColumns.SIZE) == "0"
@@ -131,6 +133,10 @@ class DeviceFilesPlugin(private val activity: Activity) : Plugin(activity) {
       null
     }
   }
+
+  private fun isProjectFile(uri: Uri, file: File) =
+    uri.authority == ProjectsProvider.authority(activity) &&
+      ProjectsProvider.fileFor(activity, DocumentsContract.getDocumentId(uri)) == file.canonicalFile
 
   @Command
   fun share(invoke: Invoke) {
