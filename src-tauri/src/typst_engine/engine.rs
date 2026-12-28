@@ -28,9 +28,15 @@ use super::{CompileReply, CompileRequest, Issue, Location, Place};
 /// memory, so an unbounded read is an easy way to exhaust it.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// How many compiles an unused memoized result survives. Higher keeps more
-/// memory for little extra speed.
-const CACHE_AGE: usize = 10;
+/// How many compiles an unused memoized result survives. Higher keeps more memory
+/// for little extra speed: a book of 270 pages adds 150 to 400 MB with each edit
+/// until the oldest results go, and a tablet ends the process long before ten.
+const CACHE_AGE: usize = if cfg!(target_os = "android") { 2 } else { 10 };
+
+/// The same after a compile with errors. One that stops early uses few results,
+/// and the next good one still wants those of the last good one. An unknown
+/// reference only fails after the whole layout though, and leaves as much behind.
+const CACHE_AGE_AFTER_ERRORS: usize = if cfg!(target_os = "android") { 3 } else { 10 };
 
 /// Limits on what one compile reports. A document decides how many errors it
 /// raises and what they say, and nobody reads past the first few hundred.
@@ -227,7 +233,11 @@ impl Engine {
         reply.missing = std::mem::take(&mut *world.files.loader().missing.lock().unwrap())
             .into_iter()
             .collect();
-        typst::comemo::evict(CACHE_AGE);
+        typst::comemo::evict(if reply.ok {
+            CACHE_AGE
+        } else {
+            CACHE_AGE_AFTER_ERRORS
+        });
         reply
     }
 

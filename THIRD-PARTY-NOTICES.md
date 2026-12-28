@@ -49,6 +49,7 @@ redistributed here in source form. The notable ones and their licenses:
 | `git2` (Rust bindings) | MIT OR Apache-2.0 |
 | `keyring-core`, `android-native-keyring-store` (Android only) | MIT OR Apache-2.0 |
 | Mozilla's root certificates (`webpki-root-certs`, Android only) | CDLA-Permissive-2.0 |
+| `mimalloc` (Rust bindings and the C library, Android only) | MIT |
 | libgit2 (C library) | GPL-2.0-only WITH a linking exception |
 
 libgit2 is the one dependency worth spelling out. It is GPLv2, which on its own

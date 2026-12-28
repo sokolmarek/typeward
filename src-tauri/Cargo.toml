@@ -138,6 +138,9 @@ libc = "0.2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+# Only for the Typst program (examples/typst_worker.rs), which reads documents
+# of strangers. Hence the checks of the secure mode.
+mimalloc = { version = "0.1", default-features = false, features = ["secure"] }
 # Mozilla's root certificates (see `outbound_client_builder`). Already in the
 # transitive graph.
 webpki-root-certs = "1"
