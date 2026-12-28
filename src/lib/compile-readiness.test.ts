@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EngineProbe } from "~/ipc";
+import { computerWith } from "~/test/engine-probe";
 import { latexEngine, sampleFormat } from "./compile-readiness";
 
-const computer = (installed: string[], tectonicBundled = true): EngineProbe => ({
-  engines: ["pdflatex", "xelatex", "lualatex", "latexmk", "tectonic", "typst", "pandoc"].map(
-    (name) => ({ name, path: null, version: null, installed: installed.includes(name) }),
-  ),
-  anyLatexAvailable: installed.some((name) => /^(pdf|xe|lua)latex$/.test(name)),
-  tectonicBundled,
-});
+const computer = (installed: string[], tectonicBundled = true) =>
+  computerWith(Object.fromEntries(installed.map((name) => [name, "1.2"])), tectonicBundled);
 
 describe("the LaTeX engine of a computer", () => {
   it("is the installed TeX where there is one", () => {

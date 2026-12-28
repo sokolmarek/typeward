@@ -10,11 +10,17 @@ export const fakeLibrary = {
   projects: [] as Project[],
   /** Root folder of each compile, in order. */
   compiled: [] as string[],
+  /** Recipe of the last LaTeX compile. */
+  recipe: null as string | null,
+  /** Folders that were opened, whose settings may be changed. */
+  opened: new Set<string>(),
   diskFull: false,
   folderOf: (name: string): string => `/projects/${name.replace(/ /g, "-")}`,
   reset(): void {
     this.projects = [];
     this.compiled = [];
+    this.recipe = null;
+    this.opened.clear();
     this.diskFull = false;
   },
 };
@@ -66,7 +72,15 @@ export const fakeLibraryIpc: IpcOverrides = {
   openProject: async (root) => {
     const found = fakeLibrary.projects.find((p) => p.rootPath === root);
     if (!found) throw "project folder is missing";
+    fakeLibrary.opened.add(root);
     return found;
+  },
+  setProjectBuild: async (root, build) => {
+    if (!fakeLibrary.opened.has(root)) throw `not an opened project root: ${root}`;
+    fakeLibrary.projects = fakeLibrary.projects.map((p) =>
+      p.rootPath === root ? { ...p, build: build ?? undefined } : p,
+    );
+    return fakeLibrary.projects.find((p) => p.rootPath === root)!;
   },
   readProjectTextFile: async () => "the text",
   touchProjectOpened: async () => undefined as never,
@@ -76,6 +90,9 @@ export const fakeLibraryIpc: IpcOverrides = {
   indexProject: async () => ({ labels: [], citations: [], truncated: false }),
   unindexProject: async () => undefined,
   clearSnapshot: async () => undefined,
-  compileLatex: compile,
+  compileLatex: (p, options) => {
+    fakeLibrary.recipe = options.recipe ?? null;
+    return compile(p);
+  },
   compileTypst: compile,
 };

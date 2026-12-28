@@ -14,6 +14,13 @@ export function latexEngine(
 }
 
 /**
+ * Whether latexmk runs. MiKTeX installs it without the Perl that it needs, and
+ * then it is there but has no version to tell.
+ */
+export const latexmkRuns = (probe: ipc.EngineProbe): boolean =>
+  probe.engines.some((e) => e.name === "latexmk" && e.version !== null);
+
+/**
  * The format of the sample, so that it compiles at once and without the
  * internet. Typst is built in. LaTeX qualifies with an installed TeX only:
  * Tectonic downloads its packages the first time.

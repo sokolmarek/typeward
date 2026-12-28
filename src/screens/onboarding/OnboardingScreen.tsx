@@ -73,7 +73,7 @@ const OnboardingScreen: Component = () => {
   const toSample = async () => {
     setOpening(true);
     await checked;
-    const opened = await openSample(format()!, (route) => {
+    const opened = await openSample(format()!, probe(), (route) => {
       setOnboarded(true);
       navigate(route);
     });
@@ -255,7 +255,11 @@ const ENGINES: Record<string, { label: string; use: string }> = {
 const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
   // The probe also reports pandoc, which no project compiles with.
   const engines = () => props.probe.engines.filter((e) => e.name in ENGINES);
-  const missing = (name: string) => (name === "typst" ? "Built in" : "Not installed");
+  const status = (e: ipc.TexEngine) => {
+    if (!e.installed) return e.name === "typst" ? "Built in" : "Not installed";
+    // The latexmk of MiKTeX is there without the Perl it needs, for example.
+    return e.version === null ? "Does not run" : (shortToolVersion(e.version) ?? "Installed");
+  };
   return (
     <Collapsible class="mt-3 border-t border-glass-stroke pt-2.5">
       <Collapsible.Trigger class="group flex items-center gap-1.5 rounded text-sm font-medium text-fg-2 hover:text-fg-1">
@@ -276,7 +280,7 @@ const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
                 </span>
                 <span class="min-w-0 text-fg-2">{ENGINES[e.name].use}</span>
                 <span class="ml-auto flex-shrink-0 text-fg-1" title={e.version ?? undefined}>
-                  {e.installed ? (shortToolVersion(e.version) ?? "Installed") : missing(e.name)}
+                  {status(e)}
                 </span>
               </li>
             )}

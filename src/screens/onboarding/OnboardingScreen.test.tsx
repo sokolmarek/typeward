@@ -43,23 +43,13 @@ import {
   setOnboarded,
   setProjectsRoot,
 } from "~/stores/settings-store";
+import { computerWith } from "~/test/engine-probe";
 import { fakeLibrary } from "~/test/fake-library";
 import OnboardingScreen from "./OnboardingScreen";
 
 function has(installed: string[], tectonicBundled = true): void {
-  const probe: EngineProbe = {
-    engines: ["pdflatex", "xelatex", "lualatex", "latexmk", "tectonic", "typst", "pandoc"].map(
-      (name) => ({
-        name,
-        path: null,
-        version: installed.includes(name) ? `${name} 1.2` : null,
-        installed: installed.includes(name),
-      }),
-    ),
-    anyLatexAvailable: installed.includes("pdflatex"),
-    tectonicBundled,
-  };
-  computer.detect = async () => probe;
+  const tools = Object.fromEntries(installed.map((name) => [name, "1.2"]));
+  computer.detect = async () => computerWith(tools, tectonicBundled);
 }
 
 function start() {
@@ -161,7 +151,7 @@ describe("the first run", () => {
   });
 
   it("keeps the list of engines behind Details, in plain words", async () => {
-    has(["pdflatex"]);
+    computer.detect = async () => computerWith({ pdflatex: "1.2", latexmk: null });
     start();
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Details" })).toBeDefined());
     expect(page()).not.toContain("XeLaTeX");
@@ -170,6 +160,7 @@ describe("the first run", () => {
       screen.getAllByRole("listitem").find((li) => li.textContent!.startsWith(name))?.textContent;
     expect(row("pdfLaTeX")).toMatch(/1\.2$/);
     expect(row("XeLaTeX")).toContain("Not installed");
+    expect(row("latexmk")).toContain("Does not run");
     expect(row("Typst")).toContain("Built in");
     expect(page()).not.toContain("pandoc");
   });
