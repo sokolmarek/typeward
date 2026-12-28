@@ -216,6 +216,22 @@ describe("PDF viewer", () => {
     ].map(Math.round);
   };
 
+  it("opens a page wider than the pane in its middle, and later where it was", async () => {
+    const wide = "/work/wide/main.pdf";
+    writeSavedZoom(wide, 200);
+    const first = render(() => <PdfViewer path={wide} />);
+    await frame();
+    // 1200 wide behind a margin of 24, in a pane of 648.
+    expect([pages().scrollLeft, pages().scrollTop]).toEqual([300, 0]);
+    pages().scrollLeft = 120;
+    await scrollPagesTo(1700);
+    first.unmount();
+
+    render(() => <PdfViewer path={wide} />);
+    await frame();
+    expect([pages().scrollLeft, pages().scrollTop]).toEqual([120, 1700]);
+  });
+
   it("zooms around the pointer, however many pages are above", async () => {
     gap = 16;
     render(() => <PdfViewer path={PDF} />);

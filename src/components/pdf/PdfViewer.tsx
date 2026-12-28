@@ -136,6 +136,8 @@ const places = new Map<string, PagePlace>();
 interface PagePlace {
   page: number;
   y: number;
+  /** Points from its left edge that are in the middle of the pane. */
+  x?: number;
 }
 
 /** A place on or next to a page: points into it, and pixels beside it, because
@@ -274,6 +276,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         ? to
         : (getRowLayout()?.tops[to.page - 1] ?? 0) + to.y * scale();
     scrollEl.scrollTop = Math.max(0, top);
+    if (typeof to === "number" || to.x === undefined) return;
+    const left = (getRowLayout()?.lefts[to.page - 1] ?? 0) + to.x * scale();
+    scrollEl.scrollLeft = Math.max(0, left - scrollEl.clientWidth / 2);
   };
   createEffect(
     on(
@@ -328,7 +333,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       if (change === "replaced") {
         setBackStack([]);
         laidOut = sizes.length > 0 ? untrack(() => props.path) : null;
-        saved = (laidOut && places.get(laidOut)) || 0;
+        // A new one starts above its first page, with the middle of it in view.
+        const start = { page: 1, y: -100, x: (sizes[0]?.w ?? 0) / 2 };
+        saved = (laidOut && places.get(laidOut)) || start;
       }
       if (sizes.length > 0) restoreScrollAfterReload(before, engine.generation());
     },
@@ -457,7 +464,11 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       const topPage = pageIndexAt(layout.tops, scrollEl.scrollTop);
       const yPts = Math.max(0, (scrollEl.scrollTop - layout.tops[topPage - 1]) / scale());
       props.onViewportTop?.(topPage, yPts);
-      if (laidOut) places.set(laidOut, { page: topPage, y: yPts });
+      if (laidOut) {
+        const middle = scrollEl.scrollLeft + scrollEl.clientWidth / 2;
+        const x = (middle - layout.lefts[topPage - 1]) / scale();
+        places.set(laidOut, { page: topPage, y: yPts, x });
+      }
     });
   };
 
