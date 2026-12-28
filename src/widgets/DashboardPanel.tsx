@@ -151,7 +151,7 @@ export const DashboardPanel: Component = () => {
         when={orderedCards().length > 0}
         fallback={
           <div class="px-1 py-6 text-center text-[length:var(--ui-font-xs)] text-fg-3">
-            No cards enabled — turn some on from Customize.
+            No cards are on. Turn some on under Customize.
           </div>
         }
       >

@@ -565,7 +565,7 @@ jobs:
           shopt -s nullglob
           files=( * )
           if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::No release assets were produced — nothing to checksum."
+            echo "::error::No release assets were produced, so there is nothing to checksum."
             exit 1
           fi
           sha256sum "${files[@]}" > SHA256SUMS

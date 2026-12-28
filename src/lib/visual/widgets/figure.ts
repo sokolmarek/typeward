@@ -89,6 +89,6 @@ export function isRenderableImage(path: string): boolean {
 function placeholder(path: string | null): HTMLElement {
   const box = document.createElement("div");
   box.className = "cm-vis-figure-placeholder";
-  box.textContent = path === null ? "🖼 figure" : `🖼 ${path}`;
+  box.textContent = path === null ? "Figure" : `Figure: ${path}`;
   return box;
 }
