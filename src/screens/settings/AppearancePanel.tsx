@@ -306,8 +306,8 @@ export const AppearancePanel: Component = () => {
           hint={
             <>
               Scales text and controls together. From anywhere:{" "}
-              {withShortcut("Zoom In", "core.zoomIn")}, {withShortcut("Zoom Out", "core.zoomOut")},
-              and {withShortcut("Reset Zoom", "core.zoomReset")}.
+              {withShortcut("Zoom in", "core.zoomIn")}, {withShortcut("Zoom out", "core.zoomOut")},
+              and {withShortcut("Reset zoom", "core.zoomReset")}.
             </>
           }
         />

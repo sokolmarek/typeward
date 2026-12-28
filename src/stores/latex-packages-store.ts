@@ -80,7 +80,7 @@ export async function offerLatexPackages(): Promise<void> {
     `The full set is a ${inMegabytes(status.downloadBytes)} download and takes ${inMegabytes(status.installedBytes)} on this tablet.`,
     {
       label: "Open Settings",
-      run: () => inBackground(import("~/commands/actions").then((m) => m.openSettings("editor"))),
+      run: () => inBackground(import("~/commands/actions").then((m) => m.openSettings("latex-packages"))),
     },
   );
 }

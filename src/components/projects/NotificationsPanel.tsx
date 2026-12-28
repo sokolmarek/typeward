@@ -35,7 +35,7 @@ function ago(ts: number): string {
 }
 
 const HEADER_ACTION =
-  "rounded px-1.5 py-1 text-xs text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1";
+  "rounded px-1.5 py-1 text-xs text-fg-2 pointer-coarse:min-h-11 hover:bg-[var(--color-control-fill)] hover:text-fg-1";
 
 export const NotificationsPanel: Component = () => {
   let panelRef: HTMLDivElement | undefined;

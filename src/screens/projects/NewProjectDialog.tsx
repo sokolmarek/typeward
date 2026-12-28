@@ -209,7 +209,7 @@ export const NewProjectDialog: Component<{
           <Button
             variant="primary"
             onClick={() => inBackground(submit())}
-            disabled={submitting()}
+            loading={submitting()}
           >
             {submitLabel()}
           </Button>

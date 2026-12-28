@@ -261,7 +261,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
       aria-label="Build configuration"
       tabindex={-1}
       onKeyDown={(e) => handleListboxKeydown(e, panelRef, props.onClose)}
-      class="glass scroll absolute bottom-full left-0 z-50 mb-1 max-h-[calc(100dvh-140px)] w-[264px] overflow-y-auto whitespace-normal rounded-lg py-1.5"
+      class="glass scroll absolute bottom-full left-0 z-50 mb-1 max-h-[calc(100dvh-140px)] w-[264px] overflow-y-auto whitespace-normal rounded-lg py-1.5 font-sans"
       style={{ background: "var(--color-popover-bg)" }}
     >
       <Show when={eff()}>

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexPackagesProgress } from "~/ipc";
+import { SETTINGS } from "~/screens/settings/settings-index";
 
 const mocks = vi.hoisted(() => ({
   latexPackagesStatus: vi.fn(),
@@ -7,10 +8,12 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),
   notifyInfo: vi.fn(),
+  openSettings: vi.fn(),
   onProgress: undefined as undefined | ((e: { payload: unknown }) => void),
 }));
 vi.mock("~/ipc", () => mocks);
 vi.mock("~/lib/toast", () => mocks);
+vi.mock("~/commands/actions", () => mocks);
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (_: string, handler: (e: { payload: unknown }) => void) => {
     mocks.onProgress = handler;
@@ -51,6 +54,15 @@ describe("latex packages store", () => {
     expect(store.packagesStatus()?.installed).toBe(true);
     expect(mocks.latexPackagesInstall).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("leads from a document that lacks a package to the download", async () => {
+    mocks.latexPackagesStatus.mockResolvedValue(status({}));
+    await store.offerLatexPackages();
+    const [, , action] = mocks.notifyInfo.mock.calls[0] as [string, string, { run: () => void }];
+    action.run();
+    await vi.waitFor(() => expect(mocks.openSettings).toHaveBeenCalledWith("latex-packages"));
+    expect(SETTINGS["latex-packages"].section).toBe("compile");
   });
 
   it("says why an installation failed and ends the progress", async () => {
