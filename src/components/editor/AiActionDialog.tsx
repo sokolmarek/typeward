@@ -28,6 +28,7 @@ import {
 import { activeProvider } from "~/integrations/ai/registry";
 import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { resolveSelectedModel } from "~/stores/ai-chat-store";
@@ -108,14 +109,14 @@ export const AiActionDialog: Component = () => {
 
   function mountDiff(req: AiActionRequestInfo, text: string): void {
     if (req.kind !== "transform" || text.length === 0 || !diffHost) return;
-    void mountHistoryDiff(diffHost, req.snapshot.text, text).then((dispose) => {
+    inBackground(mountHistoryDiff(diffHost, req.snapshot.text, text).then((dispose) => {
       // A newer request may have started while the merge chunk loaded.
       if (request()?.generation === req.generation) {
         unmountDiff = dispose;
       } else {
         dispose();
       }
-    });
+    }));
   }
 
   async function stream(req: AiActionRequestInfo): Promise<void> {
@@ -195,7 +196,7 @@ export const AiActionDialog: Component = () => {
       (generation) => {
         if (generation === undefined) return;
         const req = request();
-        if (req) void stream(req);
+        if (req) inBackground(stream(req));
       },
     ),
   );
@@ -262,7 +263,7 @@ export const AiActionDialog: Component = () => {
             <Button
               size="compact"
               class="rounded-lg"
-              onClick={() => void copyResult()}
+              onClick={() => inBackground(copyResult())}
               leadingIcon={<Copy size={12} />}
             >
               Copy
@@ -346,5 +347,3 @@ export const AiActionDialog: Component = () => {
     </Dialog>
   );
 };
-
-export default AiActionDialog;

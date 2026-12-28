@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { projectsRoot, saveProjectsRoot } from "~/stores/settings-store";
 import { setShowHiddenFiles, showHiddenFiles } from "~/stores/ui-store";
@@ -64,7 +65,7 @@ export const ProjectsFilesPanel: Component = () => {
                 variant="secondary"
                 size="sm"
                 class="h-8"
-                onClick={() => void changeProjectsRoot()}
+                onClick={() => inBackground(changeProjectsRoot())}
               >
                 Change…
               </Button>

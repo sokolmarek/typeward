@@ -4,6 +4,7 @@ import type { CommentThread } from "~/lib/reviews/types";
 import { offsetToLine } from "~/lib/reviews/lines";
 import { mapLimit } from "~/integrations/references/concurrency";
 import type { PdfAnnotation } from "~/lib/pdf-annotations/types";
+import { recordError } from "~/lib/telemetry";
 
 /** Cap the number of threads we SyncTeX-forward per pass — each is a subprocess
  *  spawn on the CLI engine, so an unbounded review set shouldn't storm it. */
@@ -97,7 +98,7 @@ export function createPdfAnnotations(deps: PdfAnnotationDeps): () => PdfAnnotati
       const live = new Set(targets.map((t) => t.id));
       for (const id of [...cache.keys()]) if (!live.has(id)) cache.delete(id);
       setAnnotations(results.filter((a): a is PdfAnnotation => a !== null));
-    })();
+    })().catch((e: unknown) => recordError("pdf-comments", "finding the comments failed", e));
   });
 
   onCleanup(() => {

@@ -10,6 +10,7 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { activeCustomTheme, customThemesEnabled } from "~/stores/ui-store";
 import { type LowContrast, type Rgba, lowContrast, parseColor } from "~/themes/contrast";
@@ -105,7 +106,7 @@ export function measurePage(): LowContrast[] {
 
 /** Mounted once from App.tsx alongside the other init chains. */
 export function initCustomThemes(): void {
-  void reloadCustomThemes();
+  inBackground(reloadCustomThemes());
   createRoot(() => {
     createEffect(() => {
       if (!customThemesLoaded()) return;

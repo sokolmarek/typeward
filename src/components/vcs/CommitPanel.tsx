@@ -13,6 +13,7 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { Tabs } from "@kobalte/core/tabs";
 import {
   ArrowDown,
@@ -289,7 +290,12 @@ export const CommitPanel: Component = () => {
           <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
             <GitBranch size={28} class="text-fg-3/60" />
             <div class="text-fg-2">This project isn't a git repo yet.</div>
-            <Button variant="primary" size="sm" onClick={handleInit} loading={busy() === "init"}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => inBackground(handleInit())}
+              loading={busy() === "init"}
+            >
               Initialize repository
             </Button>
           </div>
@@ -304,19 +310,34 @@ export const CommitPanel: Component = () => {
                   branch={s().branch}
                   hasCommits={s().head !== null}
                   busy={busy() !== ""}
-                  onSwitch={handleSwitch}
+                  onSwitch={(branch) => inBackground(handleSwitch(branch))}
                   onCreate={handleCreateBranch}
                 />
               )}
             </Show>
             <div class="ml-auto flex flex-shrink-0 items-center gap-1">
-              <RemoteButton label="Fetch" action="fetch" busy={busy()} onClick={handleFetch}>
+              <RemoteButton
+                label="Fetch"
+                action="fetch"
+                busy={busy()}
+                onClick={() => inBackground(handleFetch())}
+              >
                 <RefreshCw class="ui-icon-sm" />
               </RemoteButton>
-              <RemoteButton label="Pull" action="pull" busy={busy()} onClick={handlePull}>
+              <RemoteButton
+                label="Pull"
+                action="pull"
+                busy={busy()}
+                onClick={() => inBackground(handlePull())}
+              >
                 <ArrowDown class="ui-icon-sm" />
               </RemoteButton>
-              <RemoteButton label="Push" action="push" busy={busy()} onClick={handlePush}>
+              <RemoteButton
+                label="Push"
+                action="push"
+                busy={busy()}
+                onClick={() => inBackground(handlePush())}
+              >
                 <Send class="ui-icon-sm" />
               </RemoteButton>
             </div>
@@ -357,7 +378,7 @@ export const CommitPanel: Component = () => {
                   busy={busy() !== ""}
                   actionIcon={<Minus class="ui-icon-sm" />}
                   actionLabel="Unstage"
-                  onAction={(path) => handleUnstage([path])}
+                  onAction={(path) => inBackground(handleUnstage([path]))}
                   onOpen={(file) => openChange({ from: "index", path: file.path })}
                 />
               </Show>
@@ -370,10 +391,10 @@ export const CommitPanel: Component = () => {
                     untracked: file.untracked,
                   })}
                   busy={busy() !== ""}
-                  onStageAll={() => handleStage([])}
+                  onStageAll={() => inBackground(handleStage([]))}
                   actionIcon={<Plus class="ui-icon-sm" />}
                   actionLabel="Stage"
-                  onAction={(path) => handleStage([path])}
+                  onAction={(path) => inBackground(handleStage([path]))}
                   onOpen={(file) =>
                     openChange({
                       from: "disk",
@@ -416,7 +437,7 @@ export const CommitPanel: Component = () => {
                   disabled={
                     stagedFiles().length === 0 || !message().trim() || busy() !== ""
                   }
-                  onClick={handleCommit}
+                  onClick={() => inBackground(handleCommit())}
                 >
                   {busy() === "commit" ? "Committing…" : "Commit"}
                 </Button>

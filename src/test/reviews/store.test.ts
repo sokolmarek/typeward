@@ -39,7 +39,6 @@ vi.mock("~/lib/telemetry", () => ({
 
 import {
   allThreads,
-  threadsForFile,
   addThread,
   addReplyToThread,
   resolveThreadById,
@@ -127,14 +126,6 @@ describe("review-store", () => {
     addThread(t);
     expect(allThreads()).toHaveLength(1);
     expect(allThreads()[0].id).toBe(t.id);
-  });
-
-  it("threadsForFile filters by relPath", () => {
-    addThread(createThread("a.tex", 0, 5, "aaa", ME, "A"));
-    addThread(createThread("b.tex", 0, 5, "bbb", ME, "B"));
-    expect(threadsForFile("a.tex")).toHaveLength(1);
-    expect(threadsForFile("b.tex")).toHaveLength(1);
-    expect(threadsForFile("c.tex")).toHaveLength(0);
   });
 
   it("addReplyToThread appends a reply", () => {
@@ -465,9 +456,11 @@ describe("review-store persistence", () => {
     // The next merge reads what was written, so that is what has to be right.
     serveShards({ [ALICE_SHARD]: aliceFile, [MY_SHARD]: JSON.stringify(lastWrittenShard()) });
     await loadThreads();
-    expect(allThreads().map((t) => [t.id, t.status]).sort()).toEqual(
-      [[mine.id, "open"], [hers.id, "resolved"]].sort(),
-    );
+    expect(allThreads()).toHaveLength(2);
+    expect(Object.fromEntries(allThreads().map((t) => [t.id, t.status]))).toEqual({
+      [mine.id]: "open",
+      [hers.id]: "resolved",
+    });
   });
 
   it("undoing a deletion does nothing in another project", async () => {

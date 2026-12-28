@@ -87,7 +87,7 @@ const typstParser: StreamParser<TypstState> = {
     if (stream.match(/^_[^_\n]+_/)) return "emphasis";
 
     // Brackets and parens.
-    if (stream.eat(/[\[\](){}]/)) return "bracket";
+    if (stream.eat(/[[\](){}]/)) return "bracket";
 
     // Numbers.
     if (stream.match(/^\d+(\.\d+)?/)) return "number";

@@ -8,6 +8,7 @@ import { Dialog } from "~/components/primitives/Dialog";
 import { restoreFile, trashNewFile } from "~/commands/git-actions";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { absoluteStamp } from "~/lib/time";
 import { openFiles } from "~/stores/editor-store";
@@ -146,11 +147,11 @@ export const FileChangeDialog: Component<{
 
   const discard = (change: FileChange, texts: ipc.GitFileDiff) => {
     const keep = canBeKept(texts.after);
-    void finish(
+    inBackground(finish(
       () => restoreFile(change.root, change.path, null, keep),
       texts.after ? `Discarded your changes to ${change.path}` : `Brought back ${change.path}`,
       keep ? "The text you had is in Project history." : undefined,
-    );
+    ));
   };
 
   const restore = (change: FileChange) => {
@@ -158,13 +159,13 @@ export const FileChangeDialog: Component<{
     const now = present();
     if (!version || !now) return;
     const keep = canBeKept(now.side);
-    void finish(
+    inBackground(finish(
       () => restoreFile(change.root, change.path, version.commit, keep),
       `Restored ${change.path}`,
       keep
         ? "It is an uncommitted change now. The text you had is in Project history."
         : "It is an uncommitted change now.",
-    );
+    ));
   };
 
   const title = () => {
@@ -263,10 +264,10 @@ export const FileChangeDialog: Component<{
                   onClick={() => {
                     if (sides()!.before) discard(change(), sides()!);
                     else {
-                      void finish(
+                      inBackground(finish(
                         () => trashNewFile(change().path),
                         `Moved ${change().path} to the trash`,
-                      );
+                      ));
                     }
                   }}
                 >

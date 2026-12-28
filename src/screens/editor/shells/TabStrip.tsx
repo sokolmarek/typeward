@@ -7,6 +7,7 @@ import {
   ContextMenuItem,
   createContextMenuState,
 } from "~/components/primitives/ContextMenu";
+import { inBackground } from "~/lib/in-background";
 import { anchoredMenuEvent } from "~/lib/menu-position";
 import {
   activeIndex,
@@ -92,9 +93,9 @@ export const TabStrip: Component<{
     const count = openFiles().length;
     if (count === 0) return;
     if (intent.action === "close") {
-      void requestCloseFile(activeIndex());
+      inBackground(requestCloseFile(activeIndex()));
     } else if (intent.action === "closeOthers") {
-      void closeOtherTabs(activeIndex());
+      inBackground(closeOtherTabs(activeIndex()));
     } else if (intent.action === "closeSaved") {
       closeSavedTabs();
     } else {
@@ -199,7 +200,7 @@ export const TabStrip: Component<{
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      void requestCloseFile(i);
+                      inBackground(requestCloseFile(i));
                     }}
                     class={`-mr-1 flex items-center justify-center rounded opacity-60 hover:bg-[var(--color-control-fill-hover)] hover:opacity-100 ${
                       touchAffordances() ? "h-11 w-11" : "h-6 w-6"
@@ -227,7 +228,7 @@ export const TabStrip: Component<{
               label="Close"
               onClick={() => {
                 tabMenu.close();
-                void requestCloseFile(m().payload);
+                inBackground(requestCloseFile(m().payload));
               }}
             />
             <ContextMenuItem
@@ -236,7 +237,7 @@ export const TabStrip: Component<{
               disabled={openFiles().length < 2}
               onClick={() => {
                 tabMenu.close();
-                void closeOtherTabs(m().payload);
+                inBackground(closeOtherTabs(m().payload));
               }}
             />
             <ContextMenuItem

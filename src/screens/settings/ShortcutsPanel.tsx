@@ -8,6 +8,7 @@ import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
+import { inBackground } from "~/lib/in-background";
 import {
   formatShortcutForDisplay,
   isCommandKey,
@@ -93,7 +94,7 @@ export const ShortcutsPanel: Component = () => {
             size="sm"
             class="h-8 flex-shrink-0"
             disabled={Object.keys(shortcutOverrides()).length === 0}
-            onClick={() => void resetAll()}
+            onClick={() => inBackground(resetAll())}
           >
             Reset all
           </Button>
@@ -138,7 +139,7 @@ export const ShortcutsPanel: Component = () => {
                   <ShortcutRow
                     entry={entry}
                     onChange={() => setEditing({ entry })}
-                    onReset={() => void reset(entry)}
+                    onReset={() => inBackground(reset(entry))}
                   />
                 )}
               </For>
@@ -216,9 +217,9 @@ const ShortcutDialog: Component<{
     on(keys, (pressed) => {
       setConflicts(null);
       if (!pressed || !isCommandKey(pressed)) return;
-      void shortcutConflicts(props.entry, pressed).then((found) => {
+      inBackground(shortcutConflicts(props.entry, pressed).then((found) => {
         if (keys() === pressed) setConflicts(found);
-      });
+      }));
     }),
   );
 

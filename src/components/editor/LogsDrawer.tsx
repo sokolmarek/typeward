@@ -37,6 +37,7 @@ import {
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
+import { inBackground } from "~/lib/in-background";
 import { currentProblem } from "~/lib/problem-nav";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
 import { copyLog, saveLog } from "~/lib/build-log";
@@ -320,7 +321,7 @@ const LogsTabBody: Component = () => {
             size="sm"
             variant="ghost"
             leadingIcon={<Copy size={12} />}
-            onClick={() => void copyLog()}
+            onClick={() => inBackground(copyLog())}
           >
             Copy full log
           </Button>
@@ -328,7 +329,7 @@ const LogsTabBody: Component = () => {
             size="sm"
             variant="ghost"
             leadingIcon={<Save size={12} />}
-            onClick={() => void saveLog()}
+            onClick={() => inBackground(saveLog())}
           >
             Save log…
           </Button>

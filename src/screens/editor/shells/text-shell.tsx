@@ -6,6 +6,7 @@ import { compileActiveProject } from "~/commands/actions";
 import type { LeftTab } from "~/components/editor/EditorSidebar";
 import { ProjectSettingsDialog } from "~/components/editor/ProjectSettingsDialog";
 import { PreviewBridge } from "~/components/pdf/PreviewBridge";
+import { inBackground } from "~/lib/in-background";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
 import { showOpenFile } from "~/stores/editor-view-store";
 import { clearGrammarReports } from "~/stores/grammar-store";
@@ -44,7 +45,7 @@ export const TextShell: Component<{
 }> = (props) => {
   const [leftTab, setLeftTab] = createSignal<LeftTab>("files");
 
-  const compile = () => void compileActiveProject();
+  const compile = () => inBackground(compileActiveProject());
 
   // Surface diagnostics on compile failure. When the console lives in the
   // PDF pane, the stale PDF would otherwise keep showing with no hint that

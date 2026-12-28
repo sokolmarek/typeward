@@ -32,6 +32,7 @@ import {
 import { citationProviders } from "~/integrations/references/registry";
 import type { Citation, LibraryNode } from "~/integrations/types";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { insertAtCursor } from "~/stores/editor-view-store";
 import { project } from "~/stores/editor-store";
@@ -371,7 +372,7 @@ export const ReferencesPanel: Component = () => {
               variant="ghost"
               size="sm"
               aria-label="Refresh library"
-              onClick={handleRefresh}
+              onClick={() => inBackground(handleRefresh())}
             >
               <RefreshCw class="ui-icon-sm" />
             </Button>

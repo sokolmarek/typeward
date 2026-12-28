@@ -1,5 +1,6 @@
 import { exists } from "@tauri-apps/plugin-fs";
 import { createResource, createRoot, createSignal } from "solid-js";
+import { inBackground } from "~/lib/in-background";
 import { project } from "~/stores/editor-store";
 
 /**
@@ -36,7 +37,7 @@ const [isGitRepo, { refetch }] = createRoot(() =>
 export { isGitRepo };
 
 /** Look again, for a repository that was made or removed outside the app. */
-export const recheckGitRepo = (): void => void refetch();
+export const recheckGitRepo = (): void => inBackground(refetch());
 
 export const bumpGitState = (): void => {
   setGitStateVersion((v) => v + 1);

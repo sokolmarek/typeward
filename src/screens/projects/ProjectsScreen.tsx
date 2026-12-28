@@ -21,6 +21,7 @@ import { dismissBootSplash } from "~/lib/boot-splash";
 import { sampleFormat } from "~/lib/compile-readiness";
 import { installDismiss } from "~/lib/dismiss";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { closeProject } from "~/lib/open-project";
 import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { openSample } from "~/lib/sample-project";
@@ -146,13 +147,13 @@ const ProjectsScreen: Component = () => {
     dismissBootSplash();
     // AppShell prefetches the library as soon as settings resolve — don't
     // stack a second list_projects on top of one already in flight.
-    if (!loading()) void refresh();
+    if (!loading()) inBackground(refresh());
   });
 
   // Projects can change while the Files app is in front.
   if (isTauriAndroid()) {
     const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible") inBackground(refresh());
     };
     document.addEventListener("visibilitychange", onVisible);
     onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
@@ -213,7 +214,7 @@ const ProjectsScreen: Component = () => {
   const openNew = (project: Project) => {
     // Not every way of making a project adds it to the library, which the
     // project switcher lists as well.
-    void refresh();
+    inBackground(refresh());
     openProject(project);
   };
 
@@ -243,7 +244,7 @@ const ProjectsScreen: Component = () => {
         : p.name;
       notifySuccess("Moved to trash", what, {
         label: "Undo",
-        run: () => void restoreProject(p),
+        run: () => inBackground(restoreProject(p)),
       });
     } catch (e) {
       notifyError("Couldn't move to trash", describeIpcError(e));
@@ -334,8 +335,11 @@ const ProjectsScreen: Component = () => {
     setOpeningSample(false);
   };
 
-  const openMenu = (project: Project, x: number, y: number) =>
+  const openMenu = (project: Project, x: number, y: number) => {
+    // As in createContextMenuState: a menu that is open does not move.
+    setMenu(null);
     setMenu({ project, x, y });
+  };
   /**
    * What an item of the menu does. The menu closes first, which gives the focus
    * back to the card, and a dialog returns it to where it was found.
@@ -376,7 +380,7 @@ const ProjectsScreen: Component = () => {
               selection={selection()}
               onSelect={setSelection}
               onNewProject={() => setDialogOpen(true)}
-              onImport={() => void importFolder()}
+              onImport={() => inBackground(importFolder())}
             />
           </Show>
 
@@ -488,11 +492,11 @@ const ProjectsScreen: Component = () => {
                     onSelect={setSelection}
                     onClearSearch={() => setSearch("")}
                     start={{
-                      onSample: () => void toSample(),
+                      onSample: () => inBackground(toSample()),
                       openingSample: openingSample(),
                       onNew: () => setDialogOpen(true),
                       onTemplate: () => setGalleryOpen(true),
-                      onImport: () => void importFolder(),
+                      onImport: () => inBackground(importFolder()),
                     }}
                   />
                 </Show>
@@ -551,7 +555,7 @@ const ProjectsScreen: Component = () => {
                 }}
                 onImport={() => {
                   setLibraryOpen(false);
-                  void importFolder();
+                  inBackground(importFolder());
                 }}
               />
             </div>
@@ -571,8 +575,8 @@ const ProjectsScreen: Component = () => {
             onRename={fromMenu((at) => setRenameTarget(at.project))}
             onDuplicate={fromMenu((at) => setDuplicateTarget(at.project))}
             onDelete={fromMenu((at) => setDeleteTarget(at.project))}
-            onTrash={fromMenu((at) => void trashProject(at.project))}
-            onRestore={fromMenu((at) => void restoreProject(at.project))}
+            onTrash={fromMenu((at) => inBackground(trashProject(at.project)))}
+            onRestore={fromMenu((at) => inBackground(restoreProject(at.project)))}
             onEditTags={fromMenu(setTagEditor)}
           />
         )}

@@ -191,6 +191,9 @@ export function createContextMenuState<T>() {
   const openAt = (e: MouseEvent, payload: T) => {
     e.preventDefault();
     e.stopPropagation();
+    // A touch can ask for another menu while one is open. That has to be a new
+    // menu, because what a menu offers and acts on is settled when it opens.
+    setMenu(null);
     setMenu({ x: e.clientX, y: e.clientY, payload });
   };
   const close = () => setMenu(null);

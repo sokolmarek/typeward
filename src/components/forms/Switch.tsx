@@ -1,5 +1,5 @@
 import { Switch as KSwitch } from "@kobalte/core/switch";
-import { Show, type Component, type JSX } from "solid-js";
+import { Show, type Component } from "solid-js";
 import { touchAffordances } from "~/stores/viewport-store";
 
 interface SwitchProps {
@@ -60,5 +60,3 @@ export const Switch: Component<SwitchProps> = (props) => {
     </KSwitch>
   );
 };
-
-export type { JSX };

@@ -1,5 +1,6 @@
 import { batch, createEffect, createRoot, on } from "solid-js";
 import type { Snippet, SnippetFormat } from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { BUILTIN_SNIPPETS, type BuiltinSnippet } from "~/lib/snippets/builtin";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { loadSnippets, snippetLanguage, snippetsFor, userSnippets } from "~/stores/snippet-store";
@@ -50,5 +51,5 @@ export function installSnippetCommands(): void {
       }),
     ),
   );
-  void loadSnippets();
+  inBackground(loadSnippets());
 }

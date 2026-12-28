@@ -41,8 +41,10 @@ import { extractInsertText } from "~/integrations/ai/chat-text";
 import type { ChatAttachment } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
+import { recordError } from "~/lib/telemetry";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
 import {
@@ -115,11 +117,11 @@ export const AiView: Component = () => {
     on(
       () => project()?.rootPath ?? null,
       () => {
-        void ensureConversationsLoaded().then(() => {
+        inBackground(ensureConversationsLoaded().then(() => {
           if (!activeConversationId() && conversations().length > 0) {
             selectConversation(conversations()[0].id);
           }
-        });
+        }));
       },
     ),
   );
@@ -223,7 +225,7 @@ export const AiView: Component = () => {
       .map((i) => i.getAsFile())
       .filter((f): f is File => f !== null)
       .map((f) => ({ blob: f as Blob, name: f.name || undefined }));
-    void addImages(blobs);
+    inBackground(addImages(blobs));
   };
 
   const onPickFiles = (e: Event) => {
@@ -233,7 +235,7 @@ export const AiView: Component = () => {
       name: f.name,
     }));
     input.value = "";
-    void addImages(files);
+    inBackground(addImages(files));
   };
 
   // Send and Stop take each other's place, and the focus would go with the one
@@ -250,7 +252,7 @@ export const AiView: Component = () => {
     const attachments = pendingAttachments();
     setChatDraft("");
     setPendingAttachments([]);
-    void sendChatMessage(text, attachments);
+    inBackground(sendChatMessage(text, attachments));
   };
 
   const turns = createMemo<ChatTurn[]>(() => activeConversation()?.turns ?? []);
@@ -646,7 +648,7 @@ const ConversationSwitcher: Component = () => {
                     tabindex={-1}
                     title="Delete conversation"
                     aria-label={`Delete conversation "${conv.title}"`}
-                    onClick={() => void confirmAndDeleteConversation(conv)}
+                    onClick={() => inBackground(confirmAndDeleteConversation(conv))}
                     class={`flex flex-shrink-0 items-center justify-center rounded text-fg-4 hover:text-[var(--color-err)] ${
                       touchAffordances()
                         ? "h-11 w-11"
@@ -685,11 +687,17 @@ const AssistantMarkdown: Component<{ content: string }> = (props) => {
   let host: HTMLDivElement | undefined;
   createEffect(() => {
     const content = props.content;
-    void renderAssistantMarkdown(content).then((html) => {
-      if (!host) return;
-      host.innerHTML = html;
-      decorateCodeBlocks(host);
-    });
+    void renderAssistantMarkdown(content)
+      .then((html) => {
+        if (!host) return;
+        host.innerHTML = html;
+        decorateCodeBlocks(host);
+      })
+      .catch((e: unknown) => {
+        // The answer without its formatting is better than an empty bubble.
+        if (host) host.textContent = content;
+        recordError("ai-markdown", "formatting an answer failed", e);
+      });
   });
   return <div ref={host} class="md-preview ai-md select-text" />;
 };
@@ -782,7 +790,7 @@ const MessageBubble: Component<{
               <BubbleAction
                 label="Copy message"
                 icon={<Copy size={12} />}
-                onClick={() => void copyTurn()}
+                onClick={() => inBackground(copyTurn())}
               />
               <BubbleAction
                 label="Insert at cursor"
@@ -804,7 +812,7 @@ const MessageBubble: Component<{
                   label="Regenerate"
                   icon={<RotateCcw size={12} />}
                   disabled={chatStreaming()}
-                  onClick={() => void regenerateLastTurn()}
+                  onClick={() => inBackground(regenerateLastTurn())}
                 />
               </Show>
             </div>

@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { closeProject } from "~/lib/open-project";
 import { Card } from "./panel-parts";
 
@@ -58,7 +59,7 @@ export const ResetPanel: Component = () => {
             variant="danger"
             size="sm"
             class="h-8"
-            onClick={() => void resetAppData()}
+            onClick={() => inBackground(resetAppData())}
           >
             Reset
           </Button>

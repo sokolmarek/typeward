@@ -29,6 +29,7 @@ import { replaceMatch, replaceMatches, type Picked } from "~/commands/replace";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { IconButton } from "~/components/primitives/IconButton";
+import { inBackground } from "~/lib/in-background";
 import { openFiles, project, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
@@ -87,7 +88,7 @@ export const SearchPanel: Component<{
     typed = !quietly;
     timer = setTimeout(() => {
       typed = false;
-      void runSearch({ quietly });
+      inBackground(runSearch({ quietly }));
     }, ms);
   };
   onCleanup(() => clearTimeout(timer));
@@ -243,9 +244,9 @@ export const SearchPanel: Component<{
     const p = project();
     if (!p) return;
     setCurrent(matchKey(file, m));
-    void replace((text) =>
+    inBackground(replace((text) =>
       replaceMatch(p, { relPath: file.relPath, hash: file.hash, matches: [{ ...m }] }, text),
-    ).then(focusStop);
+    ).then(focusStop));
   };
   const replaceIn = (files: FoundFile[]) => {
     const p = project();
@@ -464,7 +465,7 @@ export const SearchPanel: Component<{
                       disabled={!canReplace()}
                       onClick={() => {
                         setCurrent(file.id);
-                        void replaceIn([file])?.then(focusStop);
+                        inBackground(replaceIn([file])?.then(focusStop));
                       }}
                     />
                   </Show>
@@ -480,7 +481,7 @@ export const SearchPanel: Component<{
                             data-file={file.id}
                             tabIndex={tabIndex(matchKey(file, m))}
                             onFocus={() => setCurrent(matchKey(file, m))}
-                            onClick={() => void open(file, m)}
+                            onClick={() => inBackground(open(file, m))}
                             class="mono flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-1 pr-1 text-left text-xs"
                             classList={{ "min-h-11": touchAffordances() }}
                           >
@@ -549,7 +550,7 @@ export const SearchPanel: Component<{
               onClick={() => {
                 batch(() => {
                   setAsking(false);
-                  void replaceIn([...found.files]);
+                  inBackground(replaceIn([...found.files]));
                 });
               }}
             >

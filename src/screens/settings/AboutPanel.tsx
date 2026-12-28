@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import { Show, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { checkForUpdates } from "~/lib/updater";
 import { setUpdatesCheckAutomatically, updatesCheckAutomatically } from "~/stores/settings-store";
@@ -40,7 +41,7 @@ export const AboutPanel: Component = () => {
               size="sm"
               class="h-8"
               loading={checking()}
-              onClick={() => void check()}
+              onClick={() => inBackground(check())}
             >
               {checking() ? "Checking…" : "Check now"}
             </Button>

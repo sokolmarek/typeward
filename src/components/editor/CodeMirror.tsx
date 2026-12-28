@@ -51,6 +51,7 @@ import { mathPreview } from "~/lib/editing/math-preview";
 import { richPaste } from "~/lib/editing/paste";
 import { changesBetween } from "~/lib/editing/replace-text";
 import { severalCursors } from "~/lib/editing/several-cursors";
+import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import {
   getActiveEditorView,
@@ -627,11 +628,11 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   createEffect(() => {
     // Read synchronously so the effect tracks keybindings + visualMode.
     keybindingsWanted();
-    void applyKeybindings();
+    inBackground(applyKeybindings());
   });
 
   createEffect(() => {
-    void applyVisual(props.visualMode ?? false);
+    inBackground(applyVisual(props.visualMode ?? false));
   });
 
   createEffect(

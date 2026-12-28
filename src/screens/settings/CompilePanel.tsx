@@ -6,6 +6,7 @@ import { zoomLabel, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { latexmkRuns, shortToolVersion } from "~/lib/compile-readiness";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import {
   type CompileEngine,
@@ -172,7 +173,7 @@ export const CompilePanel: Component = () => {
               size="sm"
               class="ml-auto h-7"
               loading={texProbe.loading}
-              onClick={() => void refetchTexProbe()}
+              onClick={() => inBackground(refetchTexProbe())}
             >
               Re-check
             </Button>

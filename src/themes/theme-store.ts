@@ -38,7 +38,7 @@ export interface ThemeInfo {
 /**
  * Single TS-side source of truth for the built-in theme roster. `Record<Theme>`
  * makes a missing entry a compile error, so LIGHT_THEMES and the
- * Settings picker all derive from here rather than restating the roster.
+ * Settings picker both derive from here rather than restating the roster.
  *
  * Three artifacts live OUTSIDE the bundle graph and cannot import this — they
  * must be edited in lockstep when a theme is added: the `@import` list in

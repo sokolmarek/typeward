@@ -1,5 +1,6 @@
 import { createEffect, createRoot } from "solid-js";
 import { navigateTo } from "~/commands/palette-store";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { previousRoute, setPreviousRoute } from "~/stores/nav-store";
 import { focusMode, toggleFocusMode } from "~/stores/ui-store";
@@ -83,16 +84,16 @@ export function installAndroidShell(): () => void {
 
   let removeBack: (() => void) | undefined;
   let disposed = false;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { onBackButtonPress } = await import("@tauri-apps/api/app");
       const listener = await onBackButtonPress(() => goBack());
-      if (disposed) void listener.unregister();
-      else removeBack = () => void listener.unregister();
+      if (disposed) inBackground(listener.unregister());
+      else removeBack = () => inBackground(listener.unregister());
     } catch (e) {
       recordError("android-shell", "listening for the back gesture failed", e);
     }
-  })();
+  });
 
   return () => {
     disposed = true;

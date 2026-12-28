@@ -403,7 +403,8 @@ const SpaceRow: Component<{
             aria-expanded={menuOpen()}
             onClick={(e) => {
               e.stopPropagation();
-              menuOpen() ? setMenuOpen(false) : openMenu();
+              if (menuOpen()) setMenuOpen(false);
+              else openMenu();
             }}
             class={`lift absolute flex items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
               touchAffordances()

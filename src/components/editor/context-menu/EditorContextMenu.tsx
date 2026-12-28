@@ -17,6 +17,7 @@ import {
   suggestionsFor,
   type LiveIssue,
 } from "~/lib/grammar/issues";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 import { registerBaseEditorMenuActions } from "./base-actions";
 import { editorMenuGroups, type EditorMenuContext } from "./registry";
@@ -138,13 +139,13 @@ const IssueActions: Component<{
         <ContextMenuItem
           icon={BookPlus}
           label="Add to dictionary"
-          onClick={choose(() => void addToDictionary(word!))}
+          onClick={choose(() => inBackground(addToDictionary(word!)))}
         />
       </Show>
       <ContextMenuItem
         icon={EyeOff}
         label="Ignore"
-        onClick={choose(() => void ignoreIssue(issue))}
+        onClick={choose(() => inBackground(ignoreIssue(issue)))}
       />
     </div>
   );

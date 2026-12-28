@@ -182,6 +182,19 @@ describe("hidden files", () => {
   });
 });
 
+// A long press on a touch screen sends no mousedown first, so the open menu is
+// not closed before the next one is asked for.
+it("moves an open menu to the file that was asked for last", async () => {
+  sidebar();
+  fireEvent.contextMenu(await row("main.tex"), { button: 2, clientX: 10, clientY: 20 });
+  fireEvent.contextMenu(await row("refs.bib"), { button: 2, clientX: 30, clientY: 60 });
+  const menu = await screen.findByRole("menu");
+  expect([menu.style.left, menu.style.top]).toEqual(["30px", "60px"]);
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Delete/ }));
+  await waitFor(() => expect(files()).not.toContain("refs.bib"));
+  expect(files()).toContain("main.tex");
+});
+
 describe("the tree and the keyboard", () => {
   it("tells assistive technology where each entry is", async () => {
     sidebar();

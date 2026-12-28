@@ -341,6 +341,34 @@ describe("the deadline of a project", () => {
   });
 });
 
+describe("the menu of a project", () => {
+  // A long press on a touch screen sends no mousedown first, so the open menu
+  // is not closed before the next one is asked for.
+  it("moves to the project that was asked for last", async () => {
+    setDefaultView("cards");
+    h.projects = ["Thesis", "Paper"].map((name) => ({
+      name,
+      rootPath: `/projects/${name}`,
+      rootFile: "main.tex",
+      format: "latex",
+    }));
+    showLibrary();
+    const card = (name: string) =>
+      [...document.querySelectorAll('[role="button"]')].find((c) => c.textContent?.includes(name));
+    await vi.waitFor(() => expect(card("Paper")).toBeDefined());
+    fireEvent.contextMenu(card("Thesis")!, { button: 2, clientX: 10, clientY: 20 });
+    fireEvent.contextMenu(card("Paper")!, { button: 2, clientX: 30, clientY: 60 });
+
+    const menus = document.querySelectorAll<HTMLElement>('[role="menu"]');
+    expect([...menus].map((m) => [m.style.left, m.style.top])).toEqual([["30px", "60px"]]);
+    await press("Move to trash");
+    await vi.waitFor(() =>
+      expect(h.projects.find((p) => p.name === "Paper")?.trashedAt).toBe(1),
+    );
+    expect(h.projects.find((p) => p.name === "Thesis")?.trashedAt).toBeUndefined();
+  });
+});
+
 describe("the buttons on a project", () => {
   it.each(["Edit tags…", "Rename…", "Duplicate"])("have the focus again after %s", async (item) => {
     setDefaultView("cards");

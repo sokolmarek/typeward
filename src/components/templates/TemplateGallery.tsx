@@ -10,6 +10,7 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { ChevronLeft, FileText, Search } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
@@ -135,7 +136,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
             >
               Back
             </Button>
-            <Button variant="primary" loading={busy()} onClick={handleInstantiate}>
+            <Button variant="primary" loading={busy()} onClick={() => inBackground(handleInstantiate())}>
               {busy() ? "Creating…" : "Create"}
             </Button>
           </>
@@ -170,7 +171,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
           vars={vars()}
           onVarChange={(key, value) => setVars({ ...vars(), [key]: value })}
           onSubmit={() => {
-            if (!busy()) void handleInstantiate();
+            if (!busy()) inBackground(handleInstantiate());
           }}
           error={error()}
         />

@@ -3,6 +3,7 @@ import { For, Show, createEffect, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { handleRadiogroupKeydown } from "~/lib/radiogroup-nav";
 import {
   activeCustomTheme,
@@ -171,7 +172,7 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={() => void run(() => ipc.customThemesOpenDir())}
+              onClick={() => inBackground(run(() => ipc.customThemesOpenDir()))}
             >
               Open folder
             </Button>
@@ -179,7 +180,7 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={() => void createSample()}
+              onClick={() => inBackground(createSample())}
             >
               Create sample
             </Button>
@@ -187,7 +188,7 @@ export const CustomThemesCard: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={() => void run(() => reloadCustomThemes())}
+              onClick={() => inBackground(run(() => reloadCustomThemes()))}
             >
               Reload
             </Button>

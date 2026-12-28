@@ -5,6 +5,7 @@ import { type EditorLanguage, languageForFile, lspLanguageForFile } from "~/adap
 import { BuildMenu } from "~/components/editor/BuildMenu";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
 import { STATUS_ITEM } from "~/components/editor/status-item";
+import { inBackground } from "~/lib/in-background";
 import { formatDuration } from "~/lib/time";
 import { languageName } from "~/stores/dictionary-store";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
@@ -85,7 +86,7 @@ const LanguageServerIndicator: Component = () => {
       <Match when={trouble() === "stopped"}>
         <button
           type="button"
-          onClick={() => void restartServer(server()!)}
+          onClick={() => inBackground(restartServer(server()!))}
           title="Completion and checks from it are off. Select to start it again."
           class={STATUS_ITEM}
         >

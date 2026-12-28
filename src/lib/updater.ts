@@ -336,7 +336,9 @@ export function scheduleBootUpdateCheck(
 ): () => void {
   if (!isUpdaterConfigured()) return () => {};
   const timer = setTimeout(() => {
-    if (checkAutomatically()) void checkForUpdates({ silent: true });
+    if (checkAutomatically()) void checkForUpdates({ silent: true }).catch((e: unknown) =>
+      recordError("updater", "silent update check failed", e),
+    );
   }, 10_000);
   return () => clearTimeout(timer);
 }

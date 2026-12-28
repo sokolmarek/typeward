@@ -12,30 +12,17 @@ import { updateVisualDoc } from "./incremental";
 
 export type {
   BlockNode,
-  CoverKind,
-  CoverSpan,
-  EnvKind,
   EnvironmentBlock,
-  HeadingBlock,
-  HeadingLevel,
   InlineNode,
-  ItemMarkerBlock,
-  ParagraphBlock,
-  PillCommand,
   Span,
-  StyleKind,
-  TitleBlock,
   VisualDoc,
 } from "./nodes";
 export {
   assertTotalCoverage,
   blockAt,
-  blockIndexAt,
   coverage,
 } from "./nodes";
 export type { ChangeAdapter, Doc, UpdateResult } from "./incremental";
-export { mapVisualDoc } from "./incremental";
-export { findPreambleEnd } from "./scan-blocks";
 export { MAX_OPT_ARG, matchBrace, scanInline, skipInlineSpace } from "./scan-inline";
 
 /** Budget for the enable-time full parse. */

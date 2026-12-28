@@ -13,6 +13,7 @@ import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor } from "@tauri-apps/api/window";
 import type { CreateThreadInput, PdfAnnotation } from "~/lib/pdf-annotations/types";
+import { recordError } from "~/lib/telemetry";
 import { setPreviewDetached } from "~/stores/ui-store";
 
 export const PREVIEW_LABEL = "preview";
@@ -96,7 +97,9 @@ function armDestroyListener(win: WebviewWindow): void {
   void win.once("tauri://destroyed", () => {
     destroyArmed = false;
     setPreviewDetached(false);
-  });
+  }).catch((e: unknown) =>
+    recordError("preview-window", "listening to the window failed", e),
+  );
 }
 
 // Portrait-ish default sized for a full LaTeX page; taller than a 1080p work
@@ -158,7 +161,9 @@ export async function detachPreview(): Promise<void> {
   // Roll back the optimistic flag if creation fails — Tauri surfaces this as a
   // `tauri://error` event (the constructor doesn't throw/reject), and without
   // this the in-pane preview would stay collapsed with no window and no way back.
-  void win.once("tauri://error", () => setPreviewDetached(false));
+  void win.once("tauri://error", () => setPreviewDetached(false)).catch((e: unknown) =>
+    recordError("preview-window", "listening to the window failed", e),
+  );
   armDestroyListener(win);
 }
 

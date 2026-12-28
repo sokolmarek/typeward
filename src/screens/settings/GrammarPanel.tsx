@@ -5,6 +5,7 @@ import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { isMobilePlatform } from "~/lib/platform";
 import { notifySuccess } from "~/lib/toast";
 import {
@@ -140,7 +141,7 @@ export const GrammarPanel: Component = () => {
                           type="button"
                           aria-label={`Remove ${word}`}
                           class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
-                          onClick={() => void removeWord(word)}
+                          onClick={() => inBackground(removeWord(word))}
                         >
                           <X class="ui-icon-sm" />
                         </button>
@@ -162,7 +163,7 @@ export const GrammarPanel: Component = () => {
             size="sm"
             class="h-8"
             loading={clearing()}
-            onClick={() => void resetIgnored()}
+            onClick={() => inBackground(resetIgnored())}
           >
             Restore
           </Button>
@@ -174,7 +175,7 @@ export const GrammarPanel: Component = () => {
 
 /** Hunspell dictionaries: English is built in, every other language needs one. */
 const Dictionaries: Component = () => {
-  onMount(() => void refreshDictionaries());
+  onMount(() => inBackground(refreshDictionaries()));
   const [adding, setAdding] = createSignal(false);
   const installed = createMemo(() => dictionaries().filter((d) => d.installed));
   const offers = createMemo(() => dictionaries().filter((d) => !d.installed));
@@ -192,7 +193,7 @@ const Dictionaries: Component = () => {
               variant="ghost"
               size="sm"
               class="h-8"
-              onClick={() => void importDictionary()}
+              onClick={() => inBackground(importDictionary())}
             >
               Import from disk
             </Button>
@@ -219,7 +220,7 @@ const Dictionaries: Component = () => {
                     aria-label={`Remove ${d.name}`}
                     title="Remove"
                     class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
-                    onClick={() => void removeDictionary(d)}
+                    onClick={() => inBackground(removeDictionary(d))}
                   >
                     <X class="ui-icon-sm" />
                   </button>
@@ -234,7 +235,7 @@ const Dictionaries: Component = () => {
                       size="sm"
                       aria-label={`Download ${d.name}`}
                       loading={isDownloading(d.id)}
-                      onClick={() => void downloadDictionary(d)}
+                      onClick={() => inBackground(downloadDictionary(d))}
                     >
                       Download
                     </Button>

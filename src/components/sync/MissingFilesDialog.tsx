@@ -6,6 +6,7 @@ import { Dialog } from "~/components/primitives/Dialog";
 import { answerMissingFiles } from "~/integrations/cloud/commands";
 import { allSyncStatuses } from "~/integrations/cloud/core";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 
 /**
  * Asks about synced files that are gone from this device all at once. They may
@@ -49,7 +50,7 @@ export const MissingFilesDialog: Component<{
               variant="danger"
               loading={busy() === "delete"}
               disabled={busy() !== null}
-              onClick={() => void answer("delete")}
+              onClick={() => inBackground(answer("delete"))}
             >
               Delete on the server
             </Button>
@@ -57,7 +58,7 @@ export const MissingFilesDialog: Component<{
               variant="primary"
               loading={busy() === "restore"}
               disabled={busy() !== null}
-              onClick={() => void answer("restore")}
+              onClick={() => inBackground(answer("restore"))}
             >
               Get them back
             </Button>

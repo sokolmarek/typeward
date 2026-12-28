@@ -19,6 +19,7 @@ import { Switch } from "~/components/forms/Switch";
 import { IconButton } from "~/components/primitives/IconButton";
 import { renderMath } from "~/lib/editing/math-render";
 import { offerPackages } from "~/lib/editing/packages";
+import { inBackground } from "~/lib/in-background";
 import { insertSymbol } from "~/lib/symbols/insert";
 import {
   findSymbols,
@@ -188,7 +189,7 @@ export const SymbolPalette: Component = () => {
     store(RECENT_KEY, recent().map((s) => s.latex));
     if (lang === "latex" && symbol.package && !offered.has(symbol.package)) {
       offered.add(symbol.package);
-      void offerPackages([symbol.package], `Inserted ${symbolName(symbol).toLowerCase()}`);
+      inBackground(offerPackages([symbol.package], `Inserted ${symbolName(symbol).toLowerCase()}`));
     }
     if (!keepOpen()) {
       close();

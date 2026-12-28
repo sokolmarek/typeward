@@ -1,4 +1,5 @@
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { createSignal } from "solid-js";
 import type { Comment, CommentAuthor, CommentThread } from "~/lib/reviews/types";
@@ -160,10 +161,6 @@ let _writeErrorToastedRoot: string | null = null;
 // established a project's threads), which lets a re-merge that is still reading
 // detect that it has gone stale.
 let _lifecycleGen = 0;
-
-function threadsForFile(relPath: string): CommentThread[] {
-  return allThreads().filter((t) => t.fileRelPath === relPath);
-}
 
 function openCommentThreadCount(): number {
   return allThreads().filter(
@@ -508,7 +505,9 @@ function noteReviewShardsChanged(): void {
   if (_reloadTimer) clearTimeout(_reloadTimer);
   _reloadTimer = setTimeout(() => {
     _reloadTimer = null;
-    void reloadThreadsFromDisk();
+    void reloadThreadsFromDisk().catch((e: unknown) =>
+      recordError("reviews-load", "reading the comments again failed", e),
+    );
   }, RELOAD_DEBOUNCE_MS);
 }
 
@@ -610,7 +609,7 @@ function scheduleSave(): void {
     _pendingRoot = null;
     // A project switch flushes pending saves explicitly; if the timer still
     // fires across one (missed flush), refuse rather than cross-write.
-    if (root && root === project()?.rootPath) void writeThreads(root);
+    if (root && root === project()?.rootPath) inBackground(writeThreads(root));
   }, SAVE_DEBOUNCE_MS);
 }
 
@@ -693,7 +692,6 @@ export {
   setReviewPanelIntent,
   focusedThreadId,
   setFocusedThreadId,
-  threadsForFile,
   openCommentThreadCount,
   openTodoThreads,
   openTodoThreadCount,

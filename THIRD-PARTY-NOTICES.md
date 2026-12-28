@@ -21,7 +21,7 @@ redistributed here in source form. The notable ones and their licenses:
 | Tauri, wry, and the Tauri plugins | MIT OR Apache-2.0 |
 | `tao` (Tauri's windowing crate) | Apache-2.0 only |
 | Solid.js, `@solidjs/router` | MIT |
-| CodeMirror 6 packages | MIT |
+| CodeMirror 6 packages, `@lezer/highlight` | MIT |
 | `@replit/codemirror-vim` | MIT |
 | Kobalte, corvu | MIT |
 | PDF.js (`pdfjs-dist`) | Apache-2.0 |

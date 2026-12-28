@@ -10,7 +10,9 @@ import {
   type PreviewUp,
 } from "~/lib/preview-window/bridge";
 import { openDocumentLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
+import { recordError } from "~/lib/telemetry";
 import {
   compileActiveProject,
   createThreadFromPdfSelection,
@@ -89,7 +91,7 @@ export const PreviewBridge: Component = () => {
   // window would stay behind with a page that no longer updates.
   createEffect(
     on(previewDetached, (detached, was) => {
-      if (was && !detached) void closePreviewWindow();
+      if (was && !detached) inBackground(closePreviewWindow());
     }),
   );
 
@@ -99,10 +101,10 @@ export const PreviewBridge: Component = () => {
         sendPreviewState(snapshot());
         break;
       case "recompile":
-        void compileActiveProject();
+        inBackground(compileActiveProject());
         break;
       case "inverse":
-        void syncInverseFromPdfClick(m.page, m.x, m.y, m.selectedText);
+        inBackground(syncInverseFromPdfClick(m.page, m.x, m.y, m.selectedText));
         break;
       case "openThread":
         requestThreadPanel(m.threadId);
@@ -111,7 +113,7 @@ export const PreviewBridge: Component = () => {
         openDocumentLink(m.url);
         break;
       case "createThread":
-        void createThreadFromPdfSelection(m.input);
+        inBackground(createThreadFromPdfSelection(m.input));
         break;
     }
   };
@@ -119,9 +121,11 @@ export const PreviewBridge: Component = () => {
   onMount(() => {
     // Recover if a preview window is already open (main-window reload while
     // detached), then service its intents.
-    void adoptExistingPreview();
+    inBackground(adoptExistingPreview());
     const un = listenPreviewUp(handleUp);
-    onCleanup(() => void un.then((fn) => fn()));
+    onCleanup(() => void un.then((fn) => fn()).catch((e: unknown) =>
+      recordError("preview-window", "letting go of the window failed", e),
+    ));
   });
 
   return null;

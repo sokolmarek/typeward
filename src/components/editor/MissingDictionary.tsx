@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { For, Show, onMount } from "solid-js";
 import { openSettings } from "~/commands/actions";
 import { Button } from "~/components/primitives/Button";
+import { inBackground } from "~/lib/in-background";
 import { isMobilePlatform } from "~/lib/platform";
 import {
   describeDictionary,
@@ -15,7 +16,7 @@ import {
 
 /** One line about a language without a dictionary, with the way to get one. */
 export const MissingDictionary: Component<{ language: string }> = (props) => {
-  onMount(() => void refreshDictionaries());
+  onMount(() => inBackground(refreshDictionaries()));
   const offers = () => offersFor(props.language);
   return (
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-fg-2">
@@ -35,7 +36,7 @@ export const MissingDictionary: Component<{ language: string }> = (props) => {
             <Button
               size="sm"
               loading={isDownloading(offer.id)}
-              onClick={() => void downloadDictionary(offer)}
+              onClick={() => inBackground(downloadDictionary(offer))}
             >
               Download {offer.name}
             </Button>

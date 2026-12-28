@@ -19,6 +19,7 @@ import {
   exporting,
   openThreads,
 } from "~/lib/export-project";
+import { inBackground } from "~/lib/in-background";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { project } from "~/stores/editor-store";
@@ -147,7 +148,7 @@ export const ExportMenu: Component<{
             icon={<FileDown size={13} />}
             disabled={!props.pdfPath || busy()}
             spinning={exporting() === "pdf"}
-            onSelect={() => void run("pdf")}
+            onSelect={() => inBackground(run("pdf"))}
           />
           <Show when={isTauriAndroid()}>
             <OptionRow
@@ -156,7 +157,7 @@ export const ExportMenu: Component<{
               icon={<Share2 size={13} />}
               disabled={!props.pdfPath || busy()}
               spinning={exporting() === "share"}
-              onSelect={() => void run("share")}
+              onSelect={() => inBackground(run("share"))}
             />
           </Show>
           <OptionRow
@@ -165,7 +166,7 @@ export const ExportMenu: Component<{
             icon={<Package size={13} />}
             disabled={!project() || busy()}
             spinning={exporting() === "zip"}
-            onSelect={() => void run("zip")}
+            onSelect={() => inBackground(run("zip"))}
           />
           {/* Pandoc and annotated-PDF exports are desktop-only Rust commands
               (#[cfg(desktop)]); on mobile they don't exist, so hide the rows
@@ -177,7 +178,7 @@ export const ExportMenu: Component<{
               icon={<MessageSquare size={13} />}
               disabled={!props.pdfPath || busy() || openThreads().length === 0}
               spinning={exporting() === "annotated"}
-              onSelect={() => void run("annotated")}
+              onSelect={() => inBackground(run("annotated"))}
             />
             <OptionRow
               label="Word (.docx)"
@@ -185,7 +186,7 @@ export const ExportMenu: Component<{
               icon={<FileType2 size={13} />}
               disabled={!project() || busy()}
               spinning={exporting() === "docx"}
-              onSelect={() => void run("docx")}
+              onSelect={() => inBackground(run("docx"))}
             />
             <OptionRow
               label="HTML"
@@ -193,7 +194,7 @@ export const ExportMenu: Component<{
               icon={<FileCode size={13} />}
               disabled={!project() || busy()}
               spinning={exporting() === "html"}
-              onSelect={() => void run("html")}
+              onSelect={() => inBackground(run("html"))}
             />
           </Show>
           <Show when={error()}>

@@ -307,7 +307,9 @@ it("remembers where a tab in the background was scrolled to", async () => {
   let top = 0;
   Object.defineProperty(scrollDOM, "scrollTop", {
     get: () => (displayed ? top : 0),
-    set: (value: number) => (top = value),
+    set: (value: number) => {
+      top = value;
+    },
   });
   scrollDOM.scrollTop = 420;
   scrollDOM.dispatchEvent(new Event("scroll"));

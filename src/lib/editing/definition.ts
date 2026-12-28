@@ -1,5 +1,6 @@
 import { Facet, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { inBackground } from "~/lib/in-background";
 import { isMac } from "~/lib/shortcuts";
 import { notifyInfo } from "~/lib/toast";
 
@@ -35,7 +36,7 @@ export const definitionOnClick: Extension = EditorView.domEventHandlers({
         const known = sources[i](view, pos);
         if (known === true) return true;
         if (known !== false) {
-          void known.then((late) => late || ask(i + 1));
+          inBackground(known.then((late) => late || ask(i + 1)));
           return false;
         }
       }

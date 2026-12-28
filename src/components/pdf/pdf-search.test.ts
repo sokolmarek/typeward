@@ -104,7 +104,7 @@ describe("PDF search", () => {
     search.setQuery("model");
     await settle();
     expect(status()).toBe("2 of 2");
-    expect(reads.sort()).toEqual([1, 2, 3]);
+    expect(reads.sort((a, b) => a - b)).toEqual([1, 2, 3]);
   });
 
   it("searches at once when Enter follows the typing", async () => {

@@ -11,6 +11,7 @@ import { Show, createSignal } from "solid-js";
 import { IconButton } from "~/components/primitives/IconButton";
 import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { detachPreview } from "~/lib/preview-window/bridge";
 import { paneTier } from "~/stores/viewport-store";
@@ -107,7 +108,7 @@ export const LayoutMenu: Component = () => {
               <Show when={isDesktop()}>
                 <LayoutOption
                   active={previewDetached()}
-                  onChoose={() => void detachPreview()}
+                  onChoose={() => inBackground(detachPreview(), "Couldn't open the preview window")}
                   icon={<SquareArrowOutUpRight size={13} />}
                   label="Detached preview"
                   hint="PDF in its own window"

@@ -14,6 +14,7 @@ import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { fileUrlFromPath } from "~/lib/file-url";
+import { inBackground } from "~/lib/in-background";
 import { pickFiles } from "~/lib/pick-files";
 import { notifyError } from "~/lib/toast";
 import {
@@ -132,7 +133,7 @@ export const ProfileSection: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={() => void changePicture()}
+              onClick={() => inBackground(changePicture())}
             >
               Change picture
             </Button>
@@ -141,7 +142,7 @@ export const ProfileSection: Component = () => {
                 variant="ghost"
                 size="sm"
                 class="h-8"
-                onClick={() => void removePicture()}
+                onClick={() => inBackground(removePicture())}
               >
                 Remove
               </Button>

@@ -14,6 +14,7 @@ import type { SyncConflict } from "~/integrations/types";
 import { holdAutosave, queueOnFile } from "~/lib/autosave/save-queue";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
+import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyError } from "~/lib/toast";
 import {
@@ -51,7 +52,7 @@ export async function syncProjectNow(): Promise<void> {
 export async function answerMissingFiles(answer: "delete" | "restore"): Promise<void> {
   const engine = runningEngine();
   await engine?.answerHeldDeletions(answer);
-  void engine?.syncNow();
+  inBackground(engine?.syncNow());
 }
 
 /** What the user saw when choosing. Anything else needs a new choice. */
@@ -123,7 +124,7 @@ async function followDisk(root: string, relPath: string, keepText: boolean): Pro
   const disk = await readText({ rootPath: root }, relPath);
   if (disk === null) {
     // The deletion was accepted, so the tab has no file to belong to.
-    if (!keepText) void discardOpenFile(tab.path);
+    if (!keepText) inBackground(discardOpenFile(tab.path));
     return;
   }
   const hash = await sha256Hex(disk);

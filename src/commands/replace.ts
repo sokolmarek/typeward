@@ -7,6 +7,7 @@ import { holdAutosave, queueOnFile } from "~/lib/autosave/save-queue";
 import { editOpenText } from "~/lib/editing/kept-states";
 import { describeIpcError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
+import { inBackground } from "~/lib/in-background";
 import { openProjectFile } from "~/lib/open-project";
 import { joinProjectPath } from "~/lib/project-paths";
 import { toLF } from "~/lib/reviews/lines";
@@ -60,7 +61,7 @@ export async function replaceMatches(p: Project, files: Picked[], text: string):
     if (f) failed.push(f);
   }
   // Autosave waits for the tab in front, and these can be behind it.
-  void flushAutosave();
+  inBackground(flushAutosave());
 
   const done = files.filter((f) => !failed.some((x) => x.relPath === f.relPath));
   if (failed.length > 0) reportFailed(failed);
@@ -184,7 +185,7 @@ function reportDone(
     [
       {
         label: `Restore ${count(changed.length, done.length > changed.length ? "closed file" : "file")}`,
-        run: () => void restoreFiles(p, versions),
+        run: () => inBackground(restoreFiles(p, versions)),
       },
     ],
     () => round !== mine || project()?.rootPath !== p.rootPath,

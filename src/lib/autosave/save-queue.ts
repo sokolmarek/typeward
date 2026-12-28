@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { inBackground } from "~/lib/in-background";
 
 /**
  * Per-file ordering for everything that writes a buffer out: explicit saves,
@@ -30,11 +31,11 @@ export function queueOnFile<T>(path: string, work: () => Promise<T>): Promise<T>
     () => undefined,
   );
   tails.set(path, tail);
-  void tail.then(() => {
+  inBackground(tail.then(() => {
     if (tails.get(path) !== tail) return;
     tails.delete(path);
     written.delete(path);
-  });
+  }));
   return run;
 }
 

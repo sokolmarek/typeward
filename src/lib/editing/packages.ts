@@ -3,6 +3,7 @@ import { saveOpenFile } from "~/commands/actions";
 import { readProjectTextFile } from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
+import { inBackground } from "~/lib/in-background";
 import { joinProjectPath } from "~/lib/project-paths";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import {
@@ -149,7 +150,7 @@ export async function offerPackages(names: readonly string[], title: string): Pr
   notifyInfo(
     title,
     `This needs the ${packages} ${listed(missing)}. The document does not load ${them}, so it does not compile yet.`,
-    { label: `Add ${listed(missing)}`, run: () => void addPackages(missing) },
+    { label: `Add ${listed(missing)}`, run: () => inBackground(addPackages(missing)) },
   );
   return true;
 }

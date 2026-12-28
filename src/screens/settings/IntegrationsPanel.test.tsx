@@ -52,8 +52,8 @@ const ai = () => integrationsSettings().ai;
 const button = (name: string) => screen.findByRole("button", { name });
 const type = async (label: string, value: string) => {
   const field = await screen.findByLabelText(new RegExp(`^${label}`));
-  await fireEvent.input(field, { target: { value } });
-  await fireEvent.change(field);
+  fireEvent.input(field, { target: { value } });
+  fireEvent.change(field);
 };
 
 beforeEach(() => {
@@ -79,17 +79,17 @@ describe("the assistant card", () => {
   it("uses Ollama as soon as the assistant is switched on", async () => {
     h.daemons[DEFAULT] = ["gemma3"];
     show();
-    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await waitFor(() => expect(ai().activeProvider).toBe("ollama"));
   });
 
   it("respects a provider that was switched off", async () => {
     h.daemons[DEFAULT] = ["gemma3"];
     show();
-    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
-    await fireEvent.click(await button("Active"));
+    fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
+    fireEvent.click(await button("Active"));
     expect(ai().activeProvider).toBeUndefined();
-    await fireEvent.click(await button("Re-check"));
+    fireEvent.click(await button("Re-check"));
     await button("Re-check");
     cleanup();
 
@@ -100,33 +100,33 @@ describe("the assistant card", () => {
 
   it("uses Ollama once it is started and has a model", async () => {
     show();
-    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await screen.findByText(/Ollama is not running/);
     h.daemons[DEFAULT] = [];
-    await fireEvent.click(await button("Re-check"));
+    fireEvent.click(await button("Re-check"));
     await screen.findByText(/has no models/);
     expect(ai().activeProvider).toBeUndefined();
     h.daemons[DEFAULT] = ["gemma3"];
-    await fireEvent.click(await button("Re-check"));
+    fireEvent.click(await button("Re-check"));
     await waitFor(() => expect(ai().activeProvider).toBe("ollama"));
   });
 
   it("lets the address be changed and cleared while Ollama answers", async () => {
     h.daemons = { [DEFAULT]: ["gemma3"], "http://localhost:9999": ["qwen3", "phi4"] };
     show();
-    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await screen.findByText("1 model");
     await type("Address", "localhost:9999");
     await screen.findByText("2 models");
     expect(ai().ollamaBaseUrl).toBe("http://localhost:9999");
-    await fireEvent.click(await button("Use default"));
+    fireEvent.click(await button("Use default"));
     await screen.findByText("1 model");
     expect(ai().ollamaBaseUrl).toBeUndefined();
   });
 
   it("says why an address on another computer does not work", async () => {
     show();
-    await fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "AI assistant" }));
     await type("Address", "http://192.168.1.9:11434");
     expect(await screen.findByText(/on this computer only/)).toBeTruthy();
     expect(ai().ollamaBaseUrl).toBeUndefined();
@@ -146,10 +146,10 @@ describe("the Mendeley row", () => {
     await type("Client ID", " 4711 ");
     await screen.findByText("To sign in, save the client secret.");
     await type("Client secret", "s3cret");
-    await fireEvent.click(await button("Save secret"));
+    fireEvent.click(await button("Save secret"));
 
-    await fireEvent.click(await button("Sign in"));
-    await fireEvent.click(await button("Disconnect"));
+    fireEvent.click(await button("Sign in"));
+    fireEvent.click(await button("Disconnect"));
     await button("Sign in");
     expect(h.oauth.mock.calls[0][0].clientId).toBe("4711");
     // Token refreshes need it too, and so does the next sign-in.
@@ -163,10 +163,10 @@ describe("the Mendeley row", () => {
     vi.stubEnv("VITE_MENDELEY_CLIENT_ID", "built-in");
     h.secrets.add("app-secret");
     show();
-    await fireEvent.click(await button("Sign in"));
-    await fireEvent.click(await button("Disconnect"));
+    fireEvent.click(await button("Sign in"));
+    fireEvent.click(await button("Disconnect"));
     await type("Client ID", "4711");
-    await fireEvent.click(await button("Sign in"));
+    fireEvent.click(await button("Sign in"));
     await button("Disconnect");
     expect(h.oauth.mock.calls.map(([req]) => req.clientId)).toEqual(["built-in", "4711"]);
     const { mendeleyAuthRef } = await import("~/integrations/references/mendeley/auth");

@@ -2,6 +2,7 @@ import type { CompileResult, Diagnostic, Project } from "~/adapters/types";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { currentCompileSignal } from "~/commands/compile-runner";
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
 import { appendLiveLog } from "~/stores/editor-store";
 import { offerLatexPackages } from "~/stores/latex-packages-store";
 import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
@@ -239,7 +240,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
     const { diagnostics, needsMore } = explain([...parsed, ...fromTools], installed);
     if (needsMore && !current.offered) {
       current.offered = true;
-      void offerLatexPackages();
+      inBackground(offerLatexPackages());
     }
     return {
       ok,

@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 
 /** The full set of LaTeX packages, an optional download on tablets. */
@@ -17,7 +18,7 @@ export async function refreshPackagesStatus(): Promise<ipc.LatexPackagesStatus |
     const status = await ipc.latexPackagesStatus();
     setPackagesStatus(status);
     // The download runs in Rust and outlives a page that is loaded again.
-    if (status.installing && !packagesProgress()) void showProgress(untilInstalled);
+    if (status.installing && !packagesProgress()) inBackground(showProgress(untilInstalled));
   } catch (e) {
     notifyError("Couldn't check the LaTeX packages", describeIpcError(e));
   }
@@ -79,7 +80,7 @@ export async function offerLatexPackages(): Promise<void> {
     `The full set is a ${inMegabytes(status.downloadBytes)} download and takes ${inMegabytes(status.installedBytes)} on this tablet.`,
     {
       label: "Open Settings",
-      run: () => void import("~/commands/actions").then((m) => m.openSettings("editor")),
+      run: () => inBackground(import("~/commands/actions").then((m) => m.openSettings("editor"))),
     },
   );
 }

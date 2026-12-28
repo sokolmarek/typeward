@@ -16,6 +16,7 @@ import {
 import * as ipc from "~/ipc";
 import { isPlausibleDeadline } from "~/lib/deadlines";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 import { create, isTrashed, projects, setTrashed } from "~/stores/projects-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
@@ -207,7 +208,7 @@ export const NewProjectDialog: Component<{
           </Button>
           <Button
             variant="primary"
-            onClick={() => void submit()}
+            onClick={() => inBackground(submit())}
             disabled={submitting()}
           >
             {submitLabel()}
@@ -227,7 +228,7 @@ export const NewProjectDialog: Component<{
               Clone repository
             </Button>
           </Show>
-          <Button variant="ghost" size="sm" onClick={() => void importOverleafZip()}>
+          <Button variant="ghost" size="sm" onClick={() => inBackground(importOverleafZip())}>
             Overleaf zip
           </Button>
         </div>
@@ -304,7 +305,7 @@ export const NewProjectDialog: Component<{
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !submitting()) void submit();
+            if (e.key === "Enter" && !e.isComposing && !submitting()) inBackground(submit());
           }}
           placeholder="My thesis"
         />

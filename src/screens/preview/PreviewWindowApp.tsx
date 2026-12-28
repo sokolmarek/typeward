@@ -20,6 +20,7 @@ import {
   sendPreviewUp,
   type PreviewScroll,
 } from "~/lib/preview-window/bridge";
+import { recordError } from "~/lib/telemetry";
 
 // theme-store applies data-theme/data-accent from localStorage on import; the
 // bridge then keeps them in sync with the main window. Custom themes too.
@@ -55,13 +56,17 @@ export const PreviewWindowApp: Component = () => {
     // Handshake: the main window replies to `ready` with the current state.
     sendPreviewUp({ type: "ready" });
     onCleanup(() => {
-      for (const d of disposers) void d.then((fn) => fn());
+      for (const d of disposers) void d.then((fn) => fn()).catch((e: unknown) =>
+        recordError("preview-window", "letting go of the main window failed", e),
+      );
     });
   });
 
   const reattach = () => {
     void import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) =>
       getCurrentWebviewWindow().close(),
+    ).catch((e: unknown) =>
+      recordError("preview-window", "closing the window failed", e),
     );
   };
 

@@ -42,7 +42,7 @@ describe("encodeBase64", () => {
   it("round-trips through atob", () => {
     const bytes = new Uint8Array([0, 1, 2, 250, 255]);
     const decoded = atob(encodeBase64(bytes));
-    expect([...decoded].map((c) => c.charCodeAt(0))).toEqual([0, 1, 2, 250, 255]);
+    expect(Array.from(decoded, (c) => c.charCodeAt(0))).toEqual([0, 1, 2, 250, 255]);
   });
 });
 

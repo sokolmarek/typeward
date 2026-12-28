@@ -18,6 +18,7 @@ import {
 } from "~/lib/compile-readiness";
 import { describeIpcError } from "~/lib/errors";
 import { openAppLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { openSample } from "~/lib/sample-project";
 import { compileEngine, setCompileEngine, setOnboarded } from "~/stores/settings-store";
@@ -146,7 +147,7 @@ const OnboardingScreen: Component = () => {
                 size="lg"
                 loading={leaving() === "library"}
                 disabled={leaving() !== null}
-                onClick={() => void toLibrary()}
+                onClick={() => inBackground(toLibrary())}
               >
                 Go to the library
               </Button>
@@ -155,7 +156,7 @@ const OnboardingScreen: Component = () => {
                 size="lg"
                 loading={leaving() === "sample"}
                 disabled={leaving() !== null}
-                onClick={() => void toSample()}
+                onClick={() => inBackground(toSample())}
                 trailingIcon={<ArrowRight size={14} stroke-width={2.2} />}
               >
                 Open the sample

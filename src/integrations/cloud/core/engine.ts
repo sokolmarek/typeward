@@ -15,6 +15,7 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import {
   exists,
   readDir,
@@ -329,8 +330,8 @@ export class SyncEngine {
     this.publishConflicts();
     // The pull is queued ahead of the comparison, so a file another device
     // added in the meantime is already known when it runs.
-    void this.tick();
-    void this.reconcileLocalChanges();
+    inBackground(this.tick());
+    inBackground(this.reconcileLocalChanges());
   }
 
   /**
@@ -596,8 +597,8 @@ export class SyncEngine {
     this.lookTimer = setTimeout(() => {
       this.lookTimer = null;
       void this.runExclusive(() => this.lookPass())
-        .catch((err) => recordError("cloud-sync", "looking at changed files failed", err))
-        .then(() => this.lookSoon());
+        .finally(() => this.lookSoon())
+        .catch((err) => recordError("cloud-sync", "looking at changed files failed", err));
     }, LOOK_INTERVAL_MS);
   }
 
@@ -1018,7 +1019,7 @@ export class SyncEngine {
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null;
-      void this.drainPush();
+      inBackground(this.drainPush());
     }, delay);
   }
 
@@ -1104,7 +1105,7 @@ export class SyncEngine {
     if (!this.running) return;
     // The user can ask for a pull while the regular one runs.
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.tick(), this.opts.pollIntervalMs ?? DEFAULT_POLL_MS);
+    this.timer = setTimeout(() => inBackground(this.tick()), this.opts.pollIntervalMs ?? DEFAULT_POLL_MS);
   }
 
   private async drainPush(): Promise<void> {

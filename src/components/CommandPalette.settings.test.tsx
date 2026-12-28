@@ -34,18 +34,18 @@ afterEach(() => {
 
 describe("settings in the command palette", () => {
   it("finds one by another name for it, and opens it", async () => {
-    await type("dark mode");
+    type("dark mode");
     expect(within(group("Settings")).getByRole("option", { name: /Theme/ })).toBe(chosen());
     expect(chosen().textContent).toContain("Appearance");
 
-    await fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     expect(nav.settingsSectionIntent()).toBe("theme");
     expect(went).toEqual(["/settings"]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("comes after a command that fits better", async () => {
-    await type("reset zoom");
+    type("reset zoom");
     expect(chosen().textContent).toMatch(/^Reset zoom/i);
     expect(group("Results").contains(chosen())).toBe(true);
   });

@@ -9,6 +9,7 @@ import {
   syncInverseFromPdfClick,
 } from "~/commands/actions";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
+import { inBackground } from "~/lib/in-background";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
 import {
   activeFile,
@@ -90,7 +91,7 @@ export const PreviewPane: Component<{
             version={pdfVersion()}
             onCompile={props.onCompile}
             compiling={compileState() === "compiling"}
-            onCancelCompile={() => void cancelActiveCompile()}
+            onCancelCompile={() => inBackground(cancelActiveCompile())}
             compileStartedAt={compileStartedAt()}
             downloadingPackages={downloadingPackages()}
             stale={compileState() === "error" && props.pdfPath !== null}
@@ -110,9 +111,9 @@ export const PreviewPane: Component<{
               return loc ? { page: loc.page, y: loc.y } : null;
             }}
             onPageClick={(page, x, y, selectedText) => {
-              void syncInverseFromPdfClick(page, x, y, selectedText);
+              inBackground(syncInverseFromPdfClick(page, x, y, selectedText));
             }}
-            onCreateThread={(input) => void createThreadFromPdfSelection(input)}
+            onCreateThread={(input) => inBackground(createThreadFromPdfSelection(input))}
             onOpenThread={(threadId) => requestThreadPanel(threadId)}
             annotations={annotations()}
           />

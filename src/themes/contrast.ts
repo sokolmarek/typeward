@@ -44,7 +44,7 @@ export function parseColor(value: string): Rgba | null {
   const text = value.trim();
   const hex = /^#([0-9a-f]{3,8})$/i.exec(text)?.[1];
   if (hex) {
-    const digits = hex.length < 6 ? [...hex].map((d) => d + d) : (hex.match(/../g) ?? []);
+    const digits = hex.length < 6 ? Array.from(hex, (d) => d + d) : (hex.match(/../g) ?? []);
     const [r, g, b, a = 1] = digits.map((d) => parseInt(d, 16) / 255);
     return [r, g, b, a];
   }

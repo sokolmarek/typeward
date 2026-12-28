@@ -6,6 +6,7 @@ import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { unsentFiles } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { trashLabel } from "~/lib/platform-nouns";
 
@@ -63,7 +64,7 @@ export const NameDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void submit()} loading={busy()}>
+          <Button variant="primary" onClick={() => inBackground(submit())} loading={busy()}>
             {busy() ? "Working…" : props.confirmLabel}
           </Button>
         </>
@@ -77,9 +78,8 @@ export const NameDialog: Component<{
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy()) void submit();
+            if (e.key === "Enter" && !e.isComposing && !busy()) inBackground(submit());
           }}
-          /* eslint-disable-next-line jsx-a11y/no-autofocus */
           autofocus
           error={err() ?? undefined}
         />
@@ -134,7 +134,7 @@ export const DeleteConfirmDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={() => void confirm()} loading={busy()}>
+          <Button variant="danger" onClick={() => inBackground(confirm())} loading={busy()}>
             {busy() ? "Deleting…" : "Delete permanently"}
           </Button>
         </>
@@ -225,7 +225,7 @@ export const RestorePromptDialog: Component<{
           <Button variant="ghost" onClick={() => props.onClose()}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void confirm()} loading={busy()}>
+          <Button variant="primary" onClick={() => inBackground(confirm())} loading={busy()}>
             {busy() ? "Restoring…" : "Restore & open"}
           </Button>
         </>

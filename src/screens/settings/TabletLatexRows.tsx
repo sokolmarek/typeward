@@ -1,6 +1,7 @@
 import { type Component, Show, createSignal, onMount } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { inBackground } from "~/lib/in-background";
 import {
   cancelPackages,
   deletePackages,
@@ -16,7 +17,7 @@ import { SETTINGS } from "./settings-index";
 /** The built-in LaTeX engine and the packages that can be added to it. */
 export const TabletLatexRows: Component = () => {
   const [confirming, setConfirming] = createSignal(false);
-  onMount(() => void refreshPackagesStatus());
+  onMount(() => inBackground(refreshPackagesStatus()));
   const percent = () => {
     const p = packagesProgress();
     return p ? Math.min(100, Math.floor((p.done / p.total) * 100)) : 0;
@@ -49,7 +50,7 @@ export const TabletLatexRows: Component = () => {
         <Show
           when={!packagesProgress()}
           fallback={
-            <Button class="h-11" onClick={() => void cancelPackages()}>
+            <Button class="h-11" onClick={() => inBackground(cancelPackages())}>
               Stop
             </Button>
           }
@@ -59,14 +60,14 @@ export const TabletLatexRows: Component = () => {
             fallback={
               <div class="flex gap-2">
                 <Show when={packagesStatus()?.downloaded}>
-                  <Button variant="ghost" class="h-11" onClick={() => void deletePackages()}>
+                  <Button variant="ghost" class="h-11" onClick={() => inBackground(deletePackages())}>
                     Discard
                   </Button>
                 </Show>
                 <Button
                   class="h-11"
                   disabled={!packagesStatus()}
-                  onClick={() => void installPackages()}
+                  onClick={() => inBackground(installPackages())}
                 >
                   {packagesStatus()?.downloaded ? "Continue" : "Download"}
                 </Button>
@@ -110,7 +111,7 @@ export const TabletLatexRows: Component = () => {
               class="h-11"
               onClick={() => {
                 setConfirming(false);
-                void deletePackages();
+                inBackground(deletePackages());
               }}
             >
               Remove

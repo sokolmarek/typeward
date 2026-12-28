@@ -6,8 +6,8 @@
 
 name: Tests
 
-# The docs site is a separate npm project with its own CI (docs-ci.yml), so a
-# docs-only change has nothing for this suite to catch.
+# The docs site is a separate npm project with its own CI (docs-ci.yml), which
+# also runs the one test of this suite that reads its pages.
 on:
   push:
     branches: [main]
@@ -75,6 +75,12 @@ jobs:
       - name: Typecheck
         working-directory: app
         run: npm run typecheck
+
+      # Finds what the compiler lets through, above all a promise whose failure
+      # nobody would see. The rules and their reasons are in .oxlintrc.json.
+      - name: Lint
+        working-directory: app
+        run: npm run lint
 
       - name: Vitest
         working-directory: app

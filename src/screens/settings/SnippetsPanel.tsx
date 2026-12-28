@@ -8,6 +8,7 @@ import { Dialog } from "~/components/primitives/Dialog";
 import { IconButton } from "~/components/primitives/IconButton";
 import type { Snippet, SnippetFormat } from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { BUILTIN_SNIPPETS } from "~/lib/snippets/builtin";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import {
@@ -75,14 +76,14 @@ export const SnippetsPanel: Component = () => {
         subtitle="Text you use often. Type its trigger and press Tab, or pick it in the command palette. Give one a shortcut under Keyboard."
         action={
           <div class="flex flex-shrink-0 gap-2">
-            <Button variant="secondary" size="sm" onClick={() => void importSnippets()}>
+            <Button variant="secondary" size="sm" onClick={() => inBackground(importSnippets())}>
               Import
             </Button>
             <Button
               variant="secondary"
               size="sm"
               disabled={userSnippets().length === 0}
-              onClick={() => void exportSnippets()}
+              onClick={() => inBackground(exportSnippets())}
             >
               Export
             </Button>
@@ -138,7 +139,7 @@ export const SnippetsPanel: Component = () => {
               <IconButton
                 label={`Delete ${snippet.name}`}
                 touchTarget
-                onClick={() => void removeSnippet(snippet)}
+                onClick={() => inBackground(removeSnippet(snippet))}
               >
                 <Trash2 size={13} />
               </IconButton>
@@ -282,7 +283,7 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
             size="compact"
             disabled={!canSave()}
             loading={saving()}
-            onClick={() => void save()}
+            onClick={() => inBackground(save())}
           >
             Save
           </Button>

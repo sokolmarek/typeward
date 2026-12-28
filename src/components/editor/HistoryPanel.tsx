@@ -16,6 +16,7 @@ import { saveOpenFile } from "~/commands/actions";
 import { notifyLocalSave } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { adoptDiskContent, openFiles, project } from "~/stores/editor-store";
@@ -213,7 +214,7 @@ export const HistoryPanel: Component<{
             type="button"
             title="Clear project history…"
             aria-label="Clear project history…"
-            onClick={() => void clearHistory()}
+            onClick={() => inBackground(clearHistory())}
             class="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
           >
             <Trash2 class="ui-icon-menu" style={{ opacity: 0.8 }} />
@@ -327,7 +328,7 @@ export const HistoryPanel: Component<{
               leadingIcon={<RotateCcw size={14} />}
               onClick={() => {
                 const v = selected();
-                if (v) void restore(v);
+                if (v) inBackground(restore(v));
               }}
             >
               Restore this version

@@ -1,24 +1,17 @@
 /**
  * Integration provider interfaces (Phase 0 of the integrations program).
  *
- * Every integration — reference managers, cloud storage, VCS, AI providers,
- * grammar checkers, template sources — implements one of these. The seam
- * lets the rest of the app stay format-agnostic and provider-agnostic; UI
- * code talks to interfaces, not Zotero / WebDAV / Anthropic by name.
+ * Reference managers, cloud storage and AI providers each implement one of
+ * these. The seam lets the rest of the app stay format-agnostic and
+ * provider-agnostic; UI code talks to interfaces, not Zotero / WebDAV /
+ * Anthropic by name.
  *
  * Providers are registered through per-category registries (see
  * src/integrations/<category>/registry.ts files added in later phases) and
  * surface in settings + the command palette.
  */
 
-import type { Diagnostic, Project } from "~/adapters/types";
-
-export type IntegrationCategory =
-  | "references"
-  | "cloud"
-  | "ai"
-  | "grammar"
-  | "templates";
+export type IntegrationCategory = "references" | "cloud" | "ai";
 
 export type ProviderStatus = "unconfigured" | "ready" | "error";
 
@@ -328,46 +321,4 @@ export interface AiProvider extends IntegrationProvider {
   category: "ai";
   models(): Promise<ModelInfo[]>;
   chat(messages: ChatMessage[], opts: ChatOptions): AsyncIterable<ChatChunk>;
-}
-
-// ----- Grammar -----------------------------------------------------------
-
-export interface GrammarDiagnostic extends Diagnostic {
-  /** Optional suggested replacements; the linter renders these as quick-fixes. */
-  replacements?: string[];
-}
-
-export interface GrammarProvider extends IntegrationProvider {
-  category: "grammar";
-  lint(text: string, languageCode: string): Promise<GrammarDiagnostic[]>;
-}
-
-// ----- Templates ---------------------------------------------------------
-
-export interface TemplateVariable {
-  key: string;
-  label: string;
-  defaultValue: string;
-  multiline?: boolean;
-}
-
-export interface TemplateManifest {
-  id: string;
-  name: string;
-  description: string;
-  format: "latex" | "typst";
-  tags: string[];
-  thumbnail?: string;
-  rootFile: string;
-  variables: TemplateVariable[];
-}
-
-export interface TemplateProvider extends IntegrationProvider {
-  category: "templates";
-  list(): Promise<TemplateManifest[]>;
-  instantiate(
-    id: string,
-    destPath: string,
-    vars: Record<string, string>,
-  ): Promise<Project>;
 }

@@ -14,6 +14,7 @@ import {
 } from "~/stores/notifications-store";
 import { HistoryMenu } from "~/components/editor/HistoryMenu";
 import { LayoutMenu } from "~/components/editor/LayoutMenu";
+import { inBackground } from "~/lib/in-background";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import { ProjectSwitcherMenu } from "~/components/editor/ProjectSwitcherMenu";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
@@ -154,7 +155,7 @@ const EditorScreen: Component = () => {
 
   createEffect(() => {
     const path = routePath(params.path);
-    untrack(() => void show(path));
+    untrack(() => inBackground(show(path)));
   });
 
   // The adapter's commands serve the palette and Mod+Enter, so they exist only
@@ -182,7 +183,7 @@ const EditorScreen: Component = () => {
   // exists, otherwise fall through to the window-close guard.
   let unlistenCloseTab: (() => void) | undefined;
   let closeTabDisposed = false;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenCloseTab = await listen("menu:close-tab", () => {
@@ -190,7 +191,7 @@ const EditorScreen: Component = () => {
           requestTabAction("close");
           return;
         }
-        void (async () => {
+        inBackground(async () => {
           try {
             const { getCurrentWindow } = await import("@tauri-apps/api/window");
             // close(), not destroy() — onCloseRequested must get its prompt.
@@ -198,7 +199,7 @@ const EditorScreen: Component = () => {
           } catch {
             /* non-Tauri context */
           }
-        })();
+        });
       });
       if (closeTabDisposed) {
         unlistenCloseTab();
@@ -207,7 +208,7 @@ const EditorScreen: Component = () => {
     } catch {
       /* non-Tauri context — no native menu to listen to */
     }
-  })();
+  });
   onCleanup(() => {
     closeTabDisposed = true;
     unlistenCloseTab?.();
@@ -217,14 +218,14 @@ const EditorScreen: Component = () => {
   // every window indistinguishable. Purely cosmetic, so failures (non-Tauri
   // context) are swallowed.
   const setWindowTitle = (title: string) => {
-    void (async () => {
+    inBackground(async () => {
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         await getCurrentWindow().setTitle(title);
       } catch {
         /* title is cosmetic */
       }
-    })();
+    });
   };
   // Derive the title through a memo so the setTitle IPC fires only when the
   // string actually changes — `activeFile()` re-derives on every keystroke
@@ -250,7 +251,7 @@ const EditorScreen: Component = () => {
       // The editor of the file being left is about to be hidden, and the focus
       // in it would be lost.
       const wasEditing = !!document.activeElement?.closest(".cm-content");
-      void (async () => {
+      inBackground(async () => {
         if (!(await openProjectFile(intent.relPath))) return;
         // By now the editor of the file is mounted and registered as active,
         // unless the user has already moved to another tab.
@@ -261,7 +262,7 @@ const EditorScreen: Component = () => {
           else if (intent.line !== null) setCursorLine(intent.line);
           if (wasEditing) getActiveEditorView()?.focus();
         });
-      })();
+      });
     });
   });
 
@@ -369,7 +370,7 @@ const CompileButton: Component = () => {
       shortcut={running() ? undefined : shortcutOf(...COMPILE_COMMAND_IDS)}
       size="lg"
       touchTarget
-      onClick={() => void (running() ? cancelActiveCompile() : compileActiveProject())}
+      onClick={() => inBackground(running() ? cancelActiveCompile() : compileActiveProject())}
       style={{ color: running() ? "var(--color-err)" : "var(--color-accent-1)" }}
     >
       <Show when={running()} fallback={<Play class="ui-icon-chrome" />}>

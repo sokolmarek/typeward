@@ -45,8 +45,8 @@ const command = () => getCommand("references.addFromDoi")!;
 async function lookUp(text: string) {
   await command().run();
   const field = await screen.findByLabelText("DOI or arXiv ID");
-  await fireEvent.input(field, { target: { value: text } });
-  await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  fireEvent.input(field, { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
 }
 
 describe("adding a citation by DOI", () => {
@@ -74,7 +74,7 @@ describe("adding a citation by DOI", () => {
     // Without biblatex that line is an unknown command.
     expect(screen.getByText("\\bibliography{.typeward/citations/library}")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Insert citation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Insert citation" }));
     expect(view.state.doc.toString()).toBe("As shown in \\cite{Smith_2020}.\n");
     expect(screen.queryByLabelText("DOI or arXiv ID")).toBeNull();
     // Typing goes on in the text, and the next lookup starts empty.
@@ -83,7 +83,7 @@ describe("adding a citation by DOI", () => {
     const again = (await screen.findByLabelText("DOI or arXiv ID")) as HTMLInputElement;
     expect(again.value).toBe("");
     expect(screen.queryByText("Smith_2020")).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     setProject(null);
     expect(command().when!()).toBe(false);
@@ -115,10 +115,10 @@ describe("adding a citation by DOI", () => {
     let answer: (bibtex: string) => void = () => undefined;
     h.answer = () => new Promise((resolve) => (answer = resolve));
     await lookUp("10.1000/a");
-    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await command().run();
     const field = (await screen.findByLabelText("DOI or arXiv ID")) as HTMLInputElement;
-    await fireEvent.input(field, { target: { value: "10.1000/b" } });
+    fireEvent.input(field, { target: { value: "10.1000/b" } });
 
     answer("@article{Late_2020, title={A}, DOI={10.1000/a}}");
     await waitFor(() => expect(h.disk.get(LIBRARY)).toContain("Late_2020"));
@@ -136,7 +136,7 @@ describe("adding a citation by DOI", () => {
     openFile({ path: "/p/main.typ", relPath: "main.typ", content: "", dirty: false });
     setActiveEditorView(view);
     await lookUp("arXiv:2403.04132");
-    await fireEvent.click(await screen.findByRole("button", { name: "Insert citation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Insert citation" }));
     expect(view.state.doc.toString()).toBe("@Muller_Ludenscheidt_2024");
     expect(h.disk.get(LIBRARY)).toContain("@misc{Muller_Ludenscheidt_2024,");
   });

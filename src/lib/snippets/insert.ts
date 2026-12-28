@@ -7,6 +7,7 @@ import { isolateHistory } from "@codemirror/commands";
 import type { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { offerPackages } from "~/lib/editing/packages";
+import { inBackground } from "~/lib/in-background";
 import type { BuiltinSnippet } from "./builtin";
 import { revealText, toCodeMirrorSnippet, usesSelection } from "./template";
 
@@ -63,6 +64,6 @@ export function insertSnippet(
   );
   view.focus();
   if (snippet.needs) {
-    void offerPackages(snippet.needs, `Inserted ${snippet.name.toLowerCase()}`);
+    inBackground(offerPackages(snippet.needs, `Inserted ${snippet.name.toLowerCase()}`));
   }
 }

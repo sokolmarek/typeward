@@ -241,10 +241,10 @@ describe("finding a setting", () => {
 
   it("shows the row, focuses it and marks it for a moment", async () => {
     show("appearance");
-    await type("autosave del");
+    type("autosave del");
     const hit = screen.getByRole("button", { name: /^Autosave delay/ });
     expect(hit.textContent).toContain("Editor");
-    await fireEvent.click(hit);
+    fireEvent.click(hit);
 
     await waitFor(() => expect(marked()?.getAttribute("data-setting")).toBe("autosave-delay"));
     expect(document.activeElement).toBe(
@@ -259,8 +259,8 @@ describe("finding a setting", () => {
     const row = document.querySelector<HTMLElement>('[data-setting="autosave-delay"]')!;
     row.getBoundingClientRect = () => new DOMRect(0, 900, 600, 70);
     panel().getBoundingClientRect = () => new DOMRect(0, 100, 600, 400);
-    await type("autosave del");
-    await fireEvent.click(screen.getByRole("button", { name: /^Autosave delay\s*Editor/ }));
+    type("autosave del");
+    fireEvent.click(screen.getByRole("button", { name: /^Autosave delay\s*Editor/ }));
     await waitFor(() => expect(marked()).toBe(row));
     expect(panel().scrollTop).toBeGreaterThan(0);
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
@@ -268,36 +268,36 @@ describe("finding a setting", () => {
 
   it("opens the first result with Enter, and goes through them with the arrows", async () => {
     show("appearance");
-    await type("autosave del");
+    type("autosave del");
     const field = screen.getByLabelText("Search settings");
     field.focus();
-    await fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
     expect(document.activeElement?.textContent).toContain("Autosave delay");
-    await fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(marked()?.getAttribute("data-setting")).toBe("autosave-delay"));
   });
 
   it("leads to the switch that brings a hidden row up", async () => {
     everythingOff();
     show("appearance");
-    await type("ollama");
-    await fireEvent.click(screen.getByRole("button", { name: /^Ollama/ }));
+    type("ollama");
+    fireEvent.click(screen.getByRole("button", { name: /^Ollama/ }));
     await waitFor(() => expect(marked()?.getAttribute("data-setting")).toBe("ai-assistant"));
   });
 
   it("finds a command by its name, also when the list is filtered", async () => {
     show("shortcuts");
     const filter = panel().querySelector<HTMLInputElement>('input[type="search"]')!;
-    await fireEvent.input(filter, { target: { value: "zoom" } });
-    await type("jump to pdf");
-    await fireEvent.click(screen.getByRole("button", { name: /^Jump to PDF/ }));
+    fireEvent.input(filter, { target: { value: "zoom" } });
+    type("jump to pdf");
+    fireEvent.click(screen.getByRole("button", { name: /^Jump to PDF/ }));
     await waitFor(() => expect(marked()?.textContent).toContain("Jump to PDF"));
     expect(filter.value).toBe("");
   });
 
   it("says when nothing matches", async () => {
     show("appearance");
-    await type("xyzzy");
+    type("xyzzy");
     expect(screen.getByText('No setting matches "xyzzy".')).toBeTruthy();
   });
 });
@@ -335,19 +335,19 @@ describe("Escape", () => {
 
   it("goes back to where the user came from", async () => {
     const history = show("editor");
-    await escape(document.body);
+    escape(document.body);
     await waitFor(() => expect(history.get()).toBe("/editor?path=/thesis"));
   });
 
   it("clears the search first", async () => {
     const history = show("editor");
     const field = screen.getByLabelText<HTMLInputElement>("Search settings");
-    await fireEvent.input(field, { target: { value: "font" } });
-    await escape(field);
+    fireEvent.input(field, { target: { value: "font" } });
+    escape(field);
     expect(field.value).toBe("");
     expect(screen.queryByRole("button", { name: /^Font size\s*Editor/ })).toBeNull();
     expect(history.get()).toBe("/settings");
-    await escape(field);
+    escape(field);
     await waitFor(() => expect(history.get()).toBe("/editor?path=/thesis"));
   });
 
@@ -355,9 +355,9 @@ describe("Escape", () => {
     const history = show("editor");
     const size = [...panel().querySelectorAll<HTMLElement>('[aria-haspopup="listbox"]')][0];
     size.focus();
-    await fireEvent.keyDown(size, { key: "Enter" });
+    fireEvent.keyDown(size, { key: "Enter" });
     await screen.findByRole("listbox");
-    await escape();
+    escape();
     await waitFor(() => expect(size.getAttribute("aria-expanded")).toBe("false"));
     expect(history.get()).toBe("/settings");
   });
@@ -366,8 +366,8 @@ describe("Escape", () => {
     const history = show("profile");
     const field = await screen.findByLabelText<HTMLInputElement>(/^Display name/);
     field.focus();
-    await fireEvent.input(field, { target: { value: "Ada" } });
-    await escape(field);
+    fireEvent.input(field, { target: { value: "Ada" } });
+    escape(field);
     expect(store.profile().displayName).toBe("Ada");
     expect(history.get()).toBe("/settings");
   });
@@ -376,10 +376,10 @@ describe("Escape", () => {
     h.narrow = true;
     const history = show("editor");
     expect(screen.queryByLabelText("Search settings")).toBeNull();
-    await escape(document.body);
+    escape(document.body);
     expect(screen.getByLabelText("Search settings")).toBeTruthy();
     expect(history.get()).toBe("/settings");
-    await escape(document.body);
+    escape(document.body);
     await waitFor(() => expect(history.get()).toBe("/editor?path=/thesis"));
   });
 });

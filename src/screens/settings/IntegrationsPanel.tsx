@@ -5,6 +5,8 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { openAppLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import {
   Check,
   ExternalLink,
@@ -46,7 +48,6 @@ import {
   integrationsSettings,
   setIntegrationsSettings,
 } from "~/stores/settings-store";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriAndroid } from "~/lib/platform";
 import * as ipc from "~/ipc";
 import { Card } from "./panel-parts";
@@ -132,7 +133,7 @@ const BetterBibTexRow: Component = () => {
               size="sm"
               class="h-8"
               loading={probe.loading}
-              onClick={() => void recheck()}
+              onClick={() => inBackground(recheck())}
             >
               {probe.loading ? "Checking…" : "Re-check"}
             </Button>
@@ -248,7 +249,7 @@ const ZoteroWebRow: Component = () => {
                 // wry swallows new-window requests — route to the system
                 // browser via the opener plugin instead.
                 e.preventDefault();
-                void openUrl("https://www.zotero.org/settings/keys");
+                openAppLink("https://www.zotero.org/settings/keys");
               }}
               class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
@@ -257,7 +258,7 @@ const ZoteroWebRow: Component = () => {
             </a>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
             Disconnect
           </Button>
         </Show>
@@ -286,7 +287,7 @@ const ZoteroWebRow: Component = () => {
                 onInput={(e) => setApiKeyInput(e.currentTarget.value)}
               />
             </div>
-            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} loading={busy()}>
+            <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(handleConnect())} loading={busy()}>
               {busy() ? "Testing…" : "Connect"}
             </Button>
           </div>
@@ -399,7 +400,7 @@ const MendeleyRow: Component = () => {
                 variant="primary"
                 size="sm"
                 class="h-8"
-                onClick={handleConnect}
+                onClick={() => inBackground(handleConnect())}
                 loading={busy()}
               >
                 {busy() ? "Connecting…" : "Sign in"}
@@ -407,7 +408,7 @@ const MendeleyRow: Component = () => {
             </Show>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
             Disconnect
           </Button>
         </Show>
@@ -475,7 +476,7 @@ const MendeleyRow: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={handleSaveSecret}
+              onClick={() => inBackground(handleSaveSecret())}
               disabled={!secretInput().trim()}
             >
               {secretSaved() ? "Update" : "Save secret"}
@@ -620,7 +621,7 @@ const WebdavRow: Component = () => {
                   variant="ghost"
                   size="sm"
                   class="h-8"
-                  onClick={() => void handleDisconnect(acc.accountId)}
+                  onClick={() => inBackground(handleDisconnect(acc.accountId))}
                 >
                   Disconnect
                 </Button>
@@ -669,7 +670,7 @@ const WebdavRow: Component = () => {
                 cloud-metadata addresses stay blocked.
               </label>
               <div>
-                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} loading={busy()}>
+                <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(handleAdd())} loading={busy()}>
                   {busy() ? "Connecting…" : "Connect"}
                 </Button>
               </div>
@@ -940,7 +941,7 @@ const AiProviderRow: Component<{
               rel="noopener noreferrer"
               onClick={(e) => {
                 e.preventDefault();
-                if (props.provider.keyUrl) void openUrl(props.provider.keyUrl);
+                if (props.provider.keyUrl) openAppLink(props.provider.keyUrl);
               }}
               class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
@@ -963,7 +964,7 @@ const AiProviderRow: Component<{
               onInput={(e) => setApiKeyInput(e.currentTarget.value)}
             />
           </div>
-          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} loading={busy()}>
+          <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(saveKey())} loading={busy()}>
             {busy() ? "Testing…" : "Save"}
           </Button>
         </div>
@@ -973,7 +974,7 @@ const AiProviderRow: Component<{
           Key stored in keyring as <span class="mono">{props.provider.keyringService}</span>.
           <button
             type="button"
-            onClick={removeKey}
+            onClick={() => inBackground(removeKey())}
             class="ml-2 text-[var(--color-err)] hover:underline"
           >
             Remove
@@ -1034,7 +1035,7 @@ const AiProviderRow: Component<{
                 loading={ollamaProbe.loading}
                 onClick={() => {
                   if (probe().models.length === 0) props.onSetUp();
-                  void refetchOllama();
+                  inBackground(refetchOllama());
                 }}
               >
                 {ollamaProbe.loading ? "Checking…" : "Re-check"}

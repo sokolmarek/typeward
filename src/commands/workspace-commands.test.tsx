@@ -148,7 +148,7 @@ describe("going through the panes with the keyboard", () => {
 
   it("goes on from a field, where a letter would be typed", async () => {
     await show(1440);
-    run("view.files");
+    void run("view.files");
     document.querySelector<HTMLElement>("#sidebar-tab-search")!.click();
     const field = screen.getByRole("textbox", { name: "Search the project" });
     field.focus();
@@ -181,7 +181,7 @@ describe("going through the panes with the keyboard", () => {
 
   it("stays in a dialog", async () => {
     await show(1440);
-    run("files.new");
+    void run("files.new");
     const field = await screen.findByPlaceholderText("name.tex");
     field.focus();
     f6();
@@ -193,7 +193,7 @@ describe.each([1440, 900, 700])("the commands on files in a window %i wide", (wi
   it("rename the open file, wherever the sidebar is", async () => {
     await show(width);
     if (width > 1024) setFocusMode(true);
-    run("files.rename");
+    void run("files.rename");
     const field = await screen.findByDisplayValue("main.tex");
     fireEvent.input(field, { target: { value: "thesis.tex" } });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -205,7 +205,7 @@ describe.each([1440, 900, 700])("the commands on files in a window %i wide", (wi
 
 it("asks for the name of a new file in a field that is ready to type in", async () => {
   await show(900);
-  run("files.new");
+  void run("files.new");
   const field = await screen.findByPlaceholderText("name.tex");
   // The drawer that opened for it takes the focus a frame later.
   await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 20)));
@@ -227,7 +227,7 @@ describe("the commands on tabs", () => {
     for (const [rel, dirty] of [["a.tex", false], ["b.tex", true], ["c.tex", false]] as const) {
       openFile({ path: `${ROOT}/${rel}`, relPath: rel, content: "", dirty });
     }
-    run("editor.closeSavedTabs");
+    void run("editor.closeSavedTabs");
     expect(openFiles().map((f) => f.relPath)).toEqual(["b.tex"]);
     expect(offered("editor.closeSavedTabs")).toBe(false);
     expect(offered("editor.closeOtherTabs")).toBe(false);
@@ -262,24 +262,24 @@ describe("the commands on the layout", () => {
     await show(1440);
     setOutlineCollapsed(false);
     document.querySelector<HTMLElement>("#sidebar-tab-search")!.click();
-    run("view.outline");
+    void run("view.outline");
     expect(document.querySelector("[data-outline]")).toBeTruthy();
     expect(outlineCollapsed()).toBe(false);
-    run("view.outline");
+    void run("view.outline");
     expect(outlineCollapsed()).toBe(true);
-    run("view.outline");
+    void run("view.outline");
     expect(outlineCollapsed()).toBe(false);
   });
 
   it("offer what is not on screen already", async () => {
     await show(1440);
     expect(offered("view.split")).toBe(false);
-    run("view.preview");
+    void run("view.preview");
     expect(editorLayout()).toBe("preview");
-    run("view.split");
+    void run("view.split");
     setPreviewDetached(true);
     expect([offered("view.detach"), offered("view.split")]).toEqual([false, true]);
-    run("view.reattach");
+    void run("view.reattach");
     expect(previewDetached()).toBe(false);
     __setViewportWidthForTest(900);
     expect(offered("view.editor")).toBe(false);
@@ -288,7 +288,7 @@ describe("the commands on the layout", () => {
   it("show a panel of the sidebar and go there, also from focus mode", async () => {
     await show(1440);
     setFocusMode(true);
-    run("view.todo");
+    void run("view.todo");
     expect(document.querySelector("#sidebar-tab-todo")!.getAttribute("aria-selected")).toBe("true");
     expect(at()).toBe("sidebar");
   });

@@ -53,7 +53,7 @@ let watchingVisibility = false;
 export function dropEngine(): void {
   const old = live;
   live = null;
-  void old?.handle.dispose().catch(() => {});
+  if (old) void old.handle.dispose().catch(() => {});
 }
 
 function dropWhenHidden(): void {

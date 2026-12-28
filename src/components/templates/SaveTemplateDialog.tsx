@@ -1,4 +1,5 @@
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { Save } from "lucide-solid";
 import type { Component } from "solid-js";
 import { createEffect, createSignal, Show } from "solid-js";
@@ -88,7 +89,7 @@ export const SaveTemplateDialog: Component = () => {
               leadingIcon={<Save class="ui-icon-sm" />}
               loading={busy()}
               disabled={!name().trim()}
-              onClick={handleSave}
+              onClick={() => inBackground(handleSave())}
             >
               {busy() ? "Saving…" : "Save template"}
             </Button>
@@ -106,7 +107,7 @@ export const SaveTemplateDialog: Component = () => {
           placeholder="My thesis template"
           autofocus
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && name().trim()) handleSave();
+            if (e.key === "Enter" && !e.isComposing && !busy() && name().trim()) inBackground(handleSave());
           }}
         />
         <label class="flex flex-col gap-1">

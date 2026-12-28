@@ -2,6 +2,7 @@ import { batch, createEffect, createRoot, createSignal } from "solid-js";
 import type { ZoomMode } from "~/components/pdf/zoom";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { recordError } from "~/lib/telemetry";
 import { notifyError } from "~/lib/toast";
@@ -933,13 +934,13 @@ createRoot(() => {
         notifyError(
           "Couldn't load your settings",
           `Typeward is using default settings for now. Your saved settings are untouched. Changes you make before they load are not saved. Reason: ${describeIpcError(e)}`,
-          { label: "Retry", run: () => void loadPersisted() },
+          { label: "Retry", run: () => inBackground(loadPersisted()) },
         );
         return;
       }
     }
   }
-  void loadPersisted();
+  inBackground(loadPersisted());
 
   const SAVE_DEBOUNCE_MS = 250;
   // Slower than the debounce so a persistently failing write (disk full,
@@ -967,7 +968,7 @@ createRoot(() => {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      void flushSave();
+      inBackground(flushSave());
     }, delay);
   }
 

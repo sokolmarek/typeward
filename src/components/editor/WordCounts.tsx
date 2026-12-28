@@ -1,6 +1,7 @@
 import { createEffect, createSignal, on, onCleanup, type Component } from "solid-js";
 import { readProjectTextFile } from "~/ipc";
 import { whenIdle } from "~/lib/idle";
+import { recordError } from "~/lib/telemetry";
 import { countWords, ProjectWords, textKindOf } from "~/lib/word-count";
 import { activeFile, openFiles, project } from "~/stores/editor-store";
 import { getActiveEditorView, selectedRanges } from "~/stores/editor-view-store";
@@ -43,6 +44,8 @@ export const WordCounts: Component = () => {
     );
     if (mine === run) setInProject(total);
   };
+  const countNow = () =>
+    void count().catch((e: unknown) => recordError("word-count", "counting words failed", e));
 
   let countTimer: ReturnType<typeof setTimeout> | undefined;
   let countedPath: string | undefined;
@@ -52,7 +55,7 @@ export const WordCounts: Component = () => {
     project();
     clearTimeout(countTimer);
     countTimer = setTimeout(
-      () => whenIdle(() => void count()),
+      () => whenIdle(countNow),
       path === countedPath ? TYPING_PAUSE_MS : SWITCH_PAUSE_MS,
     );
     countedPath = path;
@@ -63,7 +66,7 @@ export const WordCounts: Component = () => {
       () => {
         counter?.filesChanged();
         clearTimeout(countTimer);
-        countTimer = setTimeout(() => whenIdle(() => void count()), TYPING_PAUSE_MS);
+        countTimer = setTimeout(() => whenIdle(countNow), TYPING_PAUSE_MS);
       },
       { defer: true },
     ),

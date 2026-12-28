@@ -18,6 +18,7 @@ import { syncProjectNow } from "~/integrations/cloud/commands";
 import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
 import { readCloudOrigin } from "~/integrations/cloud/registry";
 import type { SyncPhase, SyncStatus } from "~/integrations/types";
+import { inBackground } from "~/lib/in-background";
 import { absoluteStamp, relativeTime } from "~/lib/time";
 import { project } from "~/stores/editor-store";
 
@@ -191,7 +192,7 @@ export const SyncStatusBadge: Component = () => {
                     size="sm"
                     loading={busy()}
                     leadingIcon={<RefreshCw class="ui-icon-sm" />}
-                    onClick={() => void syncNow()}
+                    onClick={() => inBackground(syncNow())}
                   >
                     Sync now
                   </Button>
