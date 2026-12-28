@@ -132,6 +132,8 @@ const TagChip: Component<{ tag: string }> = (props) => (
   </span>
 );
 
+// Cards and rows have a fixed height, so the browser can leave out those that are
+// scrolled away (`content-visibility`). With 200 projects that is most of the work.
 interface CardProps {
   project: Project;
   trash: boolean;
@@ -141,7 +143,7 @@ interface CardProps {
 }
 
 export const ProjectCard: Component<CardProps> = (props) => {
-  const accentColor = FORMAT_ACCENT[props.project.format];
+  const accentColor = () => FORMAT_ACCENT[props.project.format];
   const tags = () => props.project.tags ?? [];
   const space = () => spaceOf(props.project);
   const cardTitle = () => {
@@ -165,6 +167,7 @@ export const ProjectCard: Component<CardProps> = (props) => {
       }`}
       style={{
         height: "180px",
+        "content-visibility": "auto",
         background: "var(--color-card-bg)",
         padding: "var(--ui-pad-card)",
       }}
@@ -182,8 +185,8 @@ export const ProjectCard: Component<CardProps> = (props) => {
           class="mono rounded px-1.5 py-0.5 text-[10px] font-medium"
           style={{
             background: "var(--color-control-fill)",
-            color: accentColor,
-            border: `1px solid color-mix(in oklab, ${accentColor} 30%, transparent)`,
+            color: accentColor(),
+            border: `1px solid color-mix(in oklab, ${accentColor()} 30%, transparent)`,
           }}
         >
           {FORMAT_LABEL[props.project.format]}
@@ -255,13 +258,17 @@ export const ProjectCard: Component<CardProps> = (props) => {
  * when the library renders.
  */
 const ProjectWordCount: Component<{ project: Project }> = (props) => {
-  const [count] = createResource(
-    () => (projectCardWords() ? props.project : null),
-    (p) =>
-      new ProjectWords((relPath) =>
-        ipc.readProjectTextFile(p.rootPath, relPath).catch(() => null),
-      ).total(p.rootFile),
-  );
+  // A string, so that the files are read again only when it is a new version.
+  const version = () => {
+    const { rootPath, rootFile, modifiedAt } = props.project;
+    return projectCardWords() && `${rootPath}\n${rootFile}\n${modifiedAt}`;
+  };
+  const [count] = createResource(version, () => {
+    const { rootPath, rootFile } = props.project;
+    return new ProjectWords((relPath) =>
+      ipc.readProjectTextFile(rootPath, relPath).catch(() => null),
+    ).total(rootFile);
+  });
   return (
     <Show when={projectCardWords() && count() != null}>
       <span
@@ -276,7 +283,7 @@ const ProjectWordCount: Component<{ project: Project }> = (props) => {
 };
 
 export const ProjectRow: Component<CardProps> = (props) => {
-  const accentColor = FORMAT_ACCENT[props.project.format];
+  const accentColor = () => FORMAT_ACCENT[props.project.format];
   const tags = () => props.project.tags ?? [];
   const space = () => spaceOf(props.project);
   return (
@@ -294,6 +301,7 @@ export const ProjectRow: Component<CardProps> = (props) => {
       }`}
       style={{
         height: "var(--ui-row-lg)",
+        "content-visibility": "auto",
         background: "var(--color-card-bg)",
       }}
     >
@@ -307,7 +315,7 @@ export const ProjectRow: Component<CardProps> = (props) => {
       </Show>
       <span
         class="h-2 w-2 flex-shrink-0 rounded-full"
-        style={{ background: accentColor }}
+        style={{ background: accentColor() }}
       />
       <span class="min-w-0 truncate text-sm font-medium text-fg-1">
         {props.project.name}

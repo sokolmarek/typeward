@@ -1,6 +1,6 @@
 import { Plus } from "lucide-solid";
-import type { Component } from "solid-js";
-import { For, Show } from "solid-js";
+import type { Accessor, Component, JSX } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { shortcutOf } from "~/commands/registry";
 import { KbdHint } from "~/components/primitives/KbdHint";
@@ -18,6 +18,23 @@ interface CardCollectionProps {
   onMenu: (p: Project, x: number, y: number) => void;
   onDeadline: (p: Project, x: number, y: number) => void;
 }
+
+/**
+ * One card or row per project, kept while the project changes: every save and
+ * every reading of the library brings new objects, and drawing all cards anew
+ * for them takes long with many projects and drops the focus.
+ */
+const EachProject: Component<{
+  projects: Project[];
+  children: (project: Accessor<Project>) => JSX.Element;
+}> = (props) => {
+  const byPath = createMemo(() => new Map(props.projects.map((p) => [p.rootPath, p])));
+  return (
+    <For each={[...byPath().keys()]}>
+      {(path) => props.children(createMemo<Project>((last) => byPath().get(path) ?? last!))}
+    </For>
+  );
+};
 
 export const ProjectGrid: Component<CardCollectionProps> = (props) => (
   <div
@@ -39,17 +56,17 @@ export const ProjectGrid: Component<CardCollectionProps> = (props) => (
     <Show when={props.showNew}>
       <NewProjectTile onClick={props.onNew} />
     </Show>
-    <For each={props.projects}>
+    <EachProject projects={props.projects}>
       {(p) => (
         <ProjectCard
-          project={p}
+          project={p()}
           trash={props.trash}
-          onOpen={() => props.onOpen(p)}
-          onMenu={(x, y) => props.onMenu(p, x, y)}
-          onDeadline={(x, y) => props.onDeadline(p, x, y)}
+          onOpen={() => props.onOpen(p())}
+          onMenu={(x, y) => props.onMenu(p(), x, y)}
+          onDeadline={(x, y) => props.onDeadline(p(), x, y)}
         />
       )}
-    </For>
+    </EachProject>
   </div>
 );
 
@@ -75,17 +92,17 @@ export const ProjectList: Component<CardCollectionProps> = (props) => (
         </span>
       </button>
     </Show>
-    <For each={props.projects}>
+    <EachProject projects={props.projects}>
       {(p) => (
         <ProjectRow
-          project={p}
+          project={p()}
           trash={props.trash}
-          onOpen={() => props.onOpen(p)}
-          onMenu={(x, y) => props.onMenu(p, x, y)}
-          onDeadline={(x, y) => props.onDeadline(p, x, y)}
+          onOpen={() => props.onOpen(p())}
+          onMenu={(x, y) => props.onMenu(p(), x, y)}
+          onDeadline={(x, y) => props.onDeadline(p(), x, y)}
         />
       )}
-    </For>
+    </EachProject>
   </div>
 );
 

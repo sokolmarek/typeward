@@ -258,6 +258,19 @@ describe("the deadline of a project", () => {
     expect(dateField()).toBeNull();
   });
 
+  it("leaves the card and the focus in place", async () => {
+    h.projects = [paper({ deadline: "2027-06-01" })];
+    showLibrary();
+    await vi.waitFor(() => expect(button("Change deadline")).toBeDefined());
+    const calendar = button("Change deadline")!;
+    calendar.focus();
+    fireEvent.click(calendar);
+    typeDate("2027-05-20");
+    fireEvent.keyDown(dateField()!, { key: "Enter" });
+    await vi.waitFor(() => expect(calendar.title).toContain("20"));
+    expect(document.activeElement).toBe(calendar);
+  });
+
   it("keeps the old date when the typed one cannot be meant", async () => {
     h.projects = [paper({ deadline: "2027-06-01" })];
     showLibrary();
