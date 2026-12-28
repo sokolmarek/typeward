@@ -8,6 +8,8 @@ const io = vi.hoisted(() => ({
   sent: [] as { format: string; annotations: unknown[] }[],
   written: [] as string[],
   threads: [] as unknown[],
+  picked: null as string | null,
+  success: [] as string[],
 }));
 
 vi.mock("~/ipc", async () => {
@@ -20,10 +22,14 @@ vi.mock("~/ipc", async () => {
     },
   });
 });
-vi.mock("@tauri-apps/plugin-dialog", () => ({ save: async () => "/out/a.pdf" }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: async () => io.picked }));
 vi.mock("@tauri-apps/plugin-fs", () => ({
   readFile: async () => new Uint8Array([1]),
   writeFile: async (dest: string) => void io.written.push(dest),
+}));
+vi.mock("~/lib/toast", () => ({
+  notifyInfo: () => {},
+  notifySuccess: (title: string) => void io.success.push(title),
 }));
 vi.mock("~/stores/review-store", () => ({ allThreads: () => io.threads }));
 
@@ -58,6 +64,8 @@ beforeEach(() => {
   io.sent = [];
   io.written = [];
   io.threads = [thread];
+  io.picked = "/out/a.pdf";
+  io.success = [];
   setProject(typstProject);
 });
 
@@ -66,10 +74,20 @@ describe("PDF + annotations", () => {
     const row = openMenu("/A/main.pdf");
     expect(row.textContent).toContain("Highlight 1 open comment in the PDF");
     fireEvent.click(row);
-    await waitFor(() => expect(io.written).toEqual(["/out/a.pdf"]));
+    await waitFor(() => expect(io.success).toEqual(["1 comment placed"]));
+    expect(io.written).toEqual(["/out/a.pdf"]);
     expect(io.sent[0].format).toBe("typst");
     const sent = io.sent[0].annotations as AnnotationInput[];
     expect(sent.map((a) => [a.file, a.line, a.body])).toEqual([["main.typ", 3, "Eva: Why?"]]);
+  });
+
+  it("reports nothing when no place was picked", async () => {
+    io.picked = null;
+    const row = openMenu("/A/main.pdf");
+    fireEvent.click(row);
+    await waitFor(() => expect(io.sent).toHaveLength(1));
+    await waitFor(() => expect(row.disabled).toBe(false));
+    expect(io.success).toEqual([]);
   });
 
   it("names what is missing", () => {

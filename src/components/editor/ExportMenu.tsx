@@ -104,26 +104,27 @@ export const ExportMenu: Component<{
   // Shared save-dialog + byte-copy tail for the real exports. The dialog
   // plugin extends the fs scope with the picked path, so the write is
   // allowed even outside $DOCUMENT. On Android the picked place belongs to
-  // another app, so the backend does both.
+  // another app, so the backend does both. False when no place was picked.
   const copyToChosenDest = async (
     source: string,
     suggested: string,
     filter: { name: string; extensions: string[] },
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     if (isTauriAndroid()) {
       const { root, rel } = artifact(source);
-      if (!(await ipc.exportFile(root, rel, suggested))) return;
+      if (!(await ipc.exportFile(root, rel, suggested))) return false;
       setOpen(false);
       notifySuccess(`Saved ${suggested}`);
-      return;
+      return true;
     }
     const { save } = await import("@tauri-apps/plugin-dialog");
     const { readFile, writeFile } = await import("@tauri-apps/plugin-fs");
     const dest = await save({ defaultPath: suggested, filters: [filter] });
-    if (!dest) return; // user cancelled
+    if (!dest) return false;
     const bytes = await readFile(source);
     await writeFile(dest, bytes);
     setOpen(false);
+    return true;
   };
 
   const exportPdf = async () => {
@@ -248,10 +249,11 @@ export const ExportMenu: Component<{
         });
       }
       const result = await ipc.exportPdfAnnotated(p, props.pdfPath, annotations);
-      await copyToChosenDest(result.path, `${p.name}-annotated.pdf`, {
+      const saved = await copyToChosenDest(result.path, `${p.name}-annotated.pdf`, {
         name: "PDF",
         extensions: ["pdf"],
       });
+      if (!saved) return;
       notifySuccess(
         `${result.annotated} comment${result.annotated === 1 ? "" : "s"} placed`,
       );
