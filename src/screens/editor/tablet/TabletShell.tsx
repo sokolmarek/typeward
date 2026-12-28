@@ -4,7 +4,7 @@ import { requestHistoryPanel_, setRequestHistoryPanel } from "~/commands/palette
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
 import { t } from "~/i18n";
-import { previewMode, setPreviewMode } from "~/stores/ui-store";
+import { previewMode, setFocusMode, setPreviewMode } from "~/stores/ui-store";
 import { CenterPane } from "../shells/CenterPane";
 import { PreviewPane } from "../shells/PreviewPane";
 import type { ShellProps } from "../shells/layouts";
@@ -17,7 +17,7 @@ import { OpenFilesSheet } from "./OpenFiles";
 import { PageSheet } from "./PdfTools";
 import { Sheet } from "./Sheet";
 import { Split } from "./Split";
-import { finding, replacing } from "./find-state";
+import { secondRow } from "./find-state";
 import { openPanel, setTools, showPanel } from "./state";
 
 /** Sheets with something of their own to do. The panes behind them are dimmed. */
@@ -41,6 +41,14 @@ export const TabletShell: Component<ShellProps> = (props) => {
   // The log has a sheet here. The desktop layout may have left it in the pane.
   createEffect(() => {
     if (previewMode() === "console") setPreviewMode("pdf");
+  });
+  // Nothing here shows that it is on, or ends it.
+  onMount(() => setFocusMode(false));
+  // A command can open the files or the log over another sheet, which would come
+  // back when they close.
+  createEffect(() => {
+    const panel = openPanel();
+    if (panel === "files" || panel === "log") showPanel(panel);
   });
   createEffect(() => {
     if (!requestHistoryPanel_()) return;
@@ -98,7 +106,7 @@ export const TabletShell: Component<ShellProps> = (props) => {
           </Sheet>
         </div>
       </div>
-      <Show when={finding() === "file" && replacing()}>
+      <Show when={secondRow()}>
         <ReplaceRow />
       </Show>
       <BottomBar upright={upright()} />

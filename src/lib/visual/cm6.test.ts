@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { history, undo, undoDepth } from "@codemirror/commands";
-import { Compartment } from "@codemirror/state";
+import { replaceAll } from "@codemirror/search";
+import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
+import { countMatches, findInText, openFind, setFind } from "~/lib/editing/find";
 import { guardCommandsForTests as cmd } from "./edit-guards";
 import { visualExtension } from "./cm6";
 
@@ -15,6 +17,9 @@ function makeView(doc: string, cfg = {}): EditorView {
     parent: document.body,
   });
 }
+
+// jsdom has no layout.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -594,5 +599,36 @@ describe("visual cm6: maintenance", () => {
     await tick();
     expect(paused).toBe(true);
     view.destroy();
+  });
+});
+
+describe("visual cm6: find and replace of the source", () => {
+  const SOURCE = "\\section{Intro}\nThis section is \\emph{very} good.\n\\section{Second section}\n";
+  const open = (...more: Extension[]) =>
+    new EditorView({ doc: SOURCE, extensions: [findInText(), ...more], parent: document.body });
+  const ask = (view: EditorView, search: string, replace = "") => {
+    openFind(view);
+    setFind(view, { search, replace, caseSensitive: false, wholeWord: false, regexp: false });
+  };
+
+  it("sees no markup, so a replacement cannot damage a command", () => {
+    const view = open(visualExtension());
+    ask(view, "section", "part");
+    expect(countMatches(view.state)).toMatchObject({ count: 2, position: 1 });
+    replaceAll(view);
+    expect(view.state.doc.toString()).toBe(
+      "\\section{Intro}\nThis part is \\emph{very} good.\n\\section{Second part}\n",
+    );
+  });
+
+  it("counts again when the mode changes", () => {
+    const mode = new Compartment();
+    const view = open(mode.of([]));
+    ask(view, "section");
+    expect(countMatches(view.state).count).toBe(4);
+    view.dispatch({ effects: mode.reconfigure(visualExtension()) });
+    expect(countMatches(view.state).count).toBe(2);
+    view.dispatch({ effects: mode.reconfigure([]) });
+    expect(countMatches(view.state).count).toBe(4);
   });
 });

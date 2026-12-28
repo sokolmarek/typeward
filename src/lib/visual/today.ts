@@ -13,9 +13,13 @@ const OTHER_NAMES: Record<string, string> = {
   nynorsk: "nn",
   portuges: "pt-PT",
   portuguese: "pt-PT",
+  serbian: "sr-Latn",
+  serbianc: "sr",
+  slovene: "sl",
   swissgerman: "de-CH",
   UKenglish: "en-GB",
   ukenglish: "en-GB",
+  vietnamese: "vi",
 };
 const BY_ENGLISH_NAME =
   "af be bg bs ca cs cy da de el es et eu fi fr ga gl hr hu id is it lt lv mk nl pl ro ru sk sl sq sv tr uk".split(
@@ -31,18 +35,25 @@ function tagOf(name: string): string | undefined {
   return OTHER_NAMES[name] ?? byName.get(name);
 }
 
+const CLASS = /\\documentclass\s*\[([^\]]*)\]/;
 const LANGUAGE =
-  /\\usepackage\s*\[([^\]]*)\]\s*\{babel\}|\\set(?:main|default)language\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
+  /\\usepackage\s*(?:\[([^\]]*)\])?\s*\{babel\}|\\set(?:main|default)language\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
 
 /** `\today` as the document prints it: "August 1, 2026", or "1. srpna 2026" in a
  *  Czech one. */
 export function today(preamble: string, date = new Date()): string {
   let tag = "en-US";
-  for (const [, options, main] of preamble.replace(/(^|[^\\])%.*/g, "$1").matchAll(LANGUAGE)) {
-    const names = (options ?? main).split(",").map((name) => name.trim());
-    // The last one is the language of the document, unless one is called main.
-    const chosen = names.find((name) => /^main\s*=/.test(name))?.replace(/^main\s*=\s*/, "");
-    tag = tagOf(chosen ?? names.at(-1)!) ?? tag;
+  const text = preamble.replace(/(^|[^\\])%.*/g, "$1");
+  // The last one is the language of the document. `shorthands=:!` names none.
+  const last = (names: string) =>
+    names.split(",").map((name) => name.trim()).filter((name) => name && !name.includes("=")).at(-1);
+  for (const [, options = "", polyglossia] of text.matchAll(LANGUAGE)) {
+    const main = /(?:^|,)\s*main\s*=\s*(\w+)/.exec(options)?.[1];
+    const named = polyglossia ?? main ?? last(options);
+    // Babel also reads the options of the class, most of which are no language.
+    const ofClass = () =>
+      (CLASS.exec(text)?.[1] ?? "").split(",").map((name) => tagOf(name.trim())).filter(Boolean).at(-1);
+    tag = (named ? tagOf(named.trim()) : ofClass()) ?? tag;
   }
   return date.toLocaleDateString(tag, { year: "numeric", month: "long", day: "numeric" });
 }

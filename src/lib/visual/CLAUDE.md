@@ -20,7 +20,7 @@ Loads when you work under `src/lib/visual/`. Source and Visual are two modes of 
 
 - Edits pass through a construct-aware keymap and a `transactionFilter`. The filter widens user deletions to the whole construct, so a wrapper pair is never orphaned, and it snaps selections out of atomic ranges, SyncTeX inverse jumps included.
 - Typed TeX specials are escaped automatically, and `$` opens the math popover.
-- **Whatever works on the visible text uses the shared kernel in `image.ts`.** The stock `Mod+F` cannot see visible text in this mode, so `search.ts` rebinds it to a search over that image.
+- **Whatever works on the visible text uses the shared kernel in `image.ts`.** The stock `Mod+F` cannot see visible text in this mode, so `search.ts` rebinds it to a search over that image. Every other way into the stock search (the bar of the tablet layout, `F3`) passes over the markup through the facet `notSearched` of `lib/editing/find.ts`. Without it, replacing "section" rewrites `\section` where nobody sees it.
 
 ## Rendering
 

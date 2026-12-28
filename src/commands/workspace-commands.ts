@@ -27,6 +27,7 @@ import {
   setShowHiddenFiles,
   showLayout,
 } from "~/stores/ui-store";
+import { isTabletLayout } from "~/stores/layout-mode";
 import { panesAreChosen } from "~/stores/viewport-store";
 import { cancelActiveCompile, cleanAuxiliaryFiles } from "./actions";
 import { copyRelPath, revealInFileManager } from "./file-actions";
@@ -355,7 +356,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     title: msg("Show logs in the preview panel"),
     aliases: ["layout", "console position"],
     group: msg("View##a group of commands"),
-    when: () => consolePosition() !== "pdf-tab",
+    when: () => !isTabletLayout() && consolePosition() !== "pdf-tab",
     run: () => {
       setConsolePosition("pdf-tab");
     },
@@ -365,7 +366,7 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     title: msg("Show logs below the editor"),
     aliases: ["layout", "bottom drawer", "console position"],
     group: msg("View##a group of commands"),
-    when: () => consolePosition() !== "drawer",
+    when: () => !isTabletLayout() && consolePosition() !== "drawer",
     run: () => {
       setConsolePosition("drawer");
     },

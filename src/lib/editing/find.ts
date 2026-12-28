@@ -6,7 +6,15 @@ import {
   search,
   setSearchQuery,
 } from "@codemirror/search";
-import { type EditorState, EditorState as State, type Extension, type Text } from "@codemirror/state";
+import {
+  type EditorState,
+  EditorState as State,
+  type Extension,
+  Facet,
+  type RangeSet,
+  type RangeValue,
+  type Text,
+} from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 export interface Find {
@@ -17,6 +25,21 @@ export interface Find {
   regexp: boolean;
 }
 
+/** What is not on screen and so is no match: the markup, in visual editing. A
+ *  replacement would write into commands that nobody sees. */
+export const notSearched = Facet.define<RangeSet<RangeValue>>();
+
+/** One function for every query, because two with different ones are not equal. */
+const isOnScreen = (_match: string, state: EditorState, from: number, to: number): boolean =>
+  state.facet(notSearched).every((hidden) => {
+    let free = true;
+    hidden.between(from, to, (start, end) => {
+      free = end <= from || start >= to;
+      return free ? undefined : false;
+    });
+    return free;
+  });
+
 const literally = (query: Find): SearchQuery =>
   new SearchQuery({
     search: query.search,
@@ -25,6 +48,7 @@ const literally = (query: Find): SearchQuery =>
     wholeWord: query.wholeWord,
     regexp: query.regexp,
     literal: true,
+    test: isOnScreen,
   });
 
 /**
@@ -38,7 +62,7 @@ export const findInText = (): Extension => [
   State.transactionExtender.of((tr) => {
     let last: SearchQuery | undefined;
     for (const effect of tr.effects) if (effect.is(setSearchQuery)) last = effect.value;
-    return last && !last.literal ? { effects: setSearchQuery.of(literally(last)) } : null;
+    return last && last.test !== isOnScreen ? { effects: setSearchQuery.of(literally(last)) } : null;
   }),
 ];
 
@@ -84,13 +108,20 @@ export interface Matches {
 
 /** Counting on would hold up typing in a long file and tell nobody anything. */
 const MOST = 5000;
-let counted: { doc: Text; key: string; starts: number[]; more: boolean } | null = null;
+let counted: {
+  doc: Text;
+  hidden: readonly unknown[];
+  key: string;
+  starts: number[];
+  more: boolean;
+} | null = null;
 
 export function countMatches(state: EditorState): Matches {
   const query = getSearchQuery(state);
   if (!query.valid) return { count: 0, position: 0, more: false };
   const key = JSON.stringify([query.search, query.caseSensitive, query.wholeWord, query.regexp]);
-  if (counted?.doc !== state.doc || counted.key !== key) {
+  const hidden = state.facet(notSearched);
+  if (counted?.doc !== state.doc || counted.hidden !== hidden || counted.key !== key) {
     const starts: number[] = [];
     const cursor = query.getCursor(state);
     let match = cursor.next();
@@ -98,7 +129,7 @@ export function countMatches(state: EditorState): Matches {
       starts.push(match.value.from);
       match = cursor.next();
     }
-    counted = { doc: state.doc, key, starts, more: !match.done };
+    counted = { doc: state.doc, hidden, key, starts, more: !match.done };
   }
   const { from, empty } = state.selection.main;
   return {

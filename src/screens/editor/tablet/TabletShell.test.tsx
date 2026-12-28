@@ -51,9 +51,17 @@ import {
 } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { setLayoutChoice } from "~/stores/layout-mode";
-import { editorLayout, setEditorLayout } from "~/stores/ui-store";
-import { logsSheetOpen, setSoftKeyboardOpen } from "~/stores/viewport-store";
+import { editorSettings, setEditorSettings } from "~/stores/settings-store";
+import {
+  editorLayout,
+  focusMode,
+  revealLogs,
+  setEditorLayout,
+  setFocusMode,
+} from "~/stores/ui-store";
+import { logsSheetOpen, setLogsSheetOpen, setSoftKeyboardOpen } from "~/stores/viewport-store";
 import { TextShell } from "../shells/text-shell";
+import { startFind } from "./find-state";
 import { showPanel } from "./state";
 
 const TEXT = "\\textbf{one} and \\textbf{two}";
@@ -206,6 +214,54 @@ describe("a sheet", () => {
   });
 });
 
+describe("the back gesture", () => {
+  const back = () => fireEvent.keyDown(document, { key: "Escape" });
+  let rects: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    // jsdom has no layout, and what has no place on the page counts as closed.
+    rects = vi
+      .spyOn(Element.prototype, "getClientRects")
+      .mockReturnValue([{}] as unknown as DOMRectList);
+  });
+  afterEach(() => rects.mockRestore());
+
+  it("leaves the bar alone while a dialog is open", async () => {
+    const { view } = await show();
+    view.dispatch({ selection: { anchor: 0, head: 7 } });
+    const over = document.body.appendChild(document.createElement("div"));
+    over.setAttribute("role", "dialog");
+    back();
+    expect(view.state.selection.main.empty).toBe(false);
+    over.remove();
+    back();
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+});
+
+describe("the More sheet", () => {
+  it("does not come back after a jump out of the log", async () => {
+    await show();
+    tap("More");
+    revealLogs("grammar");
+    expect(dialog("Logs")).toBeTruthy();
+    setLogsSheetOpen(false);
+    expect([dialog("Logs"), dialog("More")]).toEqual([null, null]);
+  });
+
+  it("has the log, which a narrow bar leaves out", async () => {
+    await show();
+    tap("More");
+    fireEvent.click(within(dialog("More")!).getByRole("button", { name: /^Build log/ }));
+    expect(dialog("Logs")).toBeTruthy();
+  });
+});
+
+it("ends the focus mode of the desktop layout", async () => {
+  setFocusMode(true);
+  await show();
+  expect(focusMode()).toBe(false);
+});
+
 describe("find", () => {
   const field = () => bar().getByRole<HTMLInputElement>("textbox", { name: "Find in the file" });
 
@@ -220,6 +276,39 @@ describe("find", () => {
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(bar().queryByRole("textbox")).toBeNull();
     expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  it("ends when another file is opened, and does not come back with the first one", async () => {
+    await show();
+    tap("Find");
+    expect(field()).toBeTruthy();
+    openFile(file("other.tex"));
+    await vi.waitFor(() => expect(bar().queryByRole("textbox")).toBeNull());
+    openFile(file("main.tex"));
+    await Promise.resolve();
+    expect(bar().queryByRole("textbox")).toBeNull();
+  });
+
+  it("offers no replacing where the markup is hidden", async () => {
+    await show();
+    tap("Find");
+    expect(bar().getByRole("button", { name: "Replace" })).toBeTruthy();
+    setEditorSettings({ ...editorSettings(), visualModeLatex: true });
+    expect(bar().queryByRole("button", { name: "Replace" })).toBeNull();
+    setEditorSettings({ ...editorSettings(), visualModeLatex: false });
+  });
+
+  it("keeps every option on the narrowest bar", async () => {
+    const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(9999);
+    await show();
+    startFind("file");
+    await vi.waitFor(() => expect(bar().queryByRole("button", { name: "Match case" })).toBeNull());
+    tap("Replace");
+    const row = within(screen.getByRole("group", { name: "Replace" }));
+    for (const name of ["Previous match", "Match case", "Whole word", "Regular expression"]) {
+      expect(row.getByRole("button", { name })).toBeTruthy();
+    }
+    wide.mockRestore();
   });
 
   it("replaces from a second row", async () => {

@@ -6,6 +6,7 @@ import {
   History,
   LayoutTemplate,
   Redo2,
+  ScrollText,
   Search,
   Settings,
   Share2,
@@ -14,10 +15,11 @@ import {
 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
+import { effectiveBuild } from "~/adapters/latex/build-config";
 import { openSettings } from "~/commands/actions";
 import { togglePalette } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
-import { BuildMenu } from "~/components/editor/BuildMenu";
+import { engineLabel } from "~/components/editor/BuildConfigMenu";
 import { VisualModeToggle } from "~/components/editor/FormatToolbar";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
@@ -47,7 +49,7 @@ import { BarButton } from "./BarButton";
 import { Sheet } from "./Sheet";
 import { SheetRow } from "./SheetRow";
 import { Stepper } from "./Stepper";
-import { goodPdf } from "./build-state";
+import { buildState, goodPdf } from "./build-state";
 import { canFind, firstScope, startFind } from "./find-state";
 import { edit, showPanel } from "./state";
 
@@ -97,9 +99,6 @@ export const MoreSheet: Component = () => {
             )}
           </Show>
           <SaveStateIndicator />
-          <Show when={project()?.format === "latex"}>
-            <BuildMenu />
-          </Show>
           <SyncStatusBadge />
           <SpellingItem />
         </div>
@@ -171,7 +170,26 @@ export const MoreSheet: Component = () => {
         </For>
         <Line />
         <SheetRow icon={History} label={t("Project history")} onSelect={() => showPanel("history")} />
-        <SheetRow icon={FileCog} label={t("Project settings")} onSelect={leave(openProjectSettings)} />
+        <SheetRow
+          icon={ScrollText}
+          label={t("Build log")}
+          value={
+            <Show when={buildState().errors > 0}>
+              <span class="mono text-sm text-[var(--color-err)]">{buildState().errors}</span>
+            </Show>
+          }
+          onSelect={() => showPanel("log")}
+        />
+        <SheetRow
+          icon={FileCog}
+          label={t("Project settings")}
+          value={
+            <Show when={project()?.format === "latex" && project()}>
+              {(p) => <span class="text-sm text-fg-3">{engineLabel(effectiveBuild(p()).engine)}</span>}
+            </Show>
+          }
+          onSelect={leave(openProjectSettings)}
+        />
         <Show when={aiAssistantEnabled()}>
           <SheetRow icon={Sparkles} label={t("AI chat")} onSelect={leave(run("view.ai"))} />
         </Show>

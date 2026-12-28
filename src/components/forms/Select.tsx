@@ -31,7 +31,10 @@ export function SelectRoot<T extends string | number>(props: {
       optionValue="value"
       optionTextValue="label"
       value={chosen()}
-      onChange={(option) => option && props.onChange(option.value)}
+      // It also reports that `value` changed because the options did.
+      onChange={(option) => {
+        if (option && option.value !== props.value) props.onChange(option.value);
+      }}
       disallowEmptySelection
       placement="bottom-end"
       gutter={4}

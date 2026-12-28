@@ -37,8 +37,17 @@ import { FindTools } from "./FindTools";
 import { barFace, isWriting } from "./bar-face";
 import { LEAVE_OUT, createBarFit } from "./bar-fit";
 import { buildState, goodPdf } from "./build-state";
-import { canFind, finding, firstScope, followFind, startFind, stopFind } from "./find-state";
-import { edit, openPanel, setTools, showPanel, tools } from "./state";
+import {
+  canFind,
+  canReplace,
+  finding,
+  firstScope,
+  followFind,
+  setFindIsNarrow,
+  startFind,
+  stopFind,
+} from "./find-state";
+import { edit, layerIsOpen, openPanel, setTools, showPanel, tools } from "./state";
 
 const run = (id: string) => inBackground(getCommand(id)?.run());
 
@@ -94,11 +103,17 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
       openFiles().map((f) => f.relPath + f.dirty).join(),
       activeFile()?.relPath,
       pdfControls()?.pages(),
+      pdfControls()?.hasOutline(),
+      pdfControls()?.canGoBack(),
+      finding(),
+      canReplace(),
       buildState().kind,
       previewMode(),
     ];
     refit();
   });
+
+  createEffect(() => setFindIsNarrow(leftOut(LEAVE_OUT.findOptions)));
 
   const closeWriting = () => {
     if (face() === "find") stopFind();
@@ -108,9 +123,10 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
     } else (document.activeElement as HTMLElement | null)?.blur();
   };
 
-  // The back gesture of Android arrives as Escape. A sheet goes first.
+  // The back gesture of Android arrives as Escape. Sheets, menus and dialogs go
+  // first, and some of them listen only after this.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || openPanel()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || openPanel() || layerIsOpen()) return;
     if (!writing() || face() === "keys") return;
     e.preventDefault();
     closeWriting();

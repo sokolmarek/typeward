@@ -41,8 +41,12 @@ export const Split: Component<{ text: JSX.Element; pdf: JSX.Element }> = (props)
     on([now, softKeyboardOpen], ([size, keyboard]) => {
       clearTimeout(timer);
       if (keyboard && size.width === rest().width) return;
-      // Another width is a turn or another window, never a keyboard.
-      if (size.width !== rest().width) setRest(size);
+      // Another width is a turn or another window, never a keyboard. One that is
+      // open takes from the height, which the screen then tells better.
+      if (size.width !== rest().width) {
+        const { width, height } = window.screen;
+        setRest(keyboard && height > width ? { ...size, height: Math.max(size.height, size.width + 1) } : size);
+      }
       else timer = setTimeout(() => setRest(size), KEYBOARD_KNOWN_MS);
     }),
   );

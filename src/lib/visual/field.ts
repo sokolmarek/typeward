@@ -23,6 +23,7 @@ import {
 
 import type { Text } from "@codemirror/state";
 
+import { notSearched } from "~/lib/editing/find";
 import { whenIdle } from "~/lib/idle";
 import type { AtomicMarker, BuiltDecorations } from "./decorations";
 import { buildDecorations } from "./decorations";
@@ -146,6 +147,7 @@ export const visualField = StateField.define<VisualState>({
   provide: (f) => [
     EditorView.decorations.from(f, (v) => v.built.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(f).built.atomics),
+    notSearched.from(f, (v) => v.built.atomics),
   ],
 });
 

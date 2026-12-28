@@ -33,6 +33,13 @@ export const edit = (change: (view: EditorView) => unknown): void => {
   if (view) change(view);
 };
 
+/** Whether a menu or a dialog is on screen, other than `except`. It closes before
+ *  anything under it does. */
+export const layerIsOpen = (except?: Element): boolean =>
+  [...document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')].some(
+    (el) => el !== except && el.getClientRects().length > 0,
+  );
+
 const [tools, setTools] = createSignal<Tools | null>(null);
 export { setTools, tools };
 

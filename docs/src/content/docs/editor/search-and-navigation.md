@@ -26,7 +26,7 @@ The search panel opens in the source pane and acts on the file in the active tab
 5. Optional: Select **replace** or **replace all**.
 6. Press `Escape` to close the panel.
 
-The panel also carries the **match case**, **regexp**, and **by word** checkboxes, plus the **next**, **previous**, and **all** buttons.
+The panel also carries the **match case**, **regexp**, and **by word** checkboxes, plus the **next**, **previous**, and **all** buttons. A backslash counts as you type it: `\textbf` finds that command, and `\n` in the **Replace** field writes those two characters, not a line break.
 
 :::tip
 `Ctrl+D` (`Cmd+D` on macOS) selects the word under the cursor, and each further press also selects its next occurrence, so that you can change them together.
