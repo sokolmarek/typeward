@@ -34,7 +34,6 @@ import { AboutPanel } from "./AboutPanel";
 import { AppearancePanel } from "./AppearancePanel";
 import { EditorPanel } from "./EditorPanel";
 import { IntegrationsPanel } from "./IntegrationsPanel";
-import { NotificationsPanel } from "./NotificationsPanel";
 import { ProfileSection } from "./ProfileSection";
 import { ProjectsFilesPanel } from "./ProjectsFilesPanel";
 import { SecurityPanel } from "./SecurityPanel";
@@ -43,7 +42,6 @@ import { SnippetsPanel } from "./SnippetsPanel";
 
 type SectionId =
   | "profile"
-  | "notifications"
   | "security"
   | "about"
   | "editor"
@@ -68,16 +66,11 @@ interface NavGroup {
   items: NavItem[];
 }
 
-// Placeholder sections (Team, Language, Usage) were removed from the nav
-// entirely — they come back when their features do.
 const NAV: NavGroup[] = [
   {
     label: "Application",
     items: [
       { id: "profile", label: "Profile", icon: User },
-      // The "Notifications" row is unlisted while delivery doesn't exist —
-      // the panel was a fully inert preview. NotificationsPanel stays in this
-      // file so the row can return with the real feature.
       { id: "security", label: "Security", icon: Shield },
       { id: "about", label: "About", icon: Info },
     ],
@@ -115,7 +108,6 @@ const SECTION_IDS: ReadonlySet<string> = new Set(
 // Substring match only — no content-level highlighting.
 const SECTION_KEYWORDS: Record<SectionId, string[]> = {
   profile: ["name", "profile", "avatar", "author", "identity"],
-  notifications: ["email", "push", "quiet hours"],
   security: ["reset", "danger"],
   about: ["version", "updates", "release", "check for updates"],
   editor: [
@@ -154,11 +146,6 @@ const SectionPanel: Component<{ id: SectionId }> = (props) => (
     </Show>
     <Show when={props.id === "projects-files"}>
       <ProjectsFilesPanel />
-    </Show>
-    {/* Unreachable while the Notifications nav row is unlisted; the
-        panel stays wired for the feature's return. */}
-    <Show when={props.id === "notifications"}>
-      <NotificationsPanel />
     </Show>
     <Show when={props.id === "security"}>
       <SecurityPanel />
