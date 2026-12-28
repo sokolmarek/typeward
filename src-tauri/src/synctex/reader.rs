@@ -1,5 +1,5 @@
-//! Reads the `.synctex.gz` the engine writes next to the PDF. The desktop asks
-//! the `synctex` program of the TeX installation; a tablet has none.
+//! Reads the `.synctex.gz` that the engines write next to the PDF, for a
+//! computer without a TeX installation and for tablets.
 //!
 //! The file lists, page by page, every box and most of what is inside it with
 //! the source line it came from. Boxes carry the line where their paragraph
@@ -8,12 +8,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use serde::{Deserialize, Serialize};
-
-use crate::integrations::http::blocking;
-use crate::project;
+use super::ForwardLocation;
 
 /// Limits for a file that came with a downloaded project, where a small archive
 /// can expand to anything. A document of 250 pages takes 10 MB, with seven
@@ -23,26 +20,6 @@ const MAX_LINE_BYTES: u64 = 16 * 1024;
 const MAX_HELD: usize = 500_000;
 /// TeX's scaled points in one PDF point.
 const SCALED_PER_POINT: f64 = 65_781.76;
-/// Where the engine finds the project.
-const ENGINE_ROOT: &str = "/project/";
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ForwardLocation {
-    page: u32,
-    x: f64,
-    y: f64,
-    /// Left and bottom edge of the line of text, and its size.
-    h: f64,
-    v: f64,
-    width: f64,
-    height: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct InverseLocation {
-    file: String,
-    line: u32,
-}
 
 /// One record: a box when `size` is there, otherwise a point between two boxes.
 #[derive(Debug, Clone, Copy)]
@@ -165,13 +142,70 @@ fn read(
     }
 }
 
-/// The name of an input inside the project, or `None` for a package file.
-fn in_project(name: &str) -> Option<&str> {
-    let rel = name.strip_prefix(ENGINE_ROOT)?;
-    Some(rel.trim_start_matches("./"))
+/// Where the engine on tablets finds the project.
+const TABLET_ROOT: &str = "/project";
+
+/// The names a project folder can have in the file.
+pub(super) struct Roots(Vec<String>);
+
+impl Roots {
+    pub(super) fn of(folders: &[&Path]) -> Self {
+        let plain = |folder: &&Path| {
+            let name = folder.to_string_lossy().replace('\\', "/");
+            // What `canonicalize` puts in front on Windows.
+            name.strip_prefix("//?/").unwrap_or(&name).to_string()
+        };
+        let mut roots: Vec<String> = folders.iter().map(plain).collect();
+        roots.push(TABLET_ROOT.to_string());
+        Self(roots)
+    }
+
+    /// The path of an input inside the project, or `None` for the file of a
+    /// package. Names are only compared and never looked up: one from a
+    /// downloaded project could name a server, which Windows would connect to.
+    fn inside(&self, name: &str) -> Option<String> {
+        let name = name.replace('\\', "/");
+        let absolute = name.starts_with('/') || name.as_bytes().get(1) == Some(&b':');
+        let mut parts = name.split('/');
+        if absolute {
+            parts = self.0.iter().find_map(|root| {
+                let mut parts = name.split('/');
+                root.trim_end_matches('/')
+                    .split('/')
+                    .all(|part| parts.next().is_some_and(|other| same_name(part, other)))
+                    .then_some(parts)
+            })?;
+        }
+        let mut inside = Vec::new();
+        for part in parts {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    inside.pop()?;
+                }
+                part => inside.push(part),
+            }
+        }
+        (!inside.is_empty()).then(|| inside.join("/"))
+    }
 }
 
-fn forward(path: &Path, source: &str, line: u32) -> std::io::Result<Option<ForwardLocation>> {
+/// Where the letter case of a file name makes no difference, the document can
+/// spell it in another way than the disk.
+fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+pub(super) fn forward(
+    path: &Path,
+    roots: &Roots,
+    source: &str,
+    line: u32,
+) -> std::io::Result<Option<ForwardLocation>> {
     let mut inputs = HashMap::new();
     // Per input, because a file read twice gets two numbers, and its name can
     // come after the pages it is on.
@@ -201,13 +235,19 @@ fn forward(path: &Path, source: &str, line: u32) -> std::io::Result<Option<Forwa
     })?;
     Ok(best
         .into_iter()
-        .filter(|(tag, _)| inputs.get(tag).and_then(|name| in_project(name)) == Some(source))
+        .filter(|(tag, _)| {
+            inputs
+                .get(tag)
+                .and_then(|name| roots.inside(name))
+                .is_some_and(|name| same_name(&name, source))
+        })
         .min_by_key(|(tag, (distance, is_box, at))| (*distance, *is_box, at.page, *tag))
         .map(|(_, (_, _, at))| at))
 }
 
-fn inverse(
+pub(super) fn inverse(
     path: &Path,
+    roots: &Roots,
     page: u32,
     x: f64,
     y: f64,
@@ -237,7 +277,7 @@ fn inverse(
     })?;
     let sources: HashSet<u32> = inputs
         .iter()
-        .filter(|(_, name)| in_project(name).is_some_and(&is_source))
+        .filter(|(_, name)| roots.inside(name).is_some_and(|name| is_source(&name)))
         .map(|(tag, _)| *tag)
         .collect();
     let from_edge = |low: f64, high: f64, at: f64| (low - at).max(at - high).max(0.0);
@@ -270,77 +310,14 @@ fn inverse(
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
         });
-    Ok(hit.and_then(|point| {
-        let name = in_project(inputs.get(&point.tag)?)?;
-        Some((name.to_string(), point.line))
-    }))
-}
-
-/// The SyncTeX file of a PDF in the project, or `None` when there is none.
-fn synctex_file(root: &Path, pdf_path: &str) -> Result<Option<PathBuf>, String> {
-    project::require_registered_root(root).map_err(|e| e.to_string())?;
-    let rel = Path::new(pdf_path)
-        .strip_prefix(root)
-        .map_err(|_| "the PDF is not in the project".to_string())?
-        .with_extension("synctex.gz");
-    let rel = rel.to_string_lossy().replace('\\', "/");
-    Ok(project::resolve_existing_project_path(root, &rel).ok())
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForwardArgs {
-    project_root: String,
-    pdf_path: String,
-    source_file: String,
-    line: u32,
-}
-
-// The desktop has commands of the same names, and a test build has both modules.
-#[cfg_attr(mobile, tauri::command)]
-pub async fn synctex_forward(args: ForwardArgs) -> Result<Option<ForwardLocation>, String> {
-    blocking(move || {
-        let root = PathBuf::from(&args.project_root);
-        let Some(path) = synctex_file(&root, &args.pdf_path)? else {
-            return Ok(None);
-        };
-        forward(&path, &args.source_file, args.line).map_err(|e| e.to_string())
-    })
-    .await?
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InverseArgs {
-    project_root: String,
-    pdf_path: String,
-    page: u32,
-    x: f64,
-    y: f64,
-}
-
-#[cfg_attr(mobile, tauri::command)]
-pub async fn synctex_inverse(args: InverseArgs) -> Result<Option<InverseLocation>, String> {
-    blocking(move || {
-        let root = PathBuf::from(&args.project_root);
-        let Some(path) = synctex_file(&root, &args.pdf_path)? else {
-            return Ok(None);
-        };
-        let is_source = |rel: &str| project::resolve_existing_project_path(&root, rel).is_ok();
-        let hit =
-            inverse(&path, args.page, args.x, args.y, is_source).map_err(|e| e.to_string())?;
-        Ok(hit.map(|(rel, line)| InverseLocation {
-            file: root.join(rel).to_string_lossy().into_owned(),
-            line,
-        }))
-    })
-    .await?
+    Ok(hit.and_then(|point| Some((roots.inside(inputs.get(&point.tag)?)?, point.line))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::path::PathBuf;
 
     /// Two lines of one paragraph that ends on line 9, on page 2, with a word
     /// from line 7 in the second. One unit is one PDF point.
@@ -398,7 +375,11 @@ Input:4:/project/./chapters/one.tex
     #[test]
     fn a_source_line_leads_to_its_first_word() {
         let path = sample("forward", SAMPLE);
-        let at = |line| forward(&path, "main.tex", line).unwrap().unwrap();
+        let at = |line| {
+            forward(&path, &Roots::of(&[]), "main.tex", line)
+                .unwrap()
+                .unwrap()
+        };
         let seventh = at(7);
         assert_eq!(seventh.page, 2);
         assert!((seventh.x - 300.0).abs() < 0.01 && (seventh.y - 120.0).abs() < 0.01);
@@ -407,14 +388,17 @@ Input:4:/project/./chapters/one.tex
         // A blank line leads to the closest one that printed something.
         assert_eq!(at(4).page, 1);
         assert!((at(6).y - 100.0).abs() < 0.01);
-        assert_eq!(forward(&path, "other.tex", 7).unwrap(), None);
+        assert_eq!(
+            forward(&path, &Roots::of(&[]), "other.tex", 7).unwrap(),
+            None
+        );
     }
 
     #[test]
     fn a_place_in_the_pdf_leads_to_the_nearest_word_of_the_project() {
         let path = sample("inverse", SAMPLE);
         let at = |page, x, y| {
-            inverse(&path, page, x, y, |rel| rel == "main.tex")
+            inverse(&path, &Roots::of(&[]), page, x, y, |rel| rel == "main.tex")
                 .unwrap()
                 .map(|(_, line)| line)
         };
@@ -438,7 +422,55 @@ Input:4:/project/./chapters/one.tex
             "damaged",
             &format!("{{1\n(\n(x,y:z\nx1\n[1,2:\né\n)\n)\n{long}\n)\n<1\n"),
         );
-        assert_eq!(forward(&path, "main.tex", 1).unwrap(), None);
-        assert_eq!(inverse(&path, 1, 0.0, 0.0, |_| true).unwrap(), None);
+        assert_eq!(
+            forward(&path, &Roots::of(&[]), "main.tex", 1).unwrap(),
+            None
+        );
+        assert_eq!(
+            inverse(&path, &Roots::of(&[]), 1, 0.0, 0.0, |_| true).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn an_input_is_found_under_every_name_of_the_folder() {
+        let roots = Roots::of(&[
+            Path::new(r"C:\Users\Jana\Má práce"),
+            Path::new(r"\\?\D:\real\Má práce"),
+            Path::new("/home/jana/thesis/"),
+        ]);
+        let inside = |name: &str| roots.inside(name);
+        let main = Some("main.tex".to_string());
+        assert_eq!(inside(r"C:\Users\Jana\Má práce\main.tex"), main);
+        assert_eq!(inside("D:/real/Má práce/./main.tex"), main);
+        assert_eq!(inside("/home/jana/thesis/chapters/../main.tex"), main);
+        assert_eq!(inside("/project/./main.tex"), main);
+        assert_eq!(inside("./main.tex"), main);
+        assert_eq!(
+            inside(r"C:\Users\Jana\Má práce\chapters/one.tex").as_deref(),
+            Some("chapters/one.tex")
+        );
+        let other_case = inside(r"c:\users\jana\MÁ PRÁCE\main.tex");
+        assert_eq!(
+            other_case.is_some(),
+            cfg!(any(windows, target_os = "macos"))
+        );
+    }
+
+    #[test]
+    fn an_input_of_a_package_or_another_folder_is_not_in_the_project() {
+        let roots = Roots::of(&[Path::new("/home/jana/thesis")]);
+        for name in [
+            "",
+            "/home/jana/thesis",
+            "/home/jana/thesis2/main.tex",
+            "/home/jana/thesis/../other/main.tex",
+            "../other/main.tex",
+            "/usr/share/texmf/article.cls",
+            r"\\server\share\main.tex",
+            r"C:\home\jana\thesis\main.tex",
+        ] {
+            assert_eq!(roots.inside(name), None, "{name}");
+        }
     }
 }

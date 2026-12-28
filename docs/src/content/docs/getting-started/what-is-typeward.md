@@ -66,7 +66,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 
 - [Choosing a compile engine](/getting-started/compile-engines/): your TeX distribution, or the bundled Tectonic engine, which needs no TeX distribution on the machine.
 - [Chapter drafts](/compiling/chapter-drafts/): after a full compile, recompile only the chapter you are editing, with cross-references and page numbers intact.
-- [PDF preview](/preview/pdf-preview/): a live preview with text search, links, the outline, and SyncTeX jumping in both directions, from source to PDF and back. SyncTeX data comes from a TeX distribution, so a Tectonic-only setup compiles normally and never syncs.
+- [PDF preview](/preview/pdf-preview/): a live preview with text search, links, the outline, and jumps in both directions, from source to PDF and back.
 - [Markdown preview](/preview/markdown-preview/): a live rendered view of `.md` files inside a project, math included.
 
 ### Projects and history

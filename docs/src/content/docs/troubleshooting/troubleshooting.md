@@ -207,11 +207,16 @@ A server that was running and crashed is a different case. The status bar says t
 
 ### Double-clicking the PDF does not jump to the source
 
-SyncTeX needs the `synctex` command-line tool, which ships with TeX Live, MacTeX, and MiKTeX. When it is missing, every lookup returns nothing at all, and nothing in the app reports the absence.
+In a LaTeX project, the jumps read the `.synctex.gz` file that a compile writes next to the PDF. Without that file, nothing in the app reports its absence.
 
-Three things go quiet together: forward search with `Ctrl+J` (`Cmd+J` on macOS), double-click inverse search, and the scroll anchor that keeps your place across recompiles. Everything else keeps working.
+To get it back:
 
-Two cases have no SyncTeX by design. With the bundled **Tectonic** engine and no TeX distribution, there is no `synctex` tool to read the data with. A Typst project does not use SyncTeX. It jumps in both directions after a compile with the built-in compiler, and not after one with an installed `typst`. See [Choosing a compile engine](/getting-started/compile-engines/), [Typst projects](/getting-started/typst/), and [PDF preview](/preview/pdf-preview/).
+1. Open the build menu and turn on **SyncTeX**.
+2. Compile the project.
+
+Three things depend on the file: forward search with `Ctrl+J` (`Cmd+J` on macOS), double-click inverse search, and the scroll anchor that keeps your place across recompiles. Everything else works without it. A project that you moved or renamed needs one compile as well, because the file holds the old folder.
+
+A Typst project does not use SyncTeX. It jumps in both directions after a compile with the built-in compiler, and not after one with an installed `typst`. See [Choosing a compile engine](/getting-started/compile-engines/), [Typst projects](/getting-started/typst/), and [PDF preview](/preview/pdf-preview/).
 
 ### `Preview is stale`
 
@@ -249,11 +254,11 @@ To fix it:
 1. Upgrade pandoc.
 2. Export again.
 
-### `SyncTeX is unavailable`
+### `No comment could be placed in the PDF`
 
-The full line reads `SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX`. The **PDF + annotations** export places its highlights using SyncTeX, so it needs a LaTeX build that produced SyncTeX data.
+The **PDF + annotations** export finds the place of a comment through SyncTeX in a LaTeX project, and through the built-in compiler in a Typst project. This message means that neither knew the lines of your comments. Compile the project, then export again.
 
-For what makes SyncTeX unavailable, see [Double-clicking the PDF does not jump to the source](/troubleshooting/troubleshooting/#double-clicking-the-pdf-does-not-jump-to-the-source). For the export itself, see [Exporting your work](/projects/exports/).
+For what a LaTeX project needs, see [Double-clicking the PDF does not jump to the source](/troubleshooting/troubleshooting/#double-clicking-the-pdf-does-not-jump-to-the-source). For the export itself, see [Exporting your work](/projects/exports/).
 
 ## Integrations and credentials
 

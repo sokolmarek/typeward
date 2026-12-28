@@ -115,7 +115,7 @@ Typeward paints open threads onto the pages as soft highlight bands, accent-tint
 - `Ctrl+J` (`Cmd+J` on macOS) scrolls the preview to the output of the line under your cursor and pulses a brief highlight. That direction is forward search.
 - Double-click a PDF page, or `Shift`+click, to jump the source pane to the matching file and line. Double-clicking a word also selects that word in the source pane. That direction is inverse search.
 
-In a LaTeX project, both directions need SyncTeX data and the `synctex` command-line tool that ships with a TeX distribution. When the tool is missing, the jumps do nothing rather than reporting an error. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+In a LaTeX project, both directions use the SyncTeX data that a compile writes. They work with every engine, and they do nothing when **SyncTeX** is off in the build menu. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 In a Typst project, both directions work after a compile with the built-in compiler. They do nothing when an installed `typst` made the PDF.
 

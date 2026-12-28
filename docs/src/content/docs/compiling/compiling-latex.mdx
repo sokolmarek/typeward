@@ -91,9 +91,9 @@ SyncTeX links each source line to the place in the PDF it produced, and Typeward
 
 SyncTeX also holds your place across recompiles. When a build starts, Typeward works out which source line is sitting at the top of the preview pane. Once the new PDF has loaded, Typeward scrolls so that same line is back near the top. A chapter that gained two pages earlier in the document no longer pushes your reading position off screen. See [PDF preview](/preview/pdf-preview/).
 
-SyncTeX needs the `synctex` command-line tool, which ships with TeX Live, MacTeX, and MiKTeX. If jumping does nothing, you most likely have no TeX distribution installed. Compiling only with the bundled Tectonic engine is the common case.
+SyncTeX works with every LaTeX engine, the bundled Tectonic engine included, and needs no TeX distribution. It is on by default. When you turn off **SyncTeX** in the build menu, the jumps and the scroll anchor stop working after the next compile, and the preview pane restores the raw scroll offset instead.
 
-Nothing reports an error when `synctex` is missing. The jumps and the scroll anchor stop working, and the preview pane falls back to restoring the raw scroll offset. Typst projects have the same jumps without SyncTeX, through the built-in compiler. See [Typst projects](/getting-started/typst/#choose-the-typst-compiler).
+Typst projects have the same jumps without SyncTeX, through the built-in compiler. See [Typst projects](/getting-started/typst/#choose-the-typst-compiler).
 
 ## Check that it worked
 

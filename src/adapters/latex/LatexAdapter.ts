@@ -82,7 +82,7 @@ const commands: EditorCommand[] = [
   {
     id: "latex.syncForward",
     title: "Jump to PDF (forward search)",
-    subtitle: "Scroll the preview to the cursor's location (needs synctex)",
+    subtitle: "Scroll the preview to the cursor's location",
     shortcut: "Mod+J",
     group: "Navigation",
     scope: "editor",

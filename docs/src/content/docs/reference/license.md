@@ -107,7 +107,7 @@ Three kinds of software sit outside the main dependency table.
 
 - Tectonic is fetched per host during setup rather than committed to the repository, and the desktop installers copy the binary in as a sidecar. It ships in the Windows x64, Linux x86_64, and both macOS builds, and not in the ARM64 Windows or ARM64 Linux builds. It is MIT-licensed, and the notices file records that its MIT attribution is not yet collected alongside the build.
 - The platform webview that Typeward renders through is an operating system component: WebView2 on Windows (proprietary, from Microsoft), WKWebView on macOS, and WebKitGTK on Linux (LGPL). Typeward distributes none of them. They are loaded at runtime, and the dynamic-linking allowance in the LGPL covers WebKitGTK on that basis.
-- Tools you install yourself, such as `latexmk`, `pdflatex`, `typst`, `texlab`, `tinymist`, and `synctex`, are separate programs that Typeward invokes. They are under their own licenses and are not part of Typeward.
+- Tools you install yourself, such as `latexmk`, `pdflatex`, `typst`, `texlab`, and `tinymist`, are separate programs that Typeward invokes. They are under their own licenses and are not part of Typeward.
 
 `THIRD-PARTY-NOTICES.md` is a curated summary rather than an exhaustive per-dependency manifest, and it says so. For the complete set, `cargo tree` and `npm ls` in a checkout list every transitive dependency.
 

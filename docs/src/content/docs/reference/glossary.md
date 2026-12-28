@@ -41,7 +41,7 @@ This page defines the vocabulary these docs assume, in alphabetical order, and p
 
 **Staging**: git's holding area for the changes that go into the next commit. In the **SCM** tab, **Stage** moves a file from **Changes** to **Staged**, and **Unstage** moves it back. A commit records only what is staged. See [Git in Typeward](/projects/git/).
 
-**SyncTeX**: the position map a LaTeX compile writes alongside the PDF. Typeward reads it to jump from a source line to its place in the output, and from a click in the preview pane back to the source. Reading it needs the `synctex` tool from a TeX distribution, and Typst produces no SyncTeX data at all. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+**SyncTeX**: the position map a LaTeX compile writes alongside the PDF. Typeward reads it to jump from a source line to its place in the output, and from a click in the preview pane back to the source. Every LaTeX engine writes it, and Typst has a map of its own instead. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 **Tectonic**: the self-contained LaTeX engine bundled with Typeward's macOS builds and with the x64 Windows and Linux builds. The ARM64 Windows and Linux packages ship without it, so install a TeX distribution or your own `tectonic` command there. It compiles without a TeX distribution installed, downloading the packages a document needs on first use and caching them for later compiles. Tectonic is XeLaTeX-based, and Typeward runs it in its untrusted mode unless you approve shell-escape for the project. See [Choosing a compile engine](/getting-started/compile-engines/).
 

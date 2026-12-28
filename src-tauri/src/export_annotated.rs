@@ -210,25 +210,14 @@ fn run(
         ));
     }
 
-    // Resolve synctex ONCE, not per annotation (a review-heavy export otherwise
-    // PATH-scans up to 500x), and only for the threads that still need it: a
-    // renderer that already resolved every highlight must not be blocked on a
-    // CLI this export never calls. When some thread does need it, an absent
-    // synctex would skip all of them for the same reason, so surface that as
-    // one actionable error instead of a partly-placed result.
+    // Look for synctex ONCE, not per annotation (a review-heavy export otherwise
+    // PATH-scans up to 500x), and only for the threads that still need it.
     let needs_synctex = matches!(lookup, Lookup::Synctex)
         && annotations
             .iter()
             .take(MAX_ANNOTATIONS)
             .any(|a| a.renderer_placement().is_none());
-    let synctex = if needs_synctex {
-        Some(crate::detect::resolve_program("synctex").map_err(|_| {
-            "SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX"
-                .to_string()
-        })?)
-    } else {
-        None
-    };
+    let synctex = needs_synctex.then(crate::synctex::Finder::pick);
 
     let mut skipped: Vec<SkippedAnnotation> = Vec::new();
     let mut placements: Vec<(usize, u32, Placement)> = Vec::new();
@@ -245,13 +234,10 @@ fn run(
             placements.push((idx, page, Placement::Quads(quads)));
             continue;
         }
-        let source = match project::resolve_existing_project_path(root, &ann.file) {
-            Ok(p) => p,
-            Err(_) => {
-                skipped.push(skip(ann, "source file not found"));
-                continue;
-            }
-        };
+        if project::resolve_existing_project_path(root, &ann.file).is_err() {
+            skipped.push(skip(ann, "source file not found"));
+            continue;
+        }
         if let Lookup::Typst(places) = &lookup {
             match places.get(&(ann.file.clone(), ann.line)) {
                 Some(&(page, x, y)) => placements.push((idx, page, Placement::Point(x, y))),
@@ -264,7 +250,7 @@ fn run(
             continue;
         }
         let loc = match &synctex {
-            Some(sx) => crate::synctex::forward_with(sx, &pdf, &source, ann.line)?,
+            Some(finder) => finder.forward(root, &pdf, &ann.file, ann.line)?,
             None => None,
         };
         match loc {

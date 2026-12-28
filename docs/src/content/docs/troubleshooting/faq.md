@@ -11,7 +11,7 @@ Yes. Typeward is source available, licensed under the MIT License with the Commo
 
 ## Do I need to install LaTeX?
 
-Usually not. The macOS, Windows x64, and Linux x86_64 builds bundle the **Tectonic** engine, so a new project compiles with nothing else installed. The ARM64 Windows and ARM64 Linux builds ship without it, because upstream Tectonic has no build for every ARM target, so on those install a TeX distribution or a `tectonic` command of your own. See [Install on Windows](/getting-started/install-windows/) and [Install on Linux](/getting-started/install-linux/). If you already have TeX Live, MacTeX, or MiKTeX, Typeward can use it instead, which adds the full CTAN ecosystem plus SyncTeX forward and inverse search. See [Choosing a compile engine](/getting-started/compile-engines/).
+Usually not. The macOS, Windows x64, and Linux x86_64 builds bundle the **Tectonic** engine, so a new project compiles with nothing else installed. The ARM64 Windows and ARM64 Linux builds ship without it, because upstream Tectonic has no build for every ARM target, so on those install a TeX distribution or a `tectonic` command of your own. See [Install on Windows](/getting-started/install-windows/) and [Install on Linux](/getting-started/install-linux/). If you already have TeX Live, MacTeX, or MiKTeX, Typeward can use it instead, which adds the full CTAN ecosystem. See [Choosing a compile engine](/getting-started/compile-engines/).
 
 ## Do I need an account?
 

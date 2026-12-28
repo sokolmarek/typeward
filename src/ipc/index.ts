@@ -17,7 +17,7 @@ export function isDesktop(): boolean {
 
 /**
  * Guard for wrappers whose Rust command is cfg-gated off mobile builds
- * (TeX detection, SyncTeX, LSP — see `src-tauri/src/lib.rs`). Calling one on
+ * (TeX detection, LSP — see `src-tauri/src/lib.rs`). Calling one on
  * mobile would otherwise reject with Tauri's opaque unknown-command error;
  * fail fast with an actionable message at the single wrapper chokepoint.
  */
@@ -630,7 +630,7 @@ export interface SyncTexForwardLocation {
 }
 
 export interface SyncTexInverseLocation {
-  /** Absolute source path as returned by `synctex edit`. */
+  /** Absolute source path. */
   file: string;
   line: number;
 }

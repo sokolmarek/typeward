@@ -1562,7 +1562,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                 }}
               </For>
               <div class="mono mt-2 text-[10px] text-fg-3">
-                End of preview ({totalPages()} pages)
+                End of preview ({totalPages()} {totalPages() === 1 ? "page" : "pages"})
               </div>
             </div>
           </Show>

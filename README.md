@@ -214,9 +214,7 @@ npm run tauri build
 A system TeX distribution (TeX Live, MiKTeX, MacTeX) and the `typst` CLI are
 both optional and neither is bundled. Install them if you want to use them;
 Tectonic covers LaTeX with no TeX install at all, and the built-in compiler
-covers Typst. `synctex`, which ships with
-every TeX distribution, is what powers forward and inverse search. Without it
-compilation still works and sync is quietly unavailable.
+covers Typst. Forward and inverse search work with both.
 
 One exception: **ARM64 builds for Windows and Linux do not include Tectonic**
 (upstream ships no Windows ARM binary), so on those a TeX distribution or a

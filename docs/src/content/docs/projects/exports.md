@@ -15,7 +15,7 @@ Each row states what it produces and what it needs before it will run.
 | --- | --- | --- |
 | **Export PDF** | The PDF from your last compile | A compiled PDF |
 | **Source bundle (.zip)** | A zip of the project's files, with auxiliary files stripped | Nothing beyond the project |
-| **PDF + annotations** | The compiled PDF with your open review comments as highlights | A compiled PDF and at least one open comment. LaTeX also needs `synctex` on `PATH`, and Typst needs the built-in compiler |
+| **PDF + annotations** | The compiled PDF with your open review comments as highlights | A compiled PDF and at least one open comment. LaTeX also needs **SyncTeX** on in the build menu, and Typst needs the built-in compiler |
 | **Word (.docx)** | A Word file converted from your source by pandoc | `pandoc` on `PATH` |
 | **HTML** | A standalone HTML page converted from your source by pandoc | `pandoc` on `PATH` |
 
@@ -56,7 +56,7 @@ Everything else goes in: `.tex` and `.bib` files, figures, and any classes or st
 
 **PDF + annotations** flattens your open [review comments](/editor/review-comments/) into the compiled PDF as highlights over the commented text. Each highlight carries a note titled with the thread's first author and filled with every comment in the thread, each one prefixed with its author. Where only a point is known and not a line, Typeward places a sticky note there instead.
 
-In a LaTeX project, the places come from SyncTeX, so the export needs the `synctex` command-line tool from your TeX distribution. In a Typst project, they come from the built-in Typst compiler. An installed `typst` tool keeps no record of them, so select **Built in** under **Typst compiler** in Settings and compile before you export.
+In a LaTeX project, the places come from the SyncTeX data that a compile writes, so keep **SyncTeX** on in the build menu. In a Typst project, they come from the built-in Typst compiler. An installed `typst` tool keeps no record of them, so select **Built in** under **Typst compiler** in Settings and compile before you export.
 
 1. In the **Export as** menu, select **PDF + annotations**. With everything in place, the hint reads **Highlight N open comments in the PDF**.
 2. In the save dialog, choose a file name and a destination, then save. The dialog suggests `<project name>-annotated.pdf`.
@@ -95,7 +95,6 @@ A failed export names its cause in one of these messages.
 | `pandoc was not found on PATH; install it from pandoc.org to export Word/HTML` | Typeward does not bundle pandoc. Install it, then confirm that `pandoc` is on your `PATH`. |
 | `pandoc <version> is too old for Typst input; 3.1.12+ required` | The pandoc on your `PATH` is older than 3.1.12. |
 | `pandoc export timed out after 10 minutes and was aborted` | The conversion ran past the ten-minute bound. |
-| `SyncTeX is unavailable; annotation placement needs a LaTeX build with SyncTeX` | The `synctex` command-line tool is missing from your `PATH`. |
 | `<path> is a link to another place, so nothing was written; remove it and try again` | The project's `.typeward/build` folder, or the export file in it, is a link. An export never writes through one, because it would overwrite a file outside the project. |
 | `PDF is too large to annotate` | The PDF is over 512 MiB, and annotation parses the whole file in memory. |
 

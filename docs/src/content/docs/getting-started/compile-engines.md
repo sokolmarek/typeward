@@ -67,7 +67,6 @@ The first Tectonic line is what a normal desktop build reports, because the prob
 - Typeward runs `latexmk`, resolved from your `PATH`, which handles reruns, bibliographies, and indices for you.
 - Your own `latexmkrc` in your home folder applies. One that comes with a project does not, until you allow it: see [Project latexmkrc](/compiling/build-configuration/#project-latexmkrc).
 - You get the full CTAN package ecosystem exactly as your distribution provides it, which suits complex documents, journal classes, and anything you previously compiled elsewhere.
-- The `synctex` command-line tool that powers source and PDF jumping comes with these distributions.
 
 If `latexmk` cannot be started, or exits non-zero, Typeward re-runs the compile with the engine binary directly (`pdflatex`, `xelatex`, or `lualatex`). Some MiKTeX installs ship `latexmk` without a working Perl, which is the case this covers. The build log echoes every command it runs, as `$ latexmk ...` or `$ pdflatex ...`. It marks the fallback with a `--- falling back to pdflatex ---` line, so you can always see which binary produced the PDF.
 
@@ -119,9 +118,6 @@ Typst projects use neither LaTeX engine. Typeward contains a Typst compiler, and
 
 ## Known limitations
 
-- Source and PDF jumping needs the `synctex` command-line tool, which ships with TeX Live, MacTeX, and MiKTeX rather than with the bundled Tectonic engine.
-- On a machine that has only Tectonic, compiling and preview work normally, but forward search with `Ctrl+J` (`Cmd+J` on macOS) and double-click inverse search quietly do nothing.
-- On that machine a recompile restores the raw scroll position instead of the source line you were reading.
 - **Draft this chapter** compiles through your TeX distribution. Under **Tectonic** it refuses with `chapter drafts need a latexmk/pdflatex engine (Tectonic has no \includeonly fast path)`.
 - The **Recipe** section of the build menu applies only to the engines from a TeX distribution, because Tectonic manages its own passes.
 - Typst projects never use SyncTeX. They jump between source and PDF with the built-in Typst compiler only.

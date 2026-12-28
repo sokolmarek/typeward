@@ -7,9 +7,9 @@ mod compile;
 #[cfg(any(mobile, test))]
 mod fs_guard;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
-// system TeX / language-server / synctex binaries on a PATH to spawn, and the
+// system TeX or language server on a PATH to spawn, and the
 // frontend never reaches their IPC there (compile routes through texlive-wasm,
-// LSP/synctex calls are engine-gated or caught). Gating them keeps the
+// LSP calls are engine-gated or caught). Gating them keeps the
 // subprocess IPC surface off the mobile webview entirely.
 // `detect` itself is NOT gated: it owns `resolve_program`, the single
 // chokepoint every spawn in the crate resolves through (binary-planting
@@ -41,7 +41,6 @@ mod reviews;
 mod search;
 mod settings;
 mod snippets;
-#[cfg(desktop)]
 mod synctex;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), allow(dead_code))]
@@ -373,10 +372,6 @@ pub fn run() {
         #[cfg(mobile)]
         tablet_latex::project_files::latex_project_files,
         #[cfg(mobile)]
-        tablet_latex::synctex::synctex_forward,
-        #[cfg(mobile)]
-        tablet_latex::synctex::synctex_inverse,
-        #[cfg(mobile)]
         tablet_latex::packages::latex_packages_status,
         #[cfg(mobile)]
         tablet_latex::packages::latex_packages_install,
@@ -388,9 +383,7 @@ pub fn run() {
         tablet_latex::packages::latex_packages_needed,
         #[cfg(mobile)]
         tablet_latex::packages::latex_packages_read,
-        #[cfg(desktop)]
         synctex::synctex_forward,
-        #[cfg(desktop)]
         synctex::synctex_inverse,
         open_with::take_pending_open,
         #[cfg(target_os = "android")]

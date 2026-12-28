@@ -1,20 +1,11 @@
-//! SyncTeX bridge.
-//!
-//! We invoke the system `synctex` CLI rather than hand-parsing `.synctex.gz`.
-//! Every TeX Live / MiKTeX / MacTeX install ships it, and shelling out
-//! avoids pulling in `synctex-sys`, which requires linking against the
-//! distro's C runtime. Tectonic writes the same data but does not bring the
-//! CLI, so without a TeX distribution there is no sync.
-//!
-//! When the CLI isn't on PATH we return `Ok(None)` so the frontend can
-//! quietly disable sync features instead of erroring.
+//! The `synctex` program that every TeX Live, MiKTeX and MacTeX brings along.
+//! Running it avoids `synctex-sys`, which has to be linked against the C runtime
+//! of the distribution.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
-use serde::Serialize;
-
-use crate::project;
+use super::{ForwardLocation, InverseLocation};
 
 /// SyncTeX lookups are fast; a hung CLI — e.g. gunzipping a malformed or
 /// decompression-bomb `.synctex.gz` shipped inside a malicious project — must
@@ -54,46 +45,9 @@ fn run_synctex_bounded(
     Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ForwardLocation {
-    pub page: u32,
-    /// PDF point coordinates (1pt = 1/72 inch), origin at top-left.
-    pub x: f64,
-    pub y: f64,
-    pub h: f64,
-    pub v: f64,
-    /// Enclosing hbox extents in pt; 0.0 when synctex did not report a box.
-    pub width: f64,
-    pub height: f64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct InverseLocation {
-    /// Absolute source file path (synctex CLI returns absolutes).
-    pub file: String,
-    pub line: u32,
-}
-
-/// Forward search: source position → PDF location. `source_file` should be
-/// an absolute path; `line` is 1-based.
-///
-/// Returns the FIRST result block (synctex CLI may emit several for a
-/// single query — they typically represent close-by hbox/vbox candidates).
-pub(crate) fn forward(
-    pdf_path: &Path,
-    source_file: &Path,
-    line: u32,
-) -> Result<Option<ForwardLocation>, String> {
-    let Ok(synctex) = crate::detect::resolve_program("synctex") else {
-        return Ok(None);
-    };
-    forward_with(&synctex, pdf_path, source_file, line)
-}
-
-/// `forward` with a pre-resolved synctex path — lets a caller that runs many
-/// lookups (annotated export, up to 500) resolve the binary once instead of
-/// PATH-scanning per call.
-pub(crate) fn forward_with(
+/// Forward search. Returns the FIRST result block (synctex CLI may emit several
+/// for a single query, which typically are close-by hbox/vbox candidates).
+pub(super) fn forward(
     synctex: &Path,
     pdf_path: &Path,
     source_file: &Path,
@@ -120,17 +74,14 @@ pub(crate) fn forward_with(
     Ok(parse_forward_result(&text))
 }
 
-/// Inverse search: PDF page+coordinates → source position. `x` and `y`
-/// are in PDF points (top-left origin).
-pub(crate) fn inverse(
+/// Inverse search.
+pub(super) fn inverse(
+    synctex: &Path,
     pdf_path: &Path,
     page: u32,
     x: f64,
     y: f64,
 ) -> Result<Option<InverseLocation>, String> {
-    let Ok(synctex) = crate::detect::resolve_program("synctex") else {
-        return Ok(None);
-    };
     if !pdf_path.exists() {
         return Ok(None);
     }
@@ -140,7 +91,7 @@ pub(crate) fn inverse(
     let arg = format!("{page}:{x}:{y}:{}", pdf_path.display());
     let args = ["edit".to_string(), "-o".to_string(), arg];
     let cwd = pdf_path.parent().unwrap_or_else(|| Path::new("."));
-    let Some(text) = run_synctex_bounded(&synctex, &args, cwd)? else {
+    let Some(text) = run_synctex_bounded(synctex, &args, cwd)? else {
         return Ok(None);
     };
     Ok(parse_inverse_result(&text))
@@ -248,88 +199,6 @@ fn parse_inverse_result(text: &str) -> Option<InverseLocation> {
     })
 }
 
-#[derive(Debug, serde::Deserialize)]
-pub struct ForwardArgs {
-    #[serde(rename = "projectRoot")]
-    pub project_root: String,
-    /// PDF path, absolute. Frontend has this from the last compile result.
-    #[serde(rename = "pdfPath")]
-    pub pdf_path: String,
-    /// Source file relative to project_root.
-    #[serde(rename = "sourceFile")]
-    pub source_file: String,
-    pub line: u32,
-}
-
-#[tauri::command]
-pub async fn synctex_forward(args: ForwardArgs) -> Result<Option<ForwardLocation>, String> {
-    // Off the event-loop thread: `which` PATH-scans and the synctex CLI
-    // blocks while gunzipping/parsing a potentially multi-MB .synctex.gz.
-    tokio::task::spawn_blocking(move || -> Result<Option<ForwardLocation>, String> {
-        if !project::is_registered_root(Path::new(&args.project_root)) {
-            return Err(format!("not an opened project root: {}", args.project_root));
-        }
-        let root = PathBuf::from(&args.project_root)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
-        let source = project::resolve_existing_project_path(&root, &args.source_file)
-            .map_err(|e| e.to_string())?;
-        let Some(pdf) = resolve_pdf_under_root(&root, &args.pdf_path)? else {
-            return Ok(None);
-        };
-        forward(&pdf, &source, args.line)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct InverseArgs {
-    #[serde(rename = "projectRoot")]
-    pub project_root: String,
-    #[serde(rename = "pdfPath")]
-    pub pdf_path: String,
-    pub page: u32,
-    pub x: f64,
-    pub y: f64,
-}
-
-#[tauri::command]
-pub async fn synctex_inverse(args: InverseArgs) -> Result<Option<InverseLocation>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Option<InverseLocation>, String> {
-        if !project::is_registered_root(Path::new(&args.project_root)) {
-            return Err(format!("not an opened project root: {}", args.project_root));
-        }
-        let root = PathBuf::from(&args.project_root)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
-        let Some(pdf) = resolve_pdf_under_root(&root, &args.pdf_path)? else {
-            return Ok(None);
-        };
-        inverse(&pdf, args.page, args.x, args.y)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-pub(crate) fn resolve_pdf_under_root(
-    root: &Path,
-    pdf_path: &str,
-) -> Result<Option<PathBuf>, String> {
-    let pdf = PathBuf::from(pdf_path);
-    if !pdf.exists() {
-        return Ok(None);
-    }
-    let pdf = pdf.canonicalize().map_err(|e| e.to_string())?;
-    if !pdf.starts_with(root) {
-        return Err(format!("PDF path escapes project root: {}", pdf.display()));
-    }
-    if pdf.extension().and_then(|s| s.to_str()) != Some("pdf") {
-        return Err(format!("SyncTeX target is not a PDF: {}", pdf.display()));
-    }
-    Ok(Some(pdf))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,20 +244,5 @@ mod tests {
     fn inverse_missing_input_returns_none() {
         let text = "SyncTeX result begin\nLine:42\nSyncTeX result end\n";
         assert!(parse_inverse_result(text).is_none());
-    }
-
-    #[test]
-    fn resolve_pdf_under_root_rejects_non_pdf_targets() {
-        let mut root = std::env::temp_dir();
-        root.push(format!("typeward-synctex-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let not_pdf = root.join("main.txt");
-        std::fs::write(&not_pdf, "not a pdf").unwrap();
-        let root = root.canonicalize().unwrap();
-
-        let err = resolve_pdf_under_root(&root, &not_pdf.to_string_lossy()).unwrap_err();
-
-        assert!(err.contains("not a PDF"));
     }
 }
