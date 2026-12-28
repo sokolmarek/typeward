@@ -307,6 +307,8 @@ describe("replacing in the project", () => {
     press("Show replace");
     type("Replace with", "color");
     expect(rows()[1]).toBe("Line 1The colour becomes color of a bee.");
+    // The row is cut off in a narrow sidebar, and its tooltip is not.
+    expect(screen.getByTitle(/of a bee/).title).toBe("The colour of a bee.\nThe color of a bee.");
     press("Regular expression");
     type("Search the project", "(col)our");
     type("Replace with", "$1or");

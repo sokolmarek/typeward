@@ -157,6 +157,7 @@ export const SearchPanel: Component<{
     return matchKey(file, last);
   });
   const isStop = createSelector(stop);
+  const becomes = (m: FoundMatch) => m.replacement ?? replacement();
   const tabIndex = (key: string) => (isStop(key) ? 0 : -1);
 
   const status = () => {
@@ -491,7 +492,9 @@ export const SearchPanel: Component<{
                             </span>
                             <span
                               class="min-w-0 flex-1 truncate whitespace-pre text-fg-2"
-                              title={`${m.before}${m.found}${m.after}`}
+                              title={[m.found, ...(replacing() ? [becomes(m)] : [])]
+                                .map((text) => `${m.before}${text}${m.after}`)
+                                .join("\n")}
                             >
                               {replacing() ? shorter(m.before) : m.before}
                               <Show
@@ -500,7 +503,7 @@ export const SearchPanel: Component<{
                               >
                                 <del class={REMOVED}>{oneLine(m.found)}</del>
                                 <span class="sr-only"> becomes </span>
-                                <ins class={ADDED}>{oneLine(m.replacement ?? replacement())}</ins>
+                                <ins class={ADDED}>{oneLine(becomes(m))}</ins>
                               </Show>
                               {m.after}
                             </span>
