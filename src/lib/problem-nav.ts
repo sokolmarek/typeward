@@ -5,6 +5,7 @@ import { activeFile, lastResult, requestGotoProblem } from "~/stores/editor-stor
 import { currentCursorLine, currentProblemLine } from "~/stores/editor-view-store";
 import { requestLogsTab, revealCompileErrors } from "~/stores/ui-store";
 import { onePaneAtATime, setActivePane } from "~/stores/viewport-store";
+import { describeIpcError } from "~/lib/errors";
 import { notifyChoice } from "~/lib/toast";
 
 /** The problem a step last went to. The logs panel marks its card. */
@@ -85,7 +86,7 @@ export function stepToProblem(direction: 1 | -1): void {
     problem.severity === "error"
       ? t("Error in {file}, line {line}", place)
       : t("Warning in {file}, line {line}", place),
-    problem.message,
+    describeIpcError(problem.message),
     [],
     // Until the next step or the next build.
     () => currentProblem() !== problem || !lastResult()?.diagnostics.includes(problem),

@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { activeFormattingLanguage, type FormattingLanguage } from "~/commands/format-actions";
 import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { pickFiles } from "~/lib/pick-files";
 import { isTauriAndroid } from "~/lib/platform";
 import { BUILTIN_SNIPPETS, type BuiltinSnippet } from "~/lib/snippets/builtin";
@@ -11,7 +11,7 @@ import { activeFile } from "~/stores/editor-store";
 import { visualEditing } from "~/stores/visual-store";
 
 const [userSnippets, setUserSnippets] = createSignal<readonly ipc.Snippet[]>([]);
-/** What of the stored file could not be used, a line each. */
+/** What of the stored file could not be used, a line each, in the words of Rust. */
 const [snippetProblems, setSnippetProblems] = createSignal<readonly string[]>([]);
 /** Whether `userSnippets` is what the file holds, so that it may be replaced. */
 const [snippetsLoaded, setSnippetsLoaded] = createSignal(false);
@@ -25,7 +25,7 @@ export async function loadSnippets(): Promise<void> {
     setSnippetProblems(problems);
   } catch (e) {
     setSnippetsLoaded(false);
-    setSnippetProblems([describeIpcError(e)]);
+    setSnippetProblems([ipcErrorText(e)]);
   }
 }
 
@@ -97,7 +97,7 @@ export async function importSnippets(): Promise<void> {
     const same = snippets.length - added;
     const rest = [
       ...(same > 0 ? [tn(same, "{n} was there already.", "{n} were there already.")] : []),
-      ...problems,
+      ...problems.map(describeIpcError),
     ].join("\n");
     const title = tn(added, "Imported {n} snippet", "Imported {n} snippets");
     if (problems.length > 0) notifyInfo(title, rest);

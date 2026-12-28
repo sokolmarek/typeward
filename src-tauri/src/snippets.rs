@@ -125,14 +125,16 @@ fn parse(json: &str) -> Result<SnippetsResult, String> {
         let name = entry
             .get("name")
             .and_then(|n| n.as_str())
-            .map(|n| format!("\"{}\"", n.chars().take(MAX_NAME_CHARS).collect::<String>()))
-            .unwrap_or_else(|| format!("Snippet {}", i + 1));
+            .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>());
         match serde_json::from_value::<Snippet>(entry)
             .map_err(|e| e.to_string())
             .and_then(checked)
         {
             Ok(snippet) => result.snippets.push(snippet),
-            Err(reason) => problem(format!("{name}: {reason}.")),
+            Err(reason) => problem(match name {
+                Some(name) => format!("\"{name}\": {reason}."),
+                None => format!("Snippet {}: {reason}.", i + 1),
+            }),
         }
     }
     Ok(result)

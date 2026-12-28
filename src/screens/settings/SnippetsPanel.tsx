@@ -104,7 +104,7 @@ export const SnippetsPanel: Component = () => {
                 ? t("Some of your snippets could not be read")
                 : t("Your snippets could not be read")}
             </p>
-            <For each={snippetProblems()}>{(problem) => <p>{problem}</p>}</For>
+            <For each={snippetProblems()}>{(problem) => <p>{describeIpcError(problem)}</p>}</For>
             <p>
               {snippetsLoaded()
                 ? t("The file as it was is kept as snippets.json.corrupt in the app data folder.")

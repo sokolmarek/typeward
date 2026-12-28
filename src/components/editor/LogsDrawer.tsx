@@ -38,6 +38,7 @@ import {
 import { grammarTotalCount } from "~/stores/grammar-store";
 import { logsTabIntent } from "~/stores/ui-store";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
+import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { currentProblem } from "~/lib/problem-nav";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
@@ -400,7 +401,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
             <IssueCard
               severity={props.severity}
               icon={<Icon size={12} />}
-              title={d.message}
+              title={describeIpcError(d.message)}
               meta={`${d.file}:${d.line}`}
               context={d.context}
               help={diagnosticHelp(d, tectonic())}
@@ -441,7 +442,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
                 <IssueCard
                   severity={props.severity}
                   icon={<Icon size={12} />}
-                  title={d.message}
+                  title={describeIpcError(d.message)}
                   meta={t("{place} (external)", { place: `${d.file}:${d.line}` })}
                   context={d.context}
                   help={diagnosticHelp(d, tectonic())}

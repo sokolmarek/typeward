@@ -13,6 +13,7 @@ import { createEffect, createRoot, on } from "solid-js";
 import { usesTectonic } from "~/adapters/latex/build-config";
 import type { Diagnostic } from "~/adapters/types";
 import { diagnosticHelp } from "~/lib/diagnostic-help";
+import { describeIpcError } from "~/lib/errors";
 import { compileState, lastResult, project } from "~/stores/editor-store";
 import { setProblemFinder } from "~/stores/editor-view-store";
 
@@ -83,7 +84,7 @@ function marksFor(relPath: string, doc: Text): BuildMark[] {
 function renderMessage(problem: Diagnostic): Node {
   const wrap = document.createElement("div");
   wrap.className = "cm-lint-message";
-  wrap.textContent = problem.message;
+  wrap.textContent = describeIpcError(problem.message);
   const help = diagnosticHelp(problem, usesTectonic(project()));
   if (help) {
     const line = document.createElement("div");

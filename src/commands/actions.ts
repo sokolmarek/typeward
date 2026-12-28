@@ -786,7 +786,7 @@ export async function compileActiveProject(opts?: {
       diagnostics: [
         {
           severity: "error",
-          message: describeIpcError(failure),
+          message: failure,
           file: p.rootFile,
           line: 1,
           source: "compile",

@@ -21,6 +21,12 @@ describe("a message from Rust", () => {
     );
   });
 
+  it("is translated when it says what is wrong with a snippet", async () => {
+    await setLanguage("cs");
+    expect(describeIpcError('"Theorem": the trigger cannot contain spaces.')).not.toContain("cannot");
+    expect(describeIpcError("Snippet 2: the trigger cannot contain spaces.")).toMatch(/^Úryvek 2: [^{]+\.$/);
+  });
+
   it("stays as it is when nobody translated it", async () => {
     await setLanguage("cs");
     const os = "The system cannot find the file specified. (os error 2)";

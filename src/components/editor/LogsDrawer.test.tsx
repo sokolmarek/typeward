@@ -35,6 +35,7 @@ import {
   setLastResult,
   setProject,
 } from "~/stores/editor-store";
+import { setLanguage } from "~/i18n";
 import { stepToProblem } from "~/lib/problem-nav";
 import { requestLogsTab } from "~/stores/ui-store";
 
@@ -79,6 +80,17 @@ describe("the logs panel", () => {
     expect(text).toContain("Undefined control sequence.");
     expect(text).toContain("see \\includegraphics");
     expect(text).toContain("add \\usepackage{graphicx} before \\begin{document}");
+  });
+
+  it("shows what Typeward itself found in the language of the user", async () => {
+    const own = "Stale auxiliary files are blocking this build (often after changing the bibliography setup). Use Clean auxiliary files in the build menu, then compile again.";
+    finish("error", { diagnostics: [diagnostic({ message: own }), diagnostic({})] });
+    const { container } = render(() => <LogsView />);
+    expect(container.textContent).toContain(own);
+    await setLanguage("cs");
+    expect(container.textContent).not.toContain("auxiliary");
+    expect(container.textContent).toContain("Undefined control sequence.");
+    await setLanguage("en");
   });
 
   it("marks the problem the editor went to", () => {

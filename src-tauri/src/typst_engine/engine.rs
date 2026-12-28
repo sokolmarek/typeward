@@ -402,21 +402,15 @@ fn unprintable(world: &ProjectWorld, document: &PagedDocument) -> Option<Issue> 
         let shown: Vec<String> = lost.iter().take(SHOWN).map(show).collect();
         shown.join(between)
     };
-    let more = if lost.len() > SHOWN {
-        " and others"
-    } else {
-        ""
-    };
+    let more = if lost.len() > SHOWN { " \u{2026}" } else { "" };
     (!lost.is_empty()).then(|| Issue {
         error: false,
         message: format!(
-            "No font has these characters, so the PDF shows empty boxes instead: {}{more}",
-            list(&char::to_string, " ")
-        ),
-        hints: vec![format!(
-            "choose a font that has them with #set text(font: ...), or write them differently. Their codes: {}",
+            "No font has these characters, so the PDF shows empty boxes instead: {}. Choose a font that has them with #set text(font: ...), or write them differently. Their codes: {}.",
+            list(&char::to_string, " ") + more,
             list(&|c| format!("U+{:04X}", *c as u32), ", ")
-        )],
+        ),
+        hints: Vec::new(),
         at,
         external: false,
     })
@@ -706,7 +700,7 @@ mod tests {
         };
         assert!(!warning.error);
         assert!(warning.message.contains("日 本 語"), "{warning:?}");
-        assert!(warning.hints[0].contains("U+65E5"), "{warning:?}");
+        assert!(warning.message.contains("U+65E5"), "{warning:?}");
         assert_eq!(warning.at.as_ref().map(|at| at.line), Some(4));
     }
 
@@ -722,7 +716,7 @@ mod tests {
         assert_eq!(reply.diagnostics.len(), 1, "{reply:?}");
         assert!(reply.diagnostics[0].message.len() < 300, "{reply:?}");
         assert!(
-            reply.diagnostics[0].message.contains("and others"),
+            reply.diagnostics[0].message.contains(" \u{2026}. "),
             "{reply:?}"
         );
     }

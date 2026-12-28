@@ -76,11 +76,10 @@ impl Findings {
         self.list
             .extend(self.lost.map(LostCharacters::into_warning));
         if self.omitted > 0 {
-            let plural = if self.omitted == 1 { "" } else { "s" };
             self.list.push(Diagnostic::for_entry(
                 "info",
                 format!(
-                    "{} further diagnostic{plural} omitted; see the full build log.",
+                    "This list is cut here (left out: {}). The full log has the rest.",
                     self.omitted
                 ),
                 entry,
@@ -97,7 +96,16 @@ struct LostCharacters {
     shown: Vec<String>,
     more: bool,
     place: Place,
-    advice: &'static str,
+    remedy: Remedy,
+}
+
+/// What helps when a font lacks a character.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Remedy {
+    /// It is a font of TeX's own kind, which has at most 256 characters.
+    NoFontenc,
+    OtherFont,
+    Unknown,
 }
 
 impl LostCharacters {
@@ -115,15 +123,25 @@ impl LostCharacters {
     }
 
     fn into_warning(self) -> Diagnostic {
-        let more = if self.more { " and others" } else { "" };
+        let mut shown = self.shown.join(" ");
+        if self.more {
+            shown.push_str(" \u{2026}");
+        }
         let (file, scope) = self.place;
         Diagnostic {
             severity: "warning".into(),
-            message: format!(
-                "The font does not have these characters, so they are missing from the PDF: {}{more}{}",
-                self.shown.join(" "),
-                self.advice
-            ),
+            // Whole sentences, because src/i18n/backend.ts translates them.
+            message: match self.remedy {
+                Remedy::NoFontenc => format!(
+                    "The font does not have these characters, so they are missing from the PDF: {shown}. If the document loads the package fontenc, take that line out: this engine reads the letters of all languages without it."
+                ),
+                Remedy::OtherFont => format!(
+                    "The font does not have these characters, so they are missing from the PDF: {shown}. Choose a font that has them, for example with \\setmainfont from the package fontspec."
+                ),
+                Remedy::Unknown => format!(
+                    "The font does not have these characters, so they are missing from the PDF: {shown}"
+                ),
+            },
             file,
             // TeX does not say where.
             line: 1,
@@ -135,9 +153,9 @@ impl LostCharacters {
     }
 }
 
-/// The character and the advice in `There is no ř ("159) in font ec-lmr10!`.
+/// The character and the remedy for `There is no ř ("159) in font ec-lmr10!`.
 /// LuaTeX writes the code as `(U+0159)`, and pdfTeX leaves it out.
-fn lost_character(report: &str) -> Option<(&str, &'static str)> {
+fn lost_character(report: &str) -> Option<(&str, Remedy)> {
     let report = report.strip_prefix("There is no ")?;
     // Of the whole line only this much can be the character and its code.
     let start = &report[..report.floor_char_boundary(64)];
@@ -147,21 +165,17 @@ fn lost_character(report: &str) -> Option<(&str, &'static str)> {
     if font.starts_with("nullfont") {
         return None;
     }
-    let (character, advice) = match character.rsplit_once(" (") {
-        None => (character, ""),
-        // A font of TeX's own kind, which has at most 256.
-        Some((character, _)) if font.starts_with(|c: char| c.is_ascii_alphabetic()) => (
-            character,
-            ". If the document loads the package fontenc, take that line out: this engine reads the letters of all languages without it",
-        ),
-        Some((character, _)) => (
-            character,
-            ". Choose a font that has them, for example with \\setmainfont from the package fontspec",
-        ),
+    let (character, remedy) = match character.rsplit_once(" (") {
+        None => (character, Remedy::Unknown),
+        // Others are reported as `"[a.otf]/OT:..."` or `name:Arial:mode=node;...`.
+        Some((character, _)) if font.contains(['"', '[', ':', '/']) => {
+            (character, Remedy::OtherFont)
+        }
+        Some((character, _)) => (character, Remedy::NoFontenc),
     };
     // Joiners and variation selectors print nothing anyway.
     let prints = |c: char| !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}');
-    character.chars().any(prints).then_some((character, advice))
+    character.chars().any(prints).then_some((character, remedy))
 }
 
 /// Reads one engine log. File names in it are relative to the project root;
@@ -516,13 +530,13 @@ pub(super) fn read_log(log: &[u8], sources: &Sources, found: &mut Findings) {
             next = i + 2;
         } else if let Some(report) = trimmed.strip_prefix("Missing character: ") {
             quotes_source = true;
-            if let Some((character, advice)) = lost_character(report) {
+            if let Some((character, remedy)) = lost_character(report) {
                 if found.lost.is_none() {
                     found.lost = Some(LostCharacters {
                         shown: Vec::new(),
                         more: false,
                         place: stack.current_without_line(found, "warning"),
-                        advice,
+                        remedy,
                     });
                 }
                 if let Some(lost) = &mut found.lost {
@@ -937,7 +951,7 @@ mod tests {
         let diags = parse_latex_log(&log, "main.tex", None);
         assert_eq!(diags.len(), MAX_DIAGNOSTICS + 1);
         let last = diags.last().unwrap();
-        assert!(last.message.contains("50 further diagnostics omitted"));
+        assert!(last.message.contains("(left out: 50)"));
     }
 
     #[test]
@@ -1259,22 +1273,31 @@ Package hyperref Warning: Draft mode on.
 
     #[test]
     fn every_engine_has_its_own_way_to_report_a_lost_letter() {
-        let read = |line: &str| lost_character(line).map(|(c, a)| (c.to_string(), !a.is_empty()));
-        for (line, character, advice) in [
-            ("There is no ř (\"159) in font ec-lmr10!", "ř", true),
+        let read = |line: &str| lost_character(line).map(|(c, remedy)| (c.to_string(), remedy));
+        for (line, character, remedy) in [
+            (
+                "There is no ř (\"159) in font ec-lmr10!",
+                "ř",
+                Remedy::NoFontenc,
+            ),
             (
                 "There is no 日 (U+65E5) in font name:lmroman10-regular:mode=node;!",
                 "日",
-                true,
+                Remedy::OtherFont,
+            ),
+            (
+                "There is no 日 (\"65E5) in font Arial/OT:script=latn;!",
+                "日",
+                Remedy::OtherFont,
             ),
             (
                 "There is no ( (\"28) in font \"[cmunrm.otf]/OT:script=latn;\"!",
                 "(",
-                true,
+                Remedy::OtherFont,
             ),
-            ("There is no ^^99 in font cmr10!", "^^99", false),
+            ("There is no ^^99 in font cmr10!", "^^99", Remedy::Unknown),
         ] {
-            assert_eq!(read(line), Some((character.to_string(), advice)), "{line}");
+            assert_eq!(read(line), Some((character.to_string(), remedy)), "{line}");
         }
         for harmless in [
             "There is no T in font nullfont!",
@@ -1332,7 +1355,7 @@ Package hyperref Warning: Draft mode on.
             .filter(|d| d.message.contains("missing from the PDF"))
             .collect();
         assert_eq!(lost.len(), 1);
-        assert!(lost[0].message.contains("and others") && lost[0].message.len() < 300);
+        assert!(lost[0].message.contains(" \u{2026}") && lost[0].message.len() < 300);
         assert_eq!(lost[0].file, "chapters/a.tex");
     }
 
@@ -1357,7 +1380,7 @@ Package hyperref Warning: Draft mode on.
         log.push_str("! Undefined control sequence.\nl.9 \\foo\n");
         let diags = parse_latex_log(&log, "main.tex", None);
         assert!(diags.iter().any(|d| d.severity == "error" && d.line == 9));
-        assert!(diags.last().unwrap().message.starts_with("5 further"));
+        assert!(diags.last().unwrap().message.contains("(left out: 5)"));
     }
 
     #[test]
