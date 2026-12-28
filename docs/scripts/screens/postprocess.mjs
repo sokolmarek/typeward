@@ -18,12 +18,9 @@
 // Run after capture.mjs: node scripts/screens/postprocess.mjs
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { HERE, OUT, tool } from './tools.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, 'out');
 const DOCS = join(HERE, '..', '..');
 const VIDEOS = join(DOCS, 'public', 'videos');
 const POSTERS = join(DOCS, 'src', 'assets', 'screens', 'clips');
@@ -45,18 +42,7 @@ const LOOP_FADE = {
 };
 const DEFAULT_FADE = 0.45;
 
-function ffmpegPath() {
-  if (process.env.FFMPEG) return process.env.FFMPEG;
-  try {
-    const require = createRequire(import.meta.url);
-    return require('ffmpeg-static');
-  } catch {
-    /* fall through */
-  }
-  throw new Error('no ffmpeg: set FFMPEG=/path/to/ffmpeg or npm i ffmpeg-static');
-}
-
-const FF = ffmpegPath();
+const FF = process.env.FFMPEG ?? tool('ffmpeg-static');
 const run = (args) => execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
 const kb = (p) => Math.round(statSync(p).size / 1024) + ' KB';
 
