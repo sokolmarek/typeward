@@ -8,6 +8,7 @@ import {
 import { shortcutOf } from "~/commands/registry";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
 import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { isTauriMobile } from "~/lib/platform";
 import { usePopoverFocus } from "~/lib/popover-focus";
@@ -47,7 +48,7 @@ export const HistoryMenu: Component = () => {
   return (
     <div ref={rootRef} class="relative">
       <IconButton
-        label="Project history"
+        label={t("Project history")}
         shortcut={shortcutOf("core.fileHistory")}
         size="lg"
         touchTarget
@@ -62,7 +63,7 @@ export const HistoryMenu: Component = () => {
           ref={panelRef}
           tabindex={-1}
           role="group"
-          aria-label="Project history"
+          aria-label={t("Project history")}
           class="glass absolute right-0 top-full z-50 mt-1 flex w-[480px] max-w-[92vw] flex-col overflow-hidden rounded-xl outline-none"
           style={{
             background: "var(--color-popover-bg)",

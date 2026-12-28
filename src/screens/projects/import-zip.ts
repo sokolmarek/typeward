@@ -1,4 +1,5 @@
 import type { Project } from "~/adapters/types";
+import { t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { pickFiles } from "~/lib/pick-files";
 import { SETTINGS_NOT_LOADED, projectsRoot } from "~/stores/settings-store";
@@ -10,12 +11,12 @@ export async function pickZipProject(
 ): Promise<Project | null> {
   const [picked] = await pickFiles("zip", {
     title,
-    filters: [{ name: "Zip", extensions: ["zip"] }],
+    filters: [{ name: t("Zip"), extensions: ["zip"] }],
     multiple: false,
   });
   if (!picked) return null;
   const root = projectsRoot();
-  if (!root) throw new Error(SETTINGS_NOT_LOADED);
+  if (!root) throw new Error(tr(SETTINGS_NOT_LOADED));
   onPicked?.();
   return ipc.overleafImportZip(picked, root, inferNameFromPath(picked));
 }

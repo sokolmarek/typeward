@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bootCoreCommands } from "~/commands/boot";
 import { _resetForTests, getCommand } from "~/commands/registry";
+import { setLanguage } from "~/i18n";
 import { setShortcutOverrides, shortcutOverrides } from "~/stores/shortcut-store";
 import { __setCoarsePointerForTest, __setViewportWidthForTest } from "~/stores/viewport-store";
 
@@ -103,4 +104,15 @@ it("finds a command by its keys", () => {
   fireEvent.input(screen.getByRole("searchbox"), { target: { value: "ctrl+shift+d" } });
   expect(screen.getAllByRole("button", { name: /^Change the shortcut/ })).toHaveLength(1);
   expect(screen.queryByText("Toggle focus mode")).not.toBeNull();
+});
+
+it("finds a command in the language of the user without its accents, and in English", async () => {
+  await setLanguage("cs");
+  render(() => <ShortcutsPanel />);
+  for (const value of ["priblizit", "zoom in"]) {
+    fireEvent.input(screen.getByRole("searchbox"), { target: { value } });
+    screen.getByText("Přiblížit");
+    expect(screen.queryByText("Oddálit")).toBeNull();
+  }
+  await setLanguage("en");
 });

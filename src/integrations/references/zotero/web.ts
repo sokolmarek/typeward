@@ -19,6 +19,8 @@
  * provider's bare ids when both are configured at once.
  */
 
+import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 import { httpRequest } from "~/integrations/http";
 import type {
   Citation,
@@ -36,6 +38,7 @@ import {
   collNodeId,
   isValidKey,
   libNodeId,
+  personalLibrary,
   pruneTrashedCollections,
   resolveNode,
 } from "./nodes";
@@ -46,7 +49,6 @@ const PAGE_LIMIT = 100;
 const MAX_PAGES = 200; // 20,000 entries per library
 const MAX_COLLECTION_PAGES = 25;
 const CACHE_TTL_MS = 60_000;
-const PERSONAL_LIBRARY_NAME = "My Library";
 const NS = "zw:"; // node-id namespace for this provider
 
 export interface ZoteroWebConfig {
@@ -69,7 +71,6 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     header: "Authorization",
     prefix: "Bearer ",
   };
-  const label = `Zotero (account ${config.userId})`;
   const uid = encodeURIComponent(config.userId);
 
   let cache: { fetchedAt: number; bibtex: string; entries: TaggedEntry[] } | undefined;
@@ -86,9 +87,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
   const loadLibraries = async (): Promise<LibraryRef[]> => {
     const now = Date.now();
     if (libCache && now - libCache.fetchedAt < CACHE_TTL_MS) return libCache.libraries;
-    const libraries: LibraryRef[] = [
-      { id: "user", name: PERSONAL_LIBRARY_NAME, kind: "user" },
-    ];
+    const libraries: LibraryRef[] = [personalLibrary()];
     try {
       const res = await httpRequest({
         method: "GET",
@@ -103,7 +102,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
         for (const g of arr) {
           const id = String(g.id ?? g.data?.id ?? "");
           if (!id) continue;
-          libraries.push({ id, name: g.data?.name ?? `Group ${id}`, kind: "group" });
+          libraries.push({ id, name: g.data?.name ?? t("Group {id}", { id }), kind: "group" });
         }
       }
     } catch {
@@ -167,7 +166,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
         authRef,
       }).then((res) => {
         if (res.status < 200 || res.status >= 300) {
-          throw new Error(`Zotero export failed (status ${res.status})`);
+          throw new Error(t("Zotero export failed (status {status})", { status: res.status }));
         }
         return res;
       });
@@ -176,7 +175,11 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     if (!total || total <= PAGE_LIMIT) return first.body;
     if (total > PAGE_LIMIT * MAX_PAGES) {
       // A part of a library would leave citations without an entry.
-      throw new Error(`A Zotero library with more than ${PAGE_LIMIT * MAX_PAGES} entries is too large.`);
+      throw new Error(
+        t("A Zotero library with more than {count} entries is too large.", {
+          count: number(PAGE_LIMIT * MAX_PAGES),
+        }),
+      );
     }
     const starts: number[] = [];
     for (let s = PAGE_LIMIT; s < total; s += PAGE_LIMIT) {
@@ -275,7 +278,9 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
   return {
     id: `zotero-web:${config.userId}`,
     category: "references",
-    displayName: label,
+    get displayName() {
+      return t("Zotero (account {id})", { id: config.userId });
+    },
 
     async status(): Promise<ProviderStatus> {
       try {
@@ -308,7 +313,9 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
       const libraries = await loadLibraries();
       const nodes: LibraryNode[] = libraries.map((lib) => ({
         id: NS + libNodeId(lib),
-        name: lib.name,
+        get name() {
+          return lib.name;
+        },
         kind: "library",
       }));
       nodeCache = { fetchedAt: now, nodes };
@@ -359,7 +366,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     async fetchEntry(key: string) {
       const { entries } = await refresh();
       const entry = entries.find((e) => e.key === key);
-      if (!entry) throw new Error(`Citation key '${key}' not found in the Zotero library`);
+      if (!entry) throw new Error(t("Citation key '{key}' not found in the Zotero library", { key }));
       return { key, source: entry.source };
     },
   };

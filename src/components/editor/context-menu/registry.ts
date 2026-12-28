@@ -1,6 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { Component } from "solid-js";
 import { languageForFile, type EditorLanguage } from "~/adapters/languages";
+import { type Msg } from "~/i18n";
 
 /**
  * Extensible action registry behind the editor's right-click menu. Base
@@ -48,7 +49,7 @@ export type EditorMenuGroup = (typeof EDITOR_MENU_GROUP_ORDER)[number];
 
 export interface EditorMenuAction {
   id: string;
-  label: string;
+  label: Msg;
   icon: Component<{ size?: number; class?: string }>;
   group: EditorMenuGroup | (string & {});
   /** Sort key within the group (ascending; ties keep registration order). */

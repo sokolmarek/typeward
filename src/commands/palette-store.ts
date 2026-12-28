@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 
+import { msg } from "~/i18n";
 import type { ChatMessage } from "~/integrations/types";
 import { registerCommand } from "./registry";
 import { editorOnScreen } from "~/lib/editor-screen";
@@ -198,10 +199,10 @@ export const noteRecentCommand = (id: string): void => {
 // the global keyboard router either way.
 registerCommand({
   id: "core.quickOpen",
-  title: "Go to file",
-  subtitle: "Jump to any text file in the open project",
+  title: msg("Go to file"),
+  subtitle: msg("Jump to any text file in the open project"),
   shortcut: "Mod+P",
-  group: "Navigation",
+  group: msg("Navigation"),
   scope: "global",
   // project() outlives the editor screen (it isn't cleared on navigate), so
   // gate on the editor actually being mounted — a goto intent raised from the

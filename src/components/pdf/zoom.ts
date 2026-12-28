@@ -1,10 +1,16 @@
 /** Pure zoom helpers for the PDF viewer (kept out of PdfViewer.tsx so they can
  * be unit-tested without importing the pdf.js worker). */
+import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 
 export type ZoomMode = number | "fit-width" | "fit-page";
 
 export const zoomLabel = (mode: ZoomMode): string =>
-  mode === "fit-width" ? "Fit width" : mode === "fit-page" ? "Fit page" : `${mode}%`;
+  mode === "fit-width"
+    ? t("Fit width")
+    : mode === "fit-page"
+      ? t("Fit page")
+      : number(mode / 100, { style: "percent" });
 
 export const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
 

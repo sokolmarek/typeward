@@ -4,10 +4,11 @@ import { Show, createSignal } from "solid-js";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import {
   BuildConfigMenu,
-  ENGINE_LABEL,
+  engineLabel,
 } from "~/components/editor/BuildConfigMenu";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { STATUS_ITEM } from "~/components/editor/status-item";
+import { t } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { useListboxOpenFocus } from "~/lib/listbox-nav";
 import { project } from "~/stores/editor-store";
@@ -33,10 +34,10 @@ export const BuildMenu: Component = () => {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
-        title="Build settings"
+        title={t("Build settings")}
         class={STATUS_ITEM}
       >
-        {ENGINE_LABEL[eff()?.engine ?? "pdflatex"] ?? eff()?.engine}
+        {engineLabel(eff()?.engine ?? "pdflatex")}
         <ChevronUp size={9} class="opacity-50" />
       </button>
       <Show when={open()}>

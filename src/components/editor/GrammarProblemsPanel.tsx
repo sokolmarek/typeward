@@ -24,6 +24,8 @@ import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 import { MissingDictionary } from "~/components/editor/MissingDictionary";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
 import { Button } from "~/components/primitives/Button";
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
 import type * as ipc from "~/ipc";
 import { lineColToPos } from "~/lib/grammar/cm6";
 import {
@@ -31,6 +33,7 @@ import {
   applyReplacement,
   ignoreIssue,
   liveIssues,
+  messageOf,
   recheckGrammar,
   replacementLabel,
   suggestionsFor,
@@ -74,7 +77,7 @@ function collectIssues(): GrammarIssue[] {
     });
   }
   out.sort(
-    (a, b) => a.file.localeCompare(b.file) || a.diag.line - b.diag.line,
+    (a, b) => compare(a.file, b.file) || a.diag.line - b.diag.line,
   );
   return out;
 }
@@ -160,12 +163,12 @@ export const GrammarProblemsPanel: Component = () => {
           <Show when={!notChecked()}>
             <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-8 text-center">
               <div class="text-base font-semibold text-fg-1">
-                {grammarEnabled() ? "No problems found" : "Spelling and grammar are not checked"}
+                {grammarEnabled() ? t("No problems found") : t("Spelling and grammar are not checked")}
               </div>
               <div class="max-w-[380px] text-xs leading-relaxed text-fg-3">
                 {grammarEnabled()
-                  ? "Files are checked once you open them."
-                  : "Turn the check on in Settings, under Spelling and grammar."}
+                  ? t("Files are checked once you open them.")
+                  : t("Turn the check on in Settings, under Spelling and grammar.")}
               </div>
             </div>
           </Show>
@@ -174,7 +177,7 @@ export const GrammarProblemsPanel: Component = () => {
         {/* Header — total + per-family filter chips */}
         <div class="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-b border-glass-stroke px-3 py-2">
           <span class="mr-1 text-sm font-semibold text-fg-1">
-            {issues().length} problem{issues().length === 1 ? "" : "s"}
+            {tn(issues().length, "{n} problem", "{n} problems")}
           </span>
           <For each={GRAMMAR_FAMILIES}>
             {(family) => {
@@ -215,10 +218,10 @@ export const GrammarProblemsPanel: Component = () => {
             <button
               type="button"
               onClick={openProjectSettings}
-              title="Choose the languages of this project"
+              title={t("Choose the languages of this project")}
               class="lift ml-auto rounded-md px-2 py-0.5 text-xs text-fg-3 hover:bg-[var(--color-control-fill-hover)] hover:text-fg-1"
             >
-              Checked in {languageNames(checkedLanguages())}
+              {t("Checked in {languages}", { languages: languageNames(checkedLanguages()) })}
             </button>
           </Show>
         </div>
@@ -254,11 +257,13 @@ const LanguageNotice: Component<{ report: GrammarFileReport }> = (props) => (
       <Show when={props.report.unclear}>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-fg-2">
           <span>
-            Most of {props.report.file} does not look like{" "}
-            {languageNames(props.report.languages)}, so it was not checked.
+            {t("Most of {file} does not look like {languages}, so it was not checked.", {
+              file: props.report.file,
+              languages: languageNames(props.report.languages),
+            })}
           </span>
           <Button size="sm" onClick={openProjectSettings}>
-            Choose the language
+            {t("Choose the language")}
           </Button>
         </div>
       </Show>
@@ -302,7 +307,7 @@ const IssueRow: Component<{
           <button
             type="button"
             onClick={jump}
-            title="Jump to source"
+            title={t("Jump to source")}
             class="flex min-w-[min(100%,11rem)] flex-1 items-center gap-2 text-left"
           >
             <span
@@ -312,7 +317,7 @@ const IssueRow: Component<{
             <span class="flex-shrink-0 text-sm font-semibold text-fg-1">
               {humanizeKind(diag().kind)}
             </span>
-            <span class="truncate text-sm text-fg-2">{diag().message}</span>
+            <span class="truncate text-sm text-fg-2">{messageOf(diag())}</span>
           </button>
           <span class="mono max-w-full truncate text-xs text-fg-3">
             {props.issue.file}:{diag().line}
@@ -322,7 +327,7 @@ const IssueRow: Component<{
           type="button"
           onClick={props.onToggle}
           aria-expanded={props.open}
-          aria-label={props.open ? "Collapse" : "Expand"}
+          aria-label={props.open ? t("Collapse") : t("Expand")}
           class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
         >
           <ChevronDown
@@ -335,13 +340,13 @@ const IssueRow: Component<{
 
       <Show when={props.open}>
         <div class="space-y-2 border-t border-glass-stroke px-3 py-2">
-          <div class="text-sm text-fg-2">{diag().message}</div>
+          <div class="text-sm text-fg-2">{messageOf(diag())}</div>
           <div class="flex flex-wrap items-center gap-1.5">
             <Show when={diag().word && suggestions.loading}>
-              <span class="text-xs text-fg-3">Looking for suggestions…</span>
+              <span class="text-xs text-fg-3">{t("Looking for suggestions…")}</span>
             </Show>
             <Show when={diag().word && suggestions()?.length === 0}>
-              <span class="text-xs text-fg-3">No suggestions</span>
+              <span class="text-xs text-fg-3">{t("No suggestions")}</span>
             </Show>
             <For each={suggestions()}>
               {(s) => (
@@ -351,8 +356,8 @@ const IssueRow: Component<{
                   onClick={() => applySuggestion(s)}
                   title={
                     isActiveFile()
-                      ? "Apply suggestion"
-                      : "Open this file to apply"
+                      ? t("Apply suggestion")
+                      : t("Open this file to apply")
                   }
                   class="lift rounded-md px-2 py-0.5 text-xs font-medium enabled:hover:bg-[var(--color-control-fill-hover)] disabled:opacity-[var(--ui-disabled-opacity)]"
                   style={{
@@ -376,21 +381,21 @@ const IssueRow: Component<{
                     color: "var(--color-fg-2)",
                   }}
                 >
-                  Add to dictionary
+                  {t("Add to dictionary")}
                 </button>
               )}
             </Show>
             <button
               type="button"
               onClick={() => inBackground(ignoreIssue(diag()))}
-              title="Ignore this issue everywhere"
+              title={t("Ignore this issue everywhere")}
               class="lift rounded-md px-2 py-0.5 text-xs font-medium hover:bg-[var(--color-control-fill-hover)]"
               style={{
                 border: "1px solid var(--color-control-stroke)",
                 color: "var(--color-fg-2)",
               }}
             >
-              Ignore
+              {t("Ignore")}
             </button>
             <button
               type="button"
@@ -401,7 +406,7 @@ const IssueRow: Component<{
                 color: "var(--color-fg-2)",
               }}
             >
-              Open file
+              {t("Open file")}
             </button>
           </div>
         </div>

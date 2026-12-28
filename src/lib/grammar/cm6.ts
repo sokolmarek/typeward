@@ -18,6 +18,7 @@ import { forEachDiagnostic, linter, type Action, type Diagnostic } from "@codemi
 import type { Extension, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
@@ -33,6 +34,7 @@ import {
   ignoreIssue,
   languagesChanged,
   liveIssues,
+  messageOf,
   recheckView,
   replacementLabel,
   suggestionsFor,
@@ -153,9 +155,9 @@ function buildActions(d: ipc.GrammarDiagnostic): Action[] {
     apply: (v, from, to) => applyReplacement(v, from, to, replacement),
   }));
   if (word) {
-    actions.push({ name: "Add to dictionary", apply: () => inBackground(addToDictionary(word)) });
+    actions.push({ name: t("Add to dictionary"), apply: () => inBackground(addToDictionary(word)) });
   }
-  actions.push({ name: "Ignore", apply: () => inBackground(ignoreIssue(d)) });
+  actions.push({ name: t("Ignore"), apply: () => inBackground(ignoreIssue(d)) });
   return actions;
 }
 
@@ -168,7 +170,7 @@ function renderMessage(view: EditorView, d: ipc.GrammarDiagnostic): Node {
   chip.style.setProperty("--dot", familyMetaForKind(d.kind).cssVar);
   chip.textContent = humanizeKind(d.kind);
   wrap.appendChild(chip);
-  wrap.appendChild(document.createTextNode(d.message));
+  wrap.appendChild(document.createTextNode(messageOf(d)));
   if (d.word) wrap.appendChild(renderSuggestions(view, d));
   return wrap;
 }
@@ -176,10 +178,10 @@ function renderMessage(view: EditorView, d: ipc.GrammarDiagnostic): Node {
 /** Filled in once they are there, as they are only looked for now. */
 function renderSuggestions(view: EditorView, d: ipc.GrammarDiagnostic): Node {
   const row = document.createElement("div");
-  row.textContent = "Looking for suggestions…";
+  row.textContent = t("Looking for suggestions…");
   inBackground(suggestionsFor(d).then((suggestions) => {
     if (suggestions.length === 0) {
-      row.textContent = "No suggestions";
+      row.textContent = t("No suggestions");
       return;
     }
     row.replaceChildren(

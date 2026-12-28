@@ -7,6 +7,7 @@ import { EditorSidebar, type LeftTab } from "~/components/editor/EditorSidebar";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
 import { PaneSwitcher } from "~/components/layout/PaneSwitcher";
 import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 import { installSwipeListener } from "~/lib/gestures";
 import { createSidebarResize } from "~/lib/sidebar-resize";
 import { createUserResize } from "~/lib/user-resize";
@@ -55,14 +56,14 @@ const ExitFocus: Component = () => (
     <button
       type="button"
       onClick={() => toggleFocusMode()}
-      title={withShortcut("Exit focus mode", "core.toggleFocusMode")}
+      title={withShortcut(t("Exit focus mode"), "core.toggleFocusMode")}
       class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100 pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:opacity-80"
       style={{
         background: "var(--color-popover-bg)",
         border: "1px solid var(--color-glass-stroke)",
       }}
     >
-      Exit focus
+      {t("Exit focus")}
     </button>
   </Show>
 );
@@ -157,7 +158,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
             <Resizable.Panel minSize={0.3} class="min-w-0">
               {editorPane()}
             </Resizable.Panel>
-            <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
+            <PaneHandle label={t("Resize preview")} resize={splitResize} onReset={resetSplit} />
             <Resizable.Panel minSize="320px" class="min-w-0">
               {previewPane()}
             </Resizable.Panel>
@@ -201,7 +202,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
         />
       </Resizable.Panel>
 
-      <PaneHandle label="Resize sidebar" resize={sidebarResize} onReset={resetSidebar} />
+      <PaneHandle label={t("Resize sidebar")} resize={sidebarResize} onReset={resetSidebar} />
 
       <Resizable.Panel minSize={0.4} class="min-w-0">
         <div class="flex h-full flex-col gap-2">
@@ -216,7 +217,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
                 <Resizable.Panel minSize={0.3} class="min-w-0">
                   {editorPane()}
                 </Resizable.Panel>
-                <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
+                <PaneHandle label={t("Resize preview")} resize={splitResize} onReset={resetSplit} />
                 <Resizable.Panel minSize="320px" class="min-w-0">
                   {previewPane()}
                 </Resizable.Panel>
@@ -263,7 +264,7 @@ export const TwoPaneLayout: Component<ShellProps> = (props) => {
       // top of the first file tab and blocked its clicks.
       stripLeading={
         <IconButton
-          label="Project files"
+          label={t("Project files")}
           touchTarget
           data-files-toggle
           onClick={() => setFilesDrawerOpen(true)}
@@ -303,7 +304,7 @@ export const TwoPaneLayout: Component<ShellProps> = (props) => {
               <Resizable.Panel minSize={0.3} class="min-w-0">
                 {editorPane()}
               </Resizable.Panel>
-              <PaneHandle label="Resize preview" resize={splitResize} onReset={resetSplit} />
+              <PaneHandle label={t("Resize preview")} resize={splitResize} onReset={resetSplit} />
               <Resizable.Panel minSize="320px" class="min-w-0">
                 <PreviewPane
                   previewKind={props.previewKind}

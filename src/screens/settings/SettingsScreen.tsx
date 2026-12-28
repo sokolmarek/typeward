@@ -5,6 +5,7 @@ import { Show, createComputed, createEffect, createSignal, onCleanup } from "sol
 import { Dynamic } from "solid-js/web";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { TopBar } from "~/components/layout/TopBar";
+import { t } from "~/i18n";
 import {
   previousRoute,
   setPreviousRoute,
@@ -141,9 +142,9 @@ const SettingsScreen: Component = () => {
   // Where the user came from. A deep link or a fresh start has no such place.
   const backLabel = () => {
     const prev = previousRoute();
-    if (prev?.startsWith("/editor")) return "Editor";
-    if (prev === "/onboarding") return "Setup";
-    return "Projects";
+    if (prev?.startsWith("/editor")) return t("Editor");
+    if (prev === "/onboarding") return t("Setup");
+    return t("Projects");
   };
   const goBack = () => {
     const prev = previousRoute();
@@ -211,14 +212,14 @@ const SettingsScreen: Component = () => {
           <button
             type="button"
             onClick={goBack}
-            title={`Back to ${backLabel()} (Esc)`}
+            title={t("Back to {place} (Esc)", { place: backLabel() })}
             class="lift flex h-7 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
           >
             <ArrowLeft size={12} style={{ opacity: 0.6 }} />
             <span>{backLabel()}</span>
           </button>
           <span class="text-fg-4">/</span>
-          <h1 class="text-sm font-medium text-fg-1">Settings</h1>
+          <h1 class="text-sm font-medium text-fg-1">{t("Settings")}</h1>
           <div class="flex-1" />
         </div>
 
@@ -268,7 +269,7 @@ const SettingsScreen: Component = () => {
                     }}
                   >
                     <ChevronLeft size={14} style={{ opacity: 0.6 }} />
-                    <span>Settings</span>
+                    <span>{t("Settings")}</span>
                   </button>
                   <span class="text-base font-semibold tracking-tight text-fg-1">
                     {SECTIONS[active()].label}

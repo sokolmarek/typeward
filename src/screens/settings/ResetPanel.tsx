@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { inBackground } from "~/lib/in-background";
 import { closeProject } from "~/lib/open-project";
@@ -11,16 +12,16 @@ const resetAppData = async (): Promise<void> => {
   try {
     const { ask } = await import("@tauri-apps/plugin-dialog");
     proceed = await ask(
-      "Reset Typeward to its defaults? Settings, theme preferences, and local UI state are cleared; project files on disk are untouched. The app reloads afterwards.",
+      t("Reset Typeward to its defaults? Settings, theme preferences, and local UI state are cleared; project files on disk are untouched. The app reloads afterwards."),
       {
-        title: "Reset local app data",
+        title: t("Reset local app data"),
         kind: "warning",
-        okLabel: "Reset and reload",
-        cancelLabel: "Cancel",
+        okLabel: t("Reset and reload"),
+        cancelLabel: t("Cancel"),
       },
     );
   } catch {
-    proceed = window.confirm("Reset Typeward to its defaults and reload?");
+    proceed = window.confirm(t("Reset Typeward to its defaults and reload?"));
   }
   if (!proceed) return;
   // The open project stays loaded behind this screen. The reload would drop its
@@ -52,8 +53,7 @@ export const ResetPanel: Component = () => {
             <Trash2 size={14} style={{ color: "var(--color-err)" }} />
           </div>
           <div class="flex-1 text-sm leading-relaxed text-fg-2">
-            Restores default settings and clears local UI state. Your project
-            files on disk are untouched; the app reloads afterwards.
+            {t("Restores default settings and clears local UI state. Your project files on disk are untouched; the app reloads afterwards.")}
           </div>
           <Button
             variant="danger"
@@ -61,7 +61,7 @@ export const ResetPanel: Component = () => {
             class="h-8"
             onClick={() => inBackground(resetAppData())}
           >
-            Reset
+            {t("Reset##the data of the app")}
           </Button>
         </div>
       </Card>

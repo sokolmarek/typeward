@@ -22,33 +22,25 @@ const APP_FILES = filesIn("src", [".ts", ".tsx"]).filter(
 const messages = APP_FILES.flatMap((f) => messagesOf(f));
 const asked = new Map(messages.map((m) => [m.text, m]));
 
-/** Errors that only a developer meets. */
-const FOR_DEVELOPERS = ["src/index.tsx"];
-
-/** Folders and files that still speak English only. A line goes when its text is translated. */
-const NOT_YET = [
-  "src/App.tsx",
-  "src/adapters/",
-  "src/commands/",
-  "src/components/",
-  "src/integrations/",
-  "src/ipc/",
-  "src/lib/",
-  "src/providers/",
-  "src/screens/editor/",
-  "src/screens/preview/",
-  "src/screens/projects/",
-  "src/screens/settings/",
-  "src/stores/",
-  "src/themes/",
-];
-/** Files that are done inside of a folder that is not. */
-const DONE = [
-  "src/components/editor/RenameLabelDialog.tsx",
-  "src/components/forms/LanguagePicker.tsx",
-  "src/screens/settings/AppearancePanel.tsx",
-  "src/screens/settings/SettingsNav.tsx",
-  "src/screens/settings/settings-index.ts",
+/** What is right in English, whatever the language is. Each has to match something. */
+const STAYS_ENGLISH = [
+  // Asked of a model, which follows English best.
+  /^src\/integrations\/ai\/(?:actions|context)\.ts/,
+  // Only a developer meets these errors.
+  /^src\/index\.tsx/,
+  /^src\/integrations\/ipc-frame\.ts/,
+  /visual coverage: /,
+  /Unsafe remote path|targets internal state|Unknown cloud provider id/,
+  /missing token bundle|These files are not saved|cannot read …/,
+  // The log of a build is in the language of TeX.
+  /^src\/providers\/compile\/texlive-wasm-/,
+  // Saved under this name, and translated where it is shown.
+  /^src\/stores\/ai-chat-jsonl\.ts/,
+  /Untitled project|(?:LaTeX|Typst) sample|export-project\.ts:\d+  Reviewer/,
+  // Names, code, and the words by which CodeMirror finds a translation.
+  /  (?:Daylight|Lamplight|Aurora|Paper|FIXME|NOTE|Aa|file:)$/,
+  /  \\(?:label|section)\{/,
+  /  (?:Go to line|Selection deleted|(?:Unf|F)olded lines|Control character)$/,
 ];
 
 /** `npm run i18n` brings the catalogs in line: what is new is empty, what is unused goes. */
@@ -144,12 +136,12 @@ const c = <b>LaTeX</b>;`;
   });
 
   it("are still what Rust says", () => {
-    const plain = (text: string) => text.replace(/\{[^}]*\}/g, "{}");
+    const plain = (text: string) => text.replace(/\$?\{[^}]*\}/g, "{}");
     const said = new Set(
-      filesIn("src-tauri/src", [".rs"]).flatMap((f) =>
+      [...filesIn("src-tauri/src", [".rs"]), ...filesIn("src-tauri/gen/android/app/src/main/java/com/typeward/app", [".kt"])].flatMap((f) =>
         // Comments, characters and raw strings are read as well, for the quotes in them.
         [...read(f).matchAll(/\/\/.*|'(?:\\.|[^'\\])'|r(#*)"[\s\S]*?"\1|"((?:[^"\\]|\\[\s\S])*)"/g)].map((m) =>
-          plain((m[2] ?? "").replace(/\\\r?\n\s*/g, "").replaceAll('\\"', '"')),
+          plain((m[2] ?? "").replace(/\\\r?\n\s*/g, "").replace(/\\(["\\])/g, "$1")),
         ),
       ),
     );
@@ -158,14 +150,19 @@ const c = <b>LaTeX</b>;`;
     expect(own.filter((m) => !said.has(plain(m.text))).map((m) => m.text)).toEqual([]);
   });
 
+  it("are there in the same languages in Rust", () => {
+    const ids = [...read("src-tauri/src/language.rs").matchAll(/^    id: "(\w+)",$/gm)];
+    expect(ids.map((m) => m[1])).toEqual([...LANGUAGE_IDS]);
+  });
+
   it("have a catalog for every language, and none besides", () => {
     const files = readdirSync(join(ROOT, DIR)).sort();
     expect(files).toEqual(catalogs.map((c) => `${c.id}.json`).sort());
   });
 
   it("are translated where they are shown", () => {
-    const done = APP_FILES.filter((f) => !FOR_DEVELOPERS.includes(f)).filter((f) => DONE.includes(f) || !NOT_YET.some((p) => f.startsWith(p)));
-    expect(done.length).toBeGreaterThan(4);
-    expect(done.flatMap((f) => untranslated(f, read(f)))).toEqual([]);
+    const english = APP_FILES.flatMap((f) => untranslated(f, read(f)));
+    expect(english.filter((hit) => !STAYS_ENGLISH.some((p) => p.test(hit)))).toEqual([]);
+    expect(STAYS_ENGLISH.filter((p) => !english.some((hit) => p.test(hit)))).toEqual([]);
   });
 });

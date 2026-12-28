@@ -18,6 +18,7 @@ import {
   createWebdavProvider,
   type WebdavAccount,
 } from "~/integrations/cloud/webdav";
+import { t } from "~/i18n";
 import type { CloudFsProvider } from "~/integrations/types";
 
 export type CloudProviderId = "webdav";
@@ -119,7 +120,7 @@ export function findLocalCopy(
 function asWebdav(ref: CloudAccountRef): WebdavAccount {
   if (!ref.baseUrl || !ref.username) {
     throw new Error(
-      "WebDAV account is missing its server URL or username. Reconnect it in Settings.",
+      t("WebDAV account is missing its server URL or username. Reconnect it in Settings."),
     );
   }
   return {

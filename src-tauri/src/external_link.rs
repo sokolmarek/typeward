@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::Url;
 
+use crate::language::fill;
+
 /// Longest address the dialog can still show in full.
 const MAX_LEN: usize = 2000;
 
@@ -105,39 +107,34 @@ pub async fn open_external_link(app: tauri::AppHandle, url: String) -> Result<bo
     .map_err(|e| e.to_string())?
 }
 
+fn question(own: &crate::language::Texts, url: &Url) -> String {
+    let address = in_lines(url.as_str());
+    if url.scheme() == "mailto" {
+        return fill(own.mail, &[("address", &address)]);
+    }
+    // The site by itself first: in the address, a name before an "@" or a long
+    // path can pass for it.
+    let host = in_lines(url.host_str().unwrap_or_default());
+    fill(own.link, &[("host", &host), ("address", &address)])
+}
+
 fn confirm(app: &tauri::AppHandle, url: &Url) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-    let (title, message, open) = if url.scheme() == "mailto" {
-        (
-            "Write an email?",
-            format!(
-                "This link starts a message in your mail program:\n\n{}",
-                in_lines(url.as_str())
-            ),
-            "Open mail program",
-        )
+    let own = crate::language::texts();
+    let (title, open) = if url.scheme() == "mailto" {
+        (own.mail_title, own.mail_open)
     } else {
-        (
-            "Open this link?",
-            // The site by itself first: in the address, a name before an "@" or a
-            // long path can pass for it.
-            format!(
-                "This link opens {} in your web browser:\n\n{}",
-                in_lines(url.host_str().unwrap_or_default()),
-                in_lines(url.as_str())
-            ),
-            "Open link",
-        )
+        (own.link_title, own.link_open)
     };
-    let dialog =
-        app.dialog()
-            .message(message)
-            .title(title)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                open.into(),
-                "Cancel".into(),
-            ));
+    let dialog = app
+        .dialog()
+        .message(question(own, url))
+        .title(title)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            open.into(),
+            own.cancel.into(),
+        ));
     // On the window the user clicked in, which can be the detached preview.
     #[cfg(desktop)]
     let dialog = {
@@ -161,6 +158,21 @@ mod tests {
 
     fn opened(raw: &str) -> Option<String> {
         checked(raw).map(|u| u.to_string())
+    }
+
+    /// Braces are allowed in both places, and a text that is filled in twice
+    /// would put the whole address where only the site belongs.
+    #[test]
+    fn a_link_cannot_change_the_site_that_the_question_names() {
+        let own = crate::language::texts();
+        for host in ["{address}.evil.example", "%7Baddress%7D.evil.example"] {
+            let url = checked(&format!("https://www.overleaf.com@{host}/?q={{host}}")).unwrap();
+            let asked = question(own, &url).replace('\n', "");
+            let (site, address) = asked.split_once(':').unwrap();
+            assert!(!site.contains("overleaf"), "{asked}");
+            assert!(site.contains("{address}.evil.example"), "{asked}");
+            assert!(address.contains("q={host}"), "{asked}");
+        }
     }
 
     #[test]

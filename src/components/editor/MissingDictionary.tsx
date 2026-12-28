@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { For, Show, onMount } from "solid-js";
 import { openSettings } from "~/commands/actions";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { isMobilePlatform } from "~/lib/platform";
 import {
@@ -20,13 +21,17 @@ export const MissingDictionary: Component<{ language: string }> = (props) => {
   const offers = () => offersFor(props.language);
   return (
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-fg-2">
-      <span>{languageName(props.language)} has no dictionary on this device yet.</span>
+      <span>
+        {t("{language} has no dictionary on this device yet.", {
+          language: languageName(props.language, "start"),
+        })}
+      </span>
       <For
         each={offers()}
         fallback={
           <Show when={dictionaries().length > 0 && !isMobilePlatform()}>
             <Button size="sm" onClick={() => openSettings("int-grammar")}>
-              Import one in Settings
+              {t("Import one in Settings")}
             </Button>
           </Show>
         }
@@ -38,7 +43,7 @@ export const MissingDictionary: Component<{ language: string }> = (props) => {
               loading={isDownloading(offer.id)}
               onClick={() => inBackground(downloadDictionary(offer))}
             >
-              Download {offer.name}
+              {t("Download {language}", { language: languageName(offer.id) })}
             </Button>
             <span class="text-xs text-fg-3">{describeDictionary(offer)}</span>
           </span>

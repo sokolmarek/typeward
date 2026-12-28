@@ -7,8 +7,9 @@ import { isolateHistory } from "@codemirror/commands";
 import type { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { offerPackages } from "~/lib/editing/packages";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
-import type { BuiltinSnippet } from "./builtin";
+import { type BuiltinSnippet, snippetName } from "./builtin";
 import { revealText, toCodeMirrorSnippet, usesSelection } from "./template";
 
 /**
@@ -64,6 +65,11 @@ export function insertSnippet(
   );
   view.focus();
   if (snippet.needs) {
-    inBackground(offerPackages(snippet.needs, `Inserted ${snippet.name.toLowerCase()}`));
+    inBackground(
+      offerPackages(
+        snippet.needs,
+        t("Inserted {name}", { name: snippetName(snippet).toLowerCase() }),
+      ),
+    );
   }
 }

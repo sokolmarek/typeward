@@ -3,6 +3,7 @@ import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { requestHistoryPanel_, setRequestHistoryPanel } from "~/commands/palette-store";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
+import { t } from "~/i18n";
 import { previewMode, setPreviewMode } from "~/stores/ui-store";
 import { CenterPane } from "../shells/CenterPane";
 import { PreviewPane } from "../shells/PreviewPane";
@@ -76,7 +77,7 @@ export const TabletShell: Component<ShellProps> = (props) => {
           <MoreSheet />
           <Sheet
             panel="log"
-            label="Logs"
+            label={t("Logs")}
             dim
             class="bottom-2 left-1/2 h-[360px] max-h-[55%] w-[720px] -translate-x-1/2"
           >
@@ -84,7 +85,7 @@ export const TabletShell: Component<ShellProps> = (props) => {
           </Sheet>
           <Sheet
             panel="history"
-            label="Project history"
+            label={t("Project history")}
             dim
             class={`bottom-2 right-2 max-h-[calc(100%-16px)] w-[480px] ${comparing() ? "invisible" : ""}`}
           >

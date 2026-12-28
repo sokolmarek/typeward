@@ -6,6 +6,7 @@ import { DiffView, isSameText } from "~/components/editor/DiffView";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { restoreFile, trashNewFile } from "~/commands/git-actions";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -132,7 +133,7 @@ export const FileChangeDialog: Component<{
       await props.perform(action);
     } catch (e) {
       if (props.change === change) setFailure(describeIpcError(e));
-      else notifyError(`Couldn't change ${change?.path}`, describeIpcError(e));
+      else notifyError(t("Couldn't change {file}", { file: change?.path ?? "" }), describeIpcError(e));
       return;
     }
     notifySuccess(title, detail);
@@ -142,15 +143,16 @@ export const FileChangeDialog: Component<{
 
   const keptNote = (side: ipc.GitFileSide | null): string =>
     canBeKept(side)
-      ? "The text you have now stays available in Project history."
-      : "The current file cannot be kept in Project history, because it is not plain UTF-8 text. You cannot undo this.";
+      ? t("The text you have now stays available in Project history.")
+      : t("The current file cannot be kept in Project history, because it is not plain UTF-8 text. You cannot undo this.");
 
   const discard = (change: FileChange, texts: ipc.GitFileDiff) => {
     const keep = canBeKept(texts.after);
+    const file = change.path;
     inBackground(finish(
       () => restoreFile(change.root, change.path, null, keep),
-      texts.after ? `Discarded your changes to ${change.path}` : `Brought back ${change.path}`,
-      keep ? "The text you had is in Project history." : undefined,
+      texts.after ? t("Discarded your changes to {file}", { file }) : t("Brought back {file}", { file }),
+      keep ? t("The text you had is in Project history.") : undefined,
     ));
   };
 
@@ -161,10 +163,10 @@ export const FileChangeDialog: Component<{
     const keep = canBeKept(now.side);
     inBackground(finish(
       () => restoreFile(change.root, change.path, version.commit, keep),
-      `Restored ${change.path}`,
+      t("Restored {file}", { file: change.path }),
       keep
-        ? "It is an uncommitted change now. The text you had is in Project history."
-        : "It is an uncommitted change now.",
+        ? t("It is an uncommitted change now. The text you had is in Project history.")
+        : t("It is an uncommitted change now."),
     ));
   };
 
@@ -172,9 +174,12 @@ export const FileChangeDialog: Component<{
     const change = props.change;
     if (!change) return "";
     if (confirming()) {
-      if (change.from === "commit") return `Restore ${change.path}?`;
+      const file = change.path;
+      if (change.from === "commit") return t("Restore {file}?", { file });
       if (change.from === "disk") {
-        return change.untracked ? `Delete ${change.path}?` : `Discard your changes to ${change.path}?`;
+        return change.untracked
+          ? t("Delete {file}?", { file })
+          : t("Discard your changes to {file}?", { file });
       }
     }
     return change.path;
@@ -183,28 +188,33 @@ export const FileChangeDialog: Component<{
     const change = props.change;
     if (!change) return "";
     switch (change.from) {
-      case "commit":
+      case "commit": {
+        const { message, authorName, timestamp } = change.commit;
+        const when = absoluteStamp(timestamp * 1000);
         return confirming()
-          ? `The version of ${absoluteStamp(change.commit.timestamp * 1000)}.`
-          : `Changed in "${change.commit.message}" by ${change.commit.authorName}, ${absoluteStamp(change.commit.timestamp * 1000)}.`;
+          ? t("The version of {when}.", { when })
+          : t('Changed in "{message}" by {author}, {when}.', { message, author: authorName, when });
+      }
       case "index":
-        return "Staged: this goes into the next commit.";
+        return t("Staged: this goes into the next commit.");
       case "disk":
         if (change.untracked) {
           return change.staged
-            ? "Its deletion is staged, but the project has the file again."
-            : "A new file that is not in any commit.";
+            ? t("Its deletion is staged, but the project has the file again.")
+            : t("A new file that is not in any commit.");
         }
-        if (change.kind === "deleted") return "Deleted since the last commit.";
-        return change.staged ? "Changed since you staged it." : "Changed since the last commit.";
+        if (change.kind === "deleted") return t("Deleted since the last commit.");
+        return change.staged ? t("Changed since you staged it.") : t("Changed since the last commit.");
     }
   };
+
+  const isStaged = () => props.change?.from === "disk" && props.change.staged;
 
   const buttons = (): JSX.Element => (
     <Switch>
       <Match when={!confirming()}>
         <Button variant="ghost" size="sm" onClick={() => props.onClose()}>
-          Close
+          {t("Close")}
         </Button>
         <Show when={props.change?.from === "disk" && sides() ? props.change : null}>
           {(change) => (
@@ -218,7 +228,7 @@ export const FileChangeDialog: Component<{
                   disabled={props.busy}
                   onClick={() => discard(change(), sides()!)}
                 >
-                  Bring the file back
+                  {t("Bring the file back")}
                 </Button>
               }
             >
@@ -228,7 +238,7 @@ export const FileChangeDialog: Component<{
                   leadingIcon={sides()!.before ? <Undo2 size={14} /> : <Trash2 size={14} />}
                   onClick={() => setConfirming(true)}
                 >
-                  {sides()!.before ? "Discard changes…" : "Delete file…"}
+                  {sides()!.before ? t("Discard changes…") : t("Delete file…")}
                 </Button>
               </Show>
             </Show>
@@ -240,7 +250,7 @@ export const FileChangeDialog: Component<{
             leadingIcon={<RotateCcw size={14} />}
             onClick={() => setConfirming(true)}
           >
-            Restore this version…
+            {t("Restore this version…")}
           </Button>
         </Show>
       </Match>
@@ -249,10 +259,10 @@ export const FileChangeDialog: Component<{
           <>
             <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
               {change().from === "commit"
-                ? "Back"
+                ? t("Back")
                 : sides()!.before
-                  ? "Keep my changes"
-                  : "Keep the file"}
+                  ? t("Keep my changes")
+                  : t("Keep the file")}
             </Button>
             <Show
               when={change().from === "commit"}
@@ -266,12 +276,12 @@ export const FileChangeDialog: Component<{
                     else {
                       inBackground(finish(
                         () => trashNewFile(change().path),
-                        `Moved ${change().path} to the trash`,
+                        t("Moved {file} to the trash", { file: change().path }),
                       ));
                     }
                   }}
                 >
-                  {sides()!.before ? "Discard changes" : "Move to trash"}
+                  {sides()!.before ? t("Discard changes") : t("Move to trash")}
                 </Button>
               }
             >
@@ -282,7 +292,7 @@ export const FileChangeDialog: Component<{
                 disabled={present.loading || !!present.error || restoresNothing()}
                 onClick={() => restore(change())}
               >
-                Restore this version
+                {t("Restore this version")}
               </Button>
             </Show>
           </>
@@ -325,16 +335,14 @@ export const FileChangeDialog: Component<{
               {(texts) => (
                 <p role="alert" class="mb-3 text-sm leading-relaxed text-fg-1">
                   {texts().before
-                    ? `This puts back the text ${
-                        props.change?.from === "disk" && props.change.staged
-                          ? "you staged"
-                          : "of the last commit"
-                      }. ${keptNote(texts().after)}`
-                    : `${
-                        props.change?.from === "disk" && props.change.staged
-                          ? "Its deletion is staged already."
-                          : "No commit has this file."
-                      } You can get it back from the trash of your system.`}
+                    ? `${
+                        isStaged()
+                          ? t("This puts back the text you staged.")
+                          : t("This puts back the text of the last commit.")
+                      } ${keptNote(texts().after)}`
+                    : isStaged()
+                      ? t("Its deletion is staged already. You can get it back from the trash of your system.")
+                      : t("No commit has this file. You can get it back from the trash of your system.")}
                 </p>
               )}
             </Show>
@@ -343,8 +351,8 @@ export const FileChangeDialog: Component<{
                 <Comparison
                   before={texts.before}
                   after={texts.after}
-                  removedLabel="Removed"
-                  addedLabel="Added"
+                  removedLabel={t("Removed")}
+                  addedLabel={t("Added")}
                 />
               )}
             </Loaded>
@@ -356,10 +364,10 @@ export const FileChangeDialog: Component<{
             <>
               <p role="alert" class="mb-3 text-sm leading-relaxed text-fg-1">
                 {restoresNothing()
-                  ? "The file already has the text of this version."
+                  ? t("The file already has the text of this version.")
                   : now.side
-                    ? `This replaces the file with this version. ${keptNote(now.side)}`
-                    : "The project does not have this file now. This brings it back."}
+                    ? `${t("This replaces the file with this version.")} ${keptNote(now.side)}`
+                    : t("The project does not have this file now. This brings it back.")}
               </p>
               <Show
                 when={now.side}
@@ -367,16 +375,16 @@ export const FileChangeDialog: Component<{
                   <Comparison
                     before={null}
                     after={offered()?.side ?? null}
-                    removedLabel="Removed"
-                    addedLabel="Comes back"
+                    removedLabel={t("Removed")}
+                    addedLabel={t("Comes back")}
                   />
                 }
               >
                 <Comparison
                   before={offered()?.side ?? null}
                   after={now.side}
-                  removedLabel="Only in this version"
-                  addedLabel="Only in your current text"
+                  removedLabel={t("Only in this version")}
+                  addedLabel={t("Only in your current text")}
                 />
               </Show>
             </>
@@ -402,7 +410,7 @@ const Loaded = <T,>(props: {
   >
     <Show
       when={!props.of.loading && props.of()}
-      fallback={<div class="text-sm text-fg-3">Loading the comparison…</div>}
+      fallback={<div class="text-sm text-fg-3">{t("Loading the comparison…")}</div>}
       keyed
     >
       {(value) => props.children(value)}
@@ -426,12 +434,12 @@ const Comparison: Component<{
       fallback={
         <div class="glass-inset rounded-md px-3 py-6 text-center text-sm text-fg-2">
           {unclear()
-            ? "Both look the same here, but the file is not in UTF-8 and some of its characters cannot be compared."
+            ? t("Both look the same here, but the file is not in UTF-8 and some of its characters cannot be compared.")
             : kinds().includes("other")
-              ? "This is a link or a folder of its own, so there is no text to compare."
+              ? t("This is a link or a folder of its own, so there is no text to compare.")
               : kinds().includes("binary")
-                ? "This is not a text file, so there is no text to compare."
-                : "This file is larger than 2 MB, so it is not compared here."}
+                ? t("This is not a text file, so there is no text to compare.")
+                : t("This file is larger than 2 MB, so it is not compared here.")}
         </div>
       }
     >

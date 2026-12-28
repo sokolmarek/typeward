@@ -1,5 +1,6 @@
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { hoverTooltip, type EditorView, type Tooltip } from "@codemirror/view";
+import { t } from "~/i18n";
 import { definitionSource, type DefinitionSource } from "~/lib/editing/definition";
 import { documentFormatter, type DocumentFormatter } from "~/lib/editing/format-document";
 import { notifyInfo } from "~/lib/toast";
@@ -75,7 +76,7 @@ export function serverFeatures(opts: FeatureOptions, flush: () => void): Extensi
         : [first.uri, first.range];
     const relPath = relPathInProject(uri, opts.rootUri);
     if (relPath === null) {
-      notifyInfo("Defined outside this project", decodeURIComponent(uri.replace(/^.*\//, "")));
+      notifyInfo(t("Defined outside this project"), decodeURIComponent(uri.replace(/^.*\//, "")));
     } else {
       requestGotoSource(relPath, range.start.line + 1);
     }
@@ -90,8 +91,8 @@ export function serverFeatures(opts: FeatureOptions, flush: () => void): Extensi
     );
     if (!edits) {
       return opts.uri.endsWith(".tex")
-        ? "texlab formats .tex files with latexindent, which it could not run."
-        : "The language server had no answer for this file.";
+        ? t("texlab formats .tex files with latexindent, which it could not run.")
+        : t("The language server had no answer for this file.");
     }
     return edits.map(
       (e): ChangeSpec => ({

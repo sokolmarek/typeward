@@ -1,5 +1,6 @@
 import { Minus, Plus } from "lucide-solid";
 import type { Component } from "solid-js";
+import { t } from "~/i18n";
 
 /** A value between a minus and a plus. */
 export const Stepper: Component<{
@@ -19,7 +20,7 @@ export const Stepper: Component<{
     >
       <button
         type="button"
-        aria-label={`${props.label}: smaller`}
+        aria-label={t("{label}: smaller", { label: props.label })}
         disabled={props.atMin}
         onClick={() => props.onStep(-1)}
         class={button}
@@ -31,7 +32,7 @@ export const Stepper: Component<{
       </span>
       <button
         type="button"
-        aria-label={`${props.label}: larger`}
+        aria-label={t("{label}: larger", { label: props.label })}
         disabled={props.atMax}
         onClick={() => props.onStep(1)}
         class={button}

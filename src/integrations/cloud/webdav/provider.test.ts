@@ -31,6 +31,7 @@ import {
 import { createWebdavProvider } from "./provider";
 import { normalizeRemoteRelPath } from "../core/paths";
 import { RemoteChangedError } from "../core/remote-changed";
+import { setLanguage } from "~/i18n";
 import { davIpcMock, memoryDav } from "~/test/memory-dav";
 
 const ACCOUNT: WebdavAccount = {
@@ -61,8 +62,9 @@ function propfindFrom(tree: Record<string, WebdavEntry[]>, gone: string[] = []) 
   });
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.clearAllMocks();
+  await setLanguage("en");
 });
 
 describe("createWebdavProvider status", () => {
@@ -97,6 +99,12 @@ describe("createWebdavProvider listRoots", () => {
   });
 
   it("reads a missing Typeward folder as empty, not an error", async () => {
+    vi.mocked(webdavPropfind).mockRejectedValueOnce("server returned 404: Not Found");
+    await expect(createWebdavProvider(ACCOUNT).listRoots()).resolves.toEqual([]);
+  });
+
+  it("recognizes the answer whatever the language of the interface is", async () => {
+    await setLanguage("cs");
     vi.mocked(webdavPropfind).mockRejectedValueOnce("server returned 404: Not Found");
     await expect(createWebdavProvider(ACCOUNT).listRoots()).resolves.toEqual([]);
   });

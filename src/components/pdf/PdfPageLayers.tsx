@@ -6,6 +6,7 @@ import type { PtRect } from "~/components/pdf/annotation-rects";
 import type { PageLink } from "~/components/pdf/page-links";
 import type { TextMatch } from "~/components/pdf/page-text";
 import type { PdfSearch } from "~/components/pdf/pdf-search";
+import { t } from "~/i18n";
 
 const box = (r: PtRect, scale: number, grow: number) => ({
   left: `${(r.left - grow) * scale}px`,
@@ -112,7 +113,11 @@ export const LinkLayer: Component<{
         <button
           type="button"
           role="link"
-          aria-label={"url" in link ? `Open ${link.url}` : `Go to page ${link.at.page}`}
+          aria-label={
+            "url" in link
+              ? t("Open {url}", { url: link.url })
+              : t("Go to page {page}", { page: link.at.page })
+          }
           class="pointer-events-none absolute rounded-[2px]"
           style={{ ...box(link.rects[0]!, props.scale, 1), "z-index": 1 }}
           onFocus={() => props.onFocusLink(link)}

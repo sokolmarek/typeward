@@ -6,6 +6,7 @@ import {
   ContextMenuItem,
   createContextMenuState,
 } from "~/components/primitives/ContextMenu";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { anchoredMenuEvent } from "~/lib/menu-position";
 import { activeIndex, openFiles, setActiveIndex } from "~/stores/editor-store";
@@ -53,7 +54,7 @@ export const TabStrip: Component<{
       </Show>
       <div
         role="tablist"
-        aria-label="Open files"
+        aria-label={t("Open files##files that are open")}
         onKeyDown={(e) => {
           // APG tabs pattern: arrows move + activate within the roving
           // tabindex; without this, inactive tabs are keyboard-unreachable.
@@ -80,7 +81,7 @@ export const TabStrip: Component<{
         <Show
           when={openFiles().length > 0}
           fallback={
-            <span class="px-2 text-sm text-fg-3">No file open</span>
+            <span class="px-2 text-sm text-fg-3">{t("No file open")}</span>
           }
         >
           <Index each={openFiles()}>
@@ -98,7 +99,7 @@ export const TabStrip: Component<{
                   // The dirty marker is a color-only dot — the accname must
                   // carry the unsaved state for screen readers (WCAG 1.4.1).
                   aria-label={
-                    f().dirty ? `${f().relPath}, unsaved changes` : f().relPath
+                    f().dirty ? t("{file}, unsaved changes", { file: f().relPath }) : f().relPath
                   }
                   tabIndex={active() ? 0 : -1}
                   onClick={() => setActiveIndex(i)}
@@ -139,7 +140,7 @@ export const TabStrip: Component<{
                     class={`-mr-1 flex items-center justify-center rounded opacity-60 hover:bg-[var(--color-control-fill-hover)] hover:opacity-100 ${
                       touchAffordances() ? "h-11 w-11" : "h-6 w-6"
                     }`}
-                    aria-label={`Close ${f().relPath}`}
+                    aria-label={t("Close {file}", { file: f().relPath })}
                   >
                     <XIcon size={touchAffordances() ? 16 : 12} />
                   </button>
@@ -159,7 +160,7 @@ export const TabStrip: Component<{
           <ContextMenu x={m().x} y={m().y} onClose={tabMenu.close} widthPx={200}>
             <ContextMenuItem
               icon={XIcon}
-              label="Close"
+              label={t("Close")}
               onClick={() => {
                 tabMenu.close();
                 inBackground(requestCloseFile(m().payload));
@@ -167,7 +168,7 @@ export const TabStrip: Component<{
             />
             <ContextMenuItem
               icon={SquareX}
-              label="Close others"
+              label={t("Close others##other files")}
               disabled={openFiles().length < 2}
               onClick={() => {
                 tabMenu.close();
@@ -176,7 +177,7 @@ export const TabStrip: Component<{
             />
             <ContextMenuItem
               icon={ListX}
-              label="Close saved"
+              label={t("Close saved##files without unsaved changes")}
               disabled={!openFiles().some((f) => !f.dirty)}
               onClick={() => {
                 tabMenu.close();

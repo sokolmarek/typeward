@@ -4,6 +4,7 @@ import { For, Show, createEffect, createResource, createSignal, createUniqueId, 
 
 import { ChangeKindBadge, kindWord } from "./ChangeKindBadge";
 import { Button } from "~/components/primitives/Button";
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -60,9 +61,9 @@ export const CommitHistory: Component<{
   return (
     <Show
       when={props.head}
-      fallback={<div class="px-4 py-6 text-center text-sm text-fg-3">No commits yet.</div>}
+      fallback={<div class="px-4 py-6 text-center text-sm text-fg-3">{t("No commits yet.")}</div>}
     >
-      <ul aria-label="Commits">
+      <ul aria-label={t("Commits")}>
         <For each={commits()}>
           {(commit) => (
             <CommitRow
@@ -83,7 +84,7 @@ export const CommitHistory: Component<{
         </div>
       </Show>
       <Show when={loading() && commits().length === 0}>
-        <div class="px-4 py-6 text-center text-sm text-fg-3">Loading commits…</div>
+        <div class="px-4 py-6 text-center text-sm text-fg-3">{t("Loading commits…")}</div>
       </Show>
       <Show when={hasMore() || error()}>
         <div class="px-3 py-2 text-center">
@@ -92,7 +93,7 @@ export const CommitHistory: Component<{
             loading={loading()}
             onClick={() => inBackground(load(error() ? base : commits()))}
           >
-            {error() ? "Try again" : "Show older commits"}
+            {error() ? t("Try again") : t("Show older commits")}
           </Button>
         </div>
       </Show>
@@ -123,7 +124,7 @@ const CommitRow: Component<{
             class="block text-sm text-fg-1"
             classList={{ truncate: !props.expanded, "break-words": props.expanded }}
           >
-            {props.commit.message || "(no message)"}
+            {props.commit.message || t("(no message)")}
           </span>
           <span class="mt-0.5 flex min-w-0 gap-1 text-xs text-fg-3">
             <span class="truncate">{props.commit.authorName}</span>
@@ -170,7 +171,7 @@ const CommitDetails: Component<{
         </div>
       </Show>
       <Show when={detail.loading}>
-        <div class="mt-1.5 text-xs text-fg-3">Loading files…</div>
+        <div class="mt-1.5 text-xs text-fg-3">{t("Loading files…")}</div>
       </Show>
       <Show when={!detail.loading && !detail.error && detail()}>
         {(d) => (
@@ -184,9 +185,9 @@ const CommitDetails: Component<{
             </Show>
             <Show
               when={d().files.length > 0}
-              fallback={<div class="mt-1.5 text-xs text-fg-3">No files changed.</div>}
+              fallback={<div class="mt-1.5 text-xs text-fg-3">{t("No files changed.")}</div>}
             >
-              <ul class="mt-1.5" aria-label="Files in this commit">
+              <ul class="mt-1.5" aria-label={t("Files in this commit")}>
                 <For each={d().files}>
                   {(file) => (
                     <li>
@@ -206,7 +207,9 @@ const CommitDetails: Component<{
               </ul>
             </Show>
             <Show when={d().more > 0}>
-              <div class="mt-1 text-xs text-fg-3">{d().more} more files are not listed.</div>
+              <div class="mt-1 text-xs text-fg-3">
+                {tn(d().more, "{n} more file is not listed.", "{n} more files are not listed.")}
+              </div>
             </Show>
           </>
         )}

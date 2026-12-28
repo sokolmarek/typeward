@@ -12,6 +12,9 @@ import {
   onMount,
   untrack,
 } from "solid-js";
+import { t } from "~/i18n";
+import { compare } from "~/i18n/format";
+import { describeIpcError } from "~/lib/errors";
 import { isHiddenInTree } from "~/lib/file-kinds";
 import {
   anchoredMenuEvent,
@@ -68,7 +71,7 @@ async function readChildren(
     }))
     .sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+      return compare(a.name, b.name);
     });
 }
 
@@ -334,7 +337,7 @@ export const FileTree: Component<FileTreeProps> = (props) => {
     <div
       ref={treeRef}
       role="tree"
-      aria-label="Project files"
+      aria-label={t("Project files")}
       aria-multiselectable="true"
       class="scroll h-full overflow-auto px-1.5 pb-2"
       onKeyDown={onKeyDown}
@@ -486,9 +489,9 @@ const DirectoryNode: Component<DirectoryNodeProps> = (props) => {
           <div
             class="flex items-center gap-1.5 px-1.5 py-1 text-xs text-[var(--color-err)]"
             style={{ "padding-left": `${22 + props.depth * 12}px` }}
-            title={String(children.error)}
+            title={describeIpcError(children.error)}
           >
-            <span class="truncate">Couldn't read this folder</span>
+            <span class="truncate">{t("Couldn't read this folder")}</span>
           </div>
         </Show>
         {/* Guard the For: a Solid resource value accessor re-throws once the

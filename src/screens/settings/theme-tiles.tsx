@@ -4,14 +4,12 @@ import { Show } from "solid-js";
 import { THEMES, THEME_ROSTER, type Theme } from "~/themes/theme-store";
 
 export interface ThemeMeta {
-  id: Theme;
-  name: string;
   vibe: string;
   dark: boolean;
 }
 
-// Preview swatch backgrounds only. `name` and `dark` derive from THEME_ROSTER
-// (theme-store) so the light/dark truth and labels have a single source.
+// Preview swatch backgrounds only. `dark` derives from THEME_ROSTER (theme-store)
+// so the light/dark truth has a single source.
 const THEME_VIBE: Record<Theme, string> = {
   light: "#FFFFFF",
   dark: "#1E1E1E",
@@ -28,8 +26,6 @@ export const THEME_META: Record<Theme, ThemeMeta> = Object.fromEntries(
   THEMES.map((t) => [
     t,
     {
-      id: t,
-      name: THEME_ROSTER[t].label,
       vibe: THEME_VIBE[t],
       dark: THEME_ROSTER[t].dark,
     },

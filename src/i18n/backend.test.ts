@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { describeIpcError, ipcErrorText, isNotFoundError } from "~/lib/errors";
-import { setLanguage } from "./index";
+import { MESSAGES } from "./backend";
+import { setLanguage, tr } from "./index";
 
 afterEach(() => setLanguage("en"));
 
@@ -22,8 +23,20 @@ describe("a message from Rust", () => {
 
   it("stays as it is when nobody translated it", async () => {
     await setLanguage("cs");
-    const os = "io error: The system cannot find the file specified. (os error 2)";
+    const os = "The system cannot find the file specified. (os error 2)";
     expect(describeIpcError(os)).toBe(os);
-    expect(isNotFoundError(os)).toBe(true);
+    expect(describeIpcError(`io error: ${os}`)).toBe(`Chyba při práci se soubory: ${os}`);
+    expect(isNotFoundError(`io error: ${os}`)).toBe(true);
+  });
+
+  // "{name} already exists" fits other messages as well.
+  it("is taken for itself and not for a similar one", async () => {
+    await setLanguage("cs");
+    const wrong = MESSAGES.filter((message) => {
+      const values = Object.fromEntries([...message.matchAll(/\{(\w+)\}/g)].map((m, i) => [m[1], `v${i}`]));
+      const said = message.replace(/\{(\w+)\}/g, (_, name: string) => values[name]);
+      return describeIpcError(said) !== tr(message, values);
+    });
+    expect(wrong).toEqual([]);
   });
 });

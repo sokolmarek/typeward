@@ -2,6 +2,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import type { Diagnostic } from "~/adapters/types";
+import { t } from "~/i18n";
 import { isTauriMobile } from "~/lib/platform";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyInfo } from "~/lib/toast";
@@ -144,7 +145,7 @@ const inOpenFile = (run: (view: EditorView) => void): boolean => {
 /** The same for an edit. The user is told when there is nothing to edit. */
 const editOpenFile = (run: (view: EditorView) => void): boolean => {
   if (inOpenFile(run)) return true;
-  notifyInfo("Open a file first");
+  notifyInfo(t("Open a file first"));
   return false;
 };
 

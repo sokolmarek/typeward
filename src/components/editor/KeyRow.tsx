@@ -5,6 +5,7 @@ import type { EditorView } from "@codemirror/view";
 import type { Component, JSX } from "solid-js";
 import { For } from "solid-js";
 import { languageForFile } from "~/adapters/languages";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView, typeText } from "~/stores/editor-view-store";
 
@@ -16,47 +17,47 @@ const SYMBOLS: Record<string, string[]> = {
 };
 const PLAIN = ["{", "}", "=", "\"", ",", "\\", "#", "_"];
 
-const NAMES: Record<string, string> = {
-  "\\": "backslash",
-  "{": "opening brace",
-  "}": "closing brace",
-  $: "dollar sign",
-  "^": "caret",
-  _: "underscore",
-  "&": "ampersand",
-  "[": "opening bracket",
-  "]": "closing bracket",
-  "%": "percent sign",
-  "~": "tilde",
-  "=": "equals sign",
-  "|": "vertical bar",
-  "#": "hash",
-  "(": "opening parenthesis",
-  ")": "closing parenthesis",
-  "*": "asterisk",
-  "@": "at sign",
-  "<": "less than",
-  ">": "greater than",
-  "`": "backtick",
-  '"': "quotation mark",
-  ",": "comma",
+const NAMES: Record<string, Msg> = {
+  "\\": msg("Insert backslash"),
+  "{": msg("Insert opening brace"),
+  "}": msg("Insert closing brace"),
+  $: msg("Insert dollar sign"),
+  "^": msg("Insert caret"),
+  _: msg("Insert underscore"),
+  "&": msg("Insert ampersand"),
+  "[": msg("Insert opening bracket"),
+  "]": msg("Insert closing bracket"),
+  "%": msg("Insert percent sign"),
+  "~": msg("Insert tilde"),
+  "=": msg("Insert equals sign"),
+  "|": msg("Insert vertical bar"),
+  "#": msg("Insert hash"),
+  "(": msg("Insert opening parenthesis"),
+  ")": msg("Insert closing parenthesis"),
+  "*": msg("Insert asterisk"),
+  "@": msg("Insert at sign"),
+  "<": msg("Insert less than"),
+  ">": msg("Insert greater than"),
+  "`": msg("Insert backtick"),
+  '"': msg("Insert quotation mark"),
+  ",": msg("Insert comma"),
 };
 
 interface KeyAction {
-  label: string;
+  label: Msg;
   icon: () => JSX.Element;
   run: (v: EditorView) => void;
 }
 const HISTORY: KeyAction[] = [
-  { label: "Undo", icon: () => <Undo2 size={18} />, run: undo },
-  { label: "Redo", icon: () => <Redo2 size={18} />, run: redo },
+  { label: msg("Undo"), icon: () => <Undo2 size={18} />, run: undo },
+  { label: msg("Redo"), icon: () => <Redo2 size={18} />, run: redo },
 ];
 const MOVES: KeyAction[] = [
-  { label: "Move left", icon: () => <ArrowLeft size={18} />, run: cursorCharLeft },
-  { label: "Move right", icon: () => <ArrowRight size={18} />, run: cursorCharRight },
+  { label: msg("Move left"), icon: () => <ArrowLeft size={18} />, run: cursorCharLeft },
+  { label: msg("Move right"), icon: () => <ArrowRight size={18} />, run: cursorCharRight },
   {
     // What the key does that an on-screen keyboard does not have.
-    label: "Next field, or indent",
+    label: msg("Next field, or indent"),
     icon: () => <ArrowRightToLine size={18} />,
     run: (v) => nextSnippetField(v) || indentMore(v),
   },
@@ -71,7 +72,7 @@ const symbols = (): string[] => {
 export const KeyRow: Component = () => (
   <div
     role="toolbar"
-    aria-label="Symbols"
+    aria-label={t("Symbols")}
     class="scroll flex h-12 flex-shrink-0 items-center gap-1 overflow-x-auto border-t border-glass-stroke px-1.5"
     // Focus has to stay in the editor, or the keyboard closes on every tap.
     onMouseDown={(e) => e.preventDefault()}
@@ -85,7 +86,7 @@ export const SymbolKeys: Component<{ history?: boolean }> = (props) => (
   <>
     <For each={symbols()}>
       {(symbol) => (
-        <Key label={`Insert ${NAMES[symbol]}`} onPress={() => typeText(symbol)}>
+        <Key label={tr(NAMES[symbol])} onPress={() => typeText(symbol)}>
           <span class="mono text-lg">{symbol}</span>
         </Key>
       )}
@@ -94,7 +95,7 @@ export const SymbolKeys: Component<{ history?: boolean }> = (props) => (
     <For each={props.history ? [...HISTORY, ...MOVES] : MOVES}>
       {(action) => (
         <Key
-          label={action.label}
+          label={tr(action.label)}
           onPress={() => {
             const view = getActiveEditorView();
             if (view) action.run(view);

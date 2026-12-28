@@ -1,6 +1,7 @@
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import type { Project } from "~/adapters/types";
 import { reconcileOpenFilesWithDisk } from "~/commands/actions";
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import { flushAutosave } from "~/lib/autosave";
 import { holdAutosave, queueOnFile } from "~/lib/autosave/save-queue";
@@ -17,8 +18,6 @@ import { openFiles, project, updateFileContentByPath } from "~/stores/editor-sto
 import { noteProjectFilesChanged } from "~/stores/index-store";
 import { dropReplaced } from "~/stores/search-store";
 
-const CHANGED_SINCE = "it changed since the search. Search again first.";
-
 /** The matches of one file that are to be replaced. */
 export interface Picked {
   relPath: string;
@@ -27,9 +26,6 @@ export interface Picked {
 }
 
 type Failed = ipc.ReplaceResult["failed"];
-
-const count = (n: number, one: string, many = `${one}s`): string =>
-  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** A replacement offers to restore files only until the next one. */
 let round = 0;
@@ -97,7 +93,7 @@ async function changeClosedFiles(
     return result;
   } catch (e) {
     recordError("replace", "replace_in_project failed", e);
-    notifyError("Couldn't replace", describeIpcError(e));
+    notifyError(t("Couldn't replace"), describeIpcError(e));
     return null;
   } finally {
     release();
@@ -111,7 +107,10 @@ async function changeOpenFile(
   text: string,
   opts?: { reveal?: boolean },
 ): Promise<Failed[number] | null> {
-  const failed = { relPath: file.relPath, reason: CHANGED_SINCE };
+  const failed = {
+    relPath: file.relPath,
+    reason: t("it changed since the search. Search again first."),
+  };
   const tab = openFiles().find((f) => f.relPath === file.relPath);
   if (!tab || (await sha256Hex(tab.content)) !== file.hash) return failed;
   try {
@@ -149,13 +148,15 @@ async function filesChanged(p: Project, relPaths: string[]): Promise<void> {
 
 const listed = (failed: Failed): string =>
   [
-    ...failed.slice(0, 5).map((f) => `"${f.relPath}": ${f.reason}`),
-    ...(failed.length > 5 ? [`and ${failed.length - 5} more`] : []),
+    ...failed
+      .slice(0, 5)
+      .map((f) => t('"{file}": {reason}', { file: f.relPath, reason: describeIpcError(f.reason) })),
+    ...(failed.length > 5 ? [tn(failed.length - 5, "and {n} more", "and {n} more")] : []),
   ].join("\n");
 
 const reportFailed = (failed: Failed): void =>
   notifyError(
-    failed.length === 1 ? "A file was not changed" : `${failed.length} files were not changed`,
+    tn(failed.length, "A file was not changed", "{n} files were not changed"),
     listed(failed),
   );
 
@@ -167,9 +168,12 @@ function reportDone(
 ): void {
   const mine = ++round;
   const matches = done.reduce((n, f) => n + f.matches.length, 0);
-  const title = `Replaced ${count(matches, "match", "matches")} in ${count(done.length, "file")}`;
+  const title = t("Replaced {matches} {files}", {
+    matches: tn(matches, "{n} match", "{n} matches"),
+    files: tn(done.length, "in {n} file", "in {n} files"),
+  });
   if (changed.length === 0) {
-    notifySuccess(title, "Undo takes it back, one file at a time.");
+    notifySuccess(title, t("Undo takes it back, one file at a time."));
     return;
   }
   const versions = changed.map(({ relPath, hash }) => ({
@@ -180,11 +184,18 @@ function reportDone(
   notifyChoice(
     title,
     changed.length === done.length
-      ? "The project history has the earlier text."
-      : `Undo works in the open files. The project history has the earlier text of the other ${changed.length}.`,
+      ? t("The project history has the earlier text.")
+      : tn(
+          changed.length,
+          "Undo works in the open files. The project history has the earlier text of the other {n}.",
+          "Undo works in the open files. The project history has the earlier text of the other {n}.",
+        ),
     [
       {
-        label: `Restore ${count(changed.length, done.length > changed.length ? "closed file" : "file")}`,
+        label:
+          done.length > changed.length
+            ? tn(changed.length, "Restore {n} closed file", "Restore {n} closed files")
+            : tn(changed.length, "Restore {n} file", "Restore {n} files"),
         run: () => inBackground(restoreFiles(p, versions)),
       },
     ],
@@ -206,7 +217,10 @@ async function restoreFiles(
         const edited = openFiles().some((f) => f.relPath === relPath && f.dirty);
         const now = await ipc.readProjectTextFile(p.rootPath, relPath);
         if (edited || (await sha256Hex(now)) !== after) {
-          failed.push({ relPath, reason: "it has changed again. Its versions are in the project history." });
+          failed.push({
+            relPath,
+            reason: t("it has changed again. Its versions are in the project history."),
+          });
           continue;
         }
         await ipc.historyRestore(p.rootPath, relPath, before);
@@ -222,9 +236,11 @@ async function restoreFiles(
   }
   if (failed.length > 0) {
     notifyError(
-      failed.length === 1 ? "A file was not restored" : `${failed.length} files were not restored`,
+      tn(failed.length, "A file was not restored", "{n} files were not restored"),
       listed(failed),
     );
   }
-  if (restored.length > 0) notifySuccess(`Restored ${count(restored.length, "file")}`);
+  if (restored.length > 0) {
+    notifySuccess(tn(restored.length, "Restored {n} file", "Restored {n} files"));
+  }
 }

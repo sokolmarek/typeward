@@ -14,6 +14,7 @@ npm run build                # tsc + vite build (hermetic, no network)
 npm run tauri build          # native bundle
 npm test                     # vitest; one file: npx vitest run <path>
 npm run typecheck            # app, then the benchmark and script tests
+npm run i18n                 # bring the translation catalogs in line with the code
 npm run lint                 # oxlint with type-aware and Solid rules (.oxlintrc.json)
 cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its name
 
@@ -48,6 +49,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | --- | --- |
 | `src/adapters/` | Per-format glue (`EditorAdapter`): LaTeX, Typst |
 | `src/commands/` | Command registry, keyboard router, save/compile orchestration |
+| `src/i18n/` | The texts of the interface in other languages |
 | `src/integrations/` | Third-party substrate: references, cloud, AI, sign-in |
 | `src/lib/` | Cross-cutting: LSP client, autosave, watcher, visual editor, errors |
 | `src/screens/`, `src/components/` | Screens and UI, including the editor shells |

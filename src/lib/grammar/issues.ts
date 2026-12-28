@@ -12,6 +12,7 @@ import { forEachDiagnostic, forceLinting, setDiagnostics, type Diagnostic } from
 import { StateEffect, type Extension } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
+import { language, t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
@@ -129,18 +130,24 @@ export const ignoreIssue = (issue: ipc.GrammarDiagnostic): Promise<void> =>
   settle(
     (other) => other.contextHash === issue.contextHash,
     () => ipc.grammarIgnoreLint(issue.contextHash),
-    "Couldn't ignore this issue",
+    t("Couldn't ignore this issue"),
   );
 
 export const addToDictionary = (word: string): Promise<void> =>
   settle(
     (issue) => issue.word === word,
     () => ipc.grammarAddWord(word),
-    `Couldn't add "${word}" to the dictionary`,
+    t('Couldn\'t add "{word}" to the dictionary', { word }),
   );
 
+/** Harper explains English grammar in English. A misspelled word can be in any language. */
+export const messageOf = ({ word, message }: ipc.GrammarDiagnostic): string =>
+  word && language() !== "en"
+    ? t('"{word}" is not in the dictionaries of this project.', { word })
+    : message;
+
 /** An empty replacement takes the text out. */
-export const replacementLabel = (replacement: string): string => replacement || "Remove";
+export const replacementLabel = (replacement: string): string => replacement || t("Remove");
 
 export function applyReplacement(
   view: EditorView,

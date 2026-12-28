@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "~/i18n";
 import { bytesBody, unframeMetaBody } from "~/integrations/ipc-frame";
 import { isTauriMobile } from "~/lib/platform";
 import type {
@@ -23,7 +24,9 @@ export function isDesktop(): boolean {
  */
 export function assertDesktopCommand(command: string): void {
   if (isTauriMobile()) {
-    throw new Error(`"${command}" is a desktop-only feature, unavailable on this device.`);
+    throw new Error(
+      t('"{command}" is a desktop-only feature, unavailable on this device.', { command }),
+    );
   }
 }
 
@@ -999,6 +1002,12 @@ export const setProfileAvatar = (sourcePath: string): Promise<string> =>
 /** Forget the stored picture. Succeeds whether or not one was set. */
 export const clearProfileAvatar = (): Promise<void> =>
   invoke("clear_profile_avatar");
+
+// ----- texts of Rust ---------------------------------------------------------
+
+/** The language of the native questions and the menu bar: an id of `i18n/languages.ts`. */
+export const setInterfaceLanguage = (id: string): Promise<void> =>
+  invoke("set_interface_language", { id });
 
 // ----- macOS menu bar --------------------------------------------------------
 

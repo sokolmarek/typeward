@@ -1,3 +1,4 @@
+import { t } from "~/i18n";
 import { profile, profileLocalId } from "~/stores/settings-store";
 import type { CommentAuthor } from "./types";
 
@@ -29,9 +30,10 @@ export function hasLocalIdentity(): boolean {
 /** How a comment's author renders: the local user is "You", everyone else by name. */
 export function authorLabel(authorId: string | undefined, authorName: string): string {
   if (authorId !== undefined && authorId !== "" && authorId === profileLocalId()) {
-    return "You";
+    return t("You");
   }
-  return authorName.trim() || UNNAMED_AUTHOR;
+  const name = authorName.trim();
+  return name && name !== UNNAMED_AUTHOR ? name : t("Unnamed");
 }
 
 /** True when a comment or thread was written by this install. */

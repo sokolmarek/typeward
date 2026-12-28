@@ -14,6 +14,7 @@ import {
   findLocalCopy,
   type CloudAccountRef,
 } from "~/integrations/cloud/registry";
+import { type Msg, msg, rich, t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { isPlausibleDeadline } from "~/lib/deadlines";
 import { describeIpcError } from "~/lib/errors";
@@ -24,9 +25,18 @@ import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
 import { DateField } from "./DateField";
 import { pickZipProject } from "./import-zip";
 
-const FORMATS: Array<{ id: ProjectFormat; label: string; sub: string }> = [
-  { id: "latex", label: "LaTeX", sub: "main.tex + bib + figures" },
-  { id: "typst", label: "Typst", sub: "Modern alternative to LaTeX" },
+const FORMATS: Array<{ id: ProjectFormat; label: string; sub: Msg }> = [
+  { id: "latex", label: "LaTeX", sub: msg("main.tex + bib + figures") },
+  { id: "typst", label: "Typst", sub: msg("Modern alternative to LaTeX") },
+];
+
+const LOCATIONS: Array<{ id: "local" | "cloud"; label: Msg; sub: Msg }> = [
+  {
+    id: "local",
+    label: msg("Local##where a project is kept"),
+    sub: msg("Folder under your projects root"),
+  },
+  { id: "cloud", label: msg("Cloud"), sub: msg("Sync with a connected WebDAV server") },
 ];
 
 export const NewProjectDialog: Component<{
@@ -49,7 +59,7 @@ export const NewProjectDialog: Component<{
   const importOverleafZip = async () => {
     setErr(null);
     try {
-      const project = await pickZipProject("Pick an Overleaf-exported .zip", () =>
+      const project = await pickZipProject(t("Pick an Overleaf-exported .zip"), () =>
         setSubmitting(true),
       );
       if (!project) return;
@@ -90,7 +100,12 @@ export const NewProjectDialog: Component<{
       try {
         return await cloudProviderForAccount(acc).listRoots();
       } catch (e) {
-        setListErr(`Could not list the ${CLOUD_PROJECTS_FOLDER} folder: ${describeIpcError(e)}`);
+        setListErr(
+          t("Could not list the {folder} folder: {reason}", {
+            folder: CLOUD_PROJECTS_FOLDER,
+            reason: describeIpcError(e),
+          }),
+        );
         return [];
       }
     },
@@ -118,9 +133,9 @@ export const NewProjectDialog: Component<{
   });
   const submitLabel = () => {
     const copy = localCopy();
-    if (!copy) return submitting() ? "Creating…" : "Create";
-    if (submitting()) return "Opening…";
-    return isTrashed(copy) ? "Restore and open" : "Open project";
+    if (!copy) return submitting() ? t("Creating…") : t("Create");
+    if (submitting()) return t("Opening…");
+    return isTrashed(copy) ? t("Restore and open") : t("Open project");
   };
 
   const reset = () => {
@@ -136,17 +151,17 @@ export const NewProjectDialog: Component<{
 
   const submit = async () => {
     if (!name().trim()) {
-      setErr("Name is required");
+      setErr(t("Name is required"));
       return;
     }
     const dl = localCopy() ? "" : deadlineInput();
     // A half-typed date reads as empty.
     if (!localCopy() && deadlineField?.validity.badInput) {
-      setErr("Enter the whole date of the deadline, or leave it empty.");
+      setErr(t("Enter the whole date of the deadline, or leave it empty."));
       return;
     }
     if (dl && !isPlausibleDeadline(dl)) {
-      setErr("Enter a year from 2000 to 2099 for the deadline, or leave it empty.");
+      setErr(t("Enter a year from 2000 to 2099 for the deadline, or leave it empty."));
       return;
     }
     setSubmitting(true);
@@ -159,7 +174,7 @@ export const NewProjectDialog: Component<{
         const target = remoteTarget();
         const projRoot = projectsRoot();
         if (!acc || !target || !projRoot) {
-          throw new Error("Pick a cloud account first.");
+          throw new Error(t("Pick a cloud account first."));
         }
         const result = await createCloudBackedProject({
           account: acc,
@@ -184,7 +199,7 @@ export const NewProjectDialog: Component<{
           project = { ...project, deadline: dl };
         } catch (e) {
           // The project exists, so it opens all the same.
-          notifyError("Couldn't save the deadline", describeIpcError(e));
+          notifyError(t("Couldn't save the deadline"), describeIpcError(e));
         }
       }
       reset();
@@ -206,13 +221,15 @@ export const NewProjectDialog: Component<{
     <Dialog
       open={props.open}
       onOpenChange={handleOpenChange}
-      title="New project"
-      description="Pick a format. Typeward creates a folder under your projects root with a starter file."
+      title={t("New project")}
+      description={t(
+        "Pick a format. Typeward creates a folder under your projects root with a starter file.",
+      )}
       widthClass="w-[560px]"
       footer={
         <>
           <Button variant="ghost" onClick={() => handleOpenChange(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -226,27 +243,27 @@ export const NewProjectDialog: Component<{
     >
       <div class="flex flex-col gap-4">
         <div class="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-glass-stroke px-3 py-2">
-          <span class="text-xs text-fg-3">Or start from:</span>
+          <span class="text-xs text-fg-3">{t("Or start from:")}</span>
           <Button variant="ghost" size="sm" onClick={() => setGalleryOpen(true)}>
-            Template
+            {t("Template")}
           </Button>
           <Show when={ipc.gitAvailable()}>
             <span class="text-xs text-fg-3">·</span>
             <Button variant="ghost" size="sm" onClick={() => setCloneOpen(true)}>
-              Clone repository
+              {t("Clone repository")}
             </Button>
           </Show>
           <span class="text-xs text-fg-3">·</span>
           <Button variant="ghost" size="sm" onClick={() => inBackground(importOverleafZip())}>
-            Overleaf zip
+            {t("Overleaf zip")}
           </Button>
         </div>
 
         <Show when={cloudAccounts().length > 0}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium text-fg-2">Where</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">{t("Where")}</legend>
             <div class="grid grid-cols-2 gap-2">
-              <For each={[{ id: "local" as const, label: "Local", sub: "Folder under your projects root" }, { id: "cloud" as const, label: "Cloud", sub: "Sync with a connected WebDAV server" }]}>
+              <For each={LOCATIONS}>
                 {(opt) => (
                   <label
                     class={`lift flex items-start gap-2.5 rounded-md border p-2.5 ${
@@ -264,8 +281,8 @@ export const NewProjectDialog: Component<{
                       class="mt-1 h-3 w-3 accent-[var(--color-accent-1)]"
                     />
                     <div class="flex min-w-0 flex-1 flex-col">
-                      <span class="text-sm font-medium text-fg-1">{opt.label}</span>
-                      <span class="text-xs text-fg-2">{opt.sub}</span>
+                      <span class="text-sm font-medium text-fg-1">{tr(opt.label)}</span>
+                      <span class="text-xs text-fg-2">{tr(opt.sub)}</span>
                     </div>
                   </label>
                 )}
@@ -276,7 +293,7 @@ export const NewProjectDialog: Component<{
 
         <Show when={location() === "cloud"}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium text-fg-2">WebDAV server</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">{t("WebDAV server")}</legend>
             <div class="flex flex-col gap-1">
               <For each={cloudAccounts()}>
                 {(acc) => (
@@ -309,26 +326,36 @@ export const NewProjectDialog: Component<{
         </Show>
 
         <TextField
-          label="Name"
+          label={t("Name")}
           type="text"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.isComposing && !submitting()) inBackground(submit());
           }}
-          placeholder="My thesis"
+          placeholder={t("My thesis")}
         />
 
         <Show when={location() === "cloud" && account()}>
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium text-fg-2">Remote folder</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">{t("Remote folder")}</legend>
             <div class="text-xs leading-relaxed text-fg-3">
-              Every cloud project lives in one{" "}
-              <span class="mono text-fg-2">{CLOUD_PROJECTS_FOLDER}</span> folder on
-              the server, created on first use.
+              {rich(
+                "Every cloud project lives in one <a>{folder}</a> folder on the server, created on first use.",
+                { a: (text) => <span class="mono text-fg-2">{text}</span> },
+                { folder: CLOUD_PROJECTS_FOLDER },
+              )}
               <Show when={remoteTarget()}>
-                {" "}This one goes to{" "}
-                <span class="mono text-fg-2">{remoteTarget()!.id}</span>.
+                {(target) => (
+                  <>
+                    {" "}
+                    {rich(
+                      "This one goes to <a>{path}</a>.",
+                      { a: (text) => <span class="mono text-fg-2">{text}</span> },
+                      { path: target().id },
+                    )}
+                  </>
+                )}
               </Show>
             </div>
             <Switch>
@@ -336,15 +363,21 @@ export const NewProjectDialog: Component<{
                 {(copy) => (
                   <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
                     {isTrashed(copy())
-                      ? `"${copy().name}" already syncs with that folder. It is in the trash on this device.`
-                      : `"${copy().name}" on this device already syncs with that folder.`}
+                      ? t(
+                          '"{name}" already syncs with that folder. It is in the trash on this device.',
+                          { name: copy().name },
+                        )
+                      : t('"{name}" on this device already syncs with that folder.', {
+                          name: copy().name,
+                        })}
                   </div>
                 )}
               </Match>
               <Match when={adoptsExisting()}>
                 <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
-                  That folder is already on the server. Creating the project gets its files from
-                  there instead of starting empty.
+                  {t(
+                    "That folder is already on the server. Creating the project gets its files from there instead of starting empty.",
+                  )}
                 </div>
               </Match>
             </Switch>
@@ -353,11 +386,11 @@ export const NewProjectDialog: Component<{
             </Show>
             <Show
               when={!remoteProjects.loading}
-              fallback={<div class="text-xs text-fg-3">Reading the server…</div>}
+              fallback={<div class="text-xs text-fg-3">{t("Reading the server…")}</div>}
             >
               <Show when={(remoteProjects() ?? []).length > 0}>
                 <div class="text-xs text-fg-3">
-                  Already there (pick one to sync it to this device):
+                  {t("Already there (pick one to sync it to this device):")}
                 </div>
                 <div class="max-h-40 overflow-auto scroll rounded-md border border-glass-stroke">
                   <For each={remoteProjects() ?? []}>
@@ -377,7 +410,7 @@ export const NewProjectDialog: Component<{
                         <Show when={localCopyOf(folder.id)}>
                           {(copy) => (
                             <span class="flex-shrink-0 text-xs text-fg-2">
-                              {isTrashed(copy()) ? "In the trash here" : "On this device"}
+                              {isTrashed(copy()) ? t("In the trash here") : t("On this device")}
                             </span>
                           )}
                         </Show>
@@ -393,13 +426,13 @@ export const NewProjectDialog: Component<{
         <Show when={!localCopy()}>
           <DateField
             ref={(el: HTMLInputElement) => (deadlineField = el)}
-            label="Deadline (optional)"
+            label={t("Deadline (optional)")}
             value={deadlineInput()}
             onInput={(e) => setDeadlineInput(e.currentTarget.value)}
           />
 
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium text-fg-2">Format</legend>
+            <legend class="mb-2 text-sm font-medium text-fg-2">{t("Format")}</legend>
             <div class="grid grid-cols-2 gap-2">
               <For each={FORMATS}>
                 {(f) => (
@@ -420,7 +453,7 @@ export const NewProjectDialog: Component<{
                     />
                     <div class="flex min-w-0 flex-1 flex-col">
                       <span class="text-sm font-medium text-fg-1">{f.label}</span>
-                      <span class="text-xs text-fg-2">{f.sub}</span>
+                      <span class="text-xs text-fg-2">{tr(f.sub)}</span>
                     </div>
                   </label>
                 )}

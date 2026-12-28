@@ -1,6 +1,6 @@
 import { batch, createEffect, createRoot, createSignal } from "solid-js";
 import type { ZoomMode } from "~/components/pdf/zoom";
-import { isLanguageSetting, languageSetting, setLanguage } from "~/i18n";
+import { isLanguageSetting, languageSetting, msg, setLanguage, t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -877,8 +877,9 @@ export function hydrateSettings(s: ipc.AppSettings): void {
 }
 
 /** Without the settings there is no projects folder to create or import into. */
-export const SETTINGS_NOT_LOADED =
-  "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.";
+export const SETTINGS_NOT_LOADED = msg(
+  "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.",
+);
 
 /**
  * Move the projects folder. Goes to disk right away instead of through the
@@ -890,7 +891,7 @@ export const SETTINGS_NOT_LOADED =
  */
 export async function saveProjectsRoot(path: string): Promise<void> {
   if (!settingsLoaded() || settingsLoadFailed()) {
-    throw new Error(SETTINGS_NOT_LOADED);
+    throw new Error(tr(SETTINGS_NOT_LOADED));
   }
   await ipc.saveSettings({ ...buildSettings(), projectsRoot: path });
   setProjectsRoot(path);
@@ -962,9 +963,12 @@ createRoot(() => {
         // The preview window has no toast surface and never saves anyway.
         if (isPreviewWindow) return;
         notifyError(
-          "Couldn't load your settings",
-          `Typeward is using default settings for now. Your saved settings are untouched. Changes you make before they load are not saved. Reason: ${describeIpcError(e)}`,
-          { label: "Retry", run: () => inBackground(loadPersisted()) },
+          t("Couldn't load your settings"),
+          t(
+            "Typeward is using default settings for now. Your saved settings are untouched. Changes you make before they load are not saved. Reason: {reason}",
+            { reason: describeIpcError(e) },
+          ),
+          { label: t("Retry"), run: () => inBackground(loadPersisted()) },
         );
         return;
       }
@@ -1046,7 +1050,11 @@ createRoot(() => {
           timeoutTimer = setTimeout(() => {
             timedOut = true;
             reject(
-              new Error(`settings.json write did not settle within ${SAVE_TIMEOUT_MS / 1000}s`),
+              new Error(
+                t("settings.json write did not settle within {seconds}s", {
+                  seconds: SAVE_TIMEOUT_MS / 1000,
+                }),
+              ),
             );
           }, SAVE_TIMEOUT_MS);
         }),
@@ -1061,7 +1069,7 @@ createRoot(() => {
         if (!saveErrorNotified) {
           saveErrorNotified = true;
           recordError("settings-save", "writing settings.json failed", e);
-          notifyError("Couldn't save settings", describeIpcError(e));
+          notifyError(t("Couldn't save settings"), describeIpcError(e));
         }
       }
     } finally {

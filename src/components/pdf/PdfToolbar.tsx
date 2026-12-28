@@ -21,10 +21,11 @@ import { ExportMenu } from "~/components/editor/ExportMenu";
 import { Switch } from "~/components/forms/Switch";
 import type { PdfViewerProps } from "~/components/pdf/PdfViewer";
 import type { PtRect } from "~/components/pdf/annotation-rects";
-import { ZOOM_PRESETS, type ZoomMode } from "~/components/pdf/zoom";
+import { ZOOM_PRESETS, type ZoomMode, zoomLabel } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
+import { t } from "~/i18n";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
@@ -109,12 +110,13 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
   const stoppable = () => Boolean(props.host.compiling && props.host.onCancelCompile);
   const compileLabel = () =>
     stoppable()
-      ? "Stop"
+      ? t("Stop")
       : props.host.compiling
-        ? "Compiling…"
+        ? t("Compiling…")
         : props.totalPages > 0
-          ? "Recompile"
-          : "Compile";
+          ? t("Recompile")
+          : t("Compile");
+  const percent = () => zoomLabel(Math.round(props.scale * 100));
   const fileName = () => props.host.path?.split(/[\\/]/).pop() ?? "";
 
   // Measured rather than keyed on a width: what fits also depends on the
@@ -208,7 +210,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
     <div
       ref={bar}
       role="toolbar"
-      aria-label="PDF preview"
+      aria-label={t("PDF preview")}
       class="@container relative z-10 flex flex-shrink-0 items-center border-b border-glass-stroke"
       classList={{
         "gap-1 px-2.5": step() < STEP.tight,
@@ -265,7 +267,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       <Show when={!props.host.embedded}>
         <div class="relative flex-shrink-0" ref={compileMenuRef} style={hiddenFrom(STEP.options)}>
           <IconButton
-            label="Compile options"
+            label={t("Compile options")}
             size="md"
             touchTarget
             onClick={() => setCompileMenuOpen((v) => !v)}
@@ -280,12 +282,12 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             >
               <div class="flex flex-col gap-2.5">
                 <Switch
-                  label="Compile after autosave"
+                  label={t("Compile after autosave")}
                   checked={editorSettings().autoCompile}
                   onChange={setAutoCompile}
                 />
                 <Switch
-                  label="Stop on first error"
+                  label={t("Stop on first error")}
                   checked={editorSettings().stopOnFirstError}
                   onChange={setStopOnFirstError}
                 />
@@ -313,7 +315,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
             active={previewMode() === "console"}
             onClick={() => togglePane("console")}
             icon={<Terminal size={16} />}
-            label="Logs"
+            label={t("Logs")}
           />
         </div>
       </Show>
@@ -331,7 +333,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
       </Show>
 
       <Show when={props.loading && pdfMode()}>
-        <span class="ml-1 flex flex-shrink-0 text-fg-3" role="img" aria-label="Loading the PDF" title="Loading the PDF">
+        <span class="ml-1 flex flex-shrink-0 text-fg-3" role="img" aria-label={t("Loading the PDF")} title={t("Loading the PDF")}>
           <Loader2 size={12} class="animate-spin" />
         </span>
       </Show>
@@ -353,7 +355,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           <Show when={props.canGoBack}>
             <div style={hiddenFrom(STEP.tight)}>
               <IconButton
-                label="Back to where you were"
+                label={t("Back to where you were")}
                 shortcut={shortcutOf("pdf.back") ?? "Alt+ArrowLeft"}
                 size="md"
                 touchTarget
@@ -367,7 +369,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           <Show when={showOutline()}>
             <div style={hiddenFrom(STEP.options)}>
               <IconButton
-                label="PDF outline"
+                label={t("PDF outline")}
                 size="md"
                 touchTarget
                 aria-pressed={props.outlineOpen}
@@ -380,7 +382,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           </Show>
 
           <IconButton
-            label="Find in PDF"
+            label={t("Find in PDF")}
             shortcut={shortcutOf("pdf.find") ?? "Mod+F"}
             size="md"
             touchTarget
@@ -395,7 +397,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           {/* Page nav */}
           <div class="glass-inset flex items-center gap-1 rounded-md p-0.5">
             <IconButton
-              label="Previous page"
+              label={t("Previous page")}
               size="sm"
               touchTarget
               onClick={() => props.onPage(props.currentPage - 1)}
@@ -419,7 +421,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                 <input
                   type="text"
                   inputmode="numeric"
-                  aria-label="Current page"
+                  aria-label={t("Current page")}
                   value={props.currentPage}
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
@@ -446,7 +448,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
               </span>
             </div>
             <IconButton
-              label="Next page"
+              label={t("Next page")}
               size="sm"
               touchTarget
               onClick={() => props.onPage(props.currentPage + 1)}
@@ -464,7 +466,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
               onClick={() => setZoomOpen((v) => !v)}
               aria-haspopup="listbox"
               aria-expanded={zoomOpen()}
-              aria-label={`Zoom, ${Math.round(props.scale * 100)}%`}
+              aria-label={t("Zoom, {percent}", { percent: percent() })}
               class="lift glass-soft flex items-center gap-1.5 rounded-md text-sm"
               classList={{
                 "px-2.5": step() < STEP.tight,
@@ -478,7 +480,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                 class="mono min-w-[42px] text-left text-fg-1"
                 style={hiddenFrom(STEP.steppers)}
               >
-                {Math.round(props.scale * 100)}%
+                {percent()}
               </span>
               <ChevronDown size={10} class="opacity-50" style={hiddenFrom(STEP.tight)} />
             </button>
@@ -490,26 +492,19 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                 class="glass absolute right-0 z-40 mt-1 w-[140px] overflow-hidden rounded-lg py-1"
                 style={{ background: "var(--color-popover-bg)" }}
               >
-                <For
-                  each={
-                    [
-                      { mode: "fit-width" as ZoomMode, label: "Fit width" },
-                      { mode: "fit-page" as ZoomMode, label: "Fit page" },
-                    ]
-                  }
-                >
-                  {(opt) => (
+                <For each={["fit-width", "fit-page"] as const}>
+                  {(mode) => (
                     <button
                       type="button"
                       role="option"
-                      aria-selected={props.zoomMode === opt.mode}
+                      aria-selected={props.zoomMode === mode}
                       tabindex={-1}
-                      onClick={() => selectZoom(opt.mode)}
+                      onClick={() => selectZoom(mode)}
                       class={`flex h-7 w-full pointer-coarse:min-h-11 items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
-                        props.zoomMode === opt.mode ? "text-fg-1 font-medium" : "text-fg-2"
+                        props.zoomMode === mode ? "text-fg-1 font-medium" : "text-fg-2"
                       }`}
                     >
-                      {opt.label}
+                      {zoomLabel(mode)}
                     </button>
                   )}
                 </For>
@@ -526,7 +521,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                         props.zoomMode === z ? "text-fg-1 font-medium" : "text-fg-2"
                       }`}
                     >
-                      {z}%
+                      {zoomLabel(z)}
                     </button>
                   )}
                 </For>
@@ -539,7 +534,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
           <DropdownMenu placement="bottom-end" gutter={6}>
             <DropdownMenu.Trigger
               as={IconButton}
-              label="More"
+              label={t("More")}
               size="md"
               touchTarget
             >
@@ -559,15 +554,15 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
               >
                 <Show when={step() >= STEP.steppers && pdfMode()}>
                   <Show when={step() >= STEP.tight && props.canGoBack}>
-                    <MoreItem label="Back to where you were" onSelect={props.onBack} />
+                    <MoreItem label={t("Back to where you were")} onSelect={props.onBack} />
                   </Show>
                   <MoreItem
-                    label="Previous page"
+                    label={t("Previous page")}
                     disabled={atFirstPage()}
                     onSelect={() => props.onPage(props.currentPage - 1)}
                   />
                   <MoreItem
-                    label="Next page"
+                    label={t("Next page")}
                     disabled={atLastPage()}
                     onSelect={() => props.onPage(props.currentPage + 1)}
                   />
@@ -577,7 +572,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                 </Show>
                 <Show when={showOutline()}>
                   <MoreItem
-                    label="PDF outline"
+                    label={t("PDF outline")}
                     checked={props.outlineOpen}
                     onSelect={() => {
                       outlineChosen = true;
@@ -587,7 +582,7 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                 <Show when={step() >= STEP.panes}>
                   <Show when={showLogs()}>
                     <MoreItem
-                      label="Logs"
+                      label={t("Logs")}
                       checked={previewMode() === "console"}
                       onSelect={() => togglePane("console")}
                     />
@@ -605,12 +600,12 @@ export const PdfToolbar: Component<PdfToolbarProps> = (props) => {
                     <DropdownMenu.Separator class="my-1 h-px border-0 bg-glass-stroke" />
                   </Show>
                   <MoreItem
-                    label="Compile after autosave"
+                    label={t("Compile after autosave")}
                     checked={editorSettings().autoCompile}
                     onSelect={() => setAutoCompile(!editorSettings().autoCompile)}
                   />
                   <MoreItem
-                    label="Stop on first error"
+                    label={t("Stop on first error")}
                     checked={editorSettings().stopOnFirstError}
                     onSelect={() => setStopOnFirstError(!editorSettings().stopOnFirstError)}
                   />

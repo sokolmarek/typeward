@@ -3,6 +3,7 @@ import type { Component } from "solid-js";
 import { createEffect, on, onMount } from "solid-js";
 import type { PdfSearch } from "~/components/pdf/pdf-search";
 import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 
 export const PdfFindBar: Component<{
   search: PdfSearch;
@@ -28,15 +29,21 @@ export const PdfFindBar: Component<{
     const { search } = props;
     if (!search.query().trim()) return "";
     const count = search.count();
-    if (count === 0) return search.scanning() ? "Searching" : "No results";
-    return `${search.position()} of ${count}${search.scanning() ? "+" : ""}`;
+    if (count === 0) return search.scanning() ? t("Searching") : t("No results");
+    return t("{position} of {count}", {
+      position: search.position(),
+      count: `${count}${search.scanning() ? "+" : ""}`,
+    });
   };
-  const none = () => status() === "No results";
+  const none = () => {
+    const { search } = props;
+    return search.query().trim() !== "" && search.count() === 0 && !search.scanning();
+  };
 
   return (
     <div
       role="search"
-      aria-label="Find in PDF"
+      aria-label={t("Find in PDF")}
       class="glass absolute right-3 top-2 z-30 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded-lg p-1 pl-2.5 shadow-lg @[24rem]:flex-nowrap"
       style={{ background: "var(--color-popover-bg)" }}
       onKeyDown={(e) => {
@@ -52,8 +59,8 @@ export const PdfFindBar: Component<{
           ref={input}
           type="text"
           value={props.search.query()}
-          placeholder="Find in PDF"
-          aria-label="Find in PDF"
+          placeholder={t("Find in PDF")}
+          aria-label={t("Find in PDF")}
           spellcheck={false}
           autocomplete="off"
           onInput={(e) => props.search.setQuery(e.currentTarget.value)}
@@ -74,7 +81,7 @@ export const PdfFindBar: Component<{
         </span>
       </div>
       <IconButton
-        label="Match case"
+        label={t("Match case")}
         size="sm"
         touchTarget
         aria-pressed={props.search.matchCase()}
@@ -91,7 +98,7 @@ export const PdfFindBar: Component<{
         <CaseSensitive size={15} />
       </IconButton>
       <IconButton
-        label="Previous match"
+        label={t("Previous match")}
         shortcut="Shift+Enter"
         size="sm"
         touchTarget
@@ -101,7 +108,7 @@ export const PdfFindBar: Component<{
         <ChevronUp size={13} />
       </IconButton>
       <IconButton
-        label="Next match"
+        label={t("Next match")}
         shortcut="Enter"
         size="sm"
         touchTarget
@@ -110,7 +117,7 @@ export const PdfFindBar: Component<{
       >
         <ChevronDown size={13} />
       </IconButton>
-      <IconButton label="Close" shortcut="Escape" size="sm" touchTarget onClick={props.onClose}>
+      <IconButton label={t("Close")} shortcut="Escape" size="sm" touchTarget onClick={props.onClose}>
         <X size={13} />
       </IconButton>
     </div>

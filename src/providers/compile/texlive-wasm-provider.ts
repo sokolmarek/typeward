@@ -1,6 +1,8 @@
 import type { CompileResult, Diagnostic, Project } from "~/adapters/types";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { currentCompileSignal } from "~/commands/compile-runner";
+import { t, tn } from "~/i18n";
+import { number } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import { inBackground } from "~/lib/in-background";
 import { appendLiveLog } from "~/stores/editor-store";
@@ -38,7 +40,7 @@ interface Session {
 }
 let session: Session | null = null;
 
-const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+const megabytes = (bytes: number) => `${number(Math.max(1, Math.round(bytes / 1e6)))} MB`;
 
 const problem = (
   project: Project,
@@ -82,12 +84,20 @@ async function readSources(
   const { leftOut } = listing;
   const notes = leftOut
     .slice(0, MAX_LEFT_OUT_NOTES)
-    .map(
-      ({ path, size }) =>
-        `${path} (${megabytes(size)}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.`,
+    .map(({ path, size }) =>
+      t(
+        "{file} ({size}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.",
+        { file: path, size: megabytes(size) },
+      ),
     );
   if (leftOut.length > notes.length) {
-    notes.push(`${leftOut.length - notes.length} more files were left out for the same reason.`);
+    notes.push(
+      tn(
+        leftOut.length - notes.length,
+        "{n} more file was left out for the same reason.",
+        "{n} more files were left out for the same reason.",
+      ),
+    );
   }
   return notes.map((note) => problem(project, "warning", note));
 }
@@ -116,7 +126,11 @@ export async function compileWithTexliveWasm(
     () =>
       controller.abort(
         new Error(
-          `Compiling took longer than ${TIME_LIMIT_MINUTES} minutes and was stopped. Look for a macro that never ends.`,
+          tn(
+            TIME_LIMIT_MINUTES,
+            "Compiling took longer than {n} minute and was stopped. Look for a macro that never ends.",
+            "Compiling took longer than {n} minutes and was stopped. Look for a macro that never ends.",
+          ),
         ),
       ),
     TIME_LIMIT_MINUTES * 60_000,
@@ -135,12 +149,15 @@ export async function compileWithTexliveWasm(
     const current = session;
     const notes = await readSources(project, current, signal);
     if (project.build?.engine === "xelatex" || project.build?.engine === "lualatex") {
-      const name = project.build.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX";
+      const engine = project.build.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX";
       notes.push(
         problem(
           project,
           "warning",
-          `This project is set to ${name}, which does not run on tablets yet. It was compiled with pdfLaTeX instead, so it can look different.`,
+          t(
+            "This project is set to {engine}, which does not run on tablets yet. It was compiled with pdfLaTeX instead, so it can look different.",
+            { engine },
+          ),
         ),
       );
     }
@@ -233,7 +250,9 @@ export async function compileWithTexliveWasm(
         problem(
           project,
           "error",
-          `The PDF has ${megabytes(outcome.pdf!.length)}, which is more than a tablet can show. Smaller pictures help.`,
+          t("The PDF has {size}, which is more than a tablet can show. Smaller pictures help.", {
+            size: megabytes(outcome.pdf!.length),
+          }),
         ),
       );
     }

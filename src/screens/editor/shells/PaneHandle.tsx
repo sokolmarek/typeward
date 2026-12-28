@@ -1,6 +1,7 @@
 import Resizable from "corvu/resizable";
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
+import { t } from "~/i18n";
 import type { createUserResize } from "~/lib/user-resize";
 import { touchAffordances } from "~/stores/viewport-store";
 
@@ -20,7 +21,7 @@ export const PaneHandle: Component<{
   <Resizable.Handle
     {...props.resize.handle}
     aria-label={props.label}
-    title={touchAffordances() ? undefined : "Drag to resize, double-click to reset"}
+    title={touchAffordances() ? undefined : t("Drag to resize, double-click to reset")}
     onDblClick={() => props.onReset()}
     class="group relative z-10 w-[6px] shrink-0"
   >

@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { t } from "~/i18n";
 import { relPathWithin } from "~/lib/project-paths";
 import { notifyInfo } from "~/lib/toast";
 import { watchProject, type WatchHandle } from "~/lib/watcher/client";
@@ -88,8 +89,8 @@ async function startWatching(
     if (!notifiedWatcherFailure) {
       notifiedWatcherFailure = true;
       notifyInfo(
-        "File watching unavailable",
-        "External changes won't refresh the file tree automatically.",
+        t("File watching unavailable"),
+        t("External changes won't refresh the file tree automatically."),
       );
     }
   }

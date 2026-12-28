@@ -14,6 +14,7 @@ import { Match, Show, Switch, createMemo, createSignal } from "solid-js";
 
 import { openSettings } from "~/commands/actions";
 import { Button } from "~/components/primitives/Button";
+import { rich, t, tn } from "~/i18n";
 import { syncProjectNow } from "~/integrations/cloud/commands";
 import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
 import { readCloudOrigin } from "~/integrations/cloud/registry";
@@ -41,9 +42,6 @@ const TONE_COLOR: Record<Tone, string> = {
   calm: "var(--color-fg-2)",
 };
 
-const files = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
-
 function toneOf(status: SyncStatus): Tone {
   if (status.conflicts.length > 0 || status.phase === "error") return "err";
   if (status.heldDeletions.length > 0 || status.phase === "disconnected") return "warn";
@@ -51,21 +49,23 @@ function toneOf(status: SyncStatus): Tone {
 }
 
 function labelFor({ phase, conflicts, heldDeletions }: SyncStatus): string {
-  if (conflicts.length > 0) return files(conflicts.length, "conflict", "conflicts");
-  if (heldDeletions.length > 0) return files(heldDeletions.length, "file missing", "files missing");
+  if (conflicts.length > 0) return tn(conflicts.length, "{n} conflict", "{n} conflicts");
+  if (heldDeletions.length > 0) {
+    return tn(heldDeletions.length, "{n} file missing", "{n} files missing");
+  }
   switch (phase) {
     case "pulling":
-      return "Pulling…";
+      return t("Pulling…");
     case "pushing":
-      return "Pushing…";
+      return t("Pushing…");
     case "error":
-      return "Sync error";
+      return t("Sync error");
     case "offline":
-      return "Offline, will retry";
+      return t("Offline, will retry");
     case "disconnected":
-      return "Sync off";
+      return t("Sync off");
     default:
-      return "Synced";
+      return t("Synced");
   }
 }
 
@@ -107,7 +107,7 @@ export const SyncStatusBadge: Component = () => {
             class={`lift flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${
               toneOf(s()) === "calm" ? "text-fg-2" : "text-fg-1"
             }`}
-            title="Cloud sync"
+            title={t("Cloud sync")}
             style={{
               background:
                 toneOf(s()) === "calm"
@@ -128,11 +128,15 @@ export const SyncStatusBadge: Component = () => {
               style={{ background: "var(--color-popover-bg)" }}
             >
               <div class="flex flex-col gap-0.5">
-                <Popover.Title class="text-sm font-semibold text-fg-1">Cloud sync</Popover.Title>
+                <Popover.Title class="text-sm font-semibold text-fg-1">{t("Cloud sync")}</Popover.Title>
                 <Show when={origin()}>
                   {(o) => (
                     <div class="select-text break-words text-xs text-fg-3">
-                      <span class="mono">{o().remotePath}</span> on {o().accountId}
+                      {rich(
+                        "<a>{folder}</a> on {account}",
+                        { a: (text) => <span class="mono">{text}</span> },
+                        { folder: o().remotePath, account: o().accountId },
+                      )}
                     </div>
                   )}
                 </Show>
@@ -141,15 +145,18 @@ export const SyncStatusBadge: Component = () => {
               <Show when={s().conflicts.length > 0}>
                 <div class="flex flex-col items-start gap-2">
                   <p>
-                    {files(s().conflicts.length, "file", "files")} changed both here and on the
-                    server. Choose which version to keep.
+                    {tn(
+                      s().conflicts.length,
+                      "{n} file changed both here and on the server. Choose which version to keep.",
+                      "{n} files changed both here and on the server. Choose which version to keep.",
+                    )}
                   </p>
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => leaveFor(() => setSyncDialog("conflicts"))}
                   >
-                    Resolve conflicts…
+                    {t("Resolve conflicts…")}
                   </Button>
                 </div>
               </Show>
@@ -157,15 +164,18 @@ export const SyncStatusBadge: Component = () => {
               <Show when={s().heldDeletions.length > 0}>
                 <div class="flex flex-col items-start gap-2">
                   <p>
-                    {files(s().heldDeletions.length, "file is", "files are")} missing from this
-                    project, and still on the server.
+                    {tn(
+                      s().heldDeletions.length,
+                      "{n} file is missing from this project, and still on the server.",
+                      "{n} files are missing from this project, and still on the server.",
+                    )}
                   </p>
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => leaveFor(() => setSyncDialog("missing-files"))}
                   >
-                    Decide what happens…
+                    {t("Decide what happens…")}
                   </Button>
                 </div>
               </Show>
@@ -174,9 +184,11 @@ export const SyncStatusBadge: Component = () => {
 
               <div class="flex items-center justify-between gap-2 border-t border-glass-stroke pt-3">
                 <span class="text-xs text-fg-3">
-                  <Show when={s().lastSyncAt} fallback="Not synced since the project was opened">
+                  <Show when={s().lastSyncAt} fallback={t("Not synced since the project was opened")}>
                     {(at) => (
-                      <span title={absoluteStamp(at())}>Last synced {relativeTime(at())}</span>
+                      <span title={absoluteStamp(at())}>
+                        {t("Last synced {when}", { when: relativeTime(at()) })}
+                      </span>
                     )}
                   </Show>
                 </span>
@@ -184,7 +196,7 @@ export const SyncStatusBadge: Component = () => {
                   when={s().phase !== "disconnected"}
                   fallback={
                     <Button size="sm" onClick={() => leaveFor(() => openSettings("int-cloud"))}>
-                      Open Settings
+                      {t("Open Settings")}
                     </Button>
                   }
                 >
@@ -194,7 +206,7 @@ export const SyncStatusBadge: Component = () => {
                     leadingIcon={<RefreshCw class="ui-icon-sm" />}
                     onClick={() => inBackground(syncNow())}
                   >
-                    Sync now
+                    {t("Sync now")}
                   </Button>
                 </Show>
               </div>
@@ -214,7 +226,7 @@ const StatusText: Component<{ status: SyncStatus }> = (props) => {
     <Switch>
       <Match when={props.status.phase === "offline"}>
         <div class="flex flex-col gap-1.5">
-          <p>The server can't be reached. Your changes stay on this device for now.</p>
+          <p>{t("The server can't be reached. Your changes stay on this device for now.")}</p>
           <p class="select-text break-words text-xs text-fg-3">{props.status.message}</p>
         </div>
       </Match>
@@ -222,13 +234,13 @@ const StatusText: Component<{ status: SyncStatus }> = (props) => {
         <p class="select-text break-words">{props.status.message}</p>
       </Match>
       <Match when={props.status.phase === "pulling"}>
-        <p>Getting changes from the server…</p>
+        <p>{t("Getting changes from the server…")}</p>
       </Match>
       <Match when={props.status.phase === "pushing"}>
-        <p>Sending your changes to the server…</p>
+        <p>{t("Sending your changes to the server…")}</p>
       </Match>
       <Match when={props.status.phase === "idle" && settled()}>
-        <p>This device and the server have the same files.</p>
+        <p>{t("This device and the server have the same files.")}</p>
       </Match>
     </Switch>
   );

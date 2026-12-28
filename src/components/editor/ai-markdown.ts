@@ -1,3 +1,5 @@
+import { t } from "~/i18n";
+
 /**
  * Markdown rendering for assistant chat bubbles. AI output is remote content
  * per the threat model, so it goes through DOMPurify like every other HTML
@@ -40,15 +42,15 @@ export function decorateCodeBlocks(host: HTMLElement): void {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ai-code-copy";
-    btn.textContent = "Copy";
+    btn.textContent = t("Copy");
     btn.addEventListener("click", () => {
       const code = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
       void import("@tauri-apps/plugin-clipboard-manager")
         .then(({ writeText }) => writeText(code.replace(/\n$/, "")))
         .then(() => {
-          btn.textContent = "Copied";
+          btn.textContent = t("Copied");
           setTimeout(() => {
-            btn.textContent = "Copy";
+            btn.textContent = t("Copy");
           }, 1200);
         })
         .catch(() => {});

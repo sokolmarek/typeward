@@ -1,5 +1,6 @@
 import { createEffect } from "solid-js";
 import { closeTabs } from "~/commands/actions";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { activeIndex, closeFile, openFiles, setActiveIndex } from "~/stores/editor-store";
 import { setTabActionIntent, tabActionIntent } from "~/stores/ui-store";
@@ -12,10 +13,10 @@ const confirmDiscard = async (message: string): Promise<boolean> => {
   try {
     const { ask } = await import("@tauri-apps/plugin-dialog");
     return await ask(message, {
-      title: "Unsaved changes",
+      title: t("Unsaved changes"),
       kind: "warning",
-      okLabel: "Discard changes",
-      cancelLabel: "Keep open",
+      okLabel: t("Discard changes"),
+      cancelLabel: t("Keep open"),
     });
   } catch {
     return window.confirm(message);
@@ -26,7 +27,7 @@ export const requestCloseFile = (index: number) => {
   const f = openFiles()[index];
   return closeTabs(
     f ? [f] : [],
-    `"${f?.relPath}" has unsaved changes. Close it and discard them?`,
+    t('"{file}" has unsaved changes. Close it and discard them?', { file: f?.relPath ?? "" }),
     confirmDiscard,
   );
 };
@@ -34,7 +35,7 @@ export const requestCloseFile = (index: number) => {
 export const closeOtherTabs = (keepIndex: number) =>
   closeTabs(
     openFiles().filter((_, i) => i !== keepIndex),
-    "Some of the other tabs have unsaved changes. Close them and discard?",
+    t("Some of the other tabs have unsaved changes. Close them and discard?"),
     confirmDiscard,
   );
 

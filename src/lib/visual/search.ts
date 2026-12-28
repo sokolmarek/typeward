@@ -16,6 +16,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 
+import { t, tn } from "~/i18n";
 import { buildImageWindow } from "./image";
 import { visualField } from "./field";
 
@@ -76,7 +77,7 @@ function buildPanel(view: EditorView): Panel {
 
   const input = document.createElement("input");
   input.type = "text";
-  input.placeholder = "Find in document…";
+  input.placeholder = t("Find in document…");
   input.className = "cm-vis-search-input";
   input.setAttribute("main-field", "true");
 
@@ -112,7 +113,7 @@ function buildPanel(view: EditorView): Panel {
     matches = findMatches(view, input.value);
     if (matches.length === 0) {
       index = -1;
-      count.textContent = input.value === "" ? "" : "0 results";
+      count.textContent = input.value === "" ? "" : tn(0, "{n} result", "{n} results");
       return;
     }
     if (moveTo === "first" || index >= matches.length) {
@@ -121,7 +122,7 @@ function buildPanel(view: EditorView): Panel {
       index = matches.findIndex((m) => m.from >= head);
       if (index === -1) index = 0;
     }
-    count.textContent = `${index + 1} of ${matches.length}`;
+    count.textContent = t("{at} of {count}", { at: index + 1, count: matches.length });
     selectMatch(matches[index]);
   };
 
@@ -131,7 +132,7 @@ function buildPanel(view: EditorView): Panel {
     matches = findMatches(view, input.value);
     if (matches.length === 0) return refresh("first");
     index = (index + dir + matches.length) % matches.length;
-    count.textContent = `${index + 1} of ${matches.length}`;
+    count.textContent = t("{at} of {count}", { at: index + 1, count: matches.length });
     selectMatch(matches[index]);
   };
 
@@ -152,9 +153,9 @@ function buildPanel(view: EditorView): Panel {
   dom.append(
     input,
     count,
-    mkButton("↑", "Previous (Shift+Enter)", () => step(-1)),
-    mkButton("↓", "Next (Enter)", () => step(1)),
-    mkButton("✕", "Close (Escape)", () => {
+    mkButton("↑", t("Previous (Shift+Enter)"), () => step(-1)),
+    mkButton("↓", t("Next (Enter)"), () => step(1)),
+    mkButton("✕", t("Close (Escape)"), () => {
       view.dispatch({ effects: toggleSearch.of(false) });
       view.focus();
     }),

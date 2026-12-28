@@ -1,3 +1,4 @@
+import { t } from "~/i18n";
 import { fileToKeep, keepsUnsavedText } from "~/integrations/cloud/core";
 import type { SyncConflict } from "~/integrations/types";
 
@@ -38,12 +39,12 @@ export function describeVersions(
 ): { which: "original" | "copy"; title: string; file: FileVersion; modifiedAt?: number }[] {
   const { conflict, original, copy } = state;
   const untouched = original?.hash === conflict.originalHash;
-  let titles: [original: string, copy: string] = ["Current file", "Conflict copy"];
-  if (conflict.sidecarHolds === "remote") titles = ["Your version", "The server's version"];
+  let titles: [original: string, copy: string] = [t("Current file"), t("Conflict copy")];
+  if (conflict.sidecarHolds === "remote") titles = [t("Your version"), t("The server's version")];
   else if (conflict.sidecarHolds === "local") {
     titles = [
-      untouched ? "The server's version" : "Current file",
-      untouched || !original ? "Your version" : "Your earlier version",
+      untouched ? t("The server's version") : t("Current file"),
+      untouched || !original ? t("Your version") : t("Your earlier version"),
     ];
   }
   const date = (recorded: number | undefined, file: FileVersion) => {
@@ -83,14 +84,17 @@ export function describeConflict(state: ConflictState, unsavedText = false): Con
   if (!unsavedText) return view;
   const { conflict } = state;
   return {
-    summary: `${view.summary} The open tab also has text that is not saved.`,
+    summary: `${view.summary} ${t("The open tab also has text that is not saved.")}`,
     choices: view.choices.map((choice) => {
       if (keepsUnsavedText(conflict, choice.keep)) return choice;
-      const question = choice.confirm?.message ?? `${choice.label}?`;
+      const question = choice.confirm?.message ?? t("{choice}?", { choice: choice.label });
+      const warning = t('The unsaved text in the open tab of "{file}" will be lost too.', {
+        file: conflict.relPath,
+      });
       return {
         ...choice,
         confirm: {
-          message: `${question} The unsaved text in the open tab of "${conflict.relPath}" will be lost too.`,
+          message: `${question} ${warning}`,
           okLabel: choice.confirm?.okLabel ?? choice.label,
         },
       };
@@ -110,46 +114,52 @@ function describeFiles(state: ConflictState): ConflictView {
 
   if (!state.copy) {
     return {
-      summary: "The conflict copy is no longer in the project folder, so nothing is left to choose.",
-      choices: [{ label: "Dismiss", keep: "original" }],
+      summary: t("The conflict copy is no longer in the project folder, so nothing is left to choose."),
+      choices: [{ label: t("Dismiss##a conflict with nothing left to choose"), keep: "original" }],
     };
   }
 
   if (originalHash === state.copy.hash) {
     return {
-      summary: "Both versions are the same by now, so nothing is left to choose.",
-      choices: [{ label: "Dismiss", keep: "original" }],
+      summary: t("Both versions are the same by now, so nothing is left to choose."),
+      choices: [{ label: t("Dismiss##a conflict with nothing left to choose"), keep: "original" }],
     };
   }
 
   if (originalHash === null) {
     if (conflict.sidecarHolds === "local" && conflict.originalMissing) {
       return {
-        summary:
+        summary: t(
           "The server deleted this file after you edited it here. Your version is in the conflict copy.",
+        ),
         choices: [
-          { label: "Keep mine", keep: fileToKeep(conflict, "mine") },
+          { label: t("Keep mine"), keep: fileToKeep(conflict, "mine") },
           {
-            label: "Keep theirs",
+            label: t("Keep theirs"),
             keep: fileToKeep(conflict, "theirs"),
             confirm: {
-              message: `Delete your version of "${file}"? The server has no copy of it either.`,
-              okLabel: "Delete my version",
+              message: t('Delete your version of "{file}"? The server has no copy of it either.', {
+                file,
+              }),
+              okLabel: t("Delete my version"),
             },
           },
         ],
       };
     }
     return {
-      summary: "The file itself is gone. Only the conflict copy is left.",
+      summary: t("The file itself is gone. Only the conflict copy is left."),
       choices: [
-        { label: "Restore from the copy", keep: "copy" },
+        { label: t("Restore from the copy"), keep: "copy" },
         {
-          label: "Delete the copy",
+          label: t("Delete the copy"),
           keep: "original",
           confirm: {
-            message: `Delete "${copy}"? "${file}" no longer exists, so this is the last version in the project.`,
-            okLabel: "Delete the copy",
+            message: t(
+              'Delete "{copy}"? "{file}" no longer exists, so this is the last version in the project.',
+              { copy, file },
+            ),
+            okLabel: t("Delete the copy"),
           },
         },
       ],
@@ -158,22 +168,28 @@ function describeFiles(state: ConflictState): ConflictView {
 
   if (conflict.sidecarHolds === "remote") {
     return {
-      summary: "Your version is in place. The server's version is in the conflict copy.",
+      summary: t("Your version is in place. The server's version is in the conflict copy."),
       choices: [
         {
-          label: "Keep mine",
+          label: t("Keep mine"),
           keep: fileToKeep(conflict, "mine"),
           confirm: {
-            message: `Delete the server's version in "${copy}"? It is the only saved copy of that version.`,
-            okLabel: "Delete their version",
+            message: t(
+              'Delete the server\'s version in "{copy}"? It is the only saved copy of that version.',
+              { copy },
+            ),
+            okLabel: t("Delete their version"),
           },
         },
         {
-          label: "Keep theirs",
+          label: t("Keep theirs"),
           keep: fileToKeep(conflict, "theirs"),
           confirm: {
-            message: `Replace "${file}" with the server's version? Your version will be lost.`,
-            okLabel: "Replace my version",
+            message: t(
+              'Replace "{file}" with the server\'s version? Your version will be lost.',
+              { file },
+            ),
+            okLabel: t("Replace my version"),
           },
         },
       ],
@@ -182,22 +198,27 @@ function describeFiles(state: ConflictState): ConflictView {
 
   if (conflict.sidecarHolds === "local" && originalHash === conflict.originalHash) {
     return {
-      summary: "The server's version is in place. Your version is in the conflict copy.",
+      summary: t("The server's version is in place. Your version is in the conflict copy."),
       choices: [
         {
-          label: "Keep mine",
+          label: t("Keep mine"),
           keep: fileToKeep(conflict, "mine"),
           confirm: {
-            message: `Replace "${file}" with your version? The server's version will be replaced here and on the server.`,
-            okLabel: "Use my version",
+            message: t(
+              'Replace "{file}" with your version? The server\'s version will be replaced here and on the server.',
+              { file },
+            ),
+            okLabel: t("Use my version"),
           },
         },
         {
-          label: "Keep theirs",
+          label: t("Keep theirs"),
           keep: fileToKeep(conflict, "theirs"),
           confirm: {
-            message: `Delete your version in "${copy}"? It is the only saved copy of your edits.`,
-            okLabel: "Delete my version",
+            message: t('Delete your version in "{copy}"? It is the only saved copy of your edits.', {
+              copy,
+            }),
+            okLabel: t("Delete my version"),
           },
         },
       ],
@@ -207,23 +228,26 @@ function describeFiles(state: ConflictState): ConflictView {
   return {
     summary:
       conflict.sidecarHolds === "local"
-        ? "The file was edited after this conflict was found. Your earlier version is in the conflict copy."
-        : "Typeward cannot tell which version came from the server. Compare the two files before you choose.",
+        ? t("The file was edited after this conflict was found. Your earlier version is in the conflict copy.")
+        : t("Typeward cannot tell which version came from the server. Compare the two files before you choose."),
     choices: [
       {
-        label: "Keep current file",
+        label: t("Keep current file"),
         keep: "original",
         confirm: {
-          message: `Delete "${copy}"? The version in it will be lost.`,
-          okLabel: "Delete the copy",
+          message: t('Delete "{copy}"? The version in it will be lost.', { copy }),
+          okLabel: t("Delete the copy"),
         },
       },
       {
-        label: "Use conflict copy",
+        label: t("Use conflict copy"),
         keep: "copy",
         confirm: {
-          message: `Replace "${file}" with the conflict copy? The current content of "${file}" will be lost.`,
-          okLabel: "Replace the file",
+          message: t(
+            'Replace "{file}" with the conflict copy? The current content of "{file}" will be lost.',
+            { file },
+          ),
+          okLabel: t("Replace the file"),
         },
       },
     ],

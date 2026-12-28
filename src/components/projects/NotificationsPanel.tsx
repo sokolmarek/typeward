@@ -1,6 +1,7 @@
 import { Bell, CheckCircle2, Info, AlertTriangle, X as XIcon } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
+import { t, tn } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { usePopoverFocus } from "~/lib/popover-focus";
 import { isTabletLayout } from "~/stores/layout-mode";
@@ -27,12 +28,12 @@ import {
 /** Coarse relative stamp. The drawer is history, so minute precision is noise. */
 function ago(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("just now");
+  if (mins < 60) return tn(mins, "{n}m ago", "{n}m ago");
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return tn(hours, "{n}h ago", "{n}h ago");
   const days = Math.floor(hours / 24);
-  return days === 1 ? "yesterday" : `${days}d ago`;
+  return days === 1 ? t("yesterday") : tn(days, "{n}d ago", "{n}d ago");
 }
 
 const HEADER_ACTION =
@@ -54,7 +55,7 @@ export const NotificationsPanel: Component = () => {
     <div
       ref={panelRef}
       role="region"
-      aria-label="Notifications"
+      aria-label={t("Notifications")}
       tabindex={-1}
       class="glass outline-none fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
       style={{
@@ -87,7 +88,7 @@ export const NotificationsPanel: Component = () => {
       <div class="flex h-[44px] flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-3">
         <Bell size={14} style={{ color: "var(--color-accent-1)" }} />
         <span class="text-sm font-semibold text-fg-1">
-          Notifications
+          {t("Notifications")}
         </span>
         <span class="mono ml-1 rounded-full px-1.5 text-[10px] text-fg-3"
           style={{ background: "var(--color-control-fill)" }}>
@@ -96,7 +97,7 @@ export const NotificationsPanel: Component = () => {
         <div class="ml-auto flex items-center gap-0.5">
           <Show when={notifications().length > 0}>
             <button type="button" onClick={markAllNotificationsRead} class={HEADER_ACTION}>
-              Mark all read
+              {t("Mark all read")}
             </button>
             <button
               type="button"
@@ -106,14 +107,14 @@ export const NotificationsPanel: Component = () => {
               }}
               class={HEADER_ACTION}
             >
-              Clear
+              {t("Clear##all notifications")}
             </button>
           </Show>
         </div>
         <button
           type="button"
           onClick={closeNotifications}
-          aria-label="Close notifications"
+          aria-label={t("Close notifications")}
           class={`lift flex items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)] ${
             touchAffordances() ? "h-11 w-11" : "h-6 w-6"
           }`}
@@ -127,7 +128,7 @@ export const NotificationsPanel: Component = () => {
           when={notifications().length > 0}
           fallback={
             <div class="grid h-full place-items-center text-sm text-fg-3">
-              Nothing here yet
+              {t("Nothing here yet")}
             </div>
           }
         >
@@ -160,7 +161,7 @@ export const NotificationsPanel: Component = () => {
                     dismissNotification(n.id);
                     keepFocus();
                   }}
-                  aria-label={`Dismiss "${n.title}"`}
+                  aria-label={t('Dismiss "{title}"', { title: n.title })}
                   class="lift flex h-6 w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
                 >
                   <XIcon size={10} class="text-fg-3" />

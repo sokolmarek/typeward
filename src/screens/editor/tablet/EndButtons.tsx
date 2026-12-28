@@ -14,6 +14,7 @@ import type { Component } from "solid-js";
 import { For, Match, Show, Switch } from "solid-js";
 import { cancelActiveCompile, compileActiveProject } from "~/commands/actions";
 import { COMPILE_COMMAND_IDS, withShortcut } from "~/commands/registry";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { type EditorLayout, editorLayout, showLayout } from "~/stores/ui-store";
 import { hasKeyboard, softKeyboardOpen } from "~/stores/viewport-store";
@@ -47,16 +48,16 @@ export const ViewSwitch: Component<{ words: boolean; both: boolean; upright: boo
   props,
 ) => {
   const views = (): { id: EditorLayout; label: string; icon: typeof FileText }[] => [
-    { id: "editor", label: "Text", icon: TextAlignStart },
+    { id: "editor", label: t("Text"), icon: TextAlignStart },
     ...(props.both
-      ? [{ id: "split" as const, label: "Both", icon: props.upright ? Rows2 : Columns2 }]
+      ? [{ id: "split" as const, label: t("Both##the text and the PDF"), icon: props.upright ? Rows2 : Columns2 }]
       : []),
     { id: "preview", label: "PDF", icon: FileText },
   ];
   return (
     <div
       role="group"
-      aria-label="On screen"
+      aria-label={t("On screen")}
       class="flex h-12 flex-shrink-0 items-center rounded-xl bg-[var(--color-control-fill)] p-0.5"
     >
       <For each={views()}>
@@ -87,7 +88,7 @@ export const ViewSwitch: Component<{ words: boolean; both: boolean; upright: boo
 /** Always the last one, in every state of the bar. */
 export const CompileButton: Component<{ word: boolean; badge: boolean }> = (props) => {
   const running = () => buildState().kind === "running";
-  const label = () => (running() ? "Stop compiling" : "Compile");
+  const label = () => (running() ? t("Stop compiling") : t("Compile"));
   return (
     <button
       type="button"
@@ -104,7 +105,7 @@ export const CompileButton: Component<{ word: boolean; badge: boolean }> = (prop
         <Square size={16} stroke-width={2.2} />
       </Show>
       <Show when={props.word}>
-        <span class="text-base">{running() ? "Stop" : "Compile"}</span>
+        <span class="text-base">{running() ? t("Stop") : t("Compile")}</span>
       </Show>
       <Show when={props.badge && buildState().errors > 0}>
         <span class="mono absolute right-0.5 top-0.5 rounded-full bg-[var(--color-danger-fill)] px-1 text-xs text-white">

@@ -5,6 +5,7 @@ import { For, Show, createEffect, createResource, createSignal, on } from "solid
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { rich, t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -45,12 +46,16 @@ export const BranchMenu: Component<{
       <DropdownMenu open={open()} onOpenChange={setOpen} placement="bottom-start" gutter={4}>
         <DropdownMenu.Trigger
           disabled={props.busy}
-          aria-label={`Branch: ${props.branch ?? "none"}. Switch or create a branch`}
+          aria-label={
+            props.branch
+              ? t("Branch: {branch}. Switch or create a branch", { branch: props.branch })
+              : t("Branch: none. Switch or create a branch")
+          }
           class="lift flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-fg-1 enabled:hover:bg-[var(--color-control-fill)] disabled:opacity-[var(--ui-disabled-opacity)]"
         >
           <GitBranch class="ui-icon-sm flex-shrink-0 text-fg-3" />
           <span class="mono truncate" title={props.branch ?? undefined}>
-            {props.branch ?? "No branch"}
+            {props.branch ?? t("No branch")}
           </span>
           <ChevronDown size={12} class="flex-shrink-0 text-fg-3" />
         </DropdownMenu.Trigger>
@@ -70,7 +75,7 @@ export const BranchMenu: Component<{
               when={props.hasCommits}
               fallback={
                 <div class="px-2 py-1.5 text-sm text-fg-2">
-                  Make a first commit. After that you can create branches.
+                  {t("Make a first commit. After that you can create branches.")}
                 </div>
               }
             >
@@ -81,7 +86,7 @@ export const BranchMenu: Component<{
                 }}
               >
                 <Plus size={13} class="flex-shrink-0" />
-                New branch…
+                {t("New branch…")}
               </DropdownMenu.Item>
               <DropdownMenu.Separator class="my-1 h-px border-0 bg-glass-stroke" />
               <div class="min-h-0 overflow-auto scroll">
@@ -91,7 +96,7 @@ export const BranchMenu: Component<{
                   </div>
                 </Show>
                 <Show when={branches.loading && list().length === 0}>
-                  <div class="px-2 py-1.5 text-sm text-fg-3">Loading branches…</div>
+                  <div class="px-2 py-1.5 text-sm text-fg-3">{t("Loading branches…")}</div>
                 </Show>
                 <DropdownMenu.RadioGroup value={props.branch ?? ""}>
                   <For each={list()}>
@@ -116,7 +121,7 @@ export const BranchMenu: Component<{
                           </span>
                           <Show when={branch.remote}>
                             <span class="block truncate text-xs text-fg-3">
-                              Only on the remote, as {branch.remote}
+                              {t("Only on the remote, as {branch}", { branch: branch.remote! })}
                             </span>
                           </Show>
                         </span>
@@ -124,7 +129,7 @@ export const BranchMenu: Component<{
                           {(at) => (
                             <span
                               class="flex-shrink-0 text-xs text-fg-3"
-                              title={`Last commit ${absoluteStamp(at() * 1000)}`}
+                              title={t("Last commit {when}", { when: absoluteStamp(at() * 1000) })}
                             >
                               {relativeTime(at() * 1000)}
                             </span>
@@ -188,17 +193,20 @@ const NewBranchDialog: Component<{
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title="New branch"
+      title={t("New branch")}
       description={
         props.from
-          ? `Starts from "${props.from}" as it is now and switches to the new branch. Your files do not change.`
-          : "Starts from the commit you are on and switches to the new branch. Your files do not change."
+          ? t(
+              'Starts from "{branch}" as it is now and switches to the new branch. Your files do not change.',
+              { branch: props.from },
+            )
+          : t("Starts from the commit you are on and switches to the new branch. Your files do not change.")
       }
       widthClass="w-[440px]"
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -207,13 +215,13 @@ const NewBranchDialog: Component<{
             disabled={name() === ""}
             onClick={() => inBackground(submit())}
           >
-            Create branch
+            {t("Create branch")}
           </Button>
         </>
       }
     >
       <label class="block text-sm text-fg-2">
-        Branch name
+        {t("Branch name")}
         <input
           type="text"
           value={typed()}
@@ -239,7 +247,11 @@ const NewBranchDialog: Component<{
           when={error()}
           fallback={
             <Show when={name() !== typed().trim()}>
-              The branch will be called <span class="mono text-fg-2">{name()}</span>.
+              {rich(
+                "The branch will be called <a>{branch}</a>.",
+                { a: (text) => <span class="mono text-fg-2">{text}</span> },
+                { branch: name() },
+              )}
             </Show>
           }
         >

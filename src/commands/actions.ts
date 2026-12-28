@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
-import { describeIpcError, isNotUtf8Error } from "~/lib/errors";
+import { t, tn } from "~/i18n";
+import { describeIpcError, ipcErrorText, isNotUtf8Error } from "~/lib/errors";
 import { notifyChoice, notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { perfDiscard, perfMark } from "~/lib/perf-marks";
 import type { EditorAdapter, Project, ProjectFormat } from "~/adapters/types";
@@ -180,10 +181,20 @@ export class UnsavedFilesError extends Error {
   constructor(files: { relPath: string; reason: string }[]) {
     super(
       files.length === 1
-        ? `Could not save "${files[0].relPath}": ${files[0].reason}`
-        : `Could not save ${files.length} files: ${files
-            .map((f) => `"${f.relPath}" (${f.reason})`)
-            .join(", ")}`,
+        ? t('Could not save "{file}": {reason}', {
+            file: files[0].relPath,
+            reason: files[0].reason,
+          })
+        : tn(
+            files.length,
+            "Could not save {n} file: {files}",
+            "Could not save {n} files: {files}",
+            {
+              files: files
+                .map((f) => t('"{file}" ({reason})', { file: f.relPath, reason: f.reason }))
+                .join(", "),
+            },
+          ),
     );
     this.name = "UnsavedFilesError";
   }
@@ -223,8 +234,8 @@ export async function saveAllDirtyFiles(opts?: {
         if (current.diskConflict && !settles) {
           if (opts?.undecided) return;
           throw current.diskConflict === "deleted"
-            ? "it was deleted on disk. Save it again or close it first."
-            : "it also changed on disk. Choose which version to keep first.";
+            ? t("it was deleted on disk. Save it again or close it first.")
+            : t("it also changed on disk. Choose which version to keep first.");
         }
         await writeBufferWithConflictGuard(p, current);
         saved.push(current.relPath);
@@ -286,8 +297,11 @@ async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<
       // compared, and a copy of the bytes is the only way not to lose it.
       const copy = await ipc.duplicateProjectFile(p.rootPath, file.relPath);
       notifyError(
-        "Overwrote newer changes on disk",
-        `"${file.relPath}" had been replaced by a file that is not UTF-8. That version was preserved as "${copy}".`,
+        t("Overwrote newer changes on disk"),
+        t(
+          '"{file}" had been replaced by a file that is not UTF-8. That version was preserved as "{copy}".',
+          { file: file.relPath, copy },
+        ),
       );
     }
     // Otherwise it is missing (never saved, or deleted): the normal write path.
@@ -308,8 +322,11 @@ async function preserveConflictingDiskCopy(p: Project, file: OpenFile): Promise<
   try {
     await ipc.writeProjectTextFile(p.rootPath, sidecarRel, disk);
     notifyError(
-      "Overwrote newer changes on disk",
-      `"${file.relPath}" had changed on disk since you opened it. The newer version was preserved as "${sidecarRel}".`,
+      t("Overwrote newer changes on disk"),
+      t(
+        '"{file}" had changed on disk since you opened it. The newer version was preserved as "{copy}".',
+        { file: file.relPath, copy: sidecarRel },
+      ),
     );
   } catch (e) {
     // Preserving the other copy failed — record it, but don't block the save;
@@ -365,7 +382,7 @@ async function reconcileTab(p: Project, tab: OpenFile, named: boolean): Promise<
   } catch (e) {
     // Only "no such file or folder" means it is gone; the words around the code
     // are translated by the system. A locked file says nothing about its text.
-    const gone = /\(os error [23]\)/.test(describeIpcError(e));
+    const gone = /\(os error [23]\)/.test(ipcErrorText(e));
     if (!gone) {
       recordError("reconcile", `could not read ${tab.relPath} again`, e);
     } else {
@@ -427,7 +444,7 @@ export function askAboutDiskConflict(file: OpenFile): void {
     const f = live();
     if (!f) return;
     void saveOpenFile(p, f).catch((e) =>
-      notifyError(`Couldn't save "${f.relPath}"`, describeIpcError(e)),
+      notifyError(t("Couldn't save \"{file}\"", { file: f.relPath }), describeIpcError(e)),
     );
   };
   const reload = (): void => {
@@ -438,23 +455,27 @@ export function askAboutDiskConflict(file: OpenFile): void {
       adoptDiskContent(f.path, disk, await sha256Hex(disk), { inPlace: true });
       await ipc.clearSnapshot(p.rootPath, f.relPath);
     }).catch((e) =>
-      notifyError(`Couldn't reload "${f.relPath}"`, describeIpcError(e)),
+      notifyError(t("Couldn't reload \"{file}\"", { file: f.relPath }), describeIpcError(e)),
     );
   };
   if (file.diskConflict === "deleted") {
     notifyChoice(
-      `"${file.relPath}" was deleted on disk`,
-      "The tab still has its text, but there is no file behind it. Save it again, or close the tab to let it go.",
-      [{ label: "Save it again", run: keep }],
+      t('"{file}" was deleted on disk', { file: file.relPath }),
+      t(
+        "The tab still has its text, but there is no file behind it. Save it again, or close the tab to let it go.",
+      ),
+      [{ label: t("Save it again"), run: keep }],
       () => !live(),
     );
   } else {
     notifyChoice(
-      `"${file.relPath}" changed on disk`,
-      "This tab has edits that are not saved. Reload to use the version on disk and lose those edits. Keep mine saves your version and puts the other one beside it as a .conflict copy.",
+      t('"{file}" changed on disk', { file: file.relPath }),
+      t(
+        "This tab has edits that are not saved. Reload to use the version on disk and lose those edits. Keep mine saves your version and puts the other one beside it as a .conflict copy.",
+      ),
       [
-        { label: "Reload", run: reload },
-        { label: "Keep mine", run: keep },
+        { label: t("Reload##a file from the disk"), run: reload },
+        { label: t("Keep mine"), run: keep },
       ],
       () => !live(),
     );
@@ -591,10 +612,14 @@ function notifyCompileFailureIfHidden(errorCount: number): void {
   }
   const summary =
     errorCount > 0
-      ? `${errorCount} error${errorCount === 1 ? "" : "s"}. Open the log to jump to them.`
-      : "The build failed. Open the log for details.";
-  notifyError("Compile failed", summary, {
-    label: "View errors",
+      ? tn(
+          errorCount,
+          "{n} error. Open the log to jump to them.",
+          "{n} errors. Open the log to jump to them.",
+        )
+      : t("The build failed. Open the log for details.");
+  notifyError(t("Compile failed"), summary, {
+    label: t("View errors"),
     run: () => {
       if (focusMode()) setFocusMode(false);
       if (logsAreSheet()) {
@@ -745,10 +770,10 @@ export async function compileActiveProject(opts?: {
     // A user-initiated cancel is a return to idle, not an error: no
     // diagnostics, no drawer auto-open, just a quiet confirmation. A warning
     // about what the document did until then can follow the marker.
-    let failure = describeIpcError(e);
+    let failure = ipcErrorText(e);
     if (failure.startsWith(COMPILE_CANCELLED)) {
       run.again = false;
-      notifyInfo("Compile stopped");
+      notifyInfo(t("Compile stopped"));
       failure = failure.slice(COMPILE_CANCELLED.length).trim();
       if (!failure) {
         setCompileState("idle");
@@ -761,7 +786,7 @@ export async function compileActiveProject(opts?: {
       diagnostics: [
         {
           severity: "error",
-          message: failure,
+          message: describeIpcError(failure),
           file: p.rootFile,
           line: 1,
           source: "compile",
@@ -810,13 +835,17 @@ export async function cleanAuxiliaryFiles(): Promise<void> {
       forgetGeneratedFiles();
     }
     notifySuccess(
-      "Auxiliary files cleaned",
+      t("Auxiliary files cleaned"),
       removed === 0
-        ? "Nothing to remove. The build directory was already clean."
-        : `Removed ${removed} build ${removed === 1 ? "file" : "files"}. Compile again for a fresh build.`,
+        ? t("Nothing to remove. The build directory was already clean.")
+        : tn(
+            removed,
+            "Removed {n} build file. Compile again for a fresh build.",
+            "Removed {n} build files. Compile again for a fresh build.",
+          ),
     );
   } catch (e) {
-    notifyError("Couldn't clean build files", describeIpcError(e));
+    notifyError(t("Couldn't clean build files"), describeIpcError(e));
   }
 }
 
@@ -1063,14 +1092,17 @@ export async function createThreadFromPdfSelection(input: CreateThreadInput): Pr
   const loc = await resolveInverse(input.page, input.x, input.y);
   if (!loc) {
     notifyError(
-      "Couldn't anchor the comment",
-      "SyncTeX couldn't map that selection to source. Recompile with SyncTeX enabled.",
+      t("Couldn't anchor the comment"),
+      t("SyncTeX couldn't map that selection to source. Recompile with SyncTeX enabled."),
     );
     return;
   }
   const content = await readProjectSource(p, loc.relPath);
   if (content === null) {
-    notifyError("Couldn't anchor the comment", `Could not read ${loc.relPath}.`);
+    notifyError(
+      t("Couldn't anchor the comment"),
+      t("Could not read {file}.", { file: loc.relPath }),
+    );
     return;
   }
   const match = matchSelectionToSource(content, loc.line, input.selectedText);

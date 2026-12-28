@@ -1,3 +1,4 @@
+import { type Msg, msg, rich, t, tr } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
@@ -6,6 +7,7 @@ import type { Component } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 
 import { citationSnippet } from "~/adapters/format-tables";
+import type { ProjectFormat } from "~/adapters/types";
 import { requestDoiLookup_, setRequestDoiLookup } from "~/commands/palette-store";
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
@@ -24,13 +26,15 @@ import { activeFile, project } from "~/stores/editor-store";
 import { insertAtCursor } from "~/stores/editor-view-store";
 
 /** How a document loads the library. Without it the new citation stays undefined. */
-const LOAD_LIBRARY = {
+const LOAD_LIBRARY: Record<ProjectFormat, { code: string; use?: Msg }[]> = {
   latex: [
-    { code: `\\addbibresource{${LIBRARY_REL_PATH}}`, use: "with biblatex" },
-    { code: `\\bibliography{${LIBRARY_REL_PATH.replace(/\.bib$/, "")}}`, use: "with BibTeX" },
+    { code: `\\addbibresource{${LIBRARY_REL_PATH}}`, use: msg("with biblatex") },
+    { code: `\\bibliography{${LIBRARY_REL_PATH.replace(/\.bib$/, "")}}`, use: msg("with BibTeX") },
   ],
-  typst: [{ code: `#bibliography("${LIBRARY_REL_PATH}")`, use: "" }],
+  typst: [{ code: `#bibliography("${LIBRARY_REL_PATH}")` }],
 };
+
+const mono = (text: string) => <span class="mono">{text}</span>;
 
 /** Rendered once at the App root and opened through `setRequestDoiLookup`. */
 export const DoiLookupDialog: Component = () => {
@@ -70,13 +74,13 @@ export const DoiLookupDialog: Component = () => {
     setProblem(null);
     const proj = project();
     if (!proj) {
-      setError("Open a project first.");
+      setError(t("Open a project first."));
       return;
     }
     const classified = classifyLookupInput(input());
     if (classified.kind === "unknown") {
       setError(
-        "This is not a DOI or an arXiv ID. Examples: 10.1145/3290605.3300479 or 2403.04132.",
+        t("This is not a DOI or an arXiv ID. Examples: 10.1145/3290605.3300479 or 2403.04132."),
       );
       return;
     }
@@ -88,7 +92,9 @@ export const DoiLookupDialog: Component = () => {
       const entry = await appendLocalAddition(proj, result.bibtex);
       const problem = refreshProblem(await refreshLibraryBib(proj));
       if (mine !== opening) {
-        const title = entry.added ? `Added ${entry.key}` : `${entry.key} is already in the library`;
+        const title = entry.added
+          ? t("Added {key}", { key: entry.key })
+          : t("{key} is already in the library", { key: entry.key });
         if (problem) notifyInfo(title, `${problem.title}. ${problem.detail}`);
         else notifySuccess(title);
         return;
@@ -98,7 +104,7 @@ export const DoiLookupDialog: Component = () => {
       setInput("");
     } catch (err) {
       if (mine === opening) setError(describeIpcError(err));
-      else notifyError("Couldn't add the citation", describeIpcError(err));
+      else notifyError(t("Couldn't add the citation"), describeIpcError(err));
     } finally {
       if (mine === opening) setBusy(false);
     }
@@ -110,13 +116,15 @@ export const DoiLookupDialog: Component = () => {
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title="Add citation from DOI or arXiv"
-      description="Paste a DOI, an arXiv ID, or a link to either. Typeward looks up the entry and adds it to the library of this project."
+      title={t("Add citation from DOI or arXiv")}
+      description={t(
+        "Paste a DOI, an arXiv ID, or a link to either. Typeward looks up the entry and adds it to the library of this project.",
+      )}
       widthClass="w-[520px]"
       footer={
         <>
           <Button variant="ghost" onClick={close}>
-            Close
+            {t("Close")}
           </Button>
           <Button
             variant="primary"
@@ -125,20 +133,20 @@ export const DoiLookupDialog: Component = () => {
             disabled={!input().trim()}
             onClick={() => inBackground(handleAdd())}
           >
-            {busy() ? "Fetching…" : "Add"}
+            {busy() ? t("Fetching…##the entry of a DOI") : t("Add")}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-3">
         <TextField
-          label="DOI or arXiv ID"
+          label={t("DOI or arXiv ID")}
           hideLabel
           size="lg"
           type="text"
           value={input()}
           onInput={(e) => setInput(e.currentTarget.value)}
-          placeholder="10.1145/3290605.3300479 or 2403.04132"
+          placeholder={t("10.1145/3290605.3300479 or 2403.04132")}
           autofocus
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.isComposing && !busy()) inBackground(handleAdd());
@@ -161,23 +169,25 @@ export const DoiLookupDialog: Component = () => {
             >
               <div class="flex items-center gap-2">
                 <span class="min-w-0 flex-1">
-                  {entry().isNew ? "Added" : "Already in the library:"}{" "}
-                  <span class="mono">{entry().key}</span>
+                  {entry().isNew
+                    ? rich("Added <a>{key}</a>", { a: mono }, { key: entry().key })
+                    : rich("Already in the library: <a>{key}</a>", { a: mono }, { key: entry().key })}
                 </span>
                 <Show when={activeFile()}>
                   <Button variant="secondary" size="sm" onClick={handleInsert}>
-                    Insert citation
+                    {t("Insert citation")}
                   </Button>
                 </Show>
               </div>
               <Show when={project()}>
                 {(proj) => (
                   <div class="text-fg-2">
-                    The document has to load the library once:
+                    {t("The document has to load the library once:")}
                     <For each={LOAD_LIBRARY[proj().format]}>
                       {(line) => (
                         <div>
-                          <span class="mono break-all select-all">{line.code}</span> {line.use}
+                          <span class="mono break-all select-all">{line.code}</span>{" "}
+                          {line.use && tr(line.use)}
                         </div>
                       )}
                     </For>

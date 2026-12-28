@@ -1,3 +1,5 @@
+import type { Msg } from "~/i18n";
+
 export type ProjectFormat = "latex" | "typst";
 
 /**
@@ -153,15 +155,16 @@ export type CommandScope = "global" | "editor";
 export interface EditorCommand {
   /** Namespaced, e.g. "latex.compile" or "core.savefile". */
   id: string;
-  title: string;
+  /** Shown through `tr`, compared and searched in English too. */
+  title: Msg;
   /** Optional one-line description shown in the palette under the title. */
-  subtitle?: string;
+  subtitle?: Msg;
   /** Platform-agnostic shortcut, e.g. "Mod+S" (Mod = Cmd on Mac, Ctrl elsewhere). */
   shortcut?: string;
   /** Other words somebody may look for it by, in the palette and the settings. */
   aliases?: string[];
   /** For grouping in the command palette. */
-  group?: string;
+  group?: Msg;
   scope?: CommandScope;
   /**
    * Gate that decides whether the command is currently runnable. The palette

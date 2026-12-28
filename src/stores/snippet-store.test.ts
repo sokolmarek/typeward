@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tr } from "~/i18n";
 import type { Snippet } from "~/ipc";
 
 const disk = vi.hoisted(() => ({
@@ -136,7 +137,7 @@ it("has a command for every snippet, as long as it exists", async () => {
   installSnippetCommands();
   expect(getCommand("snippet.latex-figure")?.group).toBe("Snippets");
   await changeSnippets(() => [snippet("a", { name: "Mine", format: "typst" })]);
-  expect(getCommand("snippet.a")?.title).toBe("Mine");
+  expect(tr(getCommand("snippet.a")!.title)).toBe("Mine");
   resetTabs();
   openFile({ path: "/A/a.tex", relPath: "a.tex", content: "", dirty: false });
   expect(getCommand("snippet.a")?.when?.()).toBe(false);

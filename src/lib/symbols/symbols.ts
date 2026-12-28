@@ -1,4 +1,5 @@
 import type { FormattingLanguage } from "~/commands/format-actions";
+import { msg, tr } from "~/i18n";
 import table from "./symbols.json";
 
 /**
@@ -22,11 +23,30 @@ export interface MathSymbol {
 }
 
 interface SymbolGroup {
-  label: string;
+  /** In the language of the user. */
+  readonly label: string;
   symbols: MathSymbol[];
 }
 
-export const SYMBOL_GROUPS: SymbolGroup[] = table;
+const LABELS = {
+  greek: msg("Greek letters"),
+  operators: msg("Operators"),
+  relations: msg("Relations"),
+  sets: msg("Sets and logic"),
+  arrows: msg("Arrows"),
+  calculus: msg("Sums, integrals and calculus"),
+  brackets: msg("Brackets and dots"),
+  letters: msg("Letters and shapes"),
+  accents: msg("Accents and letter styles"),
+  text: msg("Text and punctuation"),
+};
+
+export const SYMBOL_GROUPS: SymbolGroup[] = table.map(({ id, symbols }) => ({
+  get label() {
+    return tr(LABELS[id as keyof typeof LABELS]);
+  },
+  symbols,
+}));
 
 /** The empty argument of a command, as in `\hat{}` and `hat()`. */
 export const HOLE_RE = /\{\}|\(\)/;

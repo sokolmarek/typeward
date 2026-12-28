@@ -29,12 +29,13 @@ import {
   lineNumbers,
   tooltips,
 } from "@codemirror/view";
-import { tags as t } from "@lezer/highlight";
+import { tags } from "@lezer/highlight";
 import type { Component } from "solid-js";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { typst } from "~/adapters/typst/typst-language";
 import { androidModifierKeys } from "./android-keys";
 import type { EditorLanguage } from "~/adapters/languages";
+import { t } from "~/i18n";
 import {
   fileText,
   lineEndingsOf,
@@ -251,15 +252,35 @@ const baseTheme = EditorView.theme({
 });
 
 const latexHighlight = HighlightStyle.define([
-  { tag: t.keyword, color: "var(--syntax-cmd)" }, // \commands
-  { tag: t.tagName, color: "var(--syntax-env)" }, // \begin{env}
-  { tag: t.bracket, color: "var(--syntax-bracket)" },
-  { tag: t.string, color: "var(--syntax-math)" }, // math
-  { tag: t.comment, color: "var(--syntax-comment)", fontStyle: "italic" },
-  { tag: t.atom, color: "var(--syntax-math)" }, // math operators
-  { tag: t.attributeName, color: "var(--syntax-attr)" },
-  { tag: t.literal, color: "var(--color-fg-1)" },
+  { tag: tags.keyword, color: "var(--syntax-cmd)" }, // \commands
+  { tag: tags.tagName, color: "var(--syntax-env)" }, // \begin{env}
+  { tag: tags.bracket, color: "var(--syntax-bracket)" },
+  { tag: tags.string, color: "var(--syntax-math)" }, // math
+  { tag: tags.comment, color: "var(--syntax-comment)", fontStyle: "italic" },
+  { tag: tags.atom, color: "var(--syntax-math)" }, // math operators
+  { tag: tags.attributeName, color: "var(--syntax-attr)" },
+  { tag: tags.literal, color: "var(--color-fg-1)" },
 ]);
+
+/** What CodeMirror says by itself: in "Go to line", and to screen readers. */
+const phrases = (): Record<string, string> => ({
+  "Go to line": t("Go to line"),
+  go: t("go##the button next to a line number"),
+  close: t("close"),
+  Completions: t("Completions"),
+  "Selection deleted": t("Selection deleted"),
+  "folded code": t("folded code"),
+  unfold: t("unfold"),
+  "Folded lines": t("Folded lines"),
+  "Unfolded lines": t("Unfolded lines"),
+  to: t("to##between two line numbers"),
+  "Control character": t("Control character"),
+  "current match": t("current match"),
+  "on line": t("on line##before its number"),
+  // CodeMirror puts the number in the place of the "$".
+  "replaced match on line $": t("replaced match on line {line}", { line: "$" }),
+  "replaced $ matches": t("replaced {n} matches", { n: "$" }),
+});
 
 export const CodeMirror: Component<CodeMirrorProps> = (props) => {
   let parent!: HTMLDivElement;
@@ -456,6 +477,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         // for a blank line, and `appKeys` above keeps those from them.
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         baseTheme,
+        EditorState.phrases.of(phrases()),
         syntaxHighlighting(latexHighlight),
         langCompartment.of(langExtension(props.language ?? "latex")),
         lineWrapCompartment.of(lineWrapExtension(props.lineWrap ?? true)),

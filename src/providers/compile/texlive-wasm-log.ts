@@ -1,4 +1,5 @@
 import type { Diagnostic } from "~/adapters/types";
+import { t } from "~/i18n";
 import type { Files } from "./texlive-wasm-passes";
 
 /*
@@ -166,7 +167,7 @@ export function locateBibliographyErrors(
     while (last >= 0 && read[last].line > d.line) last--;
     if (last < 0) return d;
     const { key } = read[last];
-    const message = `${d.message} This comes from the bibliography entry ${key}.`;
+    const message = `${d.message} ${t("This comes from the bibliography entry {key}.", { key })}`;
     places ??= bibPlaces(sources);
     const place = places.get(key);
     return place ? { ...d, message, ...place, scope: "project" } : { ...d, message, line: 1 };
@@ -217,28 +218,36 @@ export function explain(
     if (needsAnotherScript(d.message, name)) {
       return {
         ...d,
-        message:
+        message: t(
           "LaTeX on tablets cannot typeset Chinese, Japanese, Korean, Arabic or Hebrew. A Typst project can, and so can XeLaTeX or LuaLaTeX on a computer.",
+        ),
       };
     }
     if (/fontspec|XeTeX or\b|LuaTeX is required|requires (?:XeTeX|LuaTeX)/i.test(d.message)) {
       return {
         ...d,
-        message:
+        message: t(
           "This document needs XeLaTeX or LuaLaTeX, for example because it uses fontspec. Tablets compile with pdfLaTeX only.",
+        ),
       };
     }
     if (!name) return d;
     if (packagesInstalled) {
       return {
         ...d,
-        message: `This document needs ${name}, which the LaTeX packages for tablets do not have. You can add the file to the project folder.`,
+        message: t(
+          "This document needs {name}, which the LaTeX packages for tablets do not have. You can add the file to the project folder.",
+          { name },
+        ),
       };
     }
     needsMore = true;
     return {
       ...d,
-      message: `This document needs ${name}. Download all LaTeX packages in Settings, then compile again.`,
+      message: t(
+        "This document needs {name}. Download all LaTeX packages in Settings, then compile again.",
+        { name },
+      ),
     };
   });
   return { diagnostics: explained, needsMore };

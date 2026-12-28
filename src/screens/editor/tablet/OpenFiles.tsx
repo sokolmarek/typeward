@@ -1,6 +1,7 @@
 import { ChevronUp, ListX, SquareX, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { activeFile, activeIndex, openFiles, setActiveIndex } from "~/stores/editor-store";
 import { closeOtherTabs, closeSavedTabs, requestCloseFile } from "../shells/tab-actions";
@@ -20,11 +21,11 @@ export const OpenFiles: Component<{ alone: boolean }> = (props) => {
       .map((file, index) => ({ file, index }))
       .filter(({ file }) => file.path !== activeFile()?.path);
   const nameOf = (relPath: string, dirty: boolean) =>
-    dirty ? `${relPath}, unsaved changes` : relPath;
+    dirty ? t("{file}, unsaved changes", { file: relPath }) : relPath;
   return (
     <Show
       when={activeFile()}
-      fallback={<span class="truncate px-2 text-sm text-fg-3">No file open</span>}
+      fallback={<span class="truncate px-2 text-sm text-fg-3">{t("No file open")}</span>}
     >
       {(file) => (
         <>
@@ -33,7 +34,9 @@ export const OpenFiles: Component<{ alone: boolean }> = (props) => {
             data-opens="openFiles"
             aria-haspopup="dialog"
             aria-expanded={openPanel() === "openFiles"}
-            aria-label={`${nameOf(file().relPath, file().dirty)}. Show the open files`}
+            aria-label={t("{file}. Show the open files", {
+              file: nameOf(file().relPath, file().dirty),
+            })}
             onClick={() => togglePanel("openFiles")}
             class="flex h-12 min-w-36 max-w-72 items-center gap-2 rounded-xl border border-glass-stroke px-3 active:bg-[var(--color-control-fill-hover)]"
             classList={{ "flex-shrink-0": !props.alone }}
@@ -89,7 +92,7 @@ export const OpenFilesSheet: Component = () => {
   return (
     <Sheet
       panel="openFiles"
-      label="Open files"
+      label={t("Open files##files that are open")}
       class="bottom-2 left-2 max-h-[70%] w-[416px]"
     >
       <div class="scroll min-h-0 flex-1 overflow-y-auto p-2">
@@ -112,7 +115,7 @@ export const OpenFilesSheet: Component = () => {
               </button>
               <button
                 type="button"
-                aria-label={`Close ${file.relPath}`}
+                aria-label={t("Close {file}", { file: file.relPath })}
                 onClick={() => inBackground(requestCloseFile(i()))}
                 class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl text-fg-3 active:bg-[var(--color-control-fill-hover)]"
               >
@@ -126,10 +129,14 @@ export const OpenFilesSheet: Component = () => {
         <div class="flex-shrink-0 border-t border-glass-stroke p-2">
           <SheetRow
             icon={SquareX}
-            label="Close others"
+            label={t("Close others##other files")}
             onSelect={act(() => inBackground(closeOtherTabs(activeIndex())))}
           />
-          <SheetRow icon={ListX} label="Close saved" onSelect={act(closeSavedTabs)} />
+          <SheetRow
+            icon={ListX}
+            label={t("Close saved##files without unsaved changes")}
+            onSelect={act(closeSavedTabs)}
+          />
         </div>
       </Show>
     </Sheet>

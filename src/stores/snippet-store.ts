@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { activeFormattingLanguage, type FormattingLanguage } from "~/commands/format-actions";
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { pickFiles } from "~/lib/pick-files";
@@ -68,7 +69,7 @@ export function snippetsFor(lang: FormattingLanguage): BuiltinSnippet[] {
   return [...own, ...BUILTIN_SNIPPETS.filter((s) => fits(s) && !taken.has(s.trigger))];
 }
 
-const FILTER = { name: "Snippets", extensions: ["json"] };
+const filters = () => [{ name: t("Snippets"), extensions: ["json"] }];
 const FILE_NAME = "typeward-snippets.json";
 
 /** What two snippets have to share to be the same one. */
@@ -77,7 +78,10 @@ const contentOf = ({ name, trigger, body, format }: ipc.Snippet): string =>
 
 export async function importSnippets(): Promise<void> {
   try {
-    const [picked] = await pickFiles("any", { title: "Import snippets", filters: [FILTER] });
+    const [picked] = await pickFiles("any", {
+      title: t("Import snippets"),
+      filters: filters(),
+    });
     if (!picked) return;
     const { snippets, problems } = await ipc.snippetsReadFile(picked);
     let added = 0;
@@ -92,14 +96,14 @@ export async function importSnippets(): Promise<void> {
     });
     const same = snippets.length - added;
     const rest = [
-      ...(same > 0 ? [`${same} ${same === 1 ? "was" : "were"} there already.`] : []),
+      ...(same > 0 ? [tn(same, "{n} was there already.", "{n} were there already.")] : []),
       ...problems,
     ].join("\n");
-    const title = `Imported ${added} ${added === 1 ? "snippet" : "snippets"}`;
+    const title = tn(added, "Imported {n} snippet", "Imported {n} snippets");
     if (problems.length > 0) notifyInfo(title, rest);
     else notifySuccess(title, rest || undefined);
   } catch (e) {
-    notifyError("Couldn't import the snippets", describeIpcError(e));
+    notifyError(t("Couldn't import the snippets"), describeIpcError(e));
   }
 }
 
@@ -107,7 +111,7 @@ export async function importSnippets(): Promise<void> {
 async function saveAs(text: string): Promise<boolean> {
   if (isTauriAndroid()) return ipc.exportText(text, FILE_NAME);
   const { save } = await import("@tauri-apps/plugin-dialog");
-  const target = await save({ defaultPath: FILE_NAME, filters: [FILTER] });
+  const target = await save({ defaultPath: FILE_NAME, filters: filters() });
   if (!target) return false;
   const { writeFile } = await import("@tauri-apps/plugin-fs");
   await writeFile(target, new TextEncoder().encode(text));
@@ -118,8 +122,8 @@ export async function exportSnippets(): Promise<void> {
   try {
     const snippets = userSnippets().map((s): unknown => JSON.parse(contentOf(s)));
     if (!(await saveAs(`${JSON.stringify({ snippets }, null, 2)}\n`))) return;
-    notifySuccess(`Exported ${snippets.length} ${snippets.length === 1 ? "snippet" : "snippets"}`);
+    notifySuccess(tn(snippets.length, "Exported {n} snippet", "Exported {n} snippets"));
   } catch (e) {
-    notifyError("Couldn't export the snippets", describeIpcError(e));
+    notifyError(t("Couldn't export the snippets"), describeIpcError(e));
   }
 }

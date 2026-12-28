@@ -1,4 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, type Component } from "solid-js";
+import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 import { readProjectTextFile } from "~/ipc";
 import { whenIdle } from "~/lib/idle";
 import { recordError } from "~/lib/telemetry";
@@ -96,14 +98,14 @@ export const WordCounts: Component = () => {
   return (
     <div class="grid grid-cols-2 gap-2">
       <Stat
-        label={inSelection() === null ? "Words in file" : "Words selected"}
+        label={inSelection() === null ? t("Words in file") : t("Words selected")}
         value={inSelection() ?? inFile()}
-        title="Text, headings and captions, without commands, math, tables and comments"
+        title={t("Text, headings and captions, without commands, math, tables and comments")}
       />
       <Stat
-        label="In project"
+        label={t("In project")}
         value={inProject()}
-        title="Words in the main file and the files that it includes"
+        title={t("Words in the main file and the files that it includes")}
       />
     </div>
   );
@@ -113,7 +115,7 @@ const Stat: Component<{ label: string; value: number | null; title: string }> = 
   <div class="glass-soft rounded-lg px-2 py-1.5" title={props.title}>
     <div class="label-xs truncate text-fg-3">{props.label}</div>
     <div class="mono mt-0.5 text-base font-semibold text-fg-1">
-      {props.value?.toLocaleString() ?? "–"}
+      {props.value === null ? "–" : number(props.value)}
     </div>
   </div>
 );

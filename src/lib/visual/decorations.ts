@@ -20,11 +20,14 @@ import { RangeSet, RangeValue } from "@codemirror/state";
 import type { DecorationSet, WidgetType } from "@codemirror/view";
 import { Decoration } from "@codemirror/view";
 
+import { type Msg, msg, t, tr } from "~/i18n";
+
 import type {
   BlockNode,
   EnvironmentBlock,
   InlineNode,
   Span,
+  StyleKind,
   VisualDoc,
 } from "./parse";
 import { MAX_OPT_ARG, matchBrace, scanInline, skipInlineSpace } from "./parse";
@@ -115,11 +118,11 @@ const STYLE_CLASS: Record<string, string> = {
  * declare it in the body. They render as a labelled field row instead: the
  * value stays live text, the label says which field it is.
  */
-const FIELD_LABELS: Record<string, string> = {
-  docTitle: "Title",
-  docAuthor: "Author",
-  docDate: "Date",
-  docInstitute: "Institute",
+const FIELD_LABELS: Record<string, Msg> = {
+  docTitle: msg("Title"),
+  docAuthor: msg("Author"),
+  docDate: msg("Date"),
+  docInstitute: msg("Institute"),
 };
 
 /**
@@ -127,20 +130,27 @@ const FIELD_LABELS: Record<string, string> = {
  * internal enum, so they get spelled out — `docTitle` on the page would be
  * as wrong as raw markup.
  */
-const GHOST_LABEL: Record<string, string> = {
-  smallcaps: "small caps",
-  sup: "superscript",
-  sub: "subscript",
-  upper: "uppercase",
-  lower: "lowercase",
-  normal: "text",
-  serif: "text",
-  sans: "text",
-  colored: "colored text",
-  docTitle: "title",
-  docAuthor: "author",
-  docDate: "date",
-  docInstitute: "institute",
+const GHOST_LABEL: Record<StyleKind, Msg> = {
+  bold: msg("bold"),
+  italic: msg("italic"),
+  underline: msg("underline"),
+  code: msg("code"),
+  smallcaps: msg("small caps"),
+  sup: msg("superscript"),
+  sub: msg("subscript"),
+  upper: msg("uppercase"),
+  lower: msg("lowercase"),
+  normal: msg("text"),
+  serif: msg("text"),
+  sans: msg("text"),
+  footnote: msg("footnote"),
+  caption: msg("caption"),
+  link: msg("link"),
+  colored: msg("colored text"),
+  docTitle: msg("title"),
+  docAuthor: msg("author"),
+  docDate: msg("date"),
+  docInstitute: msg("institute"),
 };
 
 const HEADING_MARK = [
@@ -158,58 +168,58 @@ const HEADING_MARK = [
  * markup leak the no-inline-reveal policy exists to prevent — so every chip
  * either gets a human phrase here or falls back to the bare name.
  */
-const COMMAND_LABELS: Record<string, string> = {
-  maketitle: "Title block",
-  tableofcontents: "Table of contents",
-  listoffigures: "List of figures",
-  listoftables: "List of tables",
-  newpage: "Page break",
-  clearpage: "Page break",
-  cleardoublepage: "Page break",
-  pagebreak: "Page break",
-  linebreak: "Line break",
-  newline: "Line break",
-  appendix: "Appendix",
-  printbibliography: "Bibliography",
-  printindex: "Index",
-  makeindex: "Index",
-  noindent: "No indent",
-  indent: "Indent",
-  centering: "Centered",
-  raggedright: "Ragged right",
-  raggedleft: "Ragged left",
-  par: "Paragraph break",
-  vspace: "Space",
-  hspace: "Space",
-  bigskip: "Space",
-  medskip: "Space",
-  smallskip: "Space",
-  vfill: "Fill",
-  hfill: "Fill",
-  today: "Today's date",
-  and: "and",
-  thanks: "Thanks",
-  footnotemark: "Footnote mark",
-  pagestyle: "Page style",
-  thispagestyle: "Page style",
-  setlength: "Layout setting",
-  usepackage: "Package",
-  hline: "Rule",
-  toprule: "Rule",
-  midrule: "Rule",
-  bottomrule: "Rule",
+const COMMAND_LABELS: Record<string, Msg> = {
+  maketitle: msg("Title block"),
+  tableofcontents: msg("Table of contents"),
+  listoffigures: msg("List of figures"),
+  listoftables: msg("List of tables"),
+  newpage: msg("Page break"),
+  clearpage: msg("Page break"),
+  cleardoublepage: msg("Page break"),
+  pagebreak: msg("Page break"),
+  linebreak: msg("Line break"),
+  newline: msg("Line break"),
+  appendix: msg("Appendix"),
+  printbibliography: msg("Bibliography"),
+  printindex: msg("Index##at the end of a document"),
+  makeindex: msg("Index##at the end of a document"),
+  noindent: msg("No indent"),
+  indent: msg("Indent"),
+  centering: msg("Centered"),
+  raggedright: msg("Ragged right"),
+  raggedleft: msg("Ragged left"),
+  par: msg("Paragraph break"),
+  vspace: msg("Space##an empty gap in a document"),
+  hspace: msg("Space##an empty gap in a document"),
+  bigskip: msg("Space##an empty gap in a document"),
+  medskip: msg("Space##an empty gap in a document"),
+  smallskip: msg("Space##an empty gap in a document"),
+  vfill: msg("Fill##an empty gap in a document"),
+  hfill: msg("Fill##an empty gap in a document"),
+  today: msg("Today's date"),
+  and: msg("and##between two authors"),
+  thanks: msg("Thanks"),
+  footnotemark: msg("Footnote mark"),
+  pagestyle: msg("Page style"),
+  thispagestyle: msg("Page style"),
+  setlength: msg("Layout setting"),
+  usepackage: msg("Package"),
+  hline: msg("Rule##a line in a table"),
+  toprule: msg("Rule##a line in a table"),
+  midrule: msg("Rule##a line in a table"),
+  bottomrule: msg("Rule##a line in a table"),
 };
 
 /** Commands whose chip names the file they pull in. */
-const FILE_ARG_LABELS: Record<string, string> = {
-  input: "Include",
-  include: "Include",
-  includeonly: "Include only",
-  bibliography: "Bibliography",
-  addbibresource: "Bibliography",
-  bibliographystyle: "Bibliography style",
-  includegraphics: "Image",
-  documentclass: "Document class",
+const FILE_ARG_LABELS: Record<string, Msg> = {
+  input: msg("Include##a file in a document"),
+  include: msg("Include##a file in a document"),
+  includeonly: msg("Include only##some files of a document"),
+  bibliography: msg("Bibliography"),
+  addbibresource: msg("Bibliography"),
+  bibliographystyle: msg("Bibliography style"),
+  includegraphics: msg("Image"),
+  documentclass: msg("Document class"),
 };
 
 /** Bytes of leading document scanned for `\title` / `\author` / `\date`. */
@@ -419,7 +429,7 @@ class Builder {
       s === null ? "" : plainInlineText(head, s.from, s.to, today);
     const dateSpan = field("docDate", "date");
     this.meta = {
-      title: flatten(field("docTitle", "title")) || "Untitled",
+      title: flatten(field("docTitle", "title")) || t("Untitled"),
       author: flatten(field("docAuthor", "author")),
       // LaTeX defaults \date to today; an explicit `\date{}` means no date.
       date: dateSpan === null ? today : flatten(dateSpan),
@@ -577,10 +587,10 @@ function commandLabel(
   b: Builder,
   node: Extract<InlineNode, { kind: "command" }>,
 ): string {
-  const known = COMMAND_LABELS[node.name];
-  if (known !== undefined) return known;
-  const fileLabel = FILE_ARG_LABELS[node.name];
-  if (fileLabel !== undefined) {
+  // A document can define \constructor, which every object has.
+  if (Object.hasOwn(COMMAND_LABELS, node.name)) return tr(COMMAND_LABELS[node.name]);
+  if (Object.hasOwn(FILE_ARG_LABELS, node.name)) {
+    const fileLabel = tr(FILE_ARG_LABELS[node.name]);
     const braceArg = node.args.find(
       (a) => b.text.sliceString(a.from, a.from + 1) === "{",
     );
@@ -599,7 +609,7 @@ function styleOpenWidget(style: string): WidgetType | null {
   const field = FIELD_LABELS[style];
   return field === undefined
     ? null
-    : new ChipWidget(field, "cm-vis-field-label", `\\${style.slice(3).toLowerCase()}`, false);
+    : new ChipWidget(tr(field), "cm-vis-field-label", `\\${style.slice(3).toLowerCase()}`, false);
 }
 
 /** `\verb|foo|` → `foo`. Falls back to the source if the shape is odd. */
@@ -625,7 +635,7 @@ function walkInlines(b: Builder, inlines: InlineNode[]): void {
         } else {
           b.widgetAt(
             node.content.from,
-            new GhostWidget(GHOST_LABEL[node.style] ?? node.style),
+            new GhostWidget(tr(GHOST_LABEL[node.style])),
           );
         }
         walkInlines(b, node.children);
@@ -674,7 +684,7 @@ function walkInlines(b: Builder, inlines: InlineNode[]): void {
         b.hideRange(
           node.from,
           node.to,
-          new ChipWidget("⏎", "cm-vis-break-chip", "Line break (\\\\)", false),
+          new ChipWidget("⏎", "cm-vis-break-chip", t("Line break (\\\\)"), false),
         );
         b.atomic(node.from, node.to, "solo", "glyph", node.from, node.to);
         break;
@@ -702,7 +712,7 @@ function walkInlines(b: Builder, inlines: InlineNode[]): void {
           new ChipWidget(
             node.side === "open" ? "{" : "}",
             "cm-vis-brace-chip",
-            "Unmatched brace",
+            t("Unmatched brace"),
             false,
           ),
         );
@@ -729,13 +739,6 @@ interface WalkCtx {
   /** Hanging-indent depth for item content lines (0 = none). */
   itemDepth: number;
 }
-
-const ENV_CARD_LABEL: Record<string, string> = {
-  mathEnv: "equation",
-  table: "table",
-  figure: "figure",
-  unknown: "environment",
-};
 
 function envCard(b: Builder, block: EnvironmentBlock): void {
   const body = b.text.sliceString(block.body.from, block.body.to);
@@ -765,10 +768,7 @@ function envCard(b: Builder, block: EnvironmentBlock): void {
     b.atomic(block.from, block.to, "solo", "widget", block.from, block.to);
     return;
   }
-  const label =
-    block.envKind === "unknown"
-      ? block.name
-      : (ENV_CARD_LABEL[block.envKind] ?? block.name);
+  const label = block.envKind === "table" ? t("table") : block.name;
   b.hideRange(
     block.from,
     block.to,
@@ -785,8 +785,10 @@ function walkBlocks(b: Builder, blocks: BlockNode[], ctx: WalkCtx): void {
         const src = b.text.sliceString(block.from, Math.min(block.to, block.from + 4000));
         const m = /\\documentclass(?:\[([^\]\n]*)\])?\s*\{([a-zA-Z0-9-]+)\}/.exec(src);
         const summary = m
-          ? `Document settings: ${m[2]}${m[1] ? ` · ${clip(m[1], 40)}` : ""}`
-          : "Document settings";
+          ? t("Document settings: {summary}", {
+              summary: `${m[2]}${m[1] ? ` · ${clip(m[1], 40)}` : ""}`,
+            })
+          : t("Document settings");
         b.hideRange(block.from, block.to, new PreambleWidget(summary, false), true);
         b.atomic(block.from, block.to, "solo", "doc", block.from, block.to);
         break;
@@ -818,7 +820,7 @@ function walkBlocks(b: Builder, blocks: BlockNode[], ctx: WalkCtx): void {
         if (block.content.to > block.content.from) {
           b.mark(block.content.from, block.content.to, HEADING_MARK[block.level]);
         } else {
-          b.widgetAt(block.content.from, new GhostWidget("heading"));
+          b.widgetAt(block.content.from, new GhostWidget(t("heading")));
         }
         b.addLineClass(
           b.text.lineAt(block.from).from,
@@ -842,7 +844,7 @@ function walkBlocks(b: Builder, blocks: BlockNode[], ctx: WalkCtx): void {
         b.hideRange(
           block.from,
           block.to,
-          new MathBlockWidget(b.slice(block.tex).trim(), "equation"),
+          new MathBlockWidget(b.slice(block.tex).trim(), t("equation")),
           true,
         );
         b.atomic(block.from, block.to, "solo", "widget", block.from, block.to);

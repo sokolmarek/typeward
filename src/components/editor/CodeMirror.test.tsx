@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorCommand } from "~/adapters/types";
 import { installGlobalShortcuts, uninstallGlobalShortcuts } from "~/commands/keyboard";
 import { _resetForTests, registerCommand } from "~/commands/registry";
+import { msg } from "~/i18n";
 import { foldAll } from "~/lib/editing/folding";
 import { setShortcutOverrides } from "~/stores/shortcut-store";
 import { CodeMirror } from "./CodeMirror";
@@ -180,7 +181,7 @@ describe("keys that a command has too", () => {
   });
   const command = (id: string, shortcut: string, over: Partial<EditorCommand> = {}) => {
     const run = vi.fn();
-    registerCommand({ id, title: id, shortcut, scope: "editor", run, ...over });
+    registerCommand({ id, title: msg("Test"), shortcut, scope: "editor", run, ...over });
     return run;
   };
   const doc = "\\textbf{one two}\nsecond line\n";

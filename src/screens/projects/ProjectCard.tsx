@@ -3,6 +3,7 @@ import type { Component } from "solid-js";
 import { For, Show, createResource } from "solid-js";
 import type { Project, ProjectFormat } from "~/adapters/types";
 import { tagTint, tintColor } from "~/components/projects/tints";
+import { t, tn } from "~/i18n";
 import { readCloudOrigin } from "~/integrations/cloud/registry";
 import * as ipc from "~/ipc";
 import type { SpaceDef } from "~/ipc";
@@ -56,14 +57,20 @@ const SyncChips: Component<{ project: Project }> = (props) => {
             class="flex flex-shrink-0 items-center gap-1 text-fg-2"
             title={
               connected(c().accountId)
-                ? `Syncs with ${c().remotePath} on ${c().accountId}`
-                : `Does not sync: ${c().accountId} is not connected on this device. Connect it in Settings.`
+                ? t("Syncs with {path} on {account}", {
+                    path: c().remotePath,
+                    account: c().accountId,
+                  })
+                : t(
+                    "Does not sync: {account} is not connected on this device. Connect it in Settings.",
+                    { account: c().accountId },
+                  )
             }
           >
             <Show when={connected(c().accountId)} fallback={<CloudOff size={11} />}>
               <Cloud size={11} />
             </Show>
-            {connected(c().accountId) ? "Cloud" : "Sync off"}
+            {connected(c().accountId) ? t("Cloud") : t("Sync off")}
           </span>
         )}
       </Show>
@@ -71,7 +78,11 @@ const SyncChips: Component<{ project: Project }> = (props) => {
         {(g) => (
           <span
             class="flex flex-shrink-0 items-center text-fg-3"
-            title={`Git repository${g().branch ? ` · ${g().branch}` : ""}`}
+            title={
+              g().branch
+                ? t("Git repository · {branch}", { branch: g().branch! })
+                : t("Git repository")
+            }
           >
             <GitBranch size={11} />
           </span>
@@ -84,10 +95,10 @@ const SyncChips: Component<{ project: Project }> = (props) => {
 /** Full created/modified/last-opened stamps for a card/row title attribute. */
 function metaTitle(p: Project): string {
   const parts: string[] = [];
-  if (p.createdAt != null) parts.push(`Created ${absoluteStamp(p.createdAt)}`);
-  if (p.modifiedAt != null) parts.push(`Modified ${absoluteStamp(p.modifiedAt)}`);
+  if (p.createdAt != null) parts.push(t("Created {when}", { when: absoluteStamp(p.createdAt) }));
+  if (p.modifiedAt != null) parts.push(t("Modified {when}", { when: absoluteStamp(p.modifiedAt) }));
   if (p.lastOpenedAt != null)
-    parts.push(`Last opened ${absoluteStamp(p.lastOpenedAt)}`);
+    parts.push(t("Last opened {when}", { when: absoluteStamp(p.lastOpenedAt) }));
   return parts.join(" · ");
 }
 
@@ -96,7 +107,7 @@ const OverflowButton: Component<{ onOpen: (x: number, y: number) => void }> = (
 ) => (
   <button
     type="button"
-    aria-label="Project options"
+    aria-label={t("Project options")}
     onClick={(e) => {
       e.stopPropagation();
       const r = e.currentTarget.getBoundingClientRect();
@@ -117,7 +128,7 @@ const ArchivedChip: Component = () => (
     class="mono rounded px-1.5 py-0.5 text-[10px] text-fg-3"
     style={{ background: "var(--color-control-fill)" }}
   >
-    Archived
+    {t("Archived")}
   </span>
 );
 
@@ -151,7 +162,7 @@ export const ProjectCard: Component<CardProps> = (props) => {
   const cardTitle = () => {
     const s = space();
     const meta = metaTitle(props.project);
-    return [s ? `Space: ${s.name}` : "", meta].filter(Boolean).join(" · ");
+    return [s ? t("Space: {name}", { name: s.name }) : "", meta].filter(Boolean).join(" · ");
   };
   return (
     <div
@@ -220,7 +231,7 @@ export const ProjectCard: Component<CardProps> = (props) => {
 
       <Show when={tags().length > 0}>
         <div class="flex flex-wrap items-center gap-1">
-          <For each={tags().slice(0, 3)}>{(t) => <TagChip tag={t} />}</For>
+          <For each={tags().slice(0, 3)}>{(tag) => <TagChip tag={tag} />}</For>
           <Show when={tags().length > 3}>
             <span class="mono text-[10px] text-fg-2">+{tags().length - 3}</span>
           </Show>
@@ -241,12 +252,12 @@ export const ProjectCard: Component<CardProps> = (props) => {
             when={props.trash}
             fallback={
               <Show when={props.project.modifiedAt != null}>
-                Modified {relativeTime(props.project.modifiedAt!)}
+                {t("Modified {when}", { when: relativeTime(props.project.modifiedAt!) })}
               </Show>
             }
           >
             <Show when={props.project.trashedAt != null}>
-              Trashed {relativeTime(props.project.trashedAt!)}
+              {t("Trashed {when}", { when: relativeTime(props.project.trashedAt!) })}
             </Show>
           </Show>
         </div>
@@ -276,10 +287,10 @@ const ProjectWordCount: Component<{ project: Project }> = (props) => {
     <Show when={projectCardWords() && count() != null}>
       <span
         class="flex flex-shrink-0 items-center gap-1 text-fg-2"
-        title="Words in the root file and the files that it includes"
+        title={t("Words in the root file and the files that it includes")}
       >
         <FileText size={9} style={{ opacity: 0.6 }} />
-        {count()!.toLocaleString()}w
+        {tn(count()!, "{n}w", "{n}w")}
       </span>
     </Show>
   );
@@ -328,7 +339,7 @@ export const ProjectRow: Component<CardProps> = (props) => {
       </Show>
       <Show when={tags().length > 0}>
         <div class="hidden items-center gap-1 xl:flex">
-          <For each={tags().slice(0, 2)}>{(t) => <TagChip tag={t} />}</For>
+          <For each={tags().slice(0, 2)}>{(tag) => <TagChip tag={tag} />}</For>
           <Show when={tags().length > 2}>
             <span class="mono text-[10px] text-fg-2">+{tags().length - 2}</span>
           </Show>
@@ -343,12 +354,12 @@ export const ProjectRow: Component<CardProps> = (props) => {
             when={props.trash}
             fallback={
               <Show when={props.project.modifiedAt != null}>
-                Modified {relativeTime(props.project.modifiedAt!)}
+                {t("Modified {when}", { when: relativeTime(props.project.modifiedAt!) })}
               </Show>
             }
           >
             <Show when={props.project.trashedAt != null}>
-              Trashed {relativeTime(props.project.trashedAt!)}
+              {t("Trashed {when}", { when: relativeTime(props.project.trashedAt!) })}
             </Show>
           </Show>
         </span>

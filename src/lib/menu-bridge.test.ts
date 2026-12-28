@@ -14,6 +14,7 @@ import {
   _resetForTests,
   registerCommand,
 } from "~/commands/registry";
+import { msg } from "~/i18n";
 import { openFile, resetTabs } from "~/stores/editor-store";
 import { setShortcutOverrides } from "~/stores/shortcut-store";
 import { tabActionIntent } from "~/stores/ui-store";
@@ -54,7 +55,7 @@ describe("macOS menu / command registry drift", () => {
     // and the when-gate is what decides.
     registerCommand({
       id: "core.toggleFocusMode",
-      title: "Toggle focus mode",
+      title: msg("Toggle focus mode"),
       when: () => gate,
       run: () => {
         ran += 1;
@@ -75,7 +76,7 @@ describe("macOS menu / command registry drift", () => {
     // ipc_guard-restricted preview window) from invoking arbitrary commands.
     registerCommand({
       id: "test.notInMenu",
-      title: "Not a menu item",
+      title: msg("Not a menu item"),
       when: () => true,
       run: () => {
         ran += 1;

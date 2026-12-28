@@ -15,6 +15,8 @@ import { shortcutOf } from "~/commands/registry";
 import type { SpaceDef } from "~/ipc";
 import { TextField } from "~/components/forms/TextField";
 import { KbdHint } from "~/components/primitives/KbdHint";
+import { t, tr } from "~/i18n";
+import { compare } from "~/i18n/format";
 import { installDismiss } from "~/lib/dismiss";
 import { usePopoverFocus } from "~/lib/popover-focus";
 import { setPreviousRoute } from "~/stores/nav-store";
@@ -32,7 +34,7 @@ import {
 } from "~/stores/workspace-store";
 import type { LibrarySelection } from "./library-selection";
 import { sameSelection } from "./library-selection";
-import { tagTint, tintColor } from "./tints";
+import { TINT_LABEL, tagTint, tintColor } from "./tints";
 
 interface LibrarySidebarProps {
   projects: Project[];
@@ -66,10 +68,10 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
   const tagList = createMemo(() => {
     const m = new Map<string, number>();
     for (const p of activeProjects()) {
-      for (const t of p.tags ?? []) m.set(t, (m.get(t) ?? 0) + 1);
+      for (const tag of p.tags ?? []) m.set(tag, (m.get(tag) ?? 0) + 1);
     }
     return Array.from(m, ([tag, count]) => ({ tag, count })).sort(
-      (a, b) => b.count - a.count || a.tag.localeCompare(b.tag),
+      (a, b) => b.count - a.count || compare(a.tag, b.tag),
     );
   });
 
@@ -87,7 +89,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
           class="lift glow-accent relative flex h-9 w-full pointer-coarse:min-h-11 items-center justify-center gap-2 rounded-lg accent-grad text-sm font-semibold"
         >
           <Plus size={14} stroke-width={2.4} />
-          <span>New project</span>
+          <span>{t("New project")}</span>
           <span class="ml-1">
             <KbdHint shortcut={shortcutOf("core.newProject")} size="md" tone="dark" />
           </span>
@@ -100,30 +102,30 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
             style={{ height: "var(--ui-row-sm)" }}
           >
             <Upload size={11} style={{ opacity: 0.7 }} />
-            <span>{isTauriAndroid() ? "Import zip" : "Import folder"}</span>
+            <span>{isTauriAndroid() ? t("Import zip") : t("Import folder")}</span>
           </button>
         </div>
       </div>
 
       <div class="flex-1 space-y-3.5 overflow-auto scroll p-2">
         <div>
-          <GroupHeader label="Library" />
+          <GroupHeader label={t("Library")} />
           <SidebarRow
-            label="All projects"
+            label={t("All projects")}
             icon={FolderIcon}
             count={activeProjects().length}
             active={isActive({ kind: "all" })}
             onSelect={() => props.onSelect({ kind: "all" })}
           />
           <SidebarRow
-            label="Archived projects"
+            label={t("Archived projects")}
             icon={Archive}
             count={archivedCount()}
             active={isActive({ kind: "archive" })}
             onSelect={() => props.onSelect({ kind: "archive" })}
           />
           <SidebarRow
-            label="Trashed projects"
+            label={t("Trashed projects")}
             icon={Trash2}
             count={trashedCount()}
             active={isActive({ kind: "trash" })}
@@ -133,10 +135,10 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
 
         <Show when={enableSpaces()}>
           <div>
-            <GroupHeader label="Spaces" action={<AddSpaceButton />} />
+            <GroupHeader label={t("Spaces##groups of projects")} action={<AddSpaceButton />} />
             <Show
               when={spaces().length > 0}
-              fallback={<EmptyHint text="No spaces yet. Add one with +." />}
+              fallback={<EmptyHint text={t("No spaces yet. Add one with +.")} />}
             >
               <For each={spaces()}>
                 {(space) => (
@@ -156,10 +158,10 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
 
         <Show when={enableTags()}>
           <div>
-            <GroupHeader label="Tags" />
+            <GroupHeader label={t("Tags")} />
             <Show
               when={tagList().length > 0}
-              fallback={<EmptyHint text="Tags you add to projects appear here." />}
+              fallback={<EmptyHint text={t("Tags you add to projects appear here.")} />}
             >
               <For each={tagList()}>
                 {(entry) => (
@@ -189,7 +191,7 @@ export const LibrarySidebar: Component<LibrarySidebarProps> = (props) => {
           class="lift glass-soft flex h-7 w-full pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-md text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
         >
           <Settings size={11} style={{ opacity: 0.7 }} />
-          <span>Settings</span>
+          <span>{t("Settings")}</span>
         </button>
       </div>
     </div>
@@ -289,7 +291,7 @@ const AddSpaceButton: Component = () => {
     <div class="relative" ref={rootRef}>
       <button
         type="button"
-        aria-label="Add space"
+        aria-label={t("Add space")}
         aria-expanded={open()}
         onClick={() => {
           setName("");
@@ -308,14 +310,14 @@ const AddSpaceButton: Component = () => {
             background: "var(--color-popover-bg)",
           }}
         >
-          <span class="label-xs text-fg-3">New space</span>
+          <span class="label-xs text-fg-3">{t("New space")}</span>
           <TextField
-            label="Space name"
+            label={t("Space name")}
             hideLabel
             size="sm"
             type="text"
             value={name()}
-            placeholder="Space name"
+            placeholder={t("Space name")}
             onInput={(e) => setName(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.isComposing) {
@@ -334,7 +336,7 @@ const AddSpaceButton: Component = () => {
               onClick={() => setOpen(false)}
               class="rounded px-2 py-1 text-xs text-fg-3 hover:text-fg-1"
             >
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="button"
@@ -342,7 +344,7 @@ const AddSpaceButton: Component = () => {
               disabled={!name().trim()}
               class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
             >
-              Add
+              {t("Add")}
             </button>
           </div>
         </div>
@@ -399,7 +401,7 @@ const SpaceRow: Component<{
         trailing={
           <button
             type="button"
-            aria-label={`Space options for ${props.space.name}`}
+            aria-label={t("Space options for {name}", { name: props.space.name })}
             aria-expanded={menuOpen()}
             onClick={(e) => {
               e.stopPropagation();
@@ -424,9 +426,9 @@ const SpaceRow: Component<{
             background: "var(--color-popover-bg)",
           }}
         >
-          <span class="label-xs text-fg-3">Edit space</span>
+          <span class="label-xs text-fg-3">{t("Edit space")}</span>
           <TextField
-            label="Space name"
+            label={t("Space name")}
             hideLabel
             size="sm"
             type="text"
@@ -450,7 +452,7 @@ const SpaceRow: Component<{
               class="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-3 hover:text-[var(--color-err)]"
             >
               <Trash2 size={11} />
-              Delete
+              {t("Delete")}
             </button>
             <div class="flex items-center gap-1.5">
               <button
@@ -458,7 +460,7 @@ const SpaceRow: Component<{
                 onClick={() => setMenuOpen(false)}
                 class="rounded px-2 py-1 text-xs text-fg-3 hover:text-fg-1"
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -466,7 +468,7 @@ const SpaceRow: Component<{
                 disabled={!name().trim()}
                 class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
               >
-                Save
+                {t("Save")}
               </button>
             </div>
           </div>
@@ -482,12 +484,12 @@ const TintSwatches: Component<{
 }> = (props) => (
   <div class="flex flex-wrap gap-1.5">
     <For each={SPACE_TINTS}>
-      {(t) => (
+      {(tint) => (
         <button
           type="button"
-          aria-label={`Color ${t}`}
-          aria-pressed={props.value === t}
-          onClick={() => props.onChange(t)}
+          aria-label={tr(TINT_LABEL[tint])}
+          aria-pressed={props.value === tint}
+          onClick={() => props.onChange(tint)}
           // The 24px hit box wraps a 20px visual swatch so the circles keep
           // their size while the target meets WCAG 2.5.8.
           class="flex h-6 w-6 items-center justify-center rounded-full"
@@ -495,9 +497,9 @@ const TintSwatches: Component<{
           <span
             class="h-5 w-5 rounded-full"
             style={{
-              background: tintColor(t),
+              background: tintColor(tint),
               "box-shadow":
-                props.value === t
+                props.value === tint
                   ? "0 0 0 2px var(--color-popover-bg), 0 0 0 3.5px var(--color-fg-1)"
                   : "none",
             }}

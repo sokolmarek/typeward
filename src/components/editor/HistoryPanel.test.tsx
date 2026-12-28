@@ -77,7 +77,7 @@ const localTs = (daysAgo: number, hour: number) => {
 // Four recorded versions, newest first (the Rust list order), across two
 // files and two local calendar days. main.tex sizes newest-first are
 // 2048 → 2048 → 1024, so its summaries are "edited, size unchanged",
-// "+1.0 KB", "first version".
+// "+1 KB", "first version".
 const V_NEW = {
   relPath: "main.tex",
   hash: "a".repeat(64),
@@ -157,14 +157,14 @@ describe("HistoryPanel", () => {
       [...list.querySelectorAll("li .text-xs")].map((s) => s.textContent ?? "");
     const [newSummary, midSummary] = rowSummaries(lists[0]);
     expect(newSummary).toContain("edited, size unchanged");
-    expect(midSummary).toContain("+1.0 KB");
+    expect(midSummary).toContain("+1 KB");
     const [introSummary, firstSummary] = rowSummaries(lists[1]);
     expect(introSummary).toContain("first version");
     expect(firstSummary).toContain("first version");
 
     // The absolute size moved off the row into its tooltip.
     const rows = [...container.querySelectorAll("li button")];
-    expect(rows[0].getAttribute("title")).toContain("2.0 KB");
+    expect(rows[0].getAttribute("title")).toContain("2 KB");
     expect(rows[2].getAttribute("title")).toContain("100 B");
   });
 

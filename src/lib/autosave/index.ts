@@ -2,6 +2,7 @@ import { createEffect, createRoot, on } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { saveOpenFile } from "~/commands/actions";
 import { shortcutOf } from "~/commands/registry";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { inBackground } from "~/lib/in-background";
 import { relPathWithin } from "~/lib/project-paths";
@@ -18,6 +19,27 @@ import {
 import { editorSettings } from "~/stores/settings-store";
 import { touchAffordances } from "~/stores/viewport-store";
 import { autosaveHeld, queueOnFile } from "./save-queue";
+
+/** What became of the text that could not be saved, and how to try again. */
+function afterFailedSave(kept: boolean): string {
+  const shortcut = shortcutOf("core.save");
+  const keys = shortcut ? formatShortcutForDisplay(shortcut) : "";
+  const command = t("Save and compile");
+  if (kept) {
+    const again = touchAffordances()
+      ? t('To try now, select "Not saved" at the bottom of the screen.')
+      : keys
+        ? t("To try now, press {keys}.", { keys })
+        : t("To try now, run {command}.", { command });
+    return `${t("Typeward kept a recovery copy inside the project and tries again after your next edit.")} ${again}`;
+  }
+  const rescue = touchAffordances()
+    ? t('Copy the text somewhere safe, or select "Not saved" at the bottom of the screen to try again.')
+    : keys
+      ? t("Copy the text somewhere safe, or press {keys} to try again.", { keys })
+      : t("Copy the text somewhere safe, or run {command} to try again.", { command });
+  return `${t("A recovery copy could not be written either, so your latest edits exist only in this window.")} ${rescue}`;
+}
 
 /**
  * Debounced autosave. After an idle delay (the `autosaveDelayMs` setting,
@@ -107,18 +129,7 @@ export function setupAutosave(): void {
         // Once per streak, not once per idle tick. The status bar keeps saying
         // that the file is not saved in between.
         if (file.saveError) return;
-        const shortcut = shortcutOf("core.save");
-        const save = touchAffordances()
-          ? 'select "Not saved" at the bottom of the screen'
-          : shortcut
-            ? `press ${formatShortcutForDisplay(shortcut)}`
-            : "run Save and compile";
-        notifyError(
-          `Couldn't save "${file.relPath}"`,
-          kept
-            ? `Typeward kept a recovery copy inside the project and tries again after your next edit. To try now, ${save}.`
-            : `A recovery copy could not be written either, so your latest edits exist only in this window. Copy the text somewhere safe, or ${save} to try again.`,
-        );
+        notifyError(t("Couldn't save \"{file}\"", { file: file.relPath }), afterFailedSave(kept));
       }
     };
 

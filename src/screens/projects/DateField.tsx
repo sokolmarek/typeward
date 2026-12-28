@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import { Show, splitProps } from "solid-js";
 import { TextField, type TextFieldProps } from "~/components/forms/TextField";
+import { t } from "~/i18n";
 import { DEADLINE_RANGE } from "~/lib/deadlines";
 import { isTauriMobile } from "~/lib/platform";
 import { isDarkTheme, theme } from "~/themes/theme-store";
@@ -34,7 +35,7 @@ export const DateField: Component<TextFieldProps & { value: string }> = (props) 
             props.size === "sm" ? "h-8" : "h-9"
           } ${props.hideLabel ? "top-0" : "bottom-0"}`}
         >
-          Pick a date
+          {t("Pick a date")}
         </span>
       </Show>
     </div>

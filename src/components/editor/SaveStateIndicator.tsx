@@ -9,6 +9,7 @@ import {
   TooltipTrigger,
 } from "~/components/primitives/Tooltip";
 import { STATUS_ITEM } from "./status-item";
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
 import { activeFile, openFiles, project, type OpenFile } from "~/stores/editor-store";
@@ -27,10 +28,10 @@ export const SaveStateIndicator: Component = () => {
   };
   const reason = (f: OpenFile): string =>
     f.diskConflict === "deleted"
-      ? "It was deleted on disk. Select to decide what to do with it."
+      ? t("It was deleted on disk. Select to decide what to do with it.")
       : f.diskConflict
-        ? "It also changed on disk. Select to choose which version to keep."
-        : `Select to try again. ${f.saveError}`;
+        ? t("It also changed on disk. Select to choose which version to keep.")
+        : t("Select to try again. {reason}", { reason: f.saveError ?? "" });
   const resolve = (f: OpenFile): void => {
     const p = project();
     if (!p) return;
@@ -39,7 +40,7 @@ export const SaveStateIndicator: Component = () => {
       return;
     }
     void saveOpenFile(p, f).catch((e) =>
-      notifyError(`Couldn't save "${f.relPath}"`, describeIpcError(e)),
+      notifyError(t("Couldn't save \"{file}\"", { file: f.relPath }), describeIpcError(e)),
     );
   };
   return (
@@ -53,7 +54,7 @@ export const SaveStateIndicator: Component = () => {
             class={`${STATUS_ITEM} text-[var(--color-err)]`}
           >
             <AlertTriangle size={12} />
-            <span class="max-w-[220px] truncate">Not saved: {f().relPath}</span>
+            <span class="max-w-[220px] truncate">{t("Not saved: {file}", { file: f().relPath })}</span>
           </TooltipTrigger>
           <TooltipContent>{reason(f())}</TooltipContent>
         </Tooltip>

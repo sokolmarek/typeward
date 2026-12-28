@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 use crate::fs_ops;
+use crate::language::{fill, plain_name, texts};
 use crate::project;
 
 /// What a grant covers. Separate decisions: approving a document that needs
@@ -310,29 +311,22 @@ fn confirm(app: &tauri::AppHandle, root: &Path, kind: TrustKind) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| root.to_string_lossy().into_owned());
+    let own = texts();
     let (title, message, allow) = match kind {
         TrustKind::ShellEscape => (
-            "Allow shell-escape?",
-            format!(
-                "\"{name}\" requests shell-escape, which lets the document run arbitrary programs on this machine during compile.\n\nOnly allow this for projects you trust."
-            ),
-            "Allow shell-escape",
+            own.shell_escape_title,
+            own.shell_escape,
+            own.shell_escape_allow,
         ),
-        TrustKind::Latexmkrc => (
-            "Allow this project's latexmkrc?",
-            format!(
-                "\"{name}\" contains a latexmkrc file. latexmk runs the code in that file on this machine every time you compile.\n\nOnly allow this for projects you trust. If the file changes, you will be asked to allow it again."
-            ),
-            "Allow latexmkrc",
-        ),
+        TrustKind::Latexmkrc => (own.latexmkrc_title, own.latexmkrc, own.latexmkrc_allow),
     };
     app.dialog()
-        .message(message)
+        .message(fill(message, &[("name", &plain_name(&name))]))
         .title(title)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             allow.into(),
-            "Keep blocked".into(),
+            own.keep_blocked.into(),
         ))
         .blocking_show()
 }

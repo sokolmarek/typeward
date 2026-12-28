@@ -1,4 +1,5 @@
 import { batch, createEffect, createRoot, on } from "solid-js";
+import { type Msg, msg, t, tr, verbatim } from "~/i18n";
 import type { Snippet, SnippetFormat } from "~/ipc";
 import { inBackground } from "~/lib/in-background";
 import { BUILTIN_SNIPPETS, type BuiltinSnippet } from "~/lib/snippets/builtin";
@@ -6,21 +7,29 @@ import { getActiveEditorView } from "~/stores/editor-view-store";
 import { loadSnippets, snippetLanguage, snippetsFor, userSnippets } from "~/stores/snippet-store";
 import { registerCommand, unregisterCommand } from "./registry";
 
-const KIND: Record<SnippetFormat, string> = {
-  latex: "LaTeX snippet",
-  typst: "Typst snippet",
-  markdown: "Markdown snippet",
-  any: "Snippet",
+const KIND: Record<SnippetFormat, Msg> = {
+  latex: msg("LaTeX snippet"),
+  typst: msg("Typst snippet"),
+  markdown: msg("Markdown snippet"),
+  any: msg("Snippet"),
 };
+
+function subtitleOf({ format, trigger }: Snippet): string {
+  const kind = tr(KIND[format]);
+  return trigger ? t("{kind}, also by typing {trigger}", { kind, trigger }) : kind;
+}
 
 const commandId = (snippet: Snippet): string => `snippet.${snippet.id}`;
 
 function register(snippet: BuiltinSnippet): void {
   registerCommand({
     id: commandId(snippet),
-    title: snippet.name,
-    subtitle: `${KIND[snippet.format]}${snippet.trigger && `, also by typing ${snippet.trigger}`}`,
-    group: "Snippets",
+    title: BUILTIN_SNIPPETS.includes(snippet) ? (snippet.name as Msg) : verbatim(snippet.name),
+    // It has the trigger in it, so it is put together each time it is read.
+    get subtitle() {
+      return verbatim(subtitleOf(snippet));
+    },
+    group: msg("Snippets"),
     scope: "editor",
     when: () => {
       const lang = snippetLanguage();

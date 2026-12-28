@@ -3,6 +3,7 @@ import type { Component } from "solid-js";
 import { navigateTo } from "~/commands/palette-store";
 import { EditorSidebar } from "~/components/editor/EditorSidebar";
 import { ProjectSwitcherMenu } from "~/components/editor/ProjectSwitcherMenu";
+import { t } from "~/i18n";
 import type { ShellProps } from "../shells/layouts";
 import { Sheet } from "./Sheet";
 import { showPanel } from "./state";
@@ -14,7 +15,7 @@ export const FilesSheet: Component<{ shell: ShellProps }> = (props) => {
     navigateTo("/projects");
   };
   return (
-    <Sheet panel="files" label="Project files" dim class="bottom-2 left-2 top-2 w-[416px]">
+    <Sheet panel="files" label={t("Project files")} dim class="bottom-2 left-2 top-2 w-[416px]">
       <div class="relative z-10 flex h-14 flex-shrink-0 items-center gap-1 border-b border-glass-stroke px-2">
         <button
           type="button"
@@ -22,7 +23,7 @@ export const FilesSheet: Component<{ shell: ShellProps }> = (props) => {
           class="flex h-11 flex-shrink-0 items-center gap-2 rounded-xl px-3 text-base text-fg-1 active:bg-[var(--color-control-fill-hover)]"
         >
           <ArrowLeft size={20} />
-          Library
+          {t("Library")}
         </button>
         <span class="mx-1 h-6 w-px flex-shrink-0 bg-[var(--color-glass-stroke)]" aria-hidden />
         <ProjectSwitcherMenu onBack={toLibrary} />

@@ -23,9 +23,10 @@
  * every platform, because on Windows there is no "after".
  */
 
+import { t } from "~/i18n";
 import { isTauriMobile } from "~/lib/platform";
 import { recordError } from "~/lib/telemetry";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { openFiles, project } from "~/stores/editor-store";
 import { pushNotification } from "~/stores/notifications-store";
@@ -116,14 +117,19 @@ async function explainUnavailable(message: string): Promise<void> {
   const kind = await installKind();
   if (PACKAGE_MANAGED.has(kind)) {
     notifyInfo(
-      "Updates come from your package manager",
-      `This copy of Typeward was installed from a .${kind} package. Install the new version the same way, or download it from the Typeward releases page.`,
+      t("Updates come from your package manager"),
+      t(
+        "This copy of Typeward was installed from a {kind} package. Install the new version the same way, or download it from the Typeward releases page.",
+        { kind: `.${kind}` },
+      ),
     );
     return;
   }
   notifyInfo(
-    "No update available for this build",
-    "This release has no download matching how Typeward was installed. Grab the latest version from the Typeward releases page.",
+    t("No update available for this build"),
+    t(
+      "This release has no download matching how Typeward was installed. Grab the latest version from the Typeward releases page.",
+    ),
   );
   recordError("updater", "no updater target for this install kind", message);
 }
@@ -145,8 +151,8 @@ export async function checkForUpdates({
   if (isTauriMobile()) {
     if (!silent) {
       notifyInfo(
-        "Updates are managed by your app store",
-        "Install Typeward updates from the store you got it from.",
+        t("Updates are managed by your app store"),
+        t("Install Typeward updates from the store you got it from."),
       );
     }
     return;
@@ -155,8 +161,10 @@ export async function checkForUpdates({
   if (!isUpdaterConfigured()) {
     if (!silent) {
       notifyInfo(
-        "Updates aren't configured yet",
-        "This build predates automatic updates. Grab new versions from the Typeward releases page.",
+        t("Updates aren't configured yet"),
+        t(
+          "This build predates automatic updates. Grab new versions from the Typeward releases page.",
+        ),
       );
     }
     return;
@@ -178,7 +186,7 @@ async function runCheck(silent: () => boolean): Promise<void> {
     if (!update) {
       releasePending();
       if (!silent()) {
-        notifySuccess("You're up to date", "No newer version available.");
+        notifySuccess(t("You're up to date"), t("No newer version available."));
       }
       return;
     }
@@ -190,8 +198,10 @@ async function runCheck(silent: () => boolean): Promise<void> {
     // release carries a new key and does announce.
     const isNews = pushNotification({
       kind: "info",
-      title: `Typeward ${update.version} is available`,
-      body: `You're on ${update.currentVersion}. Open Settings to install it.`,
+      title: t("Typeward {version} is available", { version: update.version }),
+      body: t("You're on {version}. Open Settings to install it.", {
+        version: update.currentVersion,
+      }),
       key: `update-available:${update.version}`,
       once: true,
     });
@@ -206,7 +216,7 @@ async function runCheck(silent: () => boolean): Promise<void> {
       date: update.date,
     });
   } catch (e) {
-    const message = describeIpcError(e);
+    const message = ipcErrorText(e);
     // Network blips, an unreachable manifest, a signature mismatch - none of
     // these should ever nag on the auto path.
     if (silent()) {
@@ -214,7 +224,7 @@ async function runCheck(silent: () => boolean): Promise<void> {
     } else if (isTargetMissing(message)) {
       await explainUnavailable(message);
     } else {
-      notifyError("Couldn't check for updates", message);
+      notifyError(t("Couldn't check for updates"), describeIpcError(e));
     }
   }
 }
@@ -304,7 +314,7 @@ export async function installPendingUpdate(
   acceptUnsaved: string[] = [],
 ): Promise<void> {
   const update = pendingUpdate;
-  if (!update) throw new Error("No pending update to install.");
+  if (!update) throw new Error(t("No pending update to install."));
 
   // Must happen before downloadAndInstall: on Windows the plugin terminates
   // this process from inside that call, so there is no "after" to flush in.

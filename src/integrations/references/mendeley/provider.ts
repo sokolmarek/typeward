@@ -23,6 +23,7 @@
  *     BibTeX), so per-folder BibTeX means fetching each doc's `?view=bib`.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import type {
   Citation,
@@ -39,6 +40,7 @@ import {
   collNodeId,
   isValidKey,
   libNodeId,
+  personalLibrary,
   resolveNode,
 } from "../zotero/nodes";
 import { hasMendeleyTokens, mendeleyAuthRef, type MendeleyAccount } from "./auth";
@@ -49,7 +51,6 @@ const MAX_PAGES = 50;
 const MAX_FOLDER_DOCS = 500; // cap per-folder per-document BibTeX fetches
 const DOC_FETCH_CONCURRENCY = 6;
 const CACHE_TTL_MS = 60_000;
-const PERSONAL_LIBRARY_NAME = "My Library";
 
 interface TaggedEntry {
   key: string;
@@ -73,7 +74,7 @@ export function parseNextLink(linkHeader: string | undefined): string | null {
 export function createMendeleyProvider(account: MendeleyAccount): CitationProvider {
   const label = `Mendeley (${account.displayName})`;
   // Mendeley exposes a single personal library; folders nest within it.
-  const userLib: LibraryRef = { id: "user", name: PERSONAL_LIBRARY_NAME, kind: "user" };
+  const userLib: LibraryRef = personalLibrary();
 
   let cache: { fetchedAt: number; bibtex: string; entries: TaggedEntry[] } | undefined;
   let nodeCache: { fetchedAt: number; nodes: LibraryNode[] } | undefined;
@@ -96,7 +97,7 @@ export function createMendeleyProvider(account: MendeleyAccount): CitationProvid
     for (let page = 0; page < MAX_PAGES && url; page++) {
       const res = await httpRequest({ method: "GET", url, headers, authRef: authRef() });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Mendeley export failed (status ${res.status})`);
+        throw new Error(t("Mendeley export failed (status {status})", { status: res.status }));
       }
       chunks.push(res.body);
       url = parseNextLink(res.headers.link);
@@ -204,7 +205,7 @@ export function createMendeleyProvider(account: MendeleyAccount): CitationProvid
     authors: e.fields.authors,
     year: e.fields.year,
     doi: e.fields.doi,
-    library: PERSONAL_LIBRARY_NAME,
+    library: userLib.name,
   });
 
   return {
@@ -235,7 +236,13 @@ export function createMendeleyProvider(account: MendeleyAccount): CitationProvid
       const now = Date.now();
       if (nodeCache && now - nodeCache.fetchedAt < CACHE_TTL_MS) return nodeCache.nodes;
       const nodes: LibraryNode[] = [
-        { id: libNodeId(userLib), name: userLib.name, kind: "library" },
+        {
+          id: libNodeId(userLib),
+          get name() {
+            return userLib.name;
+          },
+          kind: "library",
+        },
       ];
       nodeCache = { fetchedAt: now, nodes };
       return nodes;
@@ -280,7 +287,7 @@ export function createMendeleyProvider(account: MendeleyAccount): CitationProvid
     async fetchEntry(key: string) {
       const { entries } = await loadAll();
       const entry = entries.find((e) => e.key === key);
-      if (!entry) throw new Error(`Citation key '${key}' not found in Mendeley library`);
+      if (!entry) throw new Error(t("Citation key '{key}' not found in Mendeley library", { key }));
       return { key, source: entry.source };
     },
   };

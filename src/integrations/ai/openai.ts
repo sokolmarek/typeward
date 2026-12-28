@@ -7,6 +7,7 @@
  * by the Rust parser.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import { aiStream, type AiStreamChunk } from "~/integrations/ai/stream";
 import type {
@@ -55,7 +56,9 @@ export function createOpenAIProvider(): AiProvider {
         authRef: auth,
       });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`OpenAI /models failed (status ${res.status})`);
+        throw new Error(
+          t("{request} failed (status {status})", { request: "OpenAI /models", status: res.status }),
+        );
       }
       const list = JSON.parse(res.body) as OpenAIModelList;
       return list.data

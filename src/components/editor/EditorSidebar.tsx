@@ -1,3 +1,5 @@
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
 import { joinProjectPath as joinAbs, isProtectedPath } from "~/lib/project-paths";
 import { describeIpcError } from "~/lib/errors";
 import {
@@ -148,12 +150,42 @@ const topmost = (nodes: FileNode[]): FileNode[] =>
 const listNames = (nodes: FileNode[]): string => {
   const names = nodes.slice(0, 10).map((n) => n.relPath);
   const rest = nodes.length - names.length;
-  return [...names, ...(rest > 0 ? [`and ${rest} more`] : [])].join("\n");
+  return [...names, ...(rest > 0 ? [tn(rest, "and {n} more", "and {n} more")] : [])].join("\n");
 };
 
-/** `"intro.tex"`, or `3 items` when there are more. */
-const describeNodes = (nodes: FileNode[]): string =>
-  nodes.length === 1 ? `"${nodes[0].name}"` : `${nodes.length} items`;
+/** The question before the files are deleted for good, or go to the trash. */
+const askToDelete = (nodes: FileNode[], forGood: boolean): string => {
+  const [{ name, isDir }] = nodes;
+  if (nodes.length > 1) {
+    const n = nodes.length;
+    const question = forGood
+      ? tn(
+          n,
+          "Delete {n} item? You cannot undo this.",
+          "Delete {n} items? You cannot undo this.",
+        )
+      : tn(
+          n,
+          "Move {n} item to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.",
+          "Move {n} items to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.",
+        );
+    return `${question}\n\n${listNames(nodes)}`;
+  }
+  if (forGood) {
+    return isDir
+      ? t('Delete the folder "{name}" and its contents? You cannot undo this.', { name })
+      : t('Delete "{name}"? You cannot undo this.', { name });
+  }
+  return isDir
+    ? t(
+        'Move the folder "{name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.',
+        { name },
+      )
+    : t(
+        'Move "{name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.',
+        { name },
+      );
+};
 
 /**
  * Flat list of the project's directories (rel paths, forward slashes) for the
@@ -178,7 +210,7 @@ async function listProjectDirs(rootPath: string): Promise<string[]> {
     }
   };
   await walk(rootPath, "", 0);
-  return out.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return out.sort(compare);
 }
 
 const DELETE_KEY = isMac ? "Mod+Backspace" : "Delete";
@@ -227,10 +259,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openNewFilePrompt = (dirRel: string) => {
     const seed = dirRel ? `${dirRel}/` : "";
     setPrompt({
-      title: "New file",
+      title: t("New file"),
       placeholder: "name.tex",
       initial: seed,
-      confirmLabel: "Create",
+      confirmLabel: t("Create"),
       onConfirm: async (value) => {
         const p = project();
         const name = value.trim().replace(/\\/g, "/");
@@ -238,7 +270,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         // The write IPC replaces the target unconditionally — an existing name
         // would silently wipe that file.
         if (await exists(`${p.rootPath}/${name}`)) {
-          throw new Error("A file with this name already exists");
+          throw new Error(t("A file with this name already exists"));
         }
         try {
           // Validates the project-relative path and creates parent dirs, so
@@ -257,16 +289,16 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openNewFolderPrompt = (dirRel: string) => {
     const seed = dirRel ? `${dirRel}/` : "";
     setPrompt({
-      title: "New folder",
-      placeholder: "chapters",
+      title: t("New folder"),
+      placeholder: t("chapters##an example of a folder name"),
       initial: seed,
-      confirmLabel: "Create",
+      confirmLabel: t("Create"),
       onConfirm: async (value) => {
         const p = project();
         const name = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
         if (!p || !name) return;
         if (await exists(`${p.rootPath}/${name}`)) {
-          throw new Error("A folder with this name already exists");
+          throw new Error(t("A folder with this name already exists"));
         }
         try {
           await ipc.createProjectDir(p.rootPath, name);
@@ -315,10 +347,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openRenamePrompt = (node: FileNode) => {
     const dir = parentRel(node.relPath);
     setPrompt({
-      title: node.isDir ? "Rename folder" : "Rename file",
-      placeholder: node.isDir ? "chapters" : "name.tex",
+      title: node.isDir ? t("Rename folder") : t("Rename file"),
+      placeholder: node.isDir ? t("chapters##an example of a folder name") : "name.tex",
       initial: node.name,
-      confirmLabel: "Rename",
+      confirmLabel: t("Rename"),
       onConfirm: async (value) => {
         const p = project();
         const trimmed = value.trim().replace(/\\/g, "/");
@@ -345,18 +377,18 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     const p = project();
     if (!p) return;
     try {
-      const paths = await pickFiles("any", { multiple: true, title: "Add files to project" });
+      const paths = await pickFiles("any", { multiple: true, title: t("Add files to project") });
       if (paths.length === 0) return;
       const created = await ipc.importFilesIntoProject(p.rootPath, dirRel, paths);
       if (created.length === 0) return;
       notifyLocalPathsChanged(p.rootPath, { changed: created });
       notifySuccess(
         created.length === 1
-          ? `Added ${created[0].split("/").pop()}`
-          : `Added ${created.length} files`,
+          ? t("Added {name}", { name: created[0].split("/").pop()! })
+          : tn(created.length, "Added {n} file", "Added {n} files"),
       );
     } catch (e) {
-      notifyError("Couldn't add files", describeIpcError(e));
+      notifyError(t("Couldn't add files"), describeIpcError(e));
       recordError("import-files", `importing into ${dirRel || "the project root"} failed`, e);
     }
   };
@@ -400,7 +432,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         recordError("move-path", `moving ${node.relPath} failed`, e);
       }
     }
-    if (failed.length > 0) notifyError("Couldn't move", failed.join("\n"));
+    if (failed.length > 0) notifyError(t("Couldn't move"), failed.join("\n"));
   };
 
   const duplicateFile = async (node: FileNode) => {
@@ -411,9 +443,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       notifyLocalPathsChanged(p.rootPath, { changed: [newRel] });
       // A copy of a figure has nothing to show in the editor.
       if (isTextFile(newRel)) await props.onSelectFile(newRel);
-      else notifySuccess(`Duplicated as "${newRel.split("/").pop()}"`);
+      else notifySuccess(t('Duplicated as "{name}"', { name: newRel.split("/").pop()! }));
     } catch (e) {
-      notifyError("Couldn't duplicate file", describeIpcError(e));
+      notifyError(t("Couldn't duplicate file"), describeIpcError(e));
       recordError("duplicate-file", `duplicating ${node.relPath} failed`, e);
     }
   };
@@ -425,26 +457,12 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     const { ask } = await import("@tauri-apps/plugin-dialog");
     // A tablet has no trash that an app could move a file to.
     const forGood = isTauriMobile();
-    const what =
-      nodes.length > 1
-        ? `${nodes.length} items`
-        : nodes[0].isDir
-          ? `the folder "${nodes[0].name}" and its contents`
-          : `"${nodes[0].name}"`;
-    const unsaved =
-      nodes.length > 1 ? "these files" : nodes[0].isDir ? "its files" : "this file";
-    const list = nodes.length > 1 ? `\n\n${listNames(nodes)}` : "";
-    const ok = await ask(
-      forGood
-        ? `Delete ${what}? You cannot undo this.${list}`
-        : `Move ${what} to the trash? Any unsaved changes in ${unsaved} will be lost. You can restore ${nodes.length > 1 ? "them" : "it"} from your system trash.${list}`,
-      {
-        title: "Delete",
-        kind: "warning",
-        okLabel: forGood ? "Delete" : "Move to trash",
-        cancelLabel: "Cancel",
-      },
-    );
+    const ok = await ask(askToDelete(nodes, forGood), {
+      title: t("Delete"),
+      kind: "warning",
+      okLabel: forGood ? t("Delete") : t("Move to trash"),
+      cancelLabel: t("Cancel"),
+    });
     if (!ok) return;
     // On to the neighbour, not back to the row that was renamed last.
     setFocusNext(null);
@@ -459,7 +477,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         recordError("delete-path", `deleting ${node.relPath} failed`, e);
       }
     }
-    if (failed.length > 0) notifyError("Couldn't delete", failed.join("\n"));
+    if (failed.length > 0) notifyError(t("Couldn't delete"), failed.join("\n"));
   };
 
   const collapseAll = () => setCollapseGen((g) => g + 1);
@@ -496,13 +514,13 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   // The tabs shown, in order. Files always; Review/TODO carry live counters.
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
-    { id: "files", label: "Files", icon: Files },
-    { id: "search", label: "Search", icon: Search },
+    { id: "files", label: t("Files"), icon: Files },
+    { id: "search", label: t("Search"), icon: Search },
     ...(showRefs()
-      ? [{ id: "references" as LeftTab, label: "Refs", icon: BookMarked }]
+      ? [{ id: "references" as LeftTab, label: t("Refs"), icon: BookMarked }]
       : []),
-    ...(showScm() ? [{ id: "scm" as LeftTab, label: "SCM", icon: GitBranch }] : []),
-    { id: "review", label: "Review", icon: MessageSquare, count: openCommentThreadCount() },
+    ...(showScm() ? [{ id: "scm" as LeftTab, label: t("SCM"), icon: GitBranch }] : []),
+    { id: "review", label: t("Review"), icon: MessageSquare, count: openCommentThreadCount() },
     { id: "todo", label: "TODO", icon: ListTodo, count: todoCount() },
     // History moved to the top-bar HistoryMenu popover (2026-07-19).
   ]);
@@ -535,11 +553,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     else if (compact() && avail >= naturalWidth + 8) setCompact(false);
   };
   createEffect(() => {
-    // Track the reactive bits that add/remove tabs or change a counter width.
-    showRefs();
-    showScm();
-    openCommentThreadCount();
-    todoCount();
+    // The tabs, their counters or the language of their names changed.
+    tabDefs();
     queueMicrotask(measureTabs);
   });
   onMount(() => {
@@ -561,50 +576,50 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         <Show when={!node.isDir}>
           <ContextMenuItem
             icon={FolderOpen}
-            label="Open"
+            label={t("Open")}
             onClick={menu.act(() => inBackground(props.onSelectFile(node.relPath)))}
           />
         </Show>
         <Show when={!isProtectedPath(node.relPath)}>
           <ContextMenuItem
             icon={Pencil}
-            label="Rename…"
+            label={t("Rename…")}
             shortcut="F2"
             onClick={menu.act(() => openRenamePrompt(node))}
           />
           <Show when={!node.isDir}>
             <ContextMenuItem
               icon={Copy}
-              label="Duplicate"
+              label={t("Duplicate")}
               onClick={menu.act(() => inBackground(duplicateFile(node)))}
             />
           </Show>
           <ContextMenuItem
             icon={FolderInput}
-            label="Move to…"
+            label={t("Move to…")}
             onClick={menu.act(() => setMoveNodes([node]))}
           />
           <ContextMenuSeparator />
           <ContextMenuItem
             icon={FilePlus}
-            label="New file here"
+            label={t("New file here")}
             onClick={menu.act(() => openNewFilePrompt(dir))}
           />
           <ContextMenuItem
             icon={FolderPlus}
-            label="New folder here"
+            label={t("New folder here")}
             onClick={menu.act(() => openNewFolderPrompt(dir))}
           />
           <ContextMenuItem
             icon={Import}
-            label="Add files here…"
+            label={t("Add files here…")}
             onClick={menu.act(() => inBackground(addFiles(dir)))}
           />
           <ContextMenuSeparator />
         </Show>
         <ContextMenuItem
           icon={ClipboardCopy}
-          label="Copy relative path"
+          label={t("Copy relative path")}
           onClick={menu.act(() => inBackground(copyRelPath(node.relPath)))}
         />
         <Show when={!isProtectedPath(node.relPath)}>
@@ -618,7 +633,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <ContextMenuSeparator />
           <ContextMenuItem
             icon={Trash2}
-            label="Delete…"
+            label={t("Delete…")}
             danger
             shortcut={DELETE_KEY}
             onClick={menu.act(() => inBackground(deletePaths([node])))}
@@ -632,14 +647,14 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     <>
       <ContextMenuItem
         icon={FolderInput}
-        label={`Move ${menu.nodes.length} items to…`}
+        label={tn(menu.nodes.length, "Move {n} item to…", "Move {n} items to…")}
         disabled={menu.nodes.length === 0}
         onClick={menu.act(() => setMoveNodes(topmost(menu.nodes)))}
       />
       <ContextMenuSeparator />
       <ContextMenuItem
         icon={Trash2}
-        label={`Delete ${menu.nodes.length} items…`}
+        label={tn(menu.nodes.length, "Delete {n} item…", "Delete {n} items…")}
         danger
         disabled={menu.nodes.length === 0}
         shortcut={DELETE_KEY}
@@ -652,28 +667,28 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     <>
       <ContextMenuItem
         icon={FilePlus}
-        label="New file"
+        label={t("New file")}
         onClick={menu.act(() => openNewFilePrompt(""))}
       />
       <ContextMenuItem
         icon={FolderPlus}
-        label="New folder"
+        label={t("New folder")}
         onClick={menu.act(() => openNewFolderPrompt(""))}
       />
       <ContextMenuItem
         icon={Import}
-        label="Add files…"
+        label={t("Add files…")}
         onClick={menu.act(() => inBackground(addFiles("")))}
       />
       <ContextMenuSeparator />
       <ContextMenuItem
         icon={ChevronsDownUp}
-        label="Collapse all"
+        label={t("Collapse all")}
         onClick={menu.act(collapseAll)}
       />
       <ContextMenuItem
         icon={showHiddenFiles() ? EyeOff : Eye}
-        label={showHiddenFiles() ? "Hide hidden files" : "Show hidden files"}
+        label={showHiddenFiles() ? t("Hide hidden files") : t("Show hidden files")}
         onClick={menu.act(() => setShowHiddenFiles((shown) => !shown))}
       />
     </>
@@ -689,7 +704,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       <div
         ref={tabStripRef}
         role="tablist"
-        aria-label="Sidebar panels"
+        aria-label={t("Sidebar panels")}
         onKeyDown={(e) =>
           handleTablistKeydown(e, {
             count: tabDefs().length,
@@ -807,9 +822,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       {/* "Files" section header — uppercase label + new-file / new-folder actions. */}
       <Show when={props.tab === "files" && props.inSheet}>
         <div class="order-last flex flex-shrink-0 gap-2 border-t border-glass-stroke p-2">
-          <SheetButton icon={FilePlus} label="New file" onClick={() => openNewFilePrompt("")} />
-          <SheetButton icon={FolderPlus} label="Folder" onClick={() => openNewFolderPrompt("")} />
-          <SheetButton icon={Import} label="Import" onClick={() => inBackground(addFiles(""))} />
+          <SheetButton icon={FilePlus} label={t("New file")} onClick={() => openNewFilePrompt("")} />
+          <SheetButton icon={FolderPlus} label={t("Folder")} onClick={() => openNewFolderPrompt("")} />
+          <SheetButton icon={Import} label={t("Import")} onClick={() => inBackground(addFiles(""))} />
         </div>
       </Show>
       <Show when={props.tab === "files" && !props.inSheet}>
@@ -820,12 +835,12 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             "h-9": !touchAffordances(),
           }}
         >
-          <span>File tree</span>
+          <span>{t("File tree")}</span>
           <div class="flex items-center gap-0.5">
             <button
               type="button"
-              title="New folder"
-              aria-label="New folder"
+              title={t("New folder")}
+              aria-label={t("New folder")}
               onClick={() => openNewFolderPrompt("")}
               class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
               classList={{
@@ -837,8 +852,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             </button>
             <button
               type="button"
-              title="New file"
-              aria-label="New file"
+              title={t("New file")}
+              aria-label={t("New file")}
               onClick={() => openNewFilePrompt("")}
               class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
               classList={{
@@ -902,11 +917,11 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       <Show when={!props.inSheet}>
       <div class="flex-shrink-0 space-y-2.5 border-t border-glass-stroke p-3">
         <div class="flex items-center justify-between">
-          <span class="label-xs text-fg-3">Project</span>
+          <span class="label-xs text-fg-3">{t("Project")}</span>
           <button
             type="button"
-            title="Project settings"
-            aria-label="Project settings"
+            title={t("Project settings")}
+            aria-label={t("Project settings")}
             onClick={() => openProjectSettings()}
             class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
             classList={{
@@ -951,7 +966,11 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         onOpenChange={(o) => {
           if (!o) setMoveNodes([]);
         }}
-        title={moveNodes().length > 0 ? `Move ${describeNodes(moveNodes())} to…` : ""}
+        title={
+          moveNodes().length === 1
+            ? t('Move "{name}" to…', { name: moveNodes()[0].name })
+            : tn(moveNodes().length, "Move {n} item to…", "Move {n} items to…")
+        }
         widthClass="w-[420px]"
       >
         <div class="flex max-h-72 flex-col gap-0.5 overflow-auto scroll">
@@ -963,13 +982,13 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
                 class="lift flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <Folder class="ui-icon-menu flex-shrink-0 text-fg-3" />
-                <span class="truncate">{dest === "" ? "Project root" : dest}</span>
+                <span class="truncate">{dest === "" ? t("Project root") : dest}</span>
               </button>
             )}
           </For>
           <Show when={!moveDirs.loading && moveTargets().length === 0}>
             <div class="px-2 py-1.5 text-sm text-fg-3">
-              No other folders in this project.
+              {t("No other folders in this project.")}
             </div>
           </Show>
         </div>
@@ -1049,10 +1068,10 @@ const NamePromptDialog: Component<{
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={props.onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" size="sm" loading={busy()} onClick={() => inBackground(submit())}>
-            {props.request?.confirmLabel ?? "OK"}
+            {props.request?.confirmLabel ?? t("OK")}
           </Button>
         </>
       }

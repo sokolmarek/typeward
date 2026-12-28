@@ -1,7 +1,8 @@
 import type { Project, ProjectFormat } from "~/adapters/types";
 import { compileActiveProject } from "~/commands/actions";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { openProject } from "~/lib/open-project";
 import { notifyError } from "~/lib/toast";
@@ -31,7 +32,7 @@ async function sampleProject(format: ProjectFormat): Promise<Project> {
       return made;
     } catch (e) {
       // The folder of one that is in the trash, or that got another name.
-      if (n === MAX_NAMES || !/already exists/i.test(describeIpcError(e))) throw e;
+      if (n === MAX_NAMES || !/already exists/i.test(ipcErrorText(e))) throw e;
     }
   }
 }
@@ -53,7 +54,7 @@ export async function openSample(
     inBackground(compileActiveProject());
     return true;
   } catch (e) {
-    notifyError("Couldn't open the sample", describeIpcError(e));
+    notifyError(t("Couldn't open the sample"), describeIpcError(e));
     return false;
   }
 }

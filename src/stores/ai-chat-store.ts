@@ -2,9 +2,10 @@ import { createEffect, createRoot, createSignal, on } from "solid-js";
 
 import type { AiProvider } from "~/integrations/types";
 import type { ChatAttachment } from "~/integrations/types";
+import { t } from "~/i18n";
+import { bytes } from "~/i18n/format";
 import {
   MAX_REQUEST_BASE64_BYTES,
-  formatBytes,
   totalAttachmentBase64Bytes,
 } from "~/integrations/ai/attachments";
 import { activeProvider, type AiProviderId } from "~/integrations/ai/registry";
@@ -18,6 +19,7 @@ import { integrationsSettings } from "~/stores/settings-store";
 import {
   type ChatTurn,
   type Conversation,
+  UNTITLED,
   deriveTitle,
   makeChatId,
   parseConversation,
@@ -123,7 +125,7 @@ function newConversation(): Conversation {
   const now = Date.now();
   const conv: Conversation = {
     id: makeChatId(),
-    title: "New conversation",
+    title: UNTITLED,
     createdAt: now,
     updatedAt: now,
     turns: [],
@@ -185,7 +187,7 @@ function appendTurn(conversationId: string, turn: ChatTurn): void {
     if (!conv) return prev;
     const turns = [...conv.turns, turn];
     const title =
-      conv.title === "New conversation" && turn.role === "user"
+      conv.title === UNTITLED && turn.role === "user"
         ? deriveTitle(turn.content)
         : conv.title;
     const next: Conversation = { ...conv, title, turns, updatedAt: Date.now() };
@@ -293,9 +295,7 @@ async function runStream(conversationId: string): Promise<void> {
   if (!conv || conv.turns.length === 0) return;
   const prov = currentProvider();
   if (!prov) {
-    setChatError(
-      "No AI provider active. Pick one in Settings → AI providers.",
-    );
+    setChatError(t("No AI provider active. Pick one in Settings → AI providers."));
     return;
   }
 
@@ -318,7 +318,7 @@ async function runStream(conversationId: string): Promise<void> {
     if (controller.signal.aborted) return;
     if (!model) {
       setChatError(
-        "No model available; the provider may be unreachable. Check Settings → AI providers.",
+        t("No model available; the provider may be unreachable. Check Settings → AI providers."),
       );
       return;
     }
@@ -326,7 +326,10 @@ async function runStream(conversationId: string): Promise<void> {
     const attachmentBytes = totalAttachmentBase64Bytes(messages);
     if (attachmentBytes > MAX_REQUEST_BASE64_BYTES) {
       setChatError(
-        `Attached images total ${formatBytes(attachmentBytes)}, over the ${formatBytes(MAX_REQUEST_BASE64_BYTES)} request limit. Remove an image or start a new conversation.`,
+        t(
+          "Attached images total {size}, over the {limit} request limit. Remove an image or start a new conversation.",
+          { size: bytes(attachmentBytes), limit: bytes(MAX_REQUEST_BASE64_BYTES) },
+        ),
       );
       return;
     }

@@ -4,6 +4,7 @@ import type {
   EditorCommand,
   Project,
 } from "~/adapters/types";
+import { msg } from "~/i18n";
 import * as ipc from "~/ipc";
 import {
   currentCompileId,
@@ -65,11 +66,11 @@ const compile = async (
 const commands: EditorCommand[] = [
   {
     id: "latex.compile",
-    title: "Compile",
-    subtitle: "Typeset the project",
+    title: msg("Compile"),
+    subtitle: msg("Typeset the project"),
     aliases: ["build", "recompile", "render", "make PDF", "latexmk"],
     shortcut: "Mod+Enter",
-    group: "Build",
+    group: msg("Build"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -78,11 +79,11 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.syncForward",
-    title: "Jump to PDF",
-    subtitle: "Scroll the preview to the place of the cursor",
+    title: msg("Jump to PDF"),
+    subtitle: msg("Scroll the preview to the place of the cursor"),
     aliases: ["forward search", "SyncTeX", "reveal in PDF"],
     shortcut: "Mod+J",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -91,10 +92,10 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.draftChapter",
-    title: "Draft this chapter",
-    subtitle: "Typeset only the current chapter (\\includeonly), reusing the last full build",
+    title: msg("Draft this chapter"),
+    subtitle: msg("Typeset only the current chapter (\\includeonly), reusing the last full build"),
     aliases: ["compile chapter", "quick preview"],
-    group: "Build",
+    group: msg("Build"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -103,9 +104,9 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.renameLabel",
-    title: "Rename label",
-    subtitle: "Rename the \\label under the cursor and every \\ref to it across the project",
-    group: "Refactor",
+    title: msg("Rename label"),
+    subtitle: msg("Rename the \\label under the cursor and every \\ref to it across the project"),
+    group: msg("Refactor"),
     scope: "editor",
     when: () => true,
     run: () => {
@@ -114,10 +115,10 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.findReferences",
-    title: "Find references",
-    subtitle: "List every \\label / \\ref of the key under the cursor across the project",
+    title: msg("Find references"),
+    subtitle: msg("List every \\label / \\ref of the key under the cursor across the project"),
     aliases: ["usages", "cross-reference"],
-    group: "Refactor",
+    group: msg("Refactor"),
     scope: "editor",
     when: () => true,
     run: () => {

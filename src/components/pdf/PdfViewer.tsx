@@ -1,3 +1,4 @@
+import { msg, t, tn } from "~/i18n";
 import { perfRecord } from "~/lib/perf-marks";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { AlertTriangle, ListTodo, Loader2, MessageSquare, Play } from "lucide-solid";
@@ -890,7 +891,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     return linkAt(links, (e.clientX - rect.left) / scale(), (e.clientY - rect.top) / scale());
   };
   const linkLabel = (link: PageLink) =>
-    "url" in link ? link.url : `Go to page ${link.at.page}`;
+    "url" in link ? link.url : t("Go to page {page}", { page: link.at.page });
 
   const focusPages = () => scrollEl?.focus({ preventScroll: true });
 
@@ -1082,7 +1083,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       ([id, title]): EditorCommand => ({
         id,
         title,
-        group: "PDF",
+        group: msg("PDF"),
         when: () => hasPdf() && (alsoNeeds[id]?.() ?? true),
         run: runs[id as keyof typeof PDF_COMMANDS],
       }),
@@ -1391,10 +1392,12 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         <StaleRibbon onShowErrors={props.onShowErrors} />
       </Show>
       <Show when={props.fromLastBuild && !props.stale && previewMode() === "pdf"}>
-        <NoticeRibbon>From last build. Nothing compiled yet this session</NoticeRibbon>
+        <NoticeRibbon>{t("From last build. Nothing compiled yet this session")}</NoticeRibbon>
       </Show>
       <Show when={props.chapterOnly && !props.stale && previewMode() === "pdf"}>
-        <NoticeRibbon>Only the drafted chapter. Compile to see the whole document</NoticeRibbon>
+        <NoticeRibbon>
+          {t("Only the drafted chapter. Compile to see the whole document")}
+        </NoticeRibbon>
       </Show>
 
       {/* Content area. The PDF scroll container stays mounted at all times so
@@ -1432,7 +1435,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           // arrows and Page Down scroll it, and the find shortcut means it.
           tabindex={0}
           role="region"
-          aria-label="PDF pages"
+          aria-label={t("PDF pages")}
           onPointerMove={(e) => {
             if (e.pointerType === "mouse") setShownLink(e.buttons ? null : linkUnder(e));
           }}
@@ -1459,8 +1462,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                       fallback={
                         <span>
                           {props.path
-                            ? "No PDF yet. Click Recompile"
-                            : "Compile to render PDF"}
+                            ? t("No PDF yet. Click Recompile")
+                            : t("Compile to render PDF")}
                         </span>
                       }
                     >
@@ -1472,12 +1475,13 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                         leadingIcon={<Play size={12} stroke-width={2.2} />}
                         class="glow-accent rounded-lg font-semibold"
                       >
-                        Compile to render PDF
+                        {t("Compile to render PDF")}
                       </Button>
                       <Show when={props.compiling && props.downloadingPackages}>
                         <p role="status" class="max-w-[300px] px-4 text-center text-fg-2">
-                          Downloading the packages this document needs. That happens the first
-                          time, and can take a minute or two.
+                          {t(
+                            "Downloading the packages this document needs. That happens the first time, and can take a minute or two.",
+                          )}
                         </p>
                       </Show>
                     </Show>
@@ -1485,7 +1489,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                 >
                   <span class="flex items-center gap-2" role="status">
                     <Loader2 size={14} class="animate-spin" />
-                    Loading the PDF…
+                    {t("Loading the PDF…")}
                   </span>
                 </Show>
               </div>
@@ -1522,10 +1526,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                           window.getSelection()?.toString().trim() || undefined;
                         triggerInverseSearch(e, pageNum, selText);
                       }}
-                      title={shownLink() ? undefined : "Double-click to jump to source"}
+                      title={shownLink() ? undefined : t("Double-click to jump to source")}
                     >
                       <div class="mono absolute -left-12 top-1.5 select-none text-[10px] text-fg-3">
-                        p. {pageNum}
+                        {t("p. {page}", { page: pageNum })}
                       </div>
                       <div
                         data-pidx={pageNum}
@@ -1619,7 +1623,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                 }}
               </For>
               <div class="mono mt-2 text-[10px] text-fg-3">
-                End of preview ({totalPages()} {totalPages() === 1 ? "page" : "pages"})
+                {tn(totalPages(), "End of preview ({n} page)", "End of preview ({n} pages)")}
               </div>
             </div>
           </Show>
@@ -1671,7 +1675,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             fallback={
               <div class="flex w-[248px] flex-col gap-1.5 p-2">
                 <div class="label-xs px-0.5 text-fg-3">
-                  {chipMode() === "todo" ? "New TODO" : "New comment"}
+                  {chipMode() === "todo" ? t("New TODO") : t("New comment")}
                 </div>
                 <textarea
                   ref={chipTextarea}
@@ -1684,7 +1688,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     }
                   }}
                   rows={3}
-                  placeholder="Add a note…"
+                  placeholder={t("Add a note…")}
                   class="w-full resize-none rounded-md bg-[var(--color-control-fill)] p-2 text-sm text-fg-1 outline-none placeholder:text-fg-3"
                 />
                 <div class="flex items-center justify-end gap-1.5">
@@ -1693,14 +1697,14 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     onClick={clearChip}
                     class="rounded-md px-2 py-1 text-xs text-fg-3 hover:text-fg-1"
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
                   <button
                     type="button"
                     onClick={chipSubmit}
                     class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-semibold"
                   >
-                    {chipMode() === "todo" ? "Add TODO" : "Add comment"}
+                    {chipMode() === "todo" ? t("Add TODO") : t("Add comment")}
                   </button>
                 </div>
               </div>
@@ -1712,7 +1716,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
               <Show when={props.onCreateThread}>
                 <ChipAction
                   icon={<MessageSquare size={13} />}
-                  label="Comment"
+                  label={t("Comment")}
                   onClick={() => chipCompose("comment")}
                 />
                 <ChipAction
@@ -1770,7 +1774,7 @@ const StaleRibbon: Component<{ onShowErrors?: () => void }> = (props) => {
         style={{ color: "var(--color-warn)" }}
       />
       <span class="min-w-0 flex-1 truncate">
-        Preview is stale. Showing the last successful compile
+        {t("Preview is stale. Showing the last successful compile")}
       </span>
       <Show when={props.onShowErrors}>
         <button
@@ -1779,7 +1783,7 @@ const StaleRibbon: Component<{ onShowErrors?: () => void }> = (props) => {
           class="flex-shrink-0 font-medium underline-offset-2 hover:underline"
           style={{ color: "var(--color-warn)" }}
         >
-          View errors
+          {t("View errors")}
         </button>
       </Show>
     </div>

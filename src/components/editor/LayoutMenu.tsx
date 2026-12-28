@@ -10,6 +10,7 @@ import {
 import type { Component, JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
 import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
 import { inBackground } from "~/lib/in-background";
@@ -43,7 +44,7 @@ export const LayoutMenu: Component = () => {
   return (
     <div ref={rootRef} class="relative">
       <IconButton
-        label="Layout"
+        label={t("Layout")}
         size="lg"
         touchTarget
         onClick={onTrigger}
@@ -56,7 +57,7 @@ export const LayoutMenu: Component = () => {
         <div
           tabindex={-1}
           role="group"
-          aria-label="Layout"
+          aria-label={t("Layout")}
           onKeyDown={(e) => handleListboxKeydown(e, rootRef, () => setOpen(false))}
           class="glass absolute right-0 top-full z-50 mt-1 w-[260px] rounded-xl"
           style={{
@@ -70,81 +71,81 @@ export const LayoutMenu: Component = () => {
             when={panesAreChosen()}
             fallback={
               <Show when={previewDetached()}>
-                <Section label="Preview">
+                <Section label={t("Preview")}>
                   <LayoutOption
                     active={false}
                     onChoose={() => setPreviewDetached(false)}
                     icon={<Columns3 size={13} />}
-                    label="Reattach preview"
-                    hint="PDF back in this window"
+                    label={t("Reattach preview")}
+                    hint={t("PDF back in this window")}
                   />
                 </Section>
                 <Divider />
               </Show>
             }
           >
-            <Section label="Pane layout">
+            <Section label={t("Pane layout")}>
               <LayoutOption
                 active={editorLayout() === "split" && !previewDetached()}
                 onChoose={() => showLayout("split")}
                 icon={<Columns3 size={13} />}
-                label="Split view"
-                hint="Files + Editor + Preview"
+                label={t("Split view")}
+                hint={t("Files + Editor + Preview")}
               />
               <LayoutOption
                 active={editorLayout() === "editor" && !previewDetached()}
                 onChoose={() => showLayout("editor")}
                 icon={<FileType2 size={13} />}
-                label="Editor only"
-                hint="Hide preview"
+                label={t("Editor only")}
+                hint={t("Hide preview")}
               />
               <LayoutOption
                 active={editorLayout() === "preview" && !previewDetached()}
                 onChoose={() => showLayout("preview")}
                 icon={<FileText size={13} />}
-                label="PDF only"
-                hint="Hide editor"
+                label={t("PDF only")}
+                hint={t("Hide editor")}
               />
               {/* Detach leaves editorLayout untouched so reattach restores the
                   prior split; it's a separate mode, not a fourth layout. */}
               <Show when={isDesktop()}>
                 <LayoutOption
                   active={previewDetached()}
-                  onChoose={() => inBackground(detachPreview(), "Couldn't open the preview window")}
+                  onChoose={() => inBackground(detachPreview(), t("Couldn't open the preview window"))}
                   icon={<SquareArrowOutUpRight size={13} />}
-                  label="Detached preview"
-                  hint="PDF in its own window"
+                  label={t("Detached preview")}
+                  hint={t("PDF in its own window")}
                 />
               </Show>
             </Section>
             <Divider />
           </Show>
           <Show when={layoutIsOffered()}>
-            <Section label="Interface">
+            <Section label={t("Interface")}>
               <LayoutOption
                 active={false}
                 onChoose={() => setLayoutChoice("tablet")}
                 icon={<PanelBottom size={13} />}
-                label="Tablet layout"
-                hint="One bar at the bottom"
+                label={t("Tablet layout")}
+                hint={t("One bar at the bottom")}
               />
             </Section>
             <Divider />
           </Show>
-          <Section label="Logs">
+          <Section label={t("Logs")}>
             <ConsoleOption
               value="pdf-tab"
               current={consolePosition()}
               onChoose={setConsolePosition}
-              label="In preview panel"
-              hint="Logs become a tab next to the PDF"
+              label={t("In preview panel")}
+              hint={t("Logs become a tab next to the PDF")}
             />
             <ConsoleOption
               value="drawer"
               current={consolePosition()}
               onChoose={setConsolePosition}
-              label="Bottom drawer"
-              hint="Logs strip below the editor"
+              label={t("Bottom drawer")}
+              hint={t("Logs strip below the editor")}
             />
           </Section>
         </div>

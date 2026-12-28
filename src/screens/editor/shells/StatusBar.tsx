@@ -6,6 +6,7 @@ import { BuildMenu } from "~/components/editor/BuildMenu";
 import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
 import { SpellingItem } from "~/components/editor/SpellingItem";
 import { STATUS_ITEM } from "~/components/editor/status-item";
+import { t, tn } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { formatDuration } from "~/lib/time";
 import { activeFile, compileState, lastResult, project } from "~/stores/editor-store";
@@ -14,20 +15,23 @@ import { restartServer, SERVER_NAMES, serverTrouble } from "~/stores/lsp-store";
 import { revealLogs } from "~/stores/ui-store";
 import { touchAffordances } from "~/stores/viewport-store";
 
-const LANGUAGE_NAMES: Record<EditorLanguage, string> = {
+const LANGUAGE_NAMES: Record<Exclude<EditorLanguage, "plain">, string> = {
   latex: "LaTeX",
   typst: "Typst",
   markdown: "Markdown",
-  plain: "Plain text",
 };
 
 export const StatusBar: Component = () => {
   const file = activeFile;
   const lnCol = () => {
-    const l = cursorLine();
-    const c = cursorCol();
-    if (l == null || c == null) return null;
-    return `Ln ${l}, Col ${c}`;
+    const line = cursorLine();
+    const column = cursorCol();
+    if (line == null || column == null) return null;
+    return t("Ln {line}, Col {column}", { line, column });
+  };
+  const languageName = (relPath: string) => {
+    const language = languageForFile(relPath);
+    return language === "plain" ? t("Plain text") : LANGUAGE_NAMES[language];
   };
   return (
     <div
@@ -39,11 +43,18 @@ export const StatusBar: Component = () => {
       <Show when={file()}>
         {/* The first to be cut off where there is little room. */}
         <span class="flex min-w-0 items-center gap-3 overflow-hidden">
-          <Show when={lnCol()} fallback={<span class="opacity-60">Ln –, Col –</span>}>
+          <Show
+            when={lnCol()}
+            fallback={
+              <span class="opacity-60">
+                {t("Ln {line}, Col {column}", { line: "–", column: "–" })}
+              </span>
+            }
+          >
             <span>{lnCol()}</span>
           </Show>
           <span class="opacity-50">·</span>
-          <span>{LANGUAGE_NAMES[languageForFile(file()!.relPath)]}</span>
+          <span>{languageName(file()!.relPath)}</span>
         </span>
       </Show>
       <Show when={project()?.format === "latex"}>
@@ -74,21 +85,21 @@ const LanguageServerIndicator: Component = () => {
       <Match when={trouble() === "restarting"}>
         <span class="inline-flex items-center gap-1.5">
           <Loader2 size={12} class="animate-spin" />
-          Restarting {SERVER_NAMES[server()!]}
+          {t("Restarting {server}", { server: SERVER_NAMES[server()!] })}
         </span>
       </Match>
       <Match when={trouble() === "stopped"}>
         <button
           type="button"
           onClick={() => inBackground(restartServer(server()!))}
-          title="Completion and checks from it are off. Select to start it again."
+          title={t("Completion and checks from it are off. Select to start it again.")}
           class={STATUS_ITEM}
         >
           <span
             class="h-1.5 w-1.5 rounded-full"
             style={{ background: "var(--color-warn)" }}
           />
-          {SERVER_NAMES[server()!]} stopped, restart
+          {t("{server} stopped, restart", { server: SERVER_NAMES[server()!] })}
         </button>
       </Match>
     </Switch>
@@ -103,45 +114,47 @@ const LanguageServerIndicator: Component = () => {
 const CompileIndicator: Component = () => {
   const count = (severity: "error" | "warning") =>
     lastResult()?.diagnostics.filter((d) => d.severity === severity).length ?? 0;
-  const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
   const details = (): { tab: string; text: string; label: string } => {
     if (compileState() === "error") {
       // A compiler that could not even start reports no single problem.
-      const errors = count("error") > 0 ? counted(count("error"), "error") : null;
+      const errors = count("error");
       return {
         tab: "errors",
-        text: errors ?? "Compile failed",
-        label: errors ? `Compile failed, ${errors}` : "Compile failed",
+        text: errors > 0 ? tn(errors, "{n} error", "{n} errors") : t("Compile failed"),
+        label:
+          errors > 0
+            ? tn(errors, "Compile failed, {n} error", "Compile failed, {n} errors")
+            : t("Compile failed"),
       };
     }
     const time = formatDuration(lastResult()?.durationMs ?? 0);
-    const took = lastResult()?.chapterOnly ? `Chapter only, ${time}` : time;
-    const compiled = `${lastResult()?.chapterOnly ? "Only this chapter compiled" : "Compiled"} in ${time}`;
-    const warnings = count("warning");
-    return warnings > 0
-      ? {
-          tab: "warnings",
-          text: `${took}, ${counted(warnings, "warning")}`,
-          label: `${compiled} with ${counted(warnings, "warning")}`,
-        }
-      : { tab: "all", text: took, label: compiled };
+    const [took, compiled] = lastResult()?.chapterOnly
+      ? [t("Chapter only, {time}", { time }), t("Only this chapter compiled in {time}", { time })]
+      : [time, t("Compiled in {time}", { time })];
+    if (count("warning") === 0) return { tab: "all", text: took, label: compiled };
+    const warnings = tn(count("warning"), "{n} warning", "{n} warnings");
+    return {
+      tab: "warnings",
+      text: `${took}, ${warnings}`,
+      label: t("{compiled} with {warnings}", { compiled, warnings }),
+    };
   };
   return (
     <Switch>
       <Match when={compileState() === "compiling"}>
         <span class="inline-flex items-center gap-1.5 px-1.5">
           <Loader2 size={12} class="animate-spin" />
-          Compiling…
+          {t("Compiling…")}
         </span>
       </Match>
       <Match when={lastResult() && !lastResult()!.seeded && compileState() !== "idle"}>
         <button
           type="button"
           onClick={() => revealLogs(details().tab)}
-          title="Show the build log"
+          title={t("Show the build log")}
           // The text alone would read "0.8 s, button": what it says about the
           // build is in the icon and its color.
-          aria-label={`${details().label}. Show the build log`}
+          aria-label={t("{result}. Show the build log", { result: details().label })}
           class={`${STATUS_ITEM} ${
             compileState() === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-err)]"
           }`}

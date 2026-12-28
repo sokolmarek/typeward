@@ -1,4 +1,5 @@
 import { navigateTo } from "~/commands/palette-store";
+import { t } from "~/i18n";
 import { importFileAsProject, importFilesIntoProject, takePendingOpen } from "~/ipc";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
@@ -31,28 +32,39 @@ const importHandedOverFile = async (path: string): Promise<void> => {
   const name = path.split("/").pop() ?? path;
   const { ask } = await import("@tauri-apps/plugin-dialog");
   const confirm = (question: string) =>
-    ask(question, { title: "Open with Typeward", okLabel: "Import", cancelLabel: "Cancel" });
+    ask(question, {
+      title: t("Open with Typeward"),
+      okLabel: t("Import"),
+      cancelLabel: t("Cancel"),
+    });
   try {
     if (/\.bib$/i.test(name)) {
       const target = project();
       if (!target) {
-        notifyInfo("Open the project it belongs to first", `Then open ${name} again.`);
+        notifyInfo(t("Open the project it belongs to first"), t("Then open {name} again.", { name }));
         return;
       }
-      if (!(await confirm(`Add a copy of ${name} to the project "${target.name}"?`))) return;
+      const add = t('Add a copy of {name} to the project "{project}"?', {
+        name,
+        project: target.name,
+      });
+      if (!(await confirm(add))) return;
       const [rel] = await importFilesIntoProject(target.rootPath, "", [path]);
       notifyLocalPathsChanged(target.rootPath, { changed: [rel] });
       requestOpenFile(target.rootPath, rel);
       navigateTo(`/editor?path=${encodeURIComponent(target.rootPath)}`);
       return;
     }
-    const question = `Import ${name} as a new project? Typeward works on its own copy, so the original file stays as it is.`;
+    const question = t(
+      "Import {name} as a new project? Typeward works on its own copy, so the original file stays as it is.",
+      { name },
+    );
     if (!(await confirm(question))) return;
     const created = await importFileAsProject(path);
     await refreshProjects();
     navigateTo(`/editor?path=${encodeURIComponent(created.rootPath)}`);
   } catch (e) {
-    notifyError(`Couldn't import ${name}`, describeIpcError(e));
+    notifyError(t("Couldn't import {name}", { name }), describeIpcError(e));
   }
 };
 
@@ -81,7 +93,7 @@ const handleOpenPath = async (rawPath: string): Promise<void> => {
     await importHandedOverFile(path);
     return;
   }
-  notifyInfo("Open its folder as a project first", path);
+  notifyInfo(t("Open its folder as a project first"), path);
 };
 
 /**

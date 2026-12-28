@@ -2,6 +2,7 @@ import { useNavigate } from "@solidjs/router";
 import { ArrowLeft, ChevronDown, FolderOpen } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { t } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
 import { project } from "~/stores/editor-store";
@@ -48,7 +49,7 @@ export const ProjectSwitcherMenu: Component<{
       <Show when={open()}>
         <div
           role="menu"
-          aria-label="Switch project"
+          aria-label={t("Switch project")}
           tabindex={-1}
           onKeyDown={(e) => handleMenuKeydown(e, rootRef, () => setOpen(false))}
           class="glass absolute left-0 top-full z-50 mt-1 w-[260px] rounded-xl"
@@ -58,14 +59,14 @@ export const ProjectSwitcherMenu: Component<{
           }}
         >
           <div class="mb-1.5 flex items-center justify-between px-1">
-            <span class="label-xs text-fg-3">Recent</span>
+            <span class="label-xs text-fg-3">{t("Recent")}</span>
             <span class="mono text-[10px] text-fg-3">{others().length}</span>
           </div>
           <Show
             when={others().length > 0}
             fallback={
               <div class="px-2 py-3 text-sm text-fg-3">
-                No other projects yet.
+                {t("No other projects yet.")}
               </div>
             }
           >
@@ -103,7 +104,7 @@ export const ProjectSwitcherMenu: Component<{
             class="lift flex w-full items-center gap-2 rounded-md p-2 text-left text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
           >
             <ArrowLeft size={12} class="text-fg-3" />
-            <span>Back to all projects</span>
+            <span>{t("Back to all projects")}</span>
           </button>
         </div>
       </Show>

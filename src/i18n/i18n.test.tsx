@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 import { systemLanguage } from "./languages";
-import { language, rich, setLanguage, t, tn } from "./index";
+import { language, msg, rich, setLanguage, t, tn, tr, verbatim } from "./index";
 
 afterEach(async () => {
   cleanup();
@@ -46,6 +46,12 @@ describe("the language of the interface", () => {
     expect(t("Never " + "translated")).toBe("Never translated");
     expect(t("Open##a file that is open")).toBe("Open");
     // @ts-expect-error The value is missing.
-    expect(t("Saved {name}")).toBe("Saved {name}");
+    expect(t("Saved {name}")).toBe("Uloženo: {name}");
+  });
+
+  it("leaves a name that somebody chose as it is", async () => {
+    await setLanguage("cs");
+    expect(tr(msg("Table"))).toBe("Tabulka");
+    for (const name of ["Table", "C## notes", "a#", "{n}"]) expect(tr(verbatim(name))).toBe(name);
   });
 });

@@ -1,8 +1,9 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { notifyInfo } from "~/lib/toast";
 
-const notOpened = (url: string) => () => notifyInfo("Link not opened", url);
+const notOpened = (url: string) => () => notifyInfo(t("Link not opened"), url);
 
 /** Whether a link from a document is one the user may be asked to open. */
 export const isExternalLink = (url: string): boolean =>

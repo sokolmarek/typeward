@@ -5,9 +5,10 @@ import {
   saveOpenFile,
 } from "~/commands/actions";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { holdAutosave } from "~/lib/autosave/save-queue";
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { closeFile, openFiles, project } from "~/stores/editor-store";
 import { bumpGitState } from "~/stores/git-store";
@@ -26,8 +27,8 @@ export async function createRepository(rootPath: string): Promise<void> {
   await ipc.gitInit(rootPath);
   bumpGitState();
   notifySuccess(
-    "Repository created",
-    "Stage your files in the SCM tab of the sidebar, then make your first commit.",
+    t("Repository created"),
+    t("Stage your files in the SCM tab of the sidebar, then make your first commit."),
   );
 }
 
@@ -43,21 +44,20 @@ export async function initializeRepository(): Promise<void> {
     // It may have been created outside the app, after the sidebar looked.
     bumpGitState();
     notifyInfo(
-      "This project already has a git repository",
-      "Use it from the SCM tab of the sidebar.",
+      t("This project already has a git repository"),
+      t("Use it from the SCM tab of the sidebar."),
     );
     return;
   } catch (e) {
-    const message = describeIpcError(e);
-    if (!isNotARepository(message)) {
-      notifyError("Couldn't check this project for a repository", message);
+    if (!isNotARepository(ipcErrorText(e))) {
+      notifyError(t("Couldn't check this project for a repository"), describeIpcError(e));
       return;
     }
   }
   try {
     await createRepository(root);
   } catch (e) {
-    notifyError("Couldn't create a repository", describeIpcError(e));
+    notifyError(t("Couldn't create a repository"), describeIpcError(e));
   }
 }
 
@@ -115,7 +115,10 @@ export async function restoreFile(
     await saveTab(path);
     if (keep && !(await ipc.historyRecord(root, path, true))) {
       throw new Error(
-        `"${path}" was left as it is, because its current text could not be kept in Project history.`,
+        t(
+          '"{file}" was left as it is, because its current text could not be kept in Project history.',
+          { file: path },
+        ),
       );
     }
     try {

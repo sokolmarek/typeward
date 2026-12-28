@@ -1,5 +1,6 @@
 import { describeIpcError } from "~/lib/errors";
 import { createEffect, createRoot, createSignal } from "solid-js";
+import { compare } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import type { Project, ProjectFormat } from "~/adapters/types";
 import { projectsRoot, settingsLoaded } from "~/stores/settings-store";
@@ -75,9 +76,7 @@ async function create(input: {
     ...input,
     parent: projectsRoot() || undefined,
   });
-  setProjects((prev) => [...prev, project].sort((a, b) =>
-    a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
-  ));
+  setProjects((prev) => [...prev, project].sort((a, b) => compare(a.name, b.name)));
   return project;
 }
 
@@ -153,11 +152,7 @@ async function remove(rootPath: string): Promise<void> {
 /** Duplicate a project; append the copy to the store (re-sorted by name). */
 async function duplicate(rootPath: string, name?: string): Promise<Project> {
   const copy = await ipc.duplicateProject(rootPath, name);
-  setProjects((prev) =>
-    [...prev, copy].sort((a, b) =>
-      a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
-    ),
-  );
+  setProjects((prev) => [...prev, copy].sort((a, b) => compare(a.name, b.name)));
   return copy;
 }
 

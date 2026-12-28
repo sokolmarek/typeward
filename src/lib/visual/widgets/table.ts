@@ -8,6 +8,8 @@
 
 import { WidgetType } from "@codemirror/view";
 
+import { t } from "~/i18n";
+
 export interface ParsedTable {
   rows: string[][];
   caption: string | null;
@@ -123,7 +125,7 @@ export class TableWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "cm-vis-table";
-    wrap.title = "Click to edit";
+    wrap.title = t("Click to edit");
     const table = document.createElement("table");
     const tbody = document.createElement("tbody");
     for (let r = 0; r < this.table.rows.length; r++) {

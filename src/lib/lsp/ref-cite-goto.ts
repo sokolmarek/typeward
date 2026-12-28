@@ -1,5 +1,6 @@
 import { hoverTooltip, type EditorView } from "@codemirror/view";
 import { Prec, type Extension } from "@codemirror/state";
+import { t } from "~/i18n";
 import { definitionSource } from "~/lib/editing/definition";
 import { indexCitations, indexLabels } from "~/stores/index-store";
 import { requestGotoSource } from "~/stores/editor-store";
@@ -152,21 +153,23 @@ export function resolveRefCiteTarget(
 }
 
 /** Tooltip contents for a resolved reference/citation target. */
-function hoverDom(t: DefTarget): HTMLElement {
+function hoverDom(target: DefTarget): HTMLElement {
   const dom = document.createElement("div");
   dom.className = "cm-refcite-hover px-2 py-1 text-xs";
   const head = document.createElement("div");
   head.style.fontWeight = "600";
-  head.textContent = t.key;
+  head.textContent = target.key;
   dom.appendChild(head);
-  if (t.context) {
+  if (target.context) {
     const ctx = document.createElement("div");
-    ctx.textContent = t.context;
+    ctx.textContent = target.context;
     dom.appendChild(ctx);
   }
   const loc = document.createElement("div");
   loc.style.opacity = "0.7";
-  loc.textContent = `${t.kind === "cite" ? "citation" : "label"} · ${t.relPath}:${t.line}`;
+  const place = `${target.relPath}:${target.line}`;
+  loc.textContent =
+    target.kind === "cite" ? t("citation · {place}", { place }) : t("label · {place}", { place });
   dom.appendChild(loc);
   return dom;
 }
@@ -188,18 +191,18 @@ export function refCiteGotoExtension(activeRelPath: string): Extension {
   return [
     hoverTooltip(
       (view, pos) => {
-        const t = resolve(view, pos);
-        if (!t) return null;
-        return { pos, above: true, create: () => ({ dom: hoverDom(t) }) };
+        const target = resolve(view, pos);
+        if (!target) return null;
+        return { pos, above: true, create: () => ({ dom: hoverDom(target) }) };
       },
       { hoverTime: 300 },
     ),
     // Ahead of a language server, which takes longer to say the same.
     Prec.high(
       definitionSource.of((view, pos) => {
-        const t = resolve(view, pos);
-        if (t) requestGotoSource(t.relPath, t.line);
-        return t !== null;
+        const target = resolve(view, pos);
+        if (target) requestGotoSource(target.relPath, target.line);
+        return target !== null;
       }),
     ),
   ];

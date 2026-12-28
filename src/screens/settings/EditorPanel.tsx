@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { openSettings } from "~/commands/actions";
 import { withShortcut } from "~/commands/registry";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import {
   EDITOR_FONT_SIZES,
   editorSettings,
@@ -12,18 +13,6 @@ import {
 import { Card, ListRow, SelectRow, SliderRow, ToggleRow } from "./panel-parts";
 import { SECTIONS } from "./settings-index";
 
-const LINE_HEIGHTS = [
-  { value: "compact", label: "Compact" },
-  { value: "normal", label: "Normal" },
-  { value: "relaxed", label: "Relaxed" },
-] as const;
-
-const KEYBINDINGS = [
-  { value: "none", label: "None" },
-  { value: "vim", label: "Vim" },
-  { value: "emacs", label: "Emacs" },
-] as const;
-
 const TAB_SIZES = [2, 4, 8];
 const AUTOSAVE_DELAYS = [300, 500, 1000, 2000];
 
@@ -32,7 +21,7 @@ const withUnit = (values: readonly number[], unit = "") =>
 
 export const EditorPanel: Component = () => (
   <div class="space-y-3">
-    <Card title="Editing" subtitle="How the source pane works.">
+    <Card title={t("Editing")} subtitle={t("How the source pane works.")}>
       <SelectRow
         setting="font-size"
         value={editorSettings().fontSize}
@@ -47,12 +36,16 @@ export const EditorPanel: Component = () => (
       <SelectRow
         setting="line-height"
         value={editorSettings().lineHeight}
-        options={[...LINE_HEIGHTS]}
+        options={[
+          { value: "compact", label: t("Compact") },
+          { value: "normal", label: t("Normal##the line height") },
+          { value: "relaxed", label: t("Relaxed##the line height") },
+        ]}
         onChange={(v) => updateEditorSetting("lineHeight", v)}
       />
       <SelectRow
         setting="tab-size"
-        hint="Indent width in spaces."
+        hint={t("Indent width in spaces.")}
         value={editorSettings().tabSize}
         options={withUnit(TAB_SIZES)}
         onChange={(v) => updateEditorSetting("tabSize", v)}
@@ -69,40 +62,47 @@ export const EditorPanel: Component = () => (
       />
       <ToggleRow
         setting="autocomplete"
-        hint="Offers snippets while you type, and expands their triggers with Tab. Off or on, \ref and \cite keys and language servers keep completing."
+        hint={t("Offers snippets while you type, and expands their triggers with Tab. Off or on, \\ref and \\cite keys and language servers keep completing.")}
         checked={editorSettings().autocomplete}
         onChange={(v) => updateEditorSetting("autocomplete", v)}
       />
       <ToggleRow
         setting="bracket-matching"
-        hint="Highlight the matching bracket at the cursor, and the matching \begin or \end in LaTeX."
+        hint={t("Highlight the matching bracket at the cursor, and the matching \\begin or \\end in LaTeX.")}
         checked={editorSettings().bracketMatching}
         onChange={(v) => updateEditorSetting("bracketMatching", v)}
       />
       <ToggleRow
         setting="auto-close"
-        hint="Insert the closing bracket or quote. In LaTeX, \begin{name} also gets its \end{name}, and renaming one renames the other."
+        hint={t(
+          "Insert the closing bracket or quote. In LaTeX, {begin} also gets its {end}, and renaming one renames the other.",
+          { begin: "\\begin{name}", end: "\\end{name}" },
+        )}
         checked={editorSettings().autoCloseBrackets}
         onChange={(v) => updateEditorSetting("autoCloseBrackets", v)}
       />
       <ToggleRow
         setting="math-preview"
-        hint="Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only."
+        hint={t("Show the formula at the cursor, or under the pointer, as it will be typeset. LaTeX only.")}
         checked={editorSettings().mathPreview}
         onChange={(v) => updateEditorSetting("mathPreview", v)}
       />
       <SelectRow
         setting="keybindings"
-        hint="Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves."
+        hint={t("Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves.")}
         value={editorSettings().keybindings}
-        options={[...KEYBINDINGS]}
+        options={[
+          { value: "none", label: t("None##the keybindings") },
+          { value: "vim", label: "Vim" },
+          { value: "emacs", label: "Emacs" },
+        ]}
         onChange={(v) => updateEditorSetting("keybindings", v)}
       />
       <ToggleRow
         setting="visual-latex"
         hint={
           withShortcut(
-            "Edit .tex files as a formatted document; markup stays hidden",
+            t("Edit .tex files as a formatted document; markup stays hidden"),
             "core.toggleVisualMode",
           ) + "."
         }
@@ -111,31 +111,31 @@ export const EditorPanel: Component = () => (
       />
       <ListRow
         label={SECTIONS["int-grammar"].label}
-        hint="The check, its languages, and the dictionaries have a page of their own."
+        hint={t("The check, its languages, and the dictionaries have a page of their own.")}
       >
         <Button
           variant="secondary"
           size="sm"
           class="h-8"
           data-section-link
-          aria-label={`Open ${SECTIONS["int-grammar"].label}`}
+          aria-label={t("Open {section}", { section: SECTIONS["int-grammar"].label })}
           onClick={() => openSettings("int-grammar")}
         >
-          Open
+          {t("Open")}
         </Button>
       </ListRow>
     </Card>
 
-    <Card title="Saving" subtitle="What happens to your changes while you write.">
+    <Card title={t("Saving")} subtitle={t("What happens to your changes while you write.")}>
       <ToggleRow
         setting="autosave"
-        hint="Write changes to disk automatically after an idle pause."
+        hint={t("Write changes to disk automatically after an idle pause.")}
         checked={editorSettings().autosaveEnabled}
         onChange={(v) => updateEditorSetting("autosaveEnabled", v)}
       />
       <SelectRow
         setting="autosave-delay"
-        hint="Idle time before changes are saved (crash-recovery snapshot when autosave is off)."
+        hint={t("Idle time before changes are saved (crash-recovery snapshot when autosave is off).")}
         value={editorSettings().autosaveDelayMs}
         options={withUnit(AUTOSAVE_DELAYS, " ms")}
         onChange={(v) => updateEditorSetting("autosaveDelayMs", v)}
@@ -147,7 +147,10 @@ export const EditorPanel: Component = () => (
         min={10}
         max={200}
         step={5}
-        hint={`Every save keeps a version of the file on this device, at most one every five minutes. ${withShortcut("Project history", "core.fileHistory")} in the top bar of the editor shows and restores them.`}
+        hint={t(
+          "Every save keeps a version of the file on this device, at most one every five minutes. {command} in the top bar of the editor shows and restores them.",
+          { command: withShortcut(t("Project history"), "core.fileHistory") },
+        )}
       />
     </Card>
   </div>

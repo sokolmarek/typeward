@@ -12,7 +12,7 @@
  * expectation that the panel reflects the working tree promptly.
  */
 
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { Tabs } from "@kobalte/core/tabs";
 import {
@@ -50,6 +50,7 @@ import {
   replacingFiles,
   switchBranch,
 } from "~/commands/git-actions";
+import { type Msg, msg, t, tn, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
@@ -68,21 +69,22 @@ type GitAction =
   | "branch"
   | "file";
 
-const FAILED: Record<GitAction, string> = {
-  stage: "Staging failed",
-  commit: "Commit failed",
-  push: "Push failed",
-  pull: "Pull failed",
-  fetch: "Fetch failed",
-  init: "Couldn't create a repository",
-  switch: "Couldn't switch the branch",
-  branch: "Couldn't create the branch",
-  file: "Couldn't change the file",
+const FAILED: Record<GitAction, Msg> = {
+  stage: msg("Staging failed"),
+  commit: msg("Commit failed"),
+  push: msg("Push failed"),
+  pull: msg("Pull failed"),
+  fetch: msg("Fetch failed"),
+  init: msg("Couldn't create a repository"),
+  switch: msg("Couldn't switch the branch"),
+  branch: msg("Couldn't create the branch"),
+  file: msg("Couldn't change the file"),
 };
 
-const RUNNING = { fetch: "Fetching…", pull: "Pulling…", push: "Pushing…" };
+const RUNNING = { fetch: msg("Fetching…"), pull: msg("Pulling…"), push: msg("Pushing…") };
 
-const commits = (n: number): string => `${n} commit${n === 1 ? "" : "s"}`;
+const toPush = (n: number): string => tn(n, "{n} commit to push", "{n} commits to push");
+const toPull = (n: number): string => tn(n, "{n} commit to pull", "{n} commits to pull");
 
 export const CommitPanel: Component = () => {
   const [refreshTick, setRefreshTick] = createSignal(0);
@@ -111,12 +113,11 @@ export const CommitPanel: Component = () => {
         shownRoot = rootPath;
         return result;
       } catch (err) {
-        const msg = describeIpcError(err);
-        if (isNotARepository(msg)) {
+        if (isNotARepository(ipcErrorText(err))) {
           setPollError(null);
           return { kind: "not-a-repo" };
         }
-        setPollError(msg);
+        setPollError(describeIpcError(err));
         // What was last known stays up next to the error. Taking it away would
         // close an open menu over a lock that is gone a moment later.
         return shownRoot === rootPath ? (value ?? null) : null;
@@ -129,7 +130,7 @@ export const CommitPanel: Component = () => {
   // would otherwise keep walking the worktree every 2s.
   const handle = setInterval(() => {
     // A large repository can take longer than one tick to look through.
-    if (!document.hidden && !status.loading) setRefreshTick((t) => t + 1);
+    if (!document.hidden && !status.loading) setRefreshTick((n) => n + 1);
   }, POLL_INTERVAL_MS);
   let closed = false;
   onCleanup(() => {
@@ -188,7 +189,7 @@ export const CommitPanel: Component = () => {
       const message = describeIpcError(err);
       setActionError(message);
       // Switching sidebar tabs unmounts the panel, and the error with it.
-      if (closed) notifyError(FAILED[kind], message);
+      if (closed) notifyError(tr(FAILED[kind]), message);
     }
   };
 
@@ -204,7 +205,7 @@ export const CommitPanel: Component = () => {
   const handleCommit = () =>
     run("commit", async (root) => {
       const text = message().trim();
-      if (!text) throw new Error("Commit message is required.");
+      if (!text) throw new Error(t("Commit message is required."));
       await saveAllDirtyFiles();
       const committed = new Set(stagedFiles().map((f) => f.path));
       await ipc.gitCommit(root, text);
@@ -215,9 +216,12 @@ export const CommitPanel: Component = () => {
         (f) => committed.has(f.path) && f.unstaged !== "none",
       );
       notifySuccess(
-        "Committed",
+        t("Committed"),
         newer.length > 0
-          ? `Edits made after staging are not part of this commit: ${newer.map((f) => f.path).join(", ")}. Stage and commit them separately.`
+          ? t(
+              "Edits made after staging are not part of this commit: {files}. Stage and commit them separately.",
+              { files: newer.map((f) => f.path).join(", ") },
+            )
           : undefined,
       );
     });
@@ -225,18 +229,27 @@ export const CommitPanel: Component = () => {
   const handlePush = () =>
     run("push", async (root) => {
       const { upstream, created, commits: sent } = await ipc.gitPush(root);
-      if (created) notifySuccess("Published the branch", `It is now on the remote as ${upstream}.`);
-      else if (sent > 0) notifySuccess(`Pushed ${commits(sent)}`, `To ${upstream}.`);
-      else notifyInfo("Already up to date", `${upstream} has all your commits.`);
+      const branch = { branch: upstream };
+      if (created) {
+        notifySuccess(t("Published the branch"), t("It is now on the remote as {branch}.", branch));
+      } else if (sent > 0) {
+        notifySuccess(tn(sent, "Pushed {n} commit", "Pushed {n} commits"), t("To {branch}.", branch));
+      } else {
+        notifyInfo(t("Already up to date"), t("{branch} has all your commits.", branch));
+      }
     });
 
   const handlePull = () =>
     run("pull", async (root) => {
       const result = await replacingFiles(root, () => ipc.gitPull(root));
+      const branch = { branch: result.upstream };
       if (result.commits > 0) {
-        notifySuccess(`Pulled ${commits(result.commits)}`, `From ${result.upstream}.`);
+        notifySuccess(
+          tn(result.commits, "Pulled {n} commit", "Pulled {n} commits"),
+          t("From {branch}.", branch),
+        );
       } else {
-        notifyInfo("Already up to date", `${result.upstream} has nothing new for this branch.`);
+        notifyInfo(t("Already up to date"), t("{branch} has nothing new for this branch.", branch));
       }
     });
 
@@ -245,15 +258,18 @@ export const CommitPanel: Component = () => {
       await switchBranch(root, branch);
       const left = (await ipc.gitStatus(root).catch(() => null))?.files ?? [];
       notifySuccess(
-        `Switched to ${branch.name}`,
-        left.length > 0 ? "Changes you have not committed came along." : undefined,
+        t("Switched to {branch}", { branch: branch.name }),
+        left.length > 0 ? t("Changes you have not committed came along.") : undefined,
       );
     });
 
   const handleCreateBranch = (name: string) =>
     perform("branch", async (root) => {
       await ipc.gitBranchCreate(root, name, true);
-      notifySuccess(`Created the branch ${name}`, "Your next commits go to it.");
+      notifySuccess(
+        t("Created the branch {branch}", { branch: name }),
+        t("Your next commits go to it."),
+      );
     });
 
   const handleFetch = () =>
@@ -261,11 +277,11 @@ export const CommitPanel: Component = () => {
       const { remote, updated } = await ipc.gitFetch(root);
       const behind = (await ipc.gitStatus(root).catch(() => null))?.behind ?? 0;
       if (behind > 0) {
-        notifySuccess(`${commits(behind)} to pull`, `Fetched from ${remote}. Pull to get them.`);
+        notifySuccess(toPull(behind), t("Fetched from {remote}. Pull to get them.", { remote }));
       } else if (updated > 0) {
-        notifySuccess(`Fetched from ${remote}`, "Nothing new for this branch.");
+        notifySuccess(t("Fetched from {remote}", { remote }), t("Nothing new for this branch."));
       } else {
-        notifyInfo("Already up to date", `${remote} has nothing new.`);
+        notifyInfo(t("Already up to date"), t("{remote} has nothing new.", { remote }));
       }
     });
 
@@ -289,14 +305,14 @@ export const CommitPanel: Component = () => {
         fallback={
           <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
             <GitBranch size={28} class="text-fg-3/60" />
-            <div class="text-fg-2">This project isn't a git repo yet.</div>
+            <div class="text-fg-2">{t("This project isn't a git repo yet.")}</div>
             <Button
               variant="primary"
               size="sm"
               onClick={() => inBackground(handleInit())}
               loading={busy() === "init"}
             >
-              Initialize repository
+              {t("Initialize repository")}
             </Button>
           </div>
         }
@@ -317,7 +333,7 @@ export const CommitPanel: Component = () => {
             </Show>
             <div class="ml-auto flex flex-shrink-0 items-center gap-1">
               <RemoteButton
-                label="Fetch"
+                label={t("Fetch")}
                 action="fetch"
                 busy={busy()}
                 onClick={() => inBackground(handleFetch())}
@@ -325,7 +341,7 @@ export const CommitPanel: Component = () => {
                 <RefreshCw class="ui-icon-sm" />
               </RemoteButton>
               <RemoteButton
-                label="Pull"
+                label={t("Pull")}
                 action="pull"
                 busy={busy()}
                 onClick={() => inBackground(handlePull())}
@@ -333,7 +349,7 @@ export const CommitPanel: Component = () => {
                 <ArrowDown class="ui-icon-sm" />
               </RemoteButton>
               <RemoteButton
-                label="Push"
+                label={t("Push")}
                 action="push"
                 busy={busy()}
                 onClick={() => inBackground(handlePush())}
@@ -346,7 +362,9 @@ export const CommitPanel: Component = () => {
             {(text) => (
               <div
                 class="px-1.5 pb-0.5 text-xs text-fg-3"
-                title={`Compared with ${summary()?.upstream}, as of the last fetch`}
+                title={t("Compared with {branch}, as of the last fetch", {
+                  branch: summary()?.upstream ?? "",
+                })}
               >
                 {text()}
               </div>
@@ -356,15 +374,15 @@ export const CommitPanel: Component = () => {
 
         <Tabs class="flex min-h-0 flex-1 flex-col" defaultValue="changes">
           <Tabs.List
-            aria-label="Source control"
+            aria-label={t("Source control")}
             class="mx-2 my-1.5 flex flex-shrink-0 items-center gap-1 rounded-md p-0.5"
             style={{ background: "var(--color-control-fill)" }}
           >
             <Tabs.Trigger value="changes" class={TAB}>
-              Changes
+              {t("Changes")}
             </Tabs.Trigger>
             <Tabs.Trigger value="history" class={TAB}>
-              History
+              {t("History")}
             </Tabs.Trigger>
           </Tabs.List>
 
@@ -372,19 +390,19 @@ export const CommitPanel: Component = () => {
             <div class="flex-1 overflow-auto scroll">
               <Show when={stagedFiles().length > 0}>
                 <FileSection
-                  title="Staged"
+                  title={t("Staged")}
                   files={stagedFiles()}
                   badge={(file) => ({ kind: file.staged, untracked: false })}
                   busy={busy() !== ""}
                   actionIcon={<Minus class="ui-icon-sm" />}
-                  actionLabel="Unstage"
+                  actionLabel={(file) => t("Unstage {file}", { file })}
                   onAction={(path) => inBackground(handleUnstage([path]))}
                   onOpen={(file) => openChange({ from: "index", path: file.path })}
                 />
               </Show>
               <Show when={unstagedFiles().length > 0}>
                 <FileSection
-                  title="Changes"
+                  title={t("Changes")}
                   files={unstagedFiles()}
                   badge={(file) => ({
                     kind: file.untracked ? "added" : file.unstaged,
@@ -393,7 +411,7 @@ export const CommitPanel: Component = () => {
                   busy={busy() !== ""}
                   onStageAll={() => inBackground(handleStage([]))}
                   actionIcon={<Plus class="ui-icon-sm" />}
-                  actionLabel="Stage"
+                  actionLabel={(file) => t("Stage {file}", { file })}
                   onAction={(path) => inBackground(handleStage([path]))}
                   onOpen={(file) =>
                     openChange({
@@ -408,20 +426,24 @@ export const CommitPanel: Component = () => {
               </Show>
               <Show when={(summary()?.more ?? 0) > 0}>
                 <div class="px-3 py-2 text-xs leading-relaxed text-fg-3">
-                  {summary()?.more} more changed files are not listed. Stage all includes them.
+                  {tn(
+                    summary()?.more ?? 0,
+                    "{n} more changed file is not listed. Stage all includes it.",
+                    "{n} more changed files are not listed. Stage all includes them.",
+                  )}
                 </div>
               </Show>
               <Show when={summary()?.files.length === 0}>
                 <div class="px-4 py-6 text-center text-sm text-fg-3">
-                  Nothing has changed since the last commit.
+                  {t("Nothing has changed since the last commit.")}
                 </div>
               </Show>
             </div>
 
             <div class="flex-shrink-0 border-t border-glass-stroke px-2.5 py-2">
               <textarea
-                placeholder="Commit message"
-                aria-label="Commit message"
+                placeholder={t("Commit message")}
+                aria-label={t("Commit message")}
                 value={message()}
                 onInput={(e) => setMessage(e.currentTarget.value)}
                 rows={2}
@@ -439,7 +461,7 @@ export const CommitPanel: Component = () => {
                   }
                   onClick={() => inBackground(handleCommit())}
                 >
-                  {busy() === "commit" ? "Committing…" : "Commit"}
+                  {busy() === "commit" ? t("Committing…") : t("Commit##make a commit")}
                 </Button>
               </div>
             </div>
@@ -488,8 +510,8 @@ const TAB =
 const distance = (s: ipc.GitStatusSummary | null): string | null => {
   if (!s?.upstream) return null;
   const parts = [
-    s.ahead > 0 && `${commits(s.ahead)} to push`,
-    s.behind > 0 && `${commits(s.behind)} to pull`,
+    s.ahead > 0 && toPush(s.ahead),
+    s.behind > 0 && toPull(s.behind),
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 };
@@ -503,7 +525,7 @@ const RemoteButton: ParentComponent<{
   const running = () => props.busy === props.action;
   return (
     <IconButton
-      label={running() ? RUNNING[props.action] : props.label}
+      label={running() ? tr(RUNNING[props.action]) : props.label}
       onClick={props.onClick}
       // The one that runs keeps the focus. Pressing it again does nothing.
       disabled={props.busy !== "" && !running()}
@@ -524,7 +546,7 @@ const FileSection: Component<{
   busy: boolean;
   onStageAll?: () => void;
   actionIcon: JSX.Element;
-  actionLabel: string;
+  actionLabel: (path: string) => string;
   onAction: (path: string) => void;
   onOpen: (file: ipc.GitFileStatus) => void;
 }> = (props) => (
@@ -540,7 +562,7 @@ const FileSection: Component<{
             disabled={props.busy}
             onClick={() => stageAll()()}
           >
-            Stage all
+            {t("Stage all")}
           </button>
         )}
       </Show>
@@ -551,7 +573,7 @@ const FileSection: Component<{
           <ChangeKindBadge {...props.badge(file)} />
           <button
             type="button"
-            title={`Show what changed in ${file.path}`}
+            title={t("Show what changed in {file}", { file: file.path })}
             onClick={() => props.onOpen(file)}
             class="mono min-w-0 flex-1 truncate rounded text-left text-sm text-fg-1 hover:text-[var(--color-accent-1)]"
           >
@@ -559,7 +581,7 @@ const FileSection: Component<{
           </button>
           <IconButton
             size="sm"
-            label={`${props.actionLabel} ${file.path}`}
+            label={props.actionLabel(file.path)}
             disabled={props.busy}
             onClick={() => props.onAction(file.path)}
           >

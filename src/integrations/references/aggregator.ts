@@ -22,6 +22,7 @@
  * the document undefined.
  */
 
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
@@ -135,12 +136,21 @@ export function refreshProblem(
     const reason = /[.!?]$/.test(message) ? message : `${message}.`;
     const line = only ? reason : `${name}: ${reason}`;
     if (kept === 0) return line;
-    return `${line} ${kept === 1 ? "The citation from the last refresh is" : `The ${kept} citations from the last refresh are`} kept.`;
+    const stay = tn(
+      kept,
+      "The citation from the last refresh is kept.",
+      "The {n} citations from the last refresh are kept.",
+    );
+    return `${line} ${stay}`;
   });
   return {
     title: only
-      ? `${failures[0].name} did not answer`
-      : `${failures.length} reference sources did not answer`,
+      ? t("{name} did not answer", { name: failures[0].name })
+      : tn(
+          failures.length,
+          "{n} reference source did not answer",
+          "{n} reference sources did not answer",
+        ),
     detail: lines.join("\n"),
   };
 }

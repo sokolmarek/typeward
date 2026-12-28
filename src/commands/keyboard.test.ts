@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditorCommand } from "~/adapters/types";
+import { msg } from "~/i18n";
 
 // keyboard.ts -> run.ts -> ~/lib/toast pulls in the Kobalte toast stack. Keep
 // it out of these unit tests; dispatchCommand only calls notifyError on a
@@ -18,7 +19,7 @@ import { handleKeydown } from "./keyboard";
 
 const makeCmd = (over: Partial<EditorCommand>): EditorCommand => ({
   id: "test.cmd",
-  title: "Test command",
+  title: msg("Test command"),
   run: vi.fn(),
   ...over,
 });

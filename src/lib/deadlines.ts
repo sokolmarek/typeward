@@ -1,3 +1,6 @@
+import { t, tn } from "~/i18n";
+import { date as formatDate } from "~/i18n/format";
+
 /**
  * Project-deadline helpers shared by the Projects screen card chrome and the
  * dashboard cards (stats / calendar). Deadlines are plain ISO dates
@@ -50,7 +53,7 @@ export function deadlineStatus(
   const tone: DeadlineTone = days < 0 ? "overdue" : days <= 7 ? "soon" : "normal";
 
   const sameYear = date.getFullYear() === today.getFullYear();
-  const label = date.toLocaleDateString(undefined, {
+  const label = formatDate(date, {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -58,14 +61,14 @@ export function deadlineStatus(
 
   const relative =
     days === 0
-      ? "today"
+      ? t("today")
       : days === 1
-        ? "tomorrow"
+        ? t("tomorrow")
         : days === -1
-          ? "yesterday"
+          ? t("yesterday")
           : days > 0
-            ? `in ${days} days`
-            : `${-days} days ago`;
+            ? tn(days, "in {n} day", "in {n} days")
+            : tn(-days, "{n} day ago", "{n} days ago");
 
   return { date, days, tone, label, relative };
 }

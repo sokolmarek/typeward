@@ -14,6 +14,8 @@ import {
   usePerProjectBuild,
 } from "~/components/editor/BuildConfigMenu";
 import { MissingDictionary } from "~/components/editor/MissingDictionary";
+import { t, tr } from "~/i18n";
+import { compare } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
@@ -80,7 +82,7 @@ async function collectSourceFiles(
     }
   };
   await walk(root, "");
-  return out.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return out.sort(compare);
 }
 
 /**
@@ -126,7 +128,7 @@ export const ProjectSettingsDialog: Component = () => {
       const updated = await ipc.setProjectRootFile(p.rootPath, rel);
       updateProject(updated);
     } catch (e) {
-      notifyError("Couldn't set main file", describeIpcError(e));
+      notifyError(t("Couldn't set main file"), describeIpcError(e));
       recordError("project-settings", `setting main file ${rel} failed`, e);
     }
   };
@@ -135,21 +137,21 @@ export const ProjectSettingsDialog: Component = () => {
     <Dialog
       open={open()}
       onOpenChange={setOpen}
-      title="Project settings"
+      title={t("Project settings")}
       widthClass="w-[520px]"
     >
       <div class="space-y-5">
         <section>
-          <h3 class="label-xs text-fg-3">Main file</h3>
+          <h3 class="label-xs text-fg-3">{t("Main file")}</h3>
           <p class="mt-0.5 text-xs text-fg-3">
-            The entry file the compiler builds.
+            {t("The entry file the compiler builds.")}
           </p>
           <div class="glass-inset mt-2 max-h-56 overflow-auto scroll rounded-lg p-1">
             <Show
               when={files().length > 0}
               fallback={
                 <div class="px-2 py-3 text-center text-xs text-fg-3">
-                  No {ext()} files found in this project.
+                  {t("No {extension} files found in this project.", { extension: ext() })}
                 </div>
               }
             >
@@ -188,14 +190,14 @@ export const ProjectSettingsDialog: Component = () => {
         <Show when={project()?.format === "latex" && eff()}>
           <section>
             <div class="flex items-center justify-between">
-              <h3 class="label-xs text-fg-3">Build</h3>
+              <h3 class="label-xs text-fg-3">{t("Build")}</h3>
               <button
                 type="button"
                 onClick={() => inBackground(reset())}
                 class="lift -my-0.5 flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <RotateCcw size={11} />
-                Reset to global defaults
+                {t("Reset to global defaults")}
               </button>
             </div>
 
@@ -204,7 +206,7 @@ export const ProjectSettingsDialog: Component = () => {
               fallback={<div class="mt-2"><TabletEngineNote /></div>}
             >
               <div class="mt-2 space-y-1.5">
-                <div class="label-xs text-fg-3">Engine</div>
+                <div class="label-xs text-fg-3">{t("Engine")}</div>
                 <div class="flex flex-wrap gap-1.5">
                   <For each={ENGINES}>
                     {(en) => {
@@ -222,13 +224,12 @@ export const ProjectSettingsDialog: Component = () => {
               </div>
 
               <div class="mt-3 space-y-1.5">
-                <div class="label-xs text-fg-3">Recipe</div>
+                <div class="label-xs text-fg-3">{t("Recipe")}</div>
                 <Show
                   when={recipeApplies()}
                   fallback={
                     <p class="text-xs text-fg-3">
-                      This engine runs its own bibliography passes, so the recipe
-                      is ignored.
+                      {t("This engine runs its own bibliography passes, so the recipe is ignored.")}
                     </p>
                   }
                 >
@@ -249,8 +250,8 @@ export const ProjectSettingsDialog: Component = () => {
                             }
                           >
                             <div class="min-w-0 flex-1">
-                              <div class="text-sm font-medium text-fg-1">{rc.label}</div>
-                              <div class="text-xs text-fg-3">{rc.hint}</div>
+                              <div class="text-sm font-medium text-fg-1">{tr(rc.label)}</div>
+                              <div class="text-xs text-fg-3">{tr(rc.hint)}</div>
                             </div>
                             <Show when={activeRecipe()}>
                               <Check
@@ -271,7 +272,7 @@ export const ProjectSettingsDialog: Component = () => {
             <div class="mt-3 space-y-0.5">
               <Show when={!onTablet()}>
                 <DialogToggle
-                  label="Shell-escape"
+                  label={t("Shell-escape")}
                   hint={
                     <ShellEscapeHint trust={trust()} onReapprove={reapproveShellEscape} />
                   }
@@ -282,7 +283,7 @@ export const ProjectSettingsDialog: Component = () => {
               <Show when={rcTrust()}>
                 {(state) => (
                   <DialogToggle
-                    label="Project latexmkrc"
+                    label={t("Project latexmkrc")}
                     hint={latexmkrcHint(state())}
                     checked={state() === "granted"}
                     onChange={(v) => inBackground(onToggleLatexmkrc(v))}
@@ -291,18 +292,18 @@ export const ProjectSettingsDialog: Component = () => {
               </Show>
               <DialogToggle
                 label="SyncTeX"
-                hint="Forward/inverse search between source and PDF"
+                hint={t("Forward/inverse search between source and PDF")}
                 checked={eff()!.synctex}
                 onChange={(v) => inBackground(patch({ synctex: v }))}
               />
               <DialogToggle
-                label="Stop on first error"
-                hint="Halt at the first error instead of collecting all"
+                label={t("Stop on first error")}
+                hint={t("Halt at the first error instead of collecting all")}
                 checked={eff()!.stopOnFirstError}
                 onChange={(v) => inBackground(patch({ stopOnFirstError: v }))}
               />
               <DialogToggle
-                label="Compile after autosave"
+                label={t("Compile after autosave")}
                 checked={eff()!.autoCompile}
                 onChange={(v) => inBackground(patch({ autoCompile: v }))}
               />
@@ -333,7 +334,7 @@ const LanguagesSection: Component = () => {
     for (const { id, installed } of dictionaries()) {
       if (!isEnglish(id) && (all() || installed)) tags.add(id);
     }
-    return [...tags].sort((a, b) => languageName(a).localeCompare(languageName(b)));
+    return [...tags].sort((a, b) => compare(languageName(a), languageName(b)));
   });
 
   const choose = async (languages: string[]) => {
@@ -343,7 +344,7 @@ const LanguagesSection: Component = () => {
       updateProject(await ipc.setProjectLanguages(p.rootPath, languages));
       languagesChanged();
     } catch (e) {
-      notifyError("Couldn't set the languages", describeIpcError(e));
+      notifyError(t("Couldn't set the languages"), describeIpcError(e));
     }
   };
 
@@ -354,25 +355,26 @@ const LanguagesSection: Component = () => {
 
   return (
     <section>
-      <h3 class="label-xs text-fg-3">Languages</h3>
+      <h3 class="label-xs text-fg-3">{t("Languages")}</h3>
       <p class="mt-0.5 text-xs text-fg-3">
-        Spelling is checked in these languages. With several, a word is right if any
-        of them knows it.
+        {t(
+          "Spelling is checked in these languages. With several, a word is right if any of them knows it.",
+        )}
         <Show when={!integrationsSettings().grammar.enabled}>
           {" "}
-          The check is off now: turn it on in Settings, under Spelling and grammar.
+          {t("The check is off now: turn it on in Settings, under Spelling and grammar.")}
         </Show>
       </p>
-      <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Languages">
+      <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t("Languages")}>
         <Chip
-          label="Automatic"
+          label={t("Automatic")}
           pressed={chosen().length === 0}
           onClick={() => inBackground(choose([]))}
         />
         <For each={choices()}>
           {(tag) => (
             <Chip
-              label={languageName(tag)}
+              label={languageName(tag, "start")}
               pressed={chosen().includes(tag)}
               disabled={chosen().length >= MAX_LANGUAGES && !chosen().includes(tag)}
               onClick={() => inBackground(toggle(tag))}
@@ -387,12 +389,15 @@ const LanguagesSection: Component = () => {
         aria-expanded={all()}
         onClick={() => setAll((shown) => !shown)}
       >
-        {all() ? "Fewer languages" : "More languages"}
+        {all() ? t("Fewer languages") : t("More languages")}
       </Button>
       <Show when={chosen().length === 0}>
         <p class="mt-2 text-xs text-fg-3">
-          Automatic reads the language from the main file
-          {detected().length > 0 ? `: ${languageNames(detected())}` : ""}.
+          {detected().length > 0
+            ? t("Automatic reads the language from the main file: {languages}.", {
+                languages: languageNames(detected()),
+              })
+            : t("Automatic reads the language from the main file.")}
         </p>
       </Show>
       <For each={chosen().filter((tag) => !hasDictionary(tag))}>

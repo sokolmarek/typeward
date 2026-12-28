@@ -15,7 +15,9 @@
 
 import { writeFile } from "@tauri-apps/plugin-fs";
 
-import { describeIpcError } from "~/lib/errors";
+import { msg, t } from "~/i18n";
+import { number } from "~/i18n/format";
+import { ipcErrorText } from "~/lib/errors";
 
 import type {
   CloudFsProvider,
@@ -30,6 +32,7 @@ import type {
 import { isInSkippedDir } from "../core/ignore";
 import { RemoteChangedError } from "../core/remote-changed";
 import { CLOUD_PROJECTS_FOLDER } from "../core/remote-root";
+import { SyncError } from "../core/sync-error";
 
 import {
   type PutCondition,
@@ -77,7 +80,7 @@ function stripRoot(idUnderBase: string, rootId: string): string {
  * crosses the bridge as its Display string. Match the code where that string
  * puts it: `detail` is server text and may contain any number. */
 function hasStatus(err: unknown, status: number): boolean {
-  return describeIpcError(err).startsWith(`server returned ${status}:`);
+  return ipcErrorText(err).startsWith(`server returned ${status}:`);
 }
 
 /**
@@ -123,7 +126,10 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
       for (const entry of entries) {
         if (++seen > MAX_WALK_ENTRIES) {
           throw new Error(
-            `Remote folder listing exceeded ${MAX_WALK_ENTRIES} entries. Pick a narrower project folder, or check the server for a directory loop.`,
+            t(
+              "Remote folder listing exceeded {count} entries. Pick a narrower project folder, or check the server for a directory loop.",
+              { count: number(MAX_WALK_ENTRIES) },
+            ),
           );
         }
         if (entry.isDir) {
@@ -159,7 +165,9 @@ export function createWebdavProvider(account: WebdavAccount): CloudFsProvider {
     // Null deletes the local file, so an answer about something else, for example
     // from a proxy that rewrites paths, must not count as "there is no such file".
     if (entries.length === 0) {
-      throw new Error(`The server's answer does not say whether "${relPath}" exists.`);
+      throw new SyncError(msg('The server\'s answer does not say whether "{file}" exists.'), {
+        file: relPath,
+      });
     }
     const entry = entries.find((e) => !e.isDir);
     return entry ? toRemoteFile({ ...entry, relPath: id }, rootId) : null;

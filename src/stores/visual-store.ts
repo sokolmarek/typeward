@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
 import { isVisualEligibleFile } from "~/adapters/languages";
+import { msg, t } from "~/i18n";
 import { recordError } from "~/lib/telemetry";
 import { notifyInfo } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
@@ -35,8 +36,9 @@ export const visualEditing = (relPath: string): boolean =>
   isVisualEligibleFile(relPath) &&
   !visualPaused(relPath);
 
-export const VISUAL_PAUSED_TOOLTIP =
-  "Visual mode paused for this file: it's too large or unusual to render live";
+export const VISUAL_PAUSED_TOOLTIP = msg(
+  "Visual mode paused for this file: it's too large or unusual to render live",
+);
 
 /**
  * Popover intent raised by the visual layer's widget activation (and by
@@ -74,8 +76,11 @@ export function markVisualPaused(relPath: string): void {
   if (!toastShown) {
     toastShown = true;
     notifyInfo(
-      "Visual mode paused",
-      `"${relPath}" is too large or unusual to render live, so it stays in source mode for this session.`,
+      t("Visual mode paused"),
+      t(
+        '"{file}" is too large or unusual to render live, so it stays in source mode for this session.',
+        { file: relPath },
+      ),
     );
   }
 }

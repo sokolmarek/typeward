@@ -1,6 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { formattingLanguageForPath } from "~/commands/format-actions";
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
@@ -50,7 +51,7 @@ export async function pasteAsTable(view: EditorView): Promise<void> {
   // Asked for by name, so a single row is enough.
   const rows = cellsIn(text, "<table>");
   if (!rows) {
-    notifyInfo("No table cells to paste", "Copy some cells from a spreadsheet first.");
+    notifyInfo(t("No table cells to paste"), t("Copy some cells from a spreadsheet first."));
     return;
   }
   await insertTable(view, rows, () => view.state.selection.main);
@@ -66,13 +67,16 @@ async function pastePictures(view: EditorView, files: File[]): Promise<void> {
     const name = pictureName(picture);
     if (!canPlace(lang, name)) {
       const kind = name.slice(name.lastIndexOf("."));
-      notifyError("The picture was not added", `This file cannot show ${kind} pictures. Save it as PNG first.`);
+      notifyError(
+        t("The picture was not added"),
+        t("This file cannot show {kind} pictures. Save it as PNG first.", { kind }),
+      );
       continue;
     }
     try {
       saved.push(await savePicture(current, picture));
     } catch (e) {
-      notifyError("The picture was not added", describeIpcError(e));
+      notifyError(t("The picture was not added"), describeIpcError(e));
     }
   }
   if (saved.length === 0) return;
@@ -81,7 +85,7 @@ async function pastePictures(view: EditorView, files: File[]): Promise<void> {
     const { from, to } = view.state.selection.main;
     insertBlock(view, figuresMarkup(lang, current, file.relPath, saved), from, to);
   }
-  await reportFigures(`Saved ${saved.join(", ")}`, lang);
+  await reportFigures(t("Saved {name}", { name: saved.join(", ") }), lang);
 }
 
 /** Remembers where cells went in as plain text, to put a table there instead. */
@@ -105,8 +109,8 @@ function offerTable(view: EditorView, rows: string[][], text: string, from: numb
   const plugin = view.plugin(pastedCells);
   if (!plugin) return;
   plugin.place = { from, to };
-  notifyInfo("Pasted as plain text", "The clipboard holds cells of a table.", {
-    label: "Paste as table",
+  notifyInfo(t("Pasted as plain text"), t("The clipboard holds cells of a table."), {
+    label: t("Paste as table"),
     run: () => {
       if (getActiveEditorView() !== view) return;
       inBackground(insertTable(view, rows, () => {

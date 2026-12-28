@@ -22,6 +22,7 @@ import { paletteOpen_, setPaletteOpen } from "~/commands/palette-store";
 import { _resetForTests, registerCommand } from "~/commands/registry";
 import { WORKSPACE_COMMANDS } from "~/commands/workspace-commands";
 import { TopBar } from "~/components/layout/TopBar";
+import { type Msg, setLanguage } from "~/i18n";
 import {
   activeFile,
   openFile,
@@ -37,7 +38,7 @@ Element.prototype.scrollIntoView = () => {};
 
 const ran: string[] = [];
 const add = (id: string, title: string, more = {}) =>
-  registerCommand({ id, title, run: () => void ran.push(id), ...more });
+  registerCommand({ id, title: title as Msg, run: () => void ran.push(id), ...more });
 const selected = () => screen.getByRole("option", { selected: true }).textContent;
 const field = () => screen.getByRole("combobox");
 const type = (text: string) => fireEvent.input(field(), { target: { value: text } });
@@ -160,6 +161,20 @@ describe("the list of commands", () => {
     expect(screen.getAllByText("File")).toHaveLength(1);
     expect(titles()).toEqual(["Save", "Close tab", "Compile"]);
   });
+});
+
+it("finds a command by its Czech name without accents, and by the English one", async () => {
+  add("test.third", "Rename label", { group: "Snippets" });
+  render(() => <CommandPalette />);
+  setPaletteOpen(true);
+  await setLanguage("cs");
+  expect(screen.getAllByText("Úryvky").length).toBeGreaterThan(0);
+  for (const words of ["prejmenovat navesti", "rename label"]) {
+    type(words);
+    expect(selected()).toBe("Přejmenovat návěští");
+  }
+  await setLanguage("en");
+  expect(selected()).toBe("Rename label");
 });
 
 describe("the way into it", () => {

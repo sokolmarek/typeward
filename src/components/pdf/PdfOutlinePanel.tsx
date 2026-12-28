@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import type { FollowableLink, OutlineEntry } from "~/components/pdf/page-links";
+import { t } from "~/i18n";
 
 /**
  * The bookmarks of the PDF. Beside the pages when there is room, over them in
@@ -68,7 +69,7 @@ export const PdfOutlinePanel: Component<{
   return (
     <nav
       ref={panel}
-      aria-label="PDF outline"
+      aria-label={t("PDF outline")}
       class="scroll absolute inset-y-0 left-0 z-20 w-[min(260px,80%)] flex-shrink-0 overflow-y-auto border-r border-glass-stroke py-2 @[40rem]:relative @[40rem]:w-[240px]"
       style={{ background: "var(--color-popover-bg)" }}
       onKeyDown={onKeyDown}
@@ -77,6 +78,7 @@ export const PdfOutlinePanel: Component<{
         <For each={props.entries}>
           {(entry, i) => {
             const isCurrent = () => props.current === i();
+            const title = () => entry.title || t("Untitled##a heading without a text");
             return (
               <li>
                 <button
@@ -87,7 +89,7 @@ export const PdfOutlinePanel: Component<{
                   onFocus={() => setCursor(i())}
                   onBlur={() => setCursor(null)}
                   onClick={() => entry.link && follow(entry.link)}
-                  title={entry.title}
+                  title={title()}
                   class="flex min-h-7 w-full items-center gap-1.5 border-l-2 py-1 pr-3 text-left text-sm focus-visible:-outline-offset-2"
                   classList={{
                     "hover:bg-[var(--color-control-fill)]": !!entry.link,
@@ -104,7 +106,7 @@ export const PdfOutlinePanel: Component<{
                       : undefined,
                   }}
                 >
-                  <span class="min-w-0 truncate">{entry.title}</span>
+                  <span class="min-w-0 truncate">{title()}</span>
                   <Show when={entry.link && "url" in entry.link}>
                     <ExternalLink size={11} class="flex-shrink-0 opacity-60" aria-hidden="true" />
                   </Show>

@@ -11,6 +11,8 @@ import {
 } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t, tn } from "~/i18n";
+import { bytes, date } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import { saveOpenFile } from "~/commands/actions";
 import { notifyLocalSave } from "~/integrations/cloud/init";
@@ -76,7 +78,7 @@ export const HistoryPanel: Component<{
       for (let i = 0; i < arr.length; i++) {
         out.set(
           arr[i],
-          i + 1 < arr.length ? sizeDelta(arr[i].size - arr[i + 1].size) : "first version",
+          i + 1 < arr.length ? sizeDelta(arr[i].size - arr[i + 1].size) : t("first version"),
         );
       }
     }
@@ -167,12 +169,15 @@ export const HistoryPanel: Component<{
       setSelected(null);
       setHistoryGen((n) => n + 1);
       notifySuccess(
-        "Version restored",
-        `"${version.relPath}" now holds the version from ${formatWhen(version.ts)}. The replaced state was kept in history.`,
+        t("Version restored"),
+        t(
+          '"{file}" now holds the version from {when}. The replaced state was kept in history.',
+          { file: version.relPath, when: formatWhen(version.ts) },
+        ),
       );
       props.onRestored?.();
     } catch (e) {
-      notifyError("Couldn't restore version", describeIpcError(e));
+      notifyError(t("Couldn't restore version"), describeIpcError(e));
       recordError("history-restore", `history_restore failed for ${version.relPath}`, e);
     } finally {
       setBusy(false);
@@ -186,11 +191,19 @@ export const HistoryPanel: Component<{
     try {
       const { ask } = await import("@tauri-apps/plugin-dialog");
       proceed = await ask(
-        `Delete every recorded version for "${p.name}"? Files on disk are untouched, but earlier states can no longer be restored.`,
-        { title: "Clear project history", kind: "warning", okLabel: "Clear all history", cancelLabel: "Cancel" },
+        t(
+          'Delete every recorded version for "{project}"? Files on disk are untouched, but earlier states can no longer be restored.',
+          { project: p.name },
+        ),
+        {
+          title: t("Clear project history"),
+          kind: "warning",
+          okLabel: t("Clear all history"),
+          cancelLabel: t("Cancel"),
+        },
       );
     } catch {
-      proceed = window.confirm("Delete every recorded version for this project?");
+      proceed = window.confirm(t("Delete every recorded version for this project?"));
     }
     if (!proceed) return;
     setBusy(true);
@@ -198,7 +211,7 @@ export const HistoryPanel: Component<{
       await ipc.historyClear(p.rootPath);
       setHistoryGen((n) => n + 1);
     } catch (e) {
-      notifyError("Couldn't clear history", describeIpcError(e));
+      notifyError(t("Couldn't clear history"), describeIpcError(e));
       recordError("history-clear", "history_clear failed", e);
     } finally {
       setBusy(false);
@@ -208,12 +221,12 @@ export const HistoryPanel: Component<{
   return (
     <div class="flex h-full flex-col">
       <div class="label-xs flex h-9 flex-shrink-0 items-center justify-between px-3 text-fg-3">
-        <span>Project history</span>
+        <span>{t("Project history")}</span>
         <Show when={versions().length > 0 || history()?.setAside}>
           <button
             type="button"
-            title="Clear project history…"
-            aria-label="Clear project history…"
+            title={t("Clear project history…")}
+            aria-label={t("Clear project history…")}
             onClick={() => inBackground(clearHistory())}
             class="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
           >
@@ -226,7 +239,7 @@ export const HistoryPanel: Component<{
         <Show when={history()?.error}>
           {(message) => (
             <div role="alert" class="px-2 py-3 text-sm leading-relaxed">
-              <p class="text-fg-1">The recorded versions could not be loaded.</p>
+              <p class="text-fg-1">{t("The recorded versions could not be loaded.")}</p>
               <p class="mt-1 text-fg-3">{message()}</p>
               <Button
                 variant="secondary"
@@ -234,7 +247,7 @@ export const HistoryPanel: Component<{
                 class="mt-2"
                 onClick={() => setHistoryGen((n) => n + 1)}
               >
-                Try again
+                {t("Try again")}
               </Button>
             </div>
           )}
@@ -242,8 +255,9 @@ export const HistoryPanel: Component<{
         <Show when={history()?.setAside}>
           {(folder) => (
             <div class="px-2 py-3 text-sm leading-relaxed text-fg-2">
-              An earlier list of versions was damaged, so Typeward started a new
-              one. The older versions are kept in this folder:
+              {t(
+                "An earlier list of versions was damaged, so Typeward started a new one. The older versions are kept in this folder:",
+              )}
               <span class="mono mt-1 block select-text break-all text-xs text-fg-3">
                 {folder()}
               </span>
@@ -254,7 +268,7 @@ export const HistoryPanel: Component<{
           when={versions().length > 0}
           fallback={
             <Show when={history() && !history()!.error && !history()!.setAside}>
-              <EmptyState text="No versions yet. Typeward records one automatically on save, at most one per file every five minutes." />
+              <EmptyState text={t("No versions yet. Typeward records one automatically on save, at most one per file every five minutes.")} />
             </Show>
           }
         >
@@ -274,7 +288,7 @@ export const HistoryPanel: Component<{
                         <button
                           type="button"
                           onClick={() => setSelected(v)}
-                          title={`${formatWhen(v.ts)} · ${formatSize(v.size)}`}
+                          title={`${formatWhen(v.ts)} · ${bytes(v.size)}`}
                           class="lift glass-soft flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-[var(--color-control-fill)]"
                         >
                           <HistoryIcon size={12} class="flex-shrink-0 text-fg-3" />
@@ -305,17 +319,21 @@ export const HistoryPanel: Component<{
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
-        title="Restore this version?"
+        title={t("Restore this version?")}
         description={
           selected()
-            ? `"${selected()!.relPath}" from ${formatWhen(selected()!.ts)} (${formatSize(selected()!.size)}) compared against the current state.`
+            ? t('"{file}" from {when} ({size}) compared against the current state.', {
+                file: selected()!.relPath,
+                when: formatWhen(selected()!.ts),
+                size: bytes(selected()!.size),
+              })
             : ""
         }
         widthClass="w-[760px]"
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -331,7 +349,7 @@ export const HistoryPanel: Component<{
                 if (v) inBackground(restore(v));
               }}
             >
-              Restore this version
+              {t("Restore this version")}
             </Button>
           </>
         }
@@ -346,21 +364,22 @@ export const HistoryPanel: Component<{
         >
           <Show
             when={comparison()}
-            fallback={<div class="text-sm text-fg-3">Loading version…</div>}
+            fallback={<div class="text-sm text-fg-3">{t("Loading version…")}</div>}
           >
             {(texts) => (
               <DiffView
                 before={texts().before}
                 after={texts().after}
-                removedLabel="Only in this version"
-                addedLabel="Only in the current text"
+                removedLabel={t("Only in this version")}
+                addedLabel={t("Only in the current text")}
               />
             )}
           </Show>
         </Show>
         <div class="mt-3 text-xs leading-relaxed text-fg-3">
-          Restoring replaces the file on disk and in the editor. The current
-          state is recorded in history first, so this cannot lose work.
+          {t(
+            "Restoring replaces the file on disk and in the editor. The current state is recorded in history first, so this cannot lose work.",
+          )}
         </div>
       </Dialog>
     </div>
@@ -373,31 +392,22 @@ const EmptyState: Component<{ text: string }> = (props) => (
 
 function formatWhen(ms: number): string {
   const delta = Date.now() - ms;
-  if (delta < 60_000) return "just now";
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
-  if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
-  return new Date(ms).toLocaleString();
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (delta < 60_000) return t("just now");
+  if (delta < 3_600_000) return tn(Math.floor(delta / 60_000), "{n}m ago", "{n}m ago");
+  if (delta < 86_400_000) return tn(Math.floor(delta / 3_600_000), "{n}h ago", "{n}h ago");
+  return date(ms, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return date(ms, { hour: "numeric", minute: "2-digit" });
 }
 
 function dayLabel(ms: number): string {
   const day = new Date(ms);
   const now = new Date();
-  if (day.toDateString() === now.toDateString()) return "Today";
+  if (day.toDateString() === now.toDateString()) return t("Today");
   if (day.toDateString() === new Date(now.getTime() - 86_400_000).toDateString()) {
-    return "Yesterday";
+    return t("Yesterday");
   }
   const opts: Intl.DateTimeFormatOptions = {
     weekday: "long",
@@ -405,10 +415,10 @@ function dayLabel(ms: number): string {
     day: "numeric",
   };
   if (day.getFullYear() !== now.getFullYear()) opts.year = "numeric";
-  return day.toLocaleDateString(undefined, opts);
+  return date(day, opts);
 }
 
 function sizeDelta(d: number): string {
-  if (d === 0) return "edited, size unchanged";
-  return d > 0 ? `+${formatSize(d)}` : `-${formatSize(-d)}`;
+  if (d === 0) return t("edited, size unchanged");
+  return d > 0 ? `+${bytes(d)}` : `-${bytes(-d)}`;
 }

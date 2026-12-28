@@ -4,11 +4,14 @@ import type { Project } from "~/adapters/types";
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { rich, t, tn } from "~/i18n";
 import { unsentFiles } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { isTauriMobile } from "~/lib/platform";
 import { trashLabel } from "~/lib/platform-nouns";
+
+const strong = (text: string) => <span class="font-semibold text-fg-1">{text}</span>;
 
 export const NameDialog: Component<{
   open: boolean;
@@ -36,7 +39,7 @@ export const NameDialog: Component<{
   const submit = async () => {
     const n = name().trim();
     if (!n) {
-      setErr("Name is required");
+      setErr(t("Name is required"));
       return;
     }
     setBusy(true);
@@ -62,17 +65,17 @@ export const NameDialog: Component<{
       footer={
         <>
           <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => inBackground(submit())} loading={busy()}>
-            {busy() ? "Working…" : props.confirmLabel}
+            {busy() ? t("Working…") : props.confirmLabel}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-3">
         <TextField
-          label="Name"
+          label={t("Name")}
           hideLabel
           type="text"
           value={name()}
@@ -127,27 +130,32 @@ export const DeleteConfirmDialog: Component<{
       onOpenChange={(o) => {
         if (!o) props.onClose();
       }}
-      title="Delete permanently"
+      title={t("Delete permanently")}
       widthClass="w-[440px]"
       footer={
         <>
           <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="danger" onClick={() => inBackground(confirm())} loading={busy()}>
-            {busy() ? "Deleting…" : "Delete permanently"}
+            {busy() ? t("Deleting…") : t("Delete permanently")}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-3 text-sm text-fg-2">
         <p>
-          Remove{" "}
-          <span class="font-semibold text-fg-1">{props.project?.name}</span> from
-          your library and{" "}
           {isTauriMobile()
-            ? "delete its folder? You cannot undo this."
-            : `move its folder to the ${trashLabel()}?`}
+            ? rich(
+                "Remove <b>{name}</b> from your library and delete its folder? You cannot undo this.",
+                { b: strong },
+                { name: props.project?.name ?? "" },
+              )
+            : rich(
+                "Remove <b>{name}</b> from your library and move its folder to the {trash}?",
+                { b: strong },
+                { name: props.project?.name ?? "", trash: trashLabel() },
+              )}
         </p>
         {/* Raw field, not readCloudOrigin: this holds even for a project bound
             to a provider this build dropped. Deleting the local folder never
@@ -155,20 +163,27 @@ export const DeleteConfirmDialog: Component<{
         <Show when={props.project?.integrations?.cloudOrigin}>
           {(origin) => (
             <p>
-              Only the copy on this device is deleted. The files on the server stay in{" "}
-              <span class="mono select-text break-words text-fg-1">{origin().remotePath}</span>.
+              {rich(
+                "Only the copy on this device is deleted. The files on the server stay in <a>{path}</a>.",
+                {
+                  a: (text) => <span class="mono select-text break-words text-fg-1">{text}</span>,
+                },
+                { path: origin().remotePath },
+              )}
             </p>
           )}
         </Show>
         <Show when={unsent.error}>
-          <p>Typeward could not check whether everything in this copy is on the server.</p>
+          <p>{t("Typeward could not check whether everything in this copy is on the server.")}</p>
         </Show>
         <Show when={unsentNow().length > 0}>
           <div class="flex flex-col gap-1.5">
             <p class="text-fg-1">
-              {unsentNow().length === 1
-                ? "The server does not have the latest version of this file:"
-                : `The server does not have the latest version of these ${unsentNow().length} files:`}
+              {tn(
+                unsentNow().length,
+                "The server does not have the latest version of this file:",
+                "The server does not have the latest version of these {n} files:",
+              )}
             </p>
             <ul class="mono scroll max-h-40 select-text overflow-auto rounded-md border border-glass-stroke px-3 py-2 text-xs">
               <For each={unsentNow()}>{(rel) => <li class="truncate py-0.5">{rel}</li>}</For>
@@ -218,23 +233,26 @@ export const RestorePromptDialog: Component<{
       onOpenChange={(o) => {
         if (!o) props.onClose();
       }}
-      title="Project is in the trash"
+      title={t("Project is in the trash")}
       widthClass="w-[420px]"
       footer={
         <>
           <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => inBackground(confirm())} loading={busy()}>
-            {busy() ? "Restoring…" : "Restore & open"}
+            {busy() ? t("Restoring…") : t("Restore & open")}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-3 text-sm text-fg-2">
         <p>
-          <span class="font-semibold text-fg-1">{props.project?.name}</span> is
-          in the trash. Restore it to open it.
+          {rich(
+            "<b>{name}</b> is in the trash. Restore it to open it.",
+            { b: strong },
+            { name: props.project?.name ?? "" },
+          )}
         </p>
         <Show when={err()}>
           <div class="select-text text-[var(--color-err)]">{err()}</div>

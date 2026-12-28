@@ -58,6 +58,10 @@ try {
     mobile: false,
   });
 
+  // The steps below find buttons by their English names.
+  if ((await c.evaluate("document.documentElement.lang")) !== "en") {
+    throw new Error("Set the app to English first: Settings, Appearance, Language.");
+  }
   await c.evaluate(`location.assign("/projects")`);
   await sleep(1500);
   await c.waitFor(`document.body.innerText.includes(${JSON.stringify(PROJECT)})`, 20_000);

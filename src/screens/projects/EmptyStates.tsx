@@ -18,6 +18,7 @@ import { shortcutOf } from "~/commands/registry";
 import type { LibrarySelection } from "~/components/projects/library-selection";
 import { Button } from "~/components/primitives/Button";
 import { KbdHint } from "~/components/primitives/KbdHint";
+import { t, tn } from "~/i18n";
 import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { isTrashed } from "~/stores/projects-store";
 import { spaces } from "~/stores/workspace-store";
@@ -55,12 +56,15 @@ export const EmptyLibrary: Component<{
   const tag = () => (props.selection.kind === "tag" ? props.selection.tag : null);
   const searched = () => {
     if (kind() === "all") {
-      return "No project has that in its name, its tags or the name of its main file.";
+      return t("No project has that in its name, its tags or the name of its main file.");
     }
-    if (kind() === "archive") return "Only the archived projects were searched.";
-    if (kind() === "trash") return "Only the trash was searched.";
-    if (tag() !== null) return `Only projects with the tag "${tag()}" were searched.`;
-    return `Only the projects in "${space()}" were searched.`;
+    if (kind() === "archive") return t("Only the archived projects were searched.");
+    if (kind() === "trash") return t("Only the trash was searched.");
+    const sel = props.selection;
+    if (sel.kind === "tag") {
+      return t('Only projects with the tag "{tag}" were searched.', { tag: sel.tag });
+    }
+    return t('Only the projects in "{space}" were searched.', { space: space() ?? "" });
   };
 
   return (
@@ -75,15 +79,15 @@ export const EmptyLibrary: Component<{
       <Match when={query() !== ""}>
         <EmptyState
           icon={SearchX}
-          title={`No results for "${query()}"`}
+          title={t('No results for "{query}"', { query: query() })}
           actions={
             <>
               <Button variant="secondary" size="sm" onClick={() => props.onClearSearch()}>
-                Clear search
+                {t("Clear search")}
               </Button>
               <Show when={kind() !== "all"}>
                 <Button variant="secondary" size="sm" onClick={showAll}>
-                  Search all projects
+                  {t("Search all projects")}
                 </Button>
               </Show>
             </>
@@ -93,55 +97,60 @@ export const EmptyLibrary: Component<{
         </EmptyState>
       </Match>
       <Match when={kind() === "trash"}>
-        <EmptyState icon={Trash2} title="Trash is empty">
-          Projects you move to the trash can be restored or deleted permanently.
+        <EmptyState icon={Trash2} title={t("Trash is empty")}>
+          {t("Projects you move to the trash can be restored or deleted permanently.")}
         </EmptyState>
       </Match>
       <Match when={kind() === "archive"}>
-        <EmptyState icon={Archive} title="No archived projects">
-          Archive a project you are done with from its menu. It keeps its folder and leaves the
-          other lists.
+        <EmptyState icon={Archive} title={t("No archived projects")}>
+          {t(
+            "Archive a project you are done with from its menu. It keeps its folder and leaves the other lists.",
+          )}
         </EmptyState>
       </Match>
       <Match when={space()}>
-        <EmptyState
-          icon={Shapes}
-          title={`No projects in "${space()}"`}
-          actions={<ShowAll onClick={showAll} />}
-        >
-          To put one here, open the menu of a project and choose this space under Move to space.
-        </EmptyState>
+        {(name) => (
+          <EmptyState
+            icon={Shapes}
+            title={t('No projects in "{space}"', { space: name() })}
+            actions={<ShowAll onClick={showAll} />}
+          >
+            {t(
+              "To put one here, open the menu of a project and choose this space under Move to space.",
+            )}
+          </EmptyState>
+        )}
       </Match>
       <Match when={tag() !== null}>
         <EmptyState
           icon={Tag}
-          title={`No projects with the tag "${tag()}"`}
+          title={t('No projects with the tag "{tag}"', { tag: tag() ?? "" })}
           actions={<ShowAll onClick={showAll} />}
         >
-          To add a tag, open the menu of a project and choose Edit tags.
+          {t("To add a tag, open the menu of a project and choose Edit tags.")}
         </EmptyState>
       </Match>
       {/* What is left is a library where every project is archived. */}
       <Match when={kept().length > 0}>
         <EmptyState
           icon={Archive}
-          title="All your projects are archived"
+          title={t("All your projects are archived")}
           actions={
             <>
               <Button variant="secondary" size="sm" onClick={() => props.start.onNew()}>
-                New project
+                {t("New project")}
               </Button>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => props.onSelect({ kind: "archive" })}
               >
-                Show archived projects
+                {t("Show archived projects")}
               </Button>
             </>
           }
         >
-          Projects you work on appear here.
+          {t("Projects you work on appear here.")}
         </EmptyState>
       </Match>
     </Switch>
@@ -150,7 +159,7 @@ export const EmptyLibrary: Component<{
 
 const ShowAll: Component<{ onClick: () => void }> = (props) => (
   <Button variant="secondary" size="sm" onClick={() => props.onClick()}>
-    Show all projects
+    {t("Show all projects")}
   </Button>
 );
 
@@ -195,55 +204,60 @@ const FirstSteps: Component<
         <Library size={20} class="text-fg-2" />
       </div>
       <h2 class="m-0 mt-3 text-lg font-semibold tracking-tight text-fg-1">
-        Your documents will be here
+        {t("Your documents will be here")}
       </h2>
       <p class="m-0 mt-1 max-w-[460px] text-sm leading-relaxed text-fg-2">
-        Each project is a folder on this {isTauriMobile() ? "tablet" : "computer"} with a LaTeX or
-        Typst document, its figures and its sources.
+        {isTauriMobile()
+          ? t(
+              "Each project is a folder on this tablet with a LaTeX or Typst document, its figures and its sources.",
+            )
+          : t(
+              "Each project is a folder on this computer with a LaTeX or Typst document, its figures and its sources.",
+            )}
       </p>
     </div>
     <div class="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
       <Step
         icon={FileText}
-        label="Open the sample"
-        note="A finished page to look at and change"
+        label={t("Open the sample")}
+        note={t("A finished page to look at and change")}
         primary
         busy={props.openingSample}
         onClick={() => props.onSample()}
       />
       <Step
         icon={FilePlus2}
-        label="New project"
-        note="Start with an empty document"
+        label={t("New project")}
+        note={t("Start with an empty document")}
         shortcut={shortcutOf("core.newProject")}
         onClick={() => props.onNew()}
       />
       <Step
         icon={LayoutTemplate}
-        label="Start from a template"
-        note="An article, a conference paper or slides"
+        label={t("Start from a template")}
+        note={t("An article, a conference paper or slides")}
         onClick={() => props.onTemplate()}
       />
       <Step
         icon={FolderOpen}
-        label={isTauriAndroid() ? "Import a zip file" : "Open a folder"}
+        label={isTauriAndroid() ? t("Import a zip file") : t("Open a folder")}
         note={
           isTauriAndroid()
-            ? "A project from another device or from Overleaf"
-            : "A document that is already in your projects folder"
+            ? t("A project from another device or from Overleaf")
+            : t("A document that is already in your projects folder")
         }
         onClick={() => props.onImport()}
       />
     </div>
     <Show when={props.trashed > 0}>
       <p class="m-0 mt-4 text-center text-sm text-fg-2">
-        {props.trashed === 1 ? "One project is" : `${props.trashed} projects are`} in the trash.{" "}
+        {tn(props.trashed, "One project is in the trash.", "{n} projects are in the trash.")}{" "}
         <button
           type="button"
           onClick={() => props.onShowTrash()}
           class="rounded font-medium text-fg-1 underline underline-offset-2 hover:no-underline"
         >
-          Show the trash
+          {t("Show the trash")}
         </button>
       </p>
     </Show>
@@ -273,7 +287,7 @@ const Step: Component<{
     <props.icon size={16} class="mt-0.5 flex-shrink-0 text-fg-2" aria-hidden="true" />
     <span class="min-w-0 flex-1">
       <span class="flex items-center justify-between gap-2 text-base font-medium text-fg-1">
-        {props.busy ? "Opening the sample…" : props.label}
+        {props.busy ? t("Opening the sample…") : props.label}
         <KbdHint shortcut={props.shortcut} />
       </span>
       <span class="mt-0.5 block text-sm leading-snug text-fg-2">{props.note}</span>

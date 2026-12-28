@@ -25,6 +25,8 @@ import {
   on,
 } from "solid-js";
 
+import { t, tn } from "~/i18n";
+import { bytes } from "~/i18n/format";
 import {
   activeProvider,
   activeProviderId,
@@ -32,7 +34,6 @@ import {
 import { applyChatTextToSelection } from "~/integrations/ai/actions";
 import {
   MAX_IMAGES_PER_MESSAGE,
-  formatBytes,
   normalizeImage,
 } from "~/integrations/ai/attachments";
 import { modelSupportsImages } from "~/integrations/ai/capabilities";
@@ -75,6 +76,7 @@ import {
   stopChatStream,
   streamingConversationId,
 } from "~/stores/ai-chat-store";
+import { UNTITLED } from "~/stores/ai-chat-jsonl";
 import { cursorCol, cursorLine, getActiveEditorView, insertAfterSelection } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 import { touchAffordances } from "~/stores/viewport-store";
@@ -199,19 +201,21 @@ export const AiView: Component = () => {
 
   const addImages = async (blobs: Array<{ blob: Blob; name?: string }>) => {
     if (!supportsImages()) {
-      notifyInfo("This model doesn't accept images");
+      notifyInfo(t("This model doesn't accept images"));
       return;
     }
     for (const { blob, name } of blobs) {
       if (pendingAttachments().length >= MAX_IMAGES_PER_MESSAGE) {
-        notifyInfo(`At most ${MAX_IMAGES_PER_MESSAGE} images per message`);
+        notifyInfo(
+          tn(MAX_IMAGES_PER_MESSAGE, "At most {n} image per message", "At most {n} images per message"),
+        );
         return;
       }
       const result = await normalizeImage(blob, name);
       if (result.ok) {
         setPendingAttachments((prev) => [...prev, result.attachment]);
       } else {
-        notifyError("Image not attached", result.reason);
+        notifyError(t("Image not attached"), result.reason);
       }
     }
   };
@@ -309,22 +313,23 @@ export const AiView: Component = () => {
                 <Sparkles size={20} />
               </span>
               <h2 class="text-lg font-semibold text-fg-1">
-                {activeProviderId() ? "Ask anything" : "No AI provider configured"}
+                {activeProviderId() ? t("Ask anything") : t("No AI provider configured")}
               </h2>
               <p class="text-sm leading-relaxed text-fg-3">
                 <Show
                   when={activeProviderId()}
                   fallback={
                     <span>
-                      Pick a provider in Settings → AI providers and mark
-                      it active. A local Ollama daemon works fully offline.
+                      {t(
+                        "Pick a provider in Settings → AI providers and mark it active. A local Ollama daemon works fully offline.",
+                      )}
                     </span>
                   }
                 >
                   <span>
-                    Conversations stay on this machine, saved with the
-                    project. Select text in the editor and right-click for
-                    Rewrite, Explain, and the other AI actions.
+                    {t(
+                      "Conversations stay on this machine, saved with the project. Select text in the editor and right-click for Rewrite, Explain, and the other AI actions.",
+                    )}
                   </span>
                 </Show>
               </p>
@@ -379,16 +384,16 @@ export const AiView: Component = () => {
                 <div class="glass-inset relative flex items-center gap-2 rounded-md p-1 pr-2">
                   <img
                     src={`data:${att.mime};base64,${att.base64}`}
-                    alt={att.name ?? "attached image"}
+                    alt={att.name ?? t("attached image")}
                     class="h-10 w-10 rounded object-cover"
                   />
                   <span class="max-w-[120px] truncate text-xs text-fg-3">
-                    {att.name ?? formatBytes(att.bytes)}
+                    {att.name ?? bytes(att.bytes)}
                   </span>
                   <button
                     type="button"
-                    title="Remove image"
-                    aria-label="Remove image"
+                    title={t("Remove image")}
+                    aria-label={t("Remove image")}
                     onClick={() =>
                       setPendingAttachments((prev) => prev.filter((_, j) => j !== i()))
                     }
@@ -413,8 +418,8 @@ export const AiView: Component = () => {
             />
             <button
               type="button"
-              title="Attach image"
-              aria-label="Attach image"
+              title={t("Attach image")}
+              aria-label={t("Attach image")}
               onClick={() => fileInput?.click()}
               class="lift flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
             >
@@ -423,7 +428,7 @@ export const AiView: Component = () => {
           </Show>
           <textarea
             ref={composer}
-            aria-label="Message"
+            aria-label={t("Message")}
             value={chatDraft()}
             onInput={(e) => setChatDraft(e.currentTarget.value)}
             onPaste={onPaste}
@@ -433,7 +438,7 @@ export const AiView: Component = () => {
                 send();
               }
             }}
-            placeholder={activeProviderId() ? "Ask the assistant…" : "Configure a provider first"}
+            placeholder={activeProviderId() ? t("Ask the assistant…") : t("Configure a provider first")}
             rows={2}
             disabled={!activeProviderId()}
             class="max-h-40 min-h-[40px] flex-1 resize-none [field-sizing:content] rounded-md bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)] disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]"
@@ -448,7 +453,7 @@ export const AiView: Component = () => {
                 class="lift flex h-8 items-center gap-1.5 rounded-lg accent-grad px-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)]"
               >
                 <Send size={12} stroke-width={2.2} />
-                Send
+                {t("Send")}
               </button>
             }
           >
@@ -458,7 +463,7 @@ export const AiView: Component = () => {
               class="lift flex h-8 items-center gap-1.5 rounded-lg bg-[var(--color-danger-fill)] px-2.5 text-sm font-semibold text-white"
             >
               <Square size={12} stroke-width={2.2} />
-              Stop
+              {t("Stop")}
             </button>
           </Show>
         </div>
@@ -490,7 +495,7 @@ const AiHeader: Component<{
       </span>
       <ConversationSwitcher />
       <Show when={props.providerId && props.modelsError && props.models.length === 0}>
-        <span class="ml-auto text-xs text-[var(--color-err)]">Models unavailable</span>
+        <span class="ml-auto text-xs text-[var(--color-err)]">{t("Models unavailable")}</span>
       </Show>
       <Show when={props.providerId && props.models.length > 0}>
         <div ref={pickerRef} class="relative ml-auto">
@@ -548,13 +553,16 @@ const AiHeader: Component<{
 };
 
 /** Header dropdown: list / create / delete this project's conversations. */
+const titleOf = ({ title }: { title: string }): string =>
+  title === UNTITLED ? t("New conversation") : title;
+
 const ConversationSwitcher: Component = () => {
   const [open, setOpen] = createSignal(false);
   let menuRef: HTMLDivElement | undefined;
   installDismiss(() => menuRef, open, () => setOpen(false));
   useMenuOpenFocus(open, () => menuRef);
 
-  const title = () => activeConversation()?.title ?? "New conversation";
+  const title = () => titleOf(activeConversation() ?? { title: UNTITLED });
 
   const startNew = () => {
     newConversation();
@@ -569,11 +577,21 @@ const ConversationSwitcher: Component = () => {
     try {
       const { ask } = await import("@tauri-apps/plugin-dialog");
       ok = await ask(
-        `Delete the conversation "${conv.title}"? This permanently removes its saved history and cannot be undone.`,
-        { title: "Delete conversation", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" },
+        t(
+          'Delete the conversation "{title}"? This permanently removes its saved history and cannot be undone.',
+          { title: titleOf(conv) },
+        ),
+        {
+          title: t("Delete conversation"),
+          kind: "warning",
+          okLabel: t("Delete"),
+          cancelLabel: t("Cancel"),
+        },
       );
     } catch {
-      ok = window.confirm(`Delete the conversation "${conv.title}"? This cannot be undone.`);
+      ok = window.confirm(
+        t('Delete the conversation "{title}"? This cannot be undone.', { title: titleOf(conv) }),
+      );
     }
     if (ok) await deleteConversation(conv.id);
   };
@@ -585,7 +603,7 @@ const ConversationSwitcher: Component = () => {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open()}
-        title="Conversations"
+        title={t("Conversations")}
         class="flex h-7 max-w-[200px] items-center gap-1 rounded-md px-1.5 text-sm text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
       >
         <History class="ui-icon-sm flex-shrink-0 text-fg-3" />
@@ -595,7 +613,7 @@ const ConversationSwitcher: Component = () => {
       <Show when={open()}>
         <div
           role="menu"
-          aria-label="Conversations"
+          aria-label={t("Conversations")}
           tabindex={-1}
           onKeyDown={(e) => handleMenuKeydown(e, menuRef, () => setOpen(false))}
           class="glass absolute left-0 top-full z-40 mt-1 max-h-[320px] w-[260px] overflow-auto scroll rounded-lg"
@@ -609,7 +627,7 @@ const ConversationSwitcher: Component = () => {
             class="lift flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-fg-1 hover:bg-[var(--color-control-fill)]"
           >
             <MessageSquarePlus class="ui-icon-sm text-fg-3" />
-            New conversation
+            {t("New conversation")}
           </button>
           <Show when={conversations().length > 0}>
             <div class="my-1 border-t border-glass-stroke" />
@@ -639,15 +657,15 @@ const ConversationSwitcher: Component = () => {
                     <span
                       class={`min-w-0 flex-1 truncate ${active() ? "text-fg-1" : "text-fg-2"}`}
                     >
-                      {conv.title}
+                      {titleOf(conv)}
                     </span>
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     tabindex={-1}
-                    title="Delete conversation"
-                    aria-label={`Delete conversation "${conv.title}"`}
+                    title={t("Delete conversation")}
+                    aria-label={t('Delete conversation "{title}"', { title: titleOf(conv) })}
                     onClick={() => inBackground(confirmAndDeleteConversation(conv))}
                     class={`flex flex-shrink-0 items-center justify-center rounded text-fg-4 hover:text-[var(--color-err)] ${
                       touchAffordances()
@@ -676,9 +694,9 @@ function labelForProvider(id: string | null): string {
     case "gemini":
       return "Gemini";
     case "ollama":
-      return "Ollama (local)";
+      return t("Ollama (local)");
     default:
-      return "AI assistant";
+      return t("AI assistant");
   }
 }
 
@@ -713,7 +731,7 @@ const MessageBubble: Component<{
     try {
       await writeText(props.turn.content);
     } catch (e) {
-      notifyError("Couldn't copy", describeIpcError(e));
+      notifyError(t("Couldn't copy"), describeIpcError(e));
     }
   };
 
@@ -724,7 +742,7 @@ const MessageBubble: Component<{
 
   const applyTurn = () => {
     if (!applyChatTextToSelection(extractInsertText(props.turn.content))) {
-      notifyInfo("Select text in the editor first");
+      notifyInfo(t("Select text in the editor first"));
     }
   };
 
@@ -751,15 +769,18 @@ const MessageBubble: Component<{
                   fallback={
                     <span
                       class="glass-inset rounded px-2 py-0.5 text-xs text-fg-3"
-                      title="Image payloads aren't saved, so this image can't be re-sent after a reload."
+                      title={t("Image payloads aren't saved, so this image can't be re-sent after a reload.")}
                     >
-                      image: {att.name ?? "pasted"}, {formatBytes(att.bytes)}
+                      {t("image: {name}, {size}", {
+                        name: att.name ?? t("pasted##an image without a name"),
+                        size: bytes(att.bytes),
+                      })}
                     </span>
                   }
                 >
                   <img
                     src={`data:${att.mime};base64,${att.base64}`}
-                    alt={att.name ?? "attached image"}
+                    alt={att.name ?? t("attached image")}
                     class="h-16 max-w-[160px] rounded-md object-cover"
                   />
                 </Show>
@@ -772,12 +793,12 @@ const MessageBubble: Component<{
           <div class="flex items-center">
             <Show when={props.turn.interrupted}>
               <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
-                stopped
-              </span>
+                {t("stopped##an answer of the assistant")}
+                </span>
             </Show>
             <Show when={props.turn.cutOff}>
               <span class="mr-1 rounded bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[11px] text-fg-3">
-                cut off at the length limit
+                {t("cut off at the length limit")}
               </span>
             </Show>
             <div
@@ -788,20 +809,20 @@ const MessageBubble: Component<{
               }`}
             >
               <BubbleAction
-                label="Copy message"
+                label={t("Copy message")}
                 icon={<Copy size={12} />}
                 onClick={() => inBackground(copyTurn())}
               />
               <BubbleAction
-                label="Insert at cursor"
+                label={t("Insert at cursor")}
                 icon={<SquarePen size={12} />}
                 onClick={insertTurn}
               />
               <BubbleAction
                 label={
                   props.hasSelection
-                    ? "Apply to selection (diff preview)"
-                    : "Apply to selection (select text in the editor first)"
+                    ? t("Apply to selection (diff preview)")
+                    : t("Apply to selection (select text in the editor first)")
                 }
                 icon={<Check size={12} />}
                 disabled={!props.hasSelection}
@@ -809,7 +830,7 @@ const MessageBubble: Component<{
               />
               <Show when={props.isLastAssistant}>
                 <BubbleAction
-                  label="Regenerate"
+                  label={t("Regenerate")}
                   icon={<RotateCcw size={12} />}
                   disabled={chatStreaming()}
                   onClick={() => inBackground(regenerateLastTurn())}

@@ -3,6 +3,7 @@ import { activeFormattingLanguage } from "~/commands/format-actions";
 import { openSymbols } from "~/commands/palette-store";
 import { lspLanguageForFile } from "~/adapters/languages";
 import type { EditorCommand } from "~/adapters/types";
+import { type Msg, msg } from "~/i18n";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { activeFile } from "~/stores/editor-store";
 import { canRestartServer, restartServer, serverCapabilities } from "~/stores/lsp-store";
@@ -24,8 +25,8 @@ const sourceShown = (): boolean => {
 
 const command = (
   id: string,
-  title: string,
-  subtitle: string,
+  title: Msg,
+  subtitle: Msg,
   shortcut: string | undefined,
   load: () => Promise<Run>,
   when: () => boolean = sourceShown,
@@ -34,7 +35,7 @@ const command = (
   title,
   subtitle,
   shortcut,
-  group: "Editor",
+  group: msg("Editor"),
   scope: "editor",
   when,
   run: async () => {
@@ -57,8 +58,8 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     ...command(
       "findInFile",
-      "Find in file",
-      "Find and replace text in the open file",
+      msg("Find in file"),
+      msg("Find and replace text in the open file"),
       undefined,
       async () => (await import("@codemirror/search")).openSearchPanel,
     ),
@@ -67,8 +68,8 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     ...command(
       "toggleComment",
-      "Toggle comment",
-      "Turn the selected lines into comments, or back into text",
+      msg("Toggle comment"),
+      msg("Turn the selected lines into comments, or back into text"),
       undefined,
       async () => (await cursors()).toggleComment,
     ),
@@ -76,40 +77,40 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   },
   command(
     "undo",
-    "Undo",
-    "Take back the last change to the open file",
+    msg("Undo"),
+    msg("Take back the last change to the open file"),
     undefined,
     async () => (await cursors()).undo,
     () => getActiveEditorView() !== null && activeFile() !== null,
   ),
   command(
     "redo",
-    "Redo",
-    "Make the change again that was taken back last",
+    msg("Redo"),
+    msg("Make the change again that was taken back last"),
     undefined,
     async () => (await cursors()).redo,
     () => getActiveEditorView() !== null && activeFile() !== null,
   ),
   command(
     "selectAll",
-    "Select all",
-    "Select the whole file",
+    msg("Select all"),
+    msg("Select the whole file"),
     undefined,
     async () => (await cursors()).selectAll,
     () => getActiveEditorView() !== null && activeFile() !== null,
   ),
   command(
     "goToDefinition",
-    "Go to definition",
-    "Open the place where the label, citation or command at the cursor is defined",
+    msg("Go to definition"),
+    msg("Open the place where the label, citation or command at the cursor is defined"),
     "F12",
     async () => (await import("~/lib/editing/definition")).goToDefinition,
     () => getActiveEditorView() !== null && activeFile() !== null,
   ),
   command(
     "formatDocument",
-    "Format document",
-    "Tidy the layout of the source with the language server",
+    msg("Format document"),
+    msg("Tidy the layout of the source with the language server"),
     "Alt+Shift+F",
     async () => (await import("~/lib/editing/format-document")).formatDocument,
     () => {
@@ -119,25 +120,25 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   ),
   command(
     "pasteAsTable",
-    "Paste as table",
-    "Turn cells copied from a spreadsheet into a table",
+    msg("Paste as table"),
+    msg("Turn cells copied from a spreadsheet into a table"),
     undefined,
     async () => (await import("~/lib/editing/paste")).pasteAsTable,
     () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
   ),
   command(
     "insertSymbol",
-    "Insert symbol",
-    "Find a Greek letter, an arrow, an operator or another character by its name",
+    msg("Insert symbol"),
+    msg("Find a Greek letter, an arrow, an operator or another character by its name"),
     "Mod+Shift+S",
     async () => openSymbols,
     () => getActiveEditorView() !== null && activeFormattingLanguage() !== null,
   ),
   {
     id: "editor.restartLanguageServer",
-    title: "Restart language server",
-    subtitle: "Start texlab or tinymist again, for example after installing it",
-    group: "Editor",
+    title: msg("Restart language server"),
+    subtitle: msg("Start texlab or tinymist again, for example after installing it"),
+    group: msg("Editor"),
     scope: "global",
     when: () => {
       const server = activeServer();
@@ -150,50 +151,50 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   },
   command(
     "fold",
-    "Fold section or block",
-    "Hide the innermost section, environment or block around the cursor",
+    msg("Fold section or block"),
+    msg("Hide the innermost section, environment or block around the cursor"),
     "Mod+Shift+[",
     async () => (await folds()).foldAtCursor,
   ),
   command(
     "unfold",
-    "Unfold section or block",
-    "Show what is folded on the line of the cursor",
+    msg("Unfold section or block"),
+    msg("Show what is folded on the line of the cursor"),
     "Mod+Shift+]",
     async () => (await folds()).unfoldCode,
   ),
   command(
     "foldAll",
-    "Fold all",
-    "Hide the text under every heading and in every environment",
+    msg("Fold all"),
+    msg("Hide the text under every heading and in every environment"),
     "Mod+Alt+[",
     async () => (await folds()).foldAll,
   ),
   command(
     "unfoldAll",
-    "Unfold all",
-    "Show all of the text again",
+    msg("Unfold all"),
+    msg("Show all of the text again"),
     "Mod+Alt+]",
     async () => (await folds()).unfoldAll,
   ),
   command(
     "addCursorAbove",
-    "Add cursor above",
-    "Type on this line and the one above it at once",
+    msg("Add cursor above"),
+    msg("Type on this line and the one above it at once"),
     "Mod+Alt+ArrowUp",
     async () => (await cursors()).addCursorAbove,
   ),
   command(
     "addCursorBelow",
-    "Add cursor below",
-    "Type on this line and the one below it at once",
+    msg("Add cursor below"),
+    msg("Type on this line and the one below it at once"),
     "Mod+Alt+ArrowDown",
     async () => (await cursors()).addCursorBelow,
   ),
   command(
     "selectNextOccurrence",
-    "Select next occurrence",
-    "Select the word, then add the next place it is used",
+    msg("Select next occurrence"),
+    msg("Select the word, then add the next place it is used"),
     "Mod+D",
     async () => (await import("@codemirror/search")).selectNextOccurrence,
     // Vim and Emacs have their own use for this key.
@@ -201,8 +202,8 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   ),
   command(
     "selectAllOccurrences",
-    "Select all occurrences",
-    "Select every place the selected text or word is used in this file",
+    msg("Select all occurrences"),
+    msg("Select every place the selected text or word is used in this file"),
     "Mod+Shift+L",
     async () => (await import("~/lib/editing/several-cursors")).selectAllOccurrences,
   ),

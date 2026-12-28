@@ -14,6 +14,7 @@ import type { Component } from "solid-js";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
+import { t } from "~/i18n";
 import { pendingToasts, type ToastKind, type ToastRequest } from "~/lib/toast";
 import { isTabletLayout } from "~/stores/layout-mode";
 
@@ -47,7 +48,7 @@ const CopyErrorButton: Component<{ text: string }> = (props) => {
           .catch(() => flash("failed"));
       }}
     >
-      {state() === "copied" ? "Copied" : state() === "failed" ? "Copy failed" : "Copy"}
+      {state() === "copied" ? t("Copied") : state() === "failed" ? t("Copy failed") : t("Copy")}
     </button>
   );
 };
@@ -123,7 +124,7 @@ function show(toast: ToastRequest): void {
       </div>
       <Toast.CloseButton
         class="lift -m-1 flex-shrink-0 rounded p-1 text-fg-3 hover:text-fg-1"
-        aria-label="Dismiss notification"
+        aria-label={t("Dismiss notification")}
       >
         <X class="ui-icon-sm" />
       </Toast.CloseButton>
@@ -137,10 +138,10 @@ export const Toaster: Component = () => {
   // window of recent entries.
   let lastShown = 0;
   createEffect(() => {
-    for (const t of pendingToasts()) {
-      if (t.id > lastShown) {
-        lastShown = t.id;
-        show(t);
+    for (const toast of pendingToasts()) {
+      if (toast.id > lastShown) {
+        lastShown = toast.id;
+        show(toast);
       }
     }
   });
@@ -149,7 +150,8 @@ export const Toaster: Component = () => {
     // Kobalte's default visible limit is 3; with persistent error toasts a
     // burst of failures would starve every later toast (incl. Undo actions)
     // behind undismissed errors. 8 keeps the region drainable.
-    <Toast.Region limit={8}>
+    // Kobalte puts the keys that go there in place of "{hotkey}".
+    <Toast.Region limit={8} aria-label={t("Notifications ({hotkey})", { hotkey: "{hotkey}" })}>
       <Toast.List
         class="scroll"
         style={{

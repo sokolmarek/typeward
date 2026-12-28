@@ -12,6 +12,7 @@
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor } from "@tauri-apps/api/window";
+import { t } from "~/i18n";
 import type { CreateThreadInput, PdfAnnotation } from "~/lib/pdf-annotations/types";
 import { recordError } from "~/lib/telemetry";
 import { setPreviewDetached } from "~/stores/ui-store";
@@ -152,7 +153,7 @@ export async function detachPreview(): Promise<void> {
   // identical to the main window; index.tsx branches on it before importing App.
   const win = new WebviewWindow(PREVIEW_LABEL, {
     url: "index.html?window=preview",
-    title: "Typeward Preview",
+    title: t("Typeward Preview"),
     width: size.width,
     height: size.height,
     minWidth: PREVIEW_MIN_SIZE,

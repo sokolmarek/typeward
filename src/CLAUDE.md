@@ -1,16 +1,17 @@
 # Frontend notes
 
-Loads when you work under `src/`. The root `CLAUDE.md` has the project-wide rules. The rules of one area live next to its code: `commands/`, `components/pdf/`, `integrations/cloud/`, `integrations/references/`, `lib/`, `lib/editing/`, `lib/visual/`, `providers/compile/`, `screens/editor/`, `stores/` and `themes/` have a `CLAUDE.md` of their own. **Read the one for your area too**, they are as binding as this one.
+Loads when you work under `src/`. The root `CLAUDE.md` has the project-wide rules. The rules of one area live next to its code: `commands/`, `components/pdf/`, `i18n/`, `integrations/cloud/`, `integrations/references/`, `lib/`, `lib/editing/`, `lib/visual/`, `providers/compile/`, `screens/editor/`, `stores/` and `themes/` have a `CLAUDE.md` of their own. **Read the one for your area too**, they are as binding as this one.
 
 ## Rules for every change
 
 - **Show an IPC error with `describeIpcError`** (`lib/errors.ts`), not `String(e)`. Rust rejects with a plain string, which is the message. `recordError` only writes to the console; nothing is stored or sent.
 - **Work that nobody waits for goes through `inBackground()`** (`lib/in-background.ts`), which shows a failure the work did not handle. The linter rejects a bare `void work()`. What the app repeats by itself ends in `.catch(recordError)` instead, or the same message comes up over and over.
+- **Every text a user sees goes through `~/i18n`**: `t("…")` where it is shown, `msg("…")` and `tr` for tables, `tn` for numbers. `scripts/i18n.test.ts` finds what does not. `i18n/CLAUDE.md` has the rest.
 - **UI text never writes a shortcut out.** The user can change every one, so take it from `shortcutOf` or `withShortcut` (`commands/registry.ts`).
 - **A `Button` that waits for its own work takes `loading`, not `disabled`.** A disabled button loses the focus, which then falls to the page behind a dialog.
 - **An `IconButton` that opens a popover needs `aria-expanded`**, or its tooltip can cover what it opened.
 - **Pick files with `lib/pick-files.ts`**, not with the dialog plugin's `open()`, which answers with unusable addresses on Android. The same goes for `save()`: see `lib/export-project.ts`.
-- **Size targets by `touchAffordances()`, layout by `paneTier()`**, never the other way round. A narrow window with a mouse is not a tablet.
+- **Size targets by `touchAffordances()`, layout by what `viewport-store.ts` answers** (`sidebarIsDrawer()`, `logsAreSheet()`, `panesAreChosen()`), never the other way round. A narrow window with a mouse is not a tablet. `paneTier()` alone is wrong in the tablet layout, which arranges its panes by itself.
 - **`widgets/` is unmounted on purpose, not dead code.** It waits for the return of the dashboard, together with the `dashboard*` settings. Do not delete it.
 
 ## Seams

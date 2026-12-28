@@ -12,6 +12,8 @@ import { For, Show, createMemo, createResource, createSignal, onCleanup } from "
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { rich, t } from "~/i18n";
+import { bytes } from "~/i18n/format";
 import { allSyncStatuses } from "~/integrations/cloud/core";
 import { readLocalFile } from "~/integrations/cloud/core/local-files";
 import {
@@ -19,7 +21,6 @@ import {
   resolveCloudConflict,
   type ShownConflict,
 } from "~/integrations/cloud/commands";
-import { formatBytes } from "~/integrations/ai/attachments";
 import type { SyncConflict } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -57,7 +58,10 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
     } catch (e) {
       recordError("cloud-conflict", `resolving ${conflict.relPath} failed`, e);
       setActionError(
-        `Couldn't resolve the conflict in "${conflict.relPath}": ${describeIpcError(e)}`,
+        t('Couldn\'t resolve the conflict in "{file}": {reason}', {
+          file: conflict.relPath,
+          reason: describeIpcError(e),
+        }),
       );
       setFailures((n) => n + 1);
     } finally {
@@ -83,7 +87,9 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
         const path = joinAbs(root, relPath);
         const file = await readLocalFile(path);
         const content = file && decodeText(file.bytes);
-        if (!file || content === null) throw new Error(`"${relPath}" could not be read as text.`);
+        if (!file || content === null) {
+          throw new Error(t('"{file}" could not be read as text.', { file: relPath }));
+        }
         tabs.push({ path, relPath, content, dirty: false, baseHash: file.hash });
       }
       for (const tab of tabs) if (!activateFileByRelPath(tab.relPath)) openFile(tab);
@@ -96,18 +102,18 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
       onOpenChange={props.onOpenChange}
       title={
         conflicts().length > 0
-          ? `Resolve sync conflicts (${conflicts().length})`
-          : "Resolve sync conflicts"
+          ? t("Resolve sync conflicts ({count})", { count: conflicts().length })
+          : t("Resolve sync conflicts")
       }
       description={
         conflicts().length > 0
-          ? "These files changed both here and on the server. Keep one version, or open both to merge by hand."
+          ? t("These files changed both here and on the server. Keep one version, or open both to merge by hand.")
           : undefined
       }
       widthClass="w-[640px]"
       footer={
         <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-          Close
+          {t("Close")}
         </Button>
       }
     >
@@ -124,7 +130,7 @@ export const ConflictResolverDialog: Component<ConflictResolverDialogProps> = (p
         fallback={
           <div class="flex flex-col items-center gap-2 py-8 text-center text-fg-2">
             <CircleCheck class="ui-icon-menu text-[var(--color-ok)]" />
-            <div>All conflicts are resolved.</div>
+            <div>{t("All conflicts are resolved.")}</div>
           </div>
         }
       >
@@ -194,8 +200,8 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
       <div class="text-xs text-fg-2">
         {view()?.summary ??
           (state() === "loading"
-            ? "Reading both versions…"
-            : "The two versions could not be read. Another program may have them open.")}
+            ? t("Reading both versions…")
+            : t("The two versions could not be read. Another program may have them open."))}
       </div>
       <div class="flex gap-2">
         <For each={versions()}>
@@ -211,7 +217,11 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
       </div>
       <Show when={loaded()?.copy}>
         <div class="text-xs text-fg-2">
-          Conflict copy: <span class="mono select-text">{props.conflict.sidecarRelPath}</span>
+          {rich(
+            "Conflict copy: <a>{file}</a>",
+            { a: (text) => <span class="mono select-text">{text}</span> },
+            { file: props.conflict.sidecarRelPath },
+          )}
         </div>
       </Show>
       <div class="flex items-center gap-1.5">
@@ -233,12 +243,12 @@ const ConflictRow: Component<ConflictRowProps> = (props) => {
         </For>
         <Show when={comparable()}>
           <Button variant="secondary" size="sm" disabled={props.busy} onClick={props.onOpenBoth}>
-            Open both
+            {t("Open both")}
           </Button>
         </Show>
         <Show when={state() === "unreadable"}>
           <Button variant="ghost" size="sm" onClick={() => inBackground(refetch())}>
-            Try again
+            {t("Try again")}
           </Button>
         </Show>
       </div>
@@ -279,7 +289,7 @@ const VersionPreview: Component<{
         {(url) => (
           <img
             src={url()}
-            alt={`${props.title} of ${props.relPath}`}
+            alt={t("{version} of {file}", { version: props.title, file: props.relPath })}
             // Figures are mostly drawn for paper, often without a background.
             class="h-36 w-full rounded bg-white object-contain"
           />
@@ -287,7 +297,7 @@ const VersionPreview: Component<{
       </Show>
       <div class="text-xs font-medium text-fg-2">{props.title}</div>
       <div class="mono text-xs text-fg-2">
-        {[props.modifiedAt && absoluteStamp(props.modifiedAt), formatBytes(props.file.bytes.byteLength)]
+        {[props.modifiedAt && absoluteStamp(props.modifiedAt), bytes(props.file.bytes.byteLength)]
           .filter(Boolean)
           .join(" · ")}
       </div>
@@ -297,7 +307,7 @@ const VersionPreview: Component<{
 
 async function loadState(conflict: SyncConflict): Promise<ConflictState> {
   const root = project()?.rootPath;
-  if (!root) throw new Error("No project is open.");
+  if (!root) throw new Error(t("No project is open."));
   const read = async (rel: string): Promise<FileVersion | null> => {
     const file = await readLocalFile(joinAbs(root, rel));
     return file && { ...file, text: decodeText(file.bytes) };
@@ -326,7 +336,7 @@ async function confirmChoice(
       title,
       kind: "warning",
       okLabel: confirm.okLabel,
-      cancelLabel: "Cancel",
+      cancelLabel: t("Cancel"),
     });
   } catch {
     return window.confirm(confirm.message);

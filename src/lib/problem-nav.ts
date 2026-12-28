@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import type { Diagnostic } from "~/adapters/types";
+import { t } from "~/i18n";
 import { activeFile, lastResult, requestGotoProblem } from "~/stores/editor-store";
 import { currentCursorLine, currentProblemLine } from "~/stores/editor-view-store";
 import { requestLogsTab, revealCompileErrors } from "~/stores/ui-store";
@@ -79,9 +80,11 @@ export function stepToProblem(direction: 1 | -1): void {
     return;
   }
   // The list is not on screen, and a jump alone does not say what is wrong.
-  const label = problem.severity === "error" ? "Error" : "Warning";
+  const place = { file: problem.file, line: shownLine };
   notifyChoice(
-    `${label} in ${problem.file}, line ${shownLine}`,
+    problem.severity === "error"
+      ? t("Error in {file}, line {line}", place)
+      : t("Warning in {file}, line {line}", place),
     problem.message,
     [],
     // Until the next step or the next build.

@@ -20,7 +20,7 @@ it("calls each button what the palette calls the command", () => {
   render(() => <FormatToolbar />);
   const titles = commandCatalog()
     .filter((c) => c.id.startsWith("format.") || c.id === "editor.insertSymbol")
-    .map((c) => c.title);
+    .map((c): string => c.title);
   const names = screen
     .getAllByRole("button")
     .map((b) => b.getAttribute("aria-label"))

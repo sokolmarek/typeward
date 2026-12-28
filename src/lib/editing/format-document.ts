@@ -1,6 +1,7 @@
 import { isolateHistory } from "@codemirror/commands";
 import { Facet, type ChangeSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { t } from "~/i18n";
 import { changesBetween } from "~/lib/editing/replace-text";
 import { notifyInfo } from "~/lib/toast";
 
@@ -15,18 +16,21 @@ export async function formatDocument(view: EditorView): Promise<void> {
   const { doc } = view.state;
   const edits = await format(view);
   if (typeof edits === "string") {
-    notifyInfo("Nothing was formatted", edits);
+    notifyInfo(t("Nothing was formatted"), edits);
     return;
   }
   if (view.state.doc !== doc) {
-    notifyInfo("Nothing was formatted", "The text changed in the meantime. Try it again.");
+    notifyInfo(
+      t("Nothing was formatted"),
+      t("The text changed in the meantime. Try it again."),
+    );
     return;
   }
   // Servers may send the whole text back, which would throw the cursor away.
   const formatted = view.state.changes(edits).apply(doc);
   const changes = changesBetween(doc.toString(), formatted.toString());
   if (changes.length === 0) {
-    notifyInfo("Already formatted");
+    notifyInfo(t("Already formatted"));
     return;
   }
   view.dispatch({

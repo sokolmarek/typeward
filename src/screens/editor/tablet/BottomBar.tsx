@@ -19,6 +19,7 @@ import { activeFormattingLanguage } from "~/commands/format-actions";
 import { getCommand } from "~/commands/registry";
 import { FormatTools } from "~/components/editor/FormatToolbar";
 import { SymbolKeys } from "~/components/editor/KeyRow";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { exportProject } from "~/lib/export-project";
 import { isTauriAndroid } from "~/lib/platform";
@@ -114,13 +115,13 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
   onCleanup(() => document.removeEventListener("keydown", onKeyDown));
 
   return (
-    <BarFrame ref={(el) => (bar = el)} label="Editor">
-      <BarButton label="Files" opens="files" data-files-toggle>
+    <BarFrame ref={(el) => (bar = el)} label={t("Editor")}>
+      <BarButton label={t("Files")} opens="files" data-files-toggle>
         <FolderTree size={22} />
       </BarButton>
       <Show when={!leftOut(LEAVE_OUT.undoAndFind)}>
         <BarButton
-          label="Find"
+          label={t("Find")}
           on={finding() !== null}
           disabled={!canFind(scope())}
           onClick={() => (finding() ? stopFind() : startFind(scope()))}
@@ -130,12 +131,12 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
         <Show
           when={!pdfAlone()}
           fallback={
-            <BarButton label="Zoom out" onClick={() => run("pdf.zoomOut")}>
+            <BarButton label={t("Zoom out")} onClick={() => run("pdf.zoomOut")}>
               <ZoomOut size={22} />
             </BarButton>
           }
         >
-          <BarButton label="Undo" disabled={!activeFile()} onClick={() => edit(undo)}>
+          <BarButton label={t("Undo")} disabled={!activeFile()} onClick={() => edit(undo)}>
             <Undo2 size={22} />
           </BarButton>
         </Show>
@@ -144,12 +145,12 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
         <Show
           when={!pdfAlone()}
           fallback={
-            <BarButton label="Zoom in" onClick={() => run("pdf.zoomIn")}>
+            <BarButton label={t("Zoom in")} onClick={() => run("pdf.zoomIn")}>
               <ZoomIn size={22} />
             </BarButton>
           }
         >
-          <BarButton label="Redo" disabled={!activeFile()} onClick={() => edit(redo)}>
+          <BarButton label={t("Redo")} disabled={!activeFile()} onClick={() => edit(redo)}>
             <Redo2 size={22} />
           </BarButton>
         </Show>
@@ -176,7 +177,9 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
             <div class="tablet-scroll flex min-w-24 flex-1 items-center gap-0.5 overflow-x-auto">
               <Show
                 when={activeFormattingLanguage()}
-                fallback={<span class="px-2 text-sm text-fg-3">Nothing to format in this file</span>}
+                fallback={
+                  <span class="px-2 text-sm text-fg-3">{t("Nothing to format in this file")}</span>
+                }
               >
                 {(lang) => <FormatTools lang={lang()} />}
               </Show>
@@ -200,7 +203,7 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
               <BuildButton />
             </Show>
             <BarButton
-              label={face() === "keys" ? "Hide keyboard" : "Close"}
+              label={face() === "keys" ? t("Hide keyboard") : t("Close")}
               onClick={closeWriting}
             >
               <Show when={face() === "keys"} fallback={<X size={22} />}>
@@ -215,7 +218,7 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
         </Show>
         <Show when={face() === "rest" && !leftOut(LEAVE_OUT.share)}>
           <BarButton
-            label={isTauriAndroid() ? "Share the PDF" : "Export the PDF"}
+            label={isTauriAndroid() ? t("Share the PDF") : t("Export the PDF")}
             disabled={!goodPdf()}
             onClick={() =>
               inBackground(exportProject(isTauriAndroid() ? "share" : "pdf", goodPdf()))
@@ -227,7 +230,7 @@ export const BottomBar: Component<{ upright: boolean }> = (props) => {
         <Show when={!leftOut(LEAVE_OUT.result)}>
           <BuildButton />
         </Show>
-        <BarButton label="More" opens="more">
+        <BarButton label={t("More")} opens="more">
           <Ellipsis size={22} />
         </BarButton>
         <ViewSwitch
@@ -250,7 +253,7 @@ const ToolsButton: Component = () => {
     tools() === "format" ? "symbols" : tools() === "symbols" || softKeyboardOpen() ? "format" : "symbols";
   return (
     <BarButton
-      label={next() === "format" ? "Formatting" : "Symbols"}
+      label={next() === "format" ? t("Formatting") : t("Symbols")}
       on={tools() !== null}
       onClick={() => setTools(next())}
     >

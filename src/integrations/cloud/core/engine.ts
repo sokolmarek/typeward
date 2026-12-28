@@ -14,7 +14,8 @@
  *   a conflict saying whose version that file holds.
  */
 
-import { describeIpcError } from "~/lib/errors";
+import { type Msg, msg, t, tn, tr, type Values } from "~/i18n";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import {
   exists,
@@ -62,6 +63,7 @@ import {
 } from "./paths";
 import { setSyncDialog } from "./prompts";
 import { RemoteChangedError } from "./remote-changed";
+import { SyncError } from "./sync-error";
 import { getSyncStatus, setConflicts, setHeldDeletions, setSyncPhase } from "./sync-status";
 
 /**
@@ -92,7 +94,8 @@ function isNetworkShapedError(detail: string): boolean {
  */
 class TransferError extends Error {
   constructor(what: string, cause: unknown) {
-    super(`${what} (${describeIpcError(rootCause(cause)).replace(/\.$/, "")})`, { cause });
+    const reason = describeIpcError(rootCause(cause)).replace(/\.$/, "");
+    super(t("{what} ({reason})", { what, reason }), { cause });
   }
 }
 
@@ -107,11 +110,16 @@ interface PassFailure {
   offline: boolean;
 }
 
-function passFailure(err: unknown, whatNext: string): PassFailure {
-  const offline = isNetworkShapedError(describeIpcError(rootCause(err)));
-  // Messages from Rust end without a full stop.
-  const reason = describeIpcError(err).replace(/[.\s]+$/, "");
-  return { message: `${reason}. ${whatNext}`, offline };
+/** What went wrong, without the full stop that messages from Rust lack anyway. */
+const reasonOf = (err: unknown): string => describeIpcError(err).replace(/[.\s]+$/, "");
+
+/** The first three names, and how many more there are. */
+function namesOf(names: string[]): string {
+  const first = names.slice(0, 3).join(", ");
+  const rest = names.length - 3;
+  return rest > 0
+    ? tn(rest, "{names} and {n} more", "{names} and {n} more", { names: first })
+    : first;
 }
 
 export interface SyncEngineOptions {
@@ -188,8 +196,10 @@ interface SyncedFileState {
 
 interface PendingRetryEntry {
   relPath: NormalizedRelPath;
-  /** Human-readable apply-failure reason, surfaced in the sync badge. */
+  /** Why it could not be applied, in English. The sync badge translates it. */
   reason: string;
+  /** What goes into `reason` when it is a text of the app and not of the system. */
+  values?: Values;
 }
 
 interface SyncStateManifest {
@@ -322,7 +332,7 @@ export class SyncEngine {
         err,
       );
       if (this.dead) return;
-      const { message } = passFailure(err, "Select Sync now to try again.");
+      const message = t("{reason}. Select Sync now to try again.", { reason: reasonOf(err) });
       setSyncPhase(this.opts.providerId, this.opts.projectId, "error", message);
       return;
     }
@@ -519,11 +529,14 @@ export class SyncEngine {
     const heldBefore = held().length;
     setHeldDeletions(providerId, projectId, relPaths);
     if (relPaths.length === 0 || heldBefore > 0) return;
-    const files = `${relPaths.length} file${relPaths.length === 1 ? " is" : "s are"}`;
     notifyChoice(
-      `${files} missing from this project`,
-      "Typeward has not deleted anything on the server. Choose whether to get the files back or to delete them there too.",
-      [{ label: "Choose", run: () => setSyncDialog("missing-files") }],
+      tn(
+        relPaths.length,
+        "{n} file is missing from this project",
+        "{n} files are missing from this project",
+      ),
+      t("Typeward has not deleted anything on the server. Choose whether to get the files back or to delete them there too."),
+      [{ label: t("Choose"), run: () => setSyncDialog("missing-files") }],
       () => held().length === 0,
     );
   }
@@ -563,7 +576,7 @@ export class SyncEngine {
         for (const rel of held) {
           delete files[rel];
           delete unconfirmed?.[rel];
-          retries[rel] = { relPath: rel, reason: "not downloaded yet" };
+          retries[rel] = { relPath: rel, reason: msg("not downloaded yet"), values: {} };
         }
         await this.persistSyncState();
       }
@@ -970,12 +983,14 @@ export class SyncEngine {
       if (!conflict) return;
       const original = await readLocalFile(this.abs(conflict.relPath));
       if ((original?.hash ?? null) !== shownHash) {
-        throw new Error("The file changed in the meantime. Look at both versions, then choose again.");
+        throw new Error(t("The file changed in the meantime. Look at both versions, then choose again."));
       }
       const copyAbs = this.abs(conflict.sidecarRelPath);
       const copy = await readLocalFile(copyAbs);
       if (keep === "copy") {
-        if (!copy) throw new Error(`"${sidecarRelPath}" is no longer in the project folder.`);
+        if (!copy) {
+          throw new Error(t('"{file}" is no longer in the project folder.', { file: sidecarRelPath }));
+        }
         await writeVerified(this.abs(conflict.relPath), copy, this.stagingPath());
         this.noteResolvedWith(conflict);
       }
@@ -1042,7 +1057,10 @@ export class SyncEngine {
   }
 
   private noteFailure(kind: "pull" | "push", err: unknown): void {
-    this.failed[kind] = passFailure(err, "Typeward tries again by itself.");
+    this.failed[kind] = {
+      message: t("{reason}. Typeward tries again by itself.", { reason: reasonOf(err) }),
+      offline: isNetworkShapedError(ipcErrorText(rootCause(err))),
+    };
     this.settlePhaseAfterPass();
   }
 
@@ -1050,7 +1068,7 @@ export class SyncEngine {
     try {
       await this.provider.downloadFile(file, absPath);
     } catch (err) {
-      throw new TransferError(`Couldn't download "${file.relPath}"`, err);
+      throw new TransferError(t('Couldn\'t download "{file}"', { file: file.relPath }), err);
     }
   }
 
@@ -1077,15 +1095,19 @@ export class SyncEngine {
     }
     if (!announce || shownBefore > 0 || conflicts.length === 0) return;
     const rest = conflicts.length - 1;
-    const title = `Sync conflict in "${conflicts[0].relPath}"`;
-    const body =
-      describeOutcome(conflicts[0]) +
-      (rest > 0 ? ` ${rest} more file${rest === 1 ? " has" : "s have"} a conflict too.` : "");
+    const title = t('Sync conflict in "{file}"', { file: conflicts[0].relPath });
+    const outcome = describeOutcome(conflicts[0]);
+    const others = tn(
+      rest,
+      "{n} more file has a conflict too.",
+      "{n} more files have a conflict too.",
+    );
+    const body = rest > 0 ? `${outcome} ${others}` : outcome;
     pushNotification({ kind: "err", title, body, key });
     notifyChoice(
       title,
       body,
-      [{ label: "Resolve", run: () => setSyncDialog("conflicts") }],
+      [{ label: t("Resolve##a conflict"), run: () => setSyncDialog("conflicts") }],
       () => {
         const open = new Set(shown().map((c) => c.sidecarRelPath));
         return !conflicts.every((c) => open.has(c.sidecarRelPath));
@@ -1177,10 +1199,11 @@ export class SyncEngine {
     if (failures.length > 0) {
       const { isDeletion, err } = failures[0];
       const alike = failures.filter((f) => f.isDeletion === isDeletion);
-      const listed = alike.slice(0, 3).map((f) => `"${f.rel}"`).join(", ");
-      const names = listed + (alike.length > 3 ? ` and ${alike.length - 3} more` : "");
+      const names = namesOf(alike.map((f) => t('"{name}"', { name: f.rel })));
       throw new TransferError(
-        isDeletion ? `Couldn't delete ${names} on the server` : `Couldn't upload ${names}`,
+        isDeletion
+          ? t("Couldn't delete {names} on the server", { names })
+          : t("Couldn't upload {names}", { names }),
         err,
       );
     }
@@ -1224,7 +1247,7 @@ export class SyncEngine {
       }
       await this.settleWithRemote(rel);
     }
-    throw new Error(`"${rel}" keeps changing on the server.`);
+    throw new Error(t('"{file}" keeps changing on the server.', { file: rel }));
   }
 
   /** Delete one file on the server that was deleted or renamed here. */
@@ -1263,7 +1286,7 @@ export class SyncEngine {
       }
       await this.settleWithRemote(rel);
     }
-    throw new Error(`"${rel}" keeps changing on the server.`);
+    throw new Error(t('"{file}" keeps changing on the server.', { file: rel }));
   }
 
   /** Bring one path up to date with the server outside the regular pull. */
@@ -1333,7 +1356,7 @@ export class SyncEngine {
         const result = await this.provider
           .delta(this.opts.rootId, this.cursor, Object.values(this.syncState!.files))
           .catch((err: unknown) => {
-            throw new TransferError("Couldn't read the project folder on the server", err);
+            throw new TransferError(t("Couldn't read the project folder on the server"), err);
           });
         for (const change of result.changes) {
           // Closing the project must not wait for the rest, and the folder may
@@ -1369,7 +1392,7 @@ export class SyncEngine {
               this.notePageFailure(pageCursor);
               throw err instanceof TransferError
                 ? err
-                : new TransferError(`Couldn't update "${normRel}"`, err);
+                : new TransferError(t('Couldn\'t update "{file}"', { file: normRel }), err);
             }
             await this.recordPendingRetry(normRel, err);
           }
@@ -1425,9 +1448,9 @@ export class SyncEngine {
         delete pending[entry.relPath];
         changed = true;
       } catch (err) {
-        const reason = describeIpcError(rootCause(err));
-        if (entry.reason !== reason) {
-          entry.reason = reason;
+        const failed = retryEntry(entry.relPath, err);
+        if (JSON.stringify(entry) !== JSON.stringify(failed)) {
+          pending[entry.relPath] = failed;
           changed = true;
         }
       }
@@ -1439,7 +1462,7 @@ export class SyncEngine {
   private async recordPendingRetry(normRel: NormalizedRelPath, err: unknown): Promise<void> {
     await this.ensureSyncStateLoaded();
     const pending = (this.syncState!.pendingRetries ??= {});
-    pending[normRel] = { relPath: normRel, reason: describeIpcError(rootCause(err)) };
+    pending[normRel] = retryEntry(normRel, err);
     recordError("cloud-sync", `deferred failing remote entry ${normRel} for retry`, err);
     await this.persistSyncState();
   }
@@ -1610,7 +1633,7 @@ export class SyncEngine {
         await this.recordSynced(rel, file, theirs);
         return conflict;
       }
-      throw new Error(`"${rel}" keeps changing on disk.`);
+      throw new SyncError(msg('"{file}" keeps changing on disk.'), { file: rel });
     } finally {
       await remove(incoming).catch(() => {});
     }
@@ -1772,7 +1795,7 @@ export class SyncEngine {
     try {
       parsed = JSON.parse(raw) as SyncStateManifest;
     } catch (e) {
-      throw new Error(`cloud sync-state is unreadable: ${describeIpcError(e)}`);
+      throw new Error(t("cloud sync-state is unreadable: {reason}", { reason: describeIpcError(e) }));
     }
     this.syncState = parsed.version === 1 && parsed.files ? parsed : emptySyncState();
     // The resolver overwrites and deletes what these paths name, and the file
@@ -1865,12 +1888,24 @@ function emptySyncState(): SyncStateManifest {
   return { version: 1, files: {} };
 }
 
+function retryEntry(relPath: NormalizedRelPath, err: unknown): PendingRetryEntry {
+  const cause = rootCause(err);
+  return cause instanceof SyncError
+    ? { relPath, reason: cause.text, values: cause.values }
+    : { relPath, reason: ipcErrorText(cause) };
+}
+
 function pendingRetrySummary(pending: PendingRetryEntry[]): string {
-  const paths = pending.map((p) => p.relPath);
-  const listed = paths.slice(0, 3).join(", ");
-  const rest = paths.length > 3 ? ` and ${paths.length - 3} more` : "";
-  const count = `${paths.length} file${paths.length === 1 ? "" : "s"}`;
-  return `${count} couldn't be synced and will be retried: ${listed}${rest} (${pending[0].reason})`;
+  const { reason, values } = pending[0];
+  return tn(
+    pending.length,
+    "{n} file couldn't be synced and will be retried: {files} ({reason})",
+    "{n} files couldn't be synced and will be retried: {files} ({reason})",
+    {
+      files: namesOf(pending.map((p) => p.relPath)),
+      reason: values ? tr(reason as Msg, values) : describeIpcError(reason),
+    },
+  );
 }
 
 /** Whether a conflict record read from disk only names files of the project. */
@@ -1895,8 +1930,11 @@ function checkRemoteName(relPath: string): NormalizedRelPath {
 }
 
 function sameNameError(rel: string, twin: string): Error {
-  return new Error(
-    `This disk cannot hold "${rel}" next to "${twin}", because the names differ only in letter case or in dots and spaces at the end. Rename one of them on the server.`,
+  return new SyncError(
+    msg(
+      'This disk cannot hold "{file}" next to "{other}", because the names differ only in letter case or in dots and spaces at the end. Rename one of them on the server.',
+    ),
+    { file: rel, other: twin },
   );
 }
 
@@ -1913,18 +1951,18 @@ function normalizeAll(relPaths: string[]): NormalizedRelPath[] {
 
 async function readDownload(absPath: string): Promise<LocalFile> {
   const file = await readLocalFile(absPath);
-  if (!file) throw new Error("The downloaded file could not be read back.");
+  if (!file) throw new SyncError(msg("The downloaded file could not be read back."));
   return file;
 }
 
 /** What happened to the two versions, for the toast that announces a conflict. */
 function describeOutcome(conflict: SyncConflict): string {
   if (conflict.originalMissing) {
-    return "It was deleted on the server after you edited it here. Your version is kept as a conflict copy.";
+    return t("It was deleted on the server after you edited it here. Your version is kept as a conflict copy.");
   }
   return conflict.sidecarHolds === "local"
-    ? "Both this device and the server changed it. The server's version is in place, and yours is kept beside it."
-    : "Both this device and the server changed it. Your version stays in place, and the server's is kept beside it.";
+    ? t("Both this device and the server changed it. The server's version is in place, and yours is kept beside it.")
+    : t("Both this device and the server changed it. Your version stays in place, and the server's is kept beside it.");
 }
 
 /**

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { msg } from "~/i18n";
 import { setShortcutOverrides } from "~/stores/shortcut-store";
 import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 import {
@@ -21,21 +22,21 @@ beforeEach(() => {
 
 describe("command registry", () => {
   it("registers and retrieves a command by id", () => {
-    registerCommand({ id: "test.a", title: "A", run: noop });
+    registerCommand({ id: "test.a", title: msg("A"), run: noop });
     expect(getCommand("test.a")?.title).toBe("A");
     expect(commands().map((c) => c.id)).toEqual(["test.a"]);
   });
 
   it("replaces an existing command on re-register (idempotent by id)", () => {
-    registerCommand({ id: "test.a", title: "first", run: noop });
-    registerCommand({ id: "test.a", title: "second", run: noop });
+    registerCommand({ id: "test.a", title: msg("first"), run: noop });
+    registerCommand({ id: "test.a", title: msg("second"), run: noop });
     expect(getCommand("test.a")?.title).toBe("second");
     expect(commands()).toHaveLength(1);
   });
 
   it("unregisters a command", () => {
-    registerCommand({ id: "test.a", title: "A", run: noop });
-    registerCommand({ id: "test.b", title: "B", run: noop });
+    registerCommand({ id: "test.a", title: msg("A"), run: noop });
+    registerCommand({ id: "test.b", title: msg("B"), run: noop });
     unregisterCommand("test.a");
     expect(getCommand("test.a")).toBeUndefined();
     expect(commands().map((c) => c.id)).toEqual(["test.b"]);
@@ -48,8 +49,8 @@ describe("command registry", () => {
 
 describe("shortcuts the user chose", () => {
   beforeEach(() => {
-    registerCommand({ id: "format.bold", title: "Bold", shortcut: "Mod+B", run: noop });
-    registerCommand({ id: "core.save", title: "Save", shortcut: "Mod+S", run: noop });
+    registerCommand({ id: "format.bold", title: msg("Bold"), shortcut: "Mod+B", run: noop });
+    registerCommand({ id: "core.save", title: msg("Save"), shortcut: "Mod+S", run: noop });
   });
 
   it("replace the ones commands come with, everywhere they are read", () => {
@@ -74,7 +75,7 @@ describe("shortcuts the user chose", () => {
     setShortcutOverrides({ "latex.compile": "F9" });
     expect(shortcutOf("latex.compile", "typst.compile")).toBeUndefined();
     // Compile is one action, whichever format the project is in.
-    registerCommand({ id: "typst.compile", title: "Compile", shortcut: "Mod+Enter", run: noop });
+    registerCommand({ id: "typst.compile", title: msg("Compile"), shortcut: "Mod+Enter", run: noop });
     expect(shortcutOf("latex.compile", "typst.compile")).toBe("F9");
   });
 });

@@ -1,4 +1,5 @@
 import type { EditorCommand } from "~/adapters/types";
+import { type Msg, msg } from "~/i18n";
 import { showRefs } from "~/integrations/references/availability";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { gitAvailable, isDesktop } from "~/ipc";
@@ -48,28 +49,28 @@ const goodPdf = (): string | null =>
 /** What the tree in the sidebar does. It asks there for a name or a place. */
 const treeCommand = (
   id: string,
-  title: string,
+  title: Msg,
   action: SidebarAction,
   more: Partial<EditorCommand> = {},
 ): EditorCommand => ({
   id: `files.${id}`,
   title,
-  group: "File",
+  group: msg("File"),
   run: () => requestSidebar("files", action),
   ...more,
 });
 
 const layoutCommand = (
   layout: "split" | "editor" | "preview",
-  title: string,
-  subtitle: string,
+  title: Msg,
+  subtitle: Msg,
   aliases: string[],
 ): EditorCommand => ({
   id: `view.${layout}`,
   title,
   subtitle,
   aliases: ["layout", "panes", ...aliases],
-  group: "View",
+  group: msg("View##a group of commands"),
   // A narrower window has an arrangement of its own.
   when: () => panesAreChosen() && (editorLayout() !== layout || previewDetached()),
   run: () => showLayout(layout),
@@ -78,14 +79,14 @@ const layoutCommand = (
 /** Shows a panel of the sidebar and goes there. */
 const panelCommand = (
   tab: "files" | "references" | "scm" | "todo",
-  title: string,
+  title: Msg,
   aliases: string[],
   when?: () => boolean,
 ): EditorCommand => ({
   id: `view.${tab}`,
   title,
   aliases: ["sidebar", ...aliases],
-  group: "View",
+  group: msg("View##a group of commands"),
   when,
   run: () => {
     requestSidebar(tab);
@@ -95,28 +96,28 @@ const panelCommand = (
 
 const logCommand = (
   tab: string,
-  title: string,
+  title: Msg,
   aliases: string[],
-  subtitle?: string,
+  subtitle?: Msg,
 ): EditorCommand => ({
   id: `logs.${tab}`,
   title,
   subtitle,
   aliases: ["logs", "output", ...aliases],
-  group: "Build",
+  group: msg("Build"),
   run: () => revealLogs(tab),
 });
 
 const exportCommand = (
   kind: ExportKind,
-  title: string,
+  title: Msg,
   aliases: string[],
   when: () => boolean = () => true,
 ): EditorCommand => ({
   id: `export.${kind}`,
   title,
   aliases: ["save as", "download", ...aliases],
-  group: "Export",
+  group: msg("Export##a group of commands"),
   when,
   run: async () => {
     await exportProject(kind, goodPdf());
@@ -134,73 +135,75 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   // (tab cycling is Ctrl+Tab on macOS too, never ⌘Tab, the OS app switcher).
   {
     id: "editor.closeTab",
-    title: "Close tab",
+    title: msg("Close tab"),
     aliases: ["close file"],
     shortcut: "Mod+W",
-    group: "File",
+    group: msg("File"),
     scope: "editor",
     when: () => fileOpen() && tabsShown(),
     run: () => requestTabAction("close"),
   },
   {
     id: "editor.closeOtherTabs",
-    title: "Close other tabs",
-    group: "File",
+    title: msg("Close other tabs"),
+    group: msg("File"),
     when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("closeOthers"),
   },
   {
     id: "editor.closeSavedTabs",
-    title: "Close saved tabs",
+    title: msg("Close saved tabs"),
     aliases: ["close all tabs"],
-    group: "File",
+    group: msg("File"),
     when: () => openFiles().some((f) => !f.dirty) && tabsShown(),
     run: () => requestTabAction("closeSaved"),
   },
   {
     id: "editor.nextTab",
-    title: "Next tab",
+    title: msg("Next tab"),
     shortcut: "Ctrl+Tab",
-    group: "File",
+    group: msg("File"),
     scope: "editor",
     when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("next"),
   },
   {
     id: "editor.prevTab",
-    title: "Previous tab",
+    title: msg("Previous tab"),
     shortcut: "Ctrl+Shift+Tab",
-    group: "File",
+    group: msg("File"),
     scope: "editor",
     when: () => openFiles().length > 1 && tabsShown(),
     run: () => requestTabAction("prev"),
   },
 
-  treeCommand("new", "New file", "newFile", { aliases: ["create file", "add new chapter"] }),
-  treeCommand("newFolder", "New folder", "newFolder", { aliases: ["create directory"] }),
-  treeCommand("add", "Add files to project", "addFiles", {
-    subtitle: "Copy figures or other files into the project",
+  treeCommand("new", msg("New file"), "newFile", { aliases: ["create file", "add new chapter"] }),
+  treeCommand("newFolder", msg("New folder"), "newFolder", { aliases: ["create directory"] }),
+  treeCommand("add", msg("Add files to project"), "addFiles", {
+    subtitle: msg("Copy figures or other files into the project"),
     aliases: ["import", "upload", "insert image"],
   }),
-  treeCommand("rename", "Rename file", "renameFile", { when: fileChangeable }),
-  treeCommand("duplicate", "Duplicate file", "duplicateFile", {
+  treeCommand("rename", msg("Rename file"), "renameFile", { when: fileChangeable }),
+  treeCommand("duplicate", msg("Duplicate file"), "duplicateFile", {
     aliases: ["copy file"],
     when: fileChangeable,
   }),
-  treeCommand("move", "Move file to folder", "moveFile", { when: fileChangeable }),
-  treeCommand("delete", "Delete file", "deleteFile", {
+  treeCommand("move", msg("Move file to folder"), "moveFile", { when: fileChangeable }),
+  treeCommand("delete", msg("Delete file"), "deleteFile", {
     // A tablet has no trash.
-    subtitle: isTauriMobile() ? "Delete the open file for good" : "Move the open file to the trash",
+    subtitle: isTauriMobile()
+      ? msg("Delete the open file for good")
+      : msg("Move the open file to the trash"),
     aliases: ["remove file", "trash"],
     when: fileChangeable,
   }),
-  treeCommand("collapse", "Collapse all folders", "collapseAll", { aliases: ["file tree"] }),
+  treeCommand("collapse", msg("Collapse all folders"), "collapseAll", { aliases: ["file tree"] }),
   {
     id: "files.toggleHidden",
-    title: "Toggle hidden files",
-    subtitle: "Dot files and what LaTeX leaves behind, in the file tree",
+    title: msg("Toggle hidden files"),
+    subtitle: msg("Dot files and what LaTeX leaves behind, in the file tree"),
     aliases: ["show auxiliary files", "aux"],
-    group: "File",
+    group: msg("File"),
     run: () => {
       setShowHiddenFiles((shown) => !shown);
       requestSidebar("files");
@@ -208,59 +211,59 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "files.copyPath",
-    title: "Copy relative path",
-    subtitle: "Of the open file, as an \\input or an include wants it",
+    title: msg("Copy relative path"),
+    subtitle: msg("Of the open file, as an \\input or an include wants it"),
     aliases: ["filename"],
-    group: "File",
+    group: msg("File"),
     when: fileOpen,
     run: () => copyRelPath(activeFile()!.relPath),
   },
   {
     id: "files.reveal",
-    title: "Reveal file in file manager",
+    title: msg("Reveal file in file manager"),
     aliases: ["show in Explorer", "show in Finder", "open containing folder"],
-    group: "File",
+    group: msg("File"),
     when: () => isDesktop() && fileChangeable(),
     run: () => revealInFileManager(activeFile()!.relPath),
   },
 
   {
     id: "view.nextPane",
-    title: "Go to next pane",
-    subtitle: "Move the keyboard focus on: files, source, preview, logs",
+    title: msg("Go to next pane"),
+    subtitle: msg("Move the keyboard focus on: files, source, preview, logs"),
     aliases: ["switch focus", "cycle panes"],
     shortcut: "F6",
-    group: "Navigation",
+    group: msg("Navigation"),
     when: canCyclePanes,
     run: () => cyclePaneFocus(1),
   },
   {
     id: "view.previousPane",
-    title: "Go to previous pane",
+    title: msg("Go to previous pane"),
     aliases: ["switch focus", "cycle panes"],
     shortcut: "Shift+F6",
-    group: "Navigation",
+    group: msg("Navigation"),
     when: canCyclePanes,
     run: () => cyclePaneFocus(-1),
   },
-  layoutCommand("split", "Split view", "Files, editor and preview", ["side by side"]),
-  layoutCommand("editor", "Editor only", "Hide the preview", ["hide PDF", "full width"]),
-  layoutCommand("preview", "PDF only", "Hide the editor", ["hide editor", "read"]),
+  layoutCommand("split", msg("Split view"), msg("Files, editor and preview"), ["side by side"]),
+  layoutCommand("editor", msg("Editor only"), msg("Hide the preview"), ["hide PDF", "full width"]),
+  layoutCommand("preview", msg("PDF only"), msg("Hide the editor"), ["hide editor", "read"]),
   {
     id: "view.detach",
-    title: "Detach preview",
-    subtitle: "Show the PDF in a window of its own",
+    title: msg("Detach preview"),
+    subtitle: msg("Show the PDF in a window of its own"),
     aliases: ["detached preview", "second screen", "new window", "pop out", "layout"],
-    group: "View",
+    group: msg("View##a group of commands"),
     when: () => isDesktop() && !previewDetached(),
     run: () => detachPreview(),
   },
   {
     id: "view.reattach",
-    title: "Reattach preview",
-    subtitle: "Bring the PDF back into this window",
+    title: msg("Reattach preview"),
+    subtitle: msg("Bring the PDF back into this window"),
     aliases: ["dock", "layout"],
-    group: "View",
+    group: msg("View##a group of commands"),
     when: previewDetached,
     run: () => {
       setPreviewDetached(false);
@@ -268,9 +271,9 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "view.pdf",
-    title: "Show PDF",
+    title: msg("Show PDF"),
     aliases: ["preview"],
-    group: "View",
+    group: msg("View##a group of commands"),
     when: () =>
       !previewDetached() &&
       (previewMode() !== "pdf" || !panesAreChosen() || editorLayout() === "editor"),
@@ -278,30 +281,30 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "view.ai",
-    title: "Open AI chat",
+    title: msg("Open AI chat"),
     aliases: ["assistant"],
-    group: "AI",
+    group: msg("AI"),
     when: aiAssistantEnabled,
     run: () => {
       revealPreview("ai");
       focusPane("preview");
     },
   },
-  panelCommand("files", "Show files", ["file tree", "explorer"]),
-  panelCommand("references", "Show references", ["citations", "bibliography", "Zotero"], showRefs),
+  panelCommand("files", msg("Show files"), ["file tree", "explorer"]),
+  panelCommand("references", msg("Show references"), ["citations", "bibliography", "Zotero"], showRefs),
   panelCommand(
     "scm",
-    "Show source control",
+    msg("Show source control"),
     ["git", "commit", "changes"],
     () => gitAvailable() && isGitRepo(),
   ),
-  panelCommand("todo", "Show TODO list", ["tasks"]),
+  panelCommand("todo", msg("Show TODO list"), ["tasks"]),
   {
     id: "view.outline",
-    title: "Toggle outline",
-    subtitle: "The headings of the document, below the files",
+    title: msg("Toggle outline"),
+    subtitle: msg("The headings of the document, below the files"),
     aliases: ["structure", "table of contents", "sections"],
-    group: "View",
+    group: msg("View##a group of commands"),
     run: () => {
       // The search panel has none below it.
       const onScreen = document.querySelector("[data-outline]") !== null;
@@ -312,46 +315,46 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
 
   {
     id: "build.stop",
-    title: "Stop compiling",
+    title: msg("Stop compiling"),
     aliases: ["cancel build", "abort"],
-    group: "Build",
+    group: msg("Build"),
     when: () => compileState() === "compiling",
     run: () => cancelActiveCompile(),
   },
   {
     id: "build.clean",
-    title: "Clean auxiliary files",
-    subtitle: "Delete what the next build makes again, except the PDF",
+    title: msg("Clean auxiliary files"),
+    subtitle: msg("Delete what the next build makes again, except the PDF"),
     aliases: ["aux", "clear cache", "rebuild"],
-    group: "Build",
+    group: msg("Build"),
     when: () => project()?.format === "latex",
     run: () => cleanAuxiliaryFiles(),
   },
-  logCommand("all", "Show build log", ["console", "terminal"]),
-  logCommand("errors", "Show errors", ["problems", "compile errors"]),
-  logCommand("warnings", "Show warnings", ["problems", "undefined references"]),
-  logCommand("grammar", "Show spelling problems", ["grammar", "typos", "proofreading"]),
+  logCommand("all", msg("Show build log"), ["console", "terminal"]),
+  logCommand("errors", msg("Show errors"), ["problems", "compile errors"]),
+  logCommand("warnings", msg("Show warnings"), ["problems", "undefined references"]),
+  logCommand("grammar", msg("Show spelling problems"), ["grammar", "typos", "proofreading"]),
   {
     id: "logs.copy",
-    title: "Copy build log",
+    title: msg("Copy build log"),
     aliases: ["output"],
-    group: "Build",
+    group: msg("Build"),
     when: hasLog,
     run: () => copyLog(),
   },
   {
     id: "logs.save",
-    title: "Save build log",
+    title: msg("Save build log"),
     aliases: ["output"],
-    group: "Build",
+    group: msg("Build"),
     when: hasLog,
     run: () => saveLog(),
   },
   {
     id: "logs.inPreview",
-    title: "Show logs in the preview panel",
+    title: msg("Show logs in the preview panel"),
     aliases: ["layout", "console position"],
-    group: "View",
+    group: msg("View##a group of commands"),
     when: () => consolePosition() !== "pdf-tab",
     run: () => {
       setConsolePosition("pdf-tab");
@@ -359,9 +362,9 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "logs.inDrawer",
-    title: "Show logs below the editor",
+    title: msg("Show logs below the editor"),
     aliases: ["layout", "bottom drawer", "console position"],
-    group: "View",
+    group: msg("View##a group of commands"),
     when: () => consolePosition() !== "drawer",
     run: () => {
       setConsolePosition("drawer");
@@ -370,8 +373,8 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
 
   {
     id: "project.settings",
-    title: "Project settings",
-    subtitle: "Main file, engine, recipe, languages and compile options",
+    title: msg("Project settings"),
+    subtitle: msg("Main file, engine, recipe, languages and compile options"),
     aliases: [
       "pdfLaTeX",
       "XeLaTeX",
@@ -386,26 +389,26 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
       "root file",
       "spell check language",
     ],
-    group: "Project",
+    group: msg("Project"),
     // The keyboard settings list these commands, and have no use for the dialog.
     run: async () => {
       (await import("~/components/editor/ProjectSettingsDialog")).openProjectSettings();
     },
   },
-  exportCommand("pdf", "Export PDF", ["print"], () => goodPdf() !== null),
+  exportCommand("pdf", msg("Export PDF"), ["print"], () => goodPdf() !== null),
   exportCommand(
     "share",
-    "Share PDF",
+    msg("Share PDF"),
     ["send", "mail", "another app"],
     () => isTauriAndroid() && goodPdf() !== null,
   ),
-  exportCommand("zip", "Export source bundle (.zip)", ["archive", "arXiv", "journal submission"]),
+  exportCommand("zip", msg("Export source bundle (.zip)"), ["archive", "arXiv", "journal submission"]),
   exportCommand(
     "annotated",
-    "Export PDF + annotations",
+    msg("Export PDF + annotations"),
     ["comments", "review"],
     () => !isTauriMobile() && goodPdf() !== null && openThreads().length > 0,
   ),
-  exportCommand("docx", "Export to Word (.docx)", ["pandoc", "Office"], () => !isTauriMobile()),
-  exportCommand("html", "Export to HTML", ["pandoc", "web page"], () => !isTauriMobile()),
+  exportCommand("docx", msg("Export to Word (.docx)"), ["pandoc", "Office"], () => !isTauriMobile()),
+  exportCommand("html", msg("Export to HTML"), ["pandoc", "web page"], () => !isTauriMobile()),
 ];

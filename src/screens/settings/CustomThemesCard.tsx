@@ -1,6 +1,8 @@
 import type { Component } from "solid-js";
 import { For, Show, createEffect, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
+import { type Msg, rich, t, tr } from "~/i18n";
+import { list, number } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -17,7 +19,7 @@ import {
   measurePage,
   reloadCustomThemes,
 } from "~/themes/custom-themes";
-import { THEMES, type Theme, accent } from "~/themes/theme-store";
+import { THEMES, THEME_ROSTER, type Theme, accent } from "~/themes/theme-store";
 import { Card, Row, ToggleRow } from "./panel-parts";
 import { THEME_META, ThemeChoice } from "./theme-tiles";
 
@@ -47,7 +49,7 @@ export const CustomThemesCard: Component = () => {
     run(async () => {
       const path = await ipc.customThemeWriteSample();
       await reloadCustomThemes();
-      setNote(`Sample written to ${path}`);
+      setNote(t("Sample written to {path}", { path }));
     });
 
   const missingActive = () =>
@@ -56,7 +58,7 @@ export const CustomThemesCard: Component = () => {
     !customThemes().some((t) => t.id === activeCustomTheme());
 
   // Said, never enforced: it is the user's own theme.
-  const [hardToRead, setHardToRead] = createSignal<string[]>([]);
+  const [hardToRead, setHardToRead] = createSignal<[what: Msg, ratio: number][]>([]);
   createEffect(() => {
     const current = customThemesEnabled()
       ? customThemes().find((t) => t.id === activeCustomTheme())
@@ -65,13 +67,21 @@ export const CustomThemesCard: Component = () => {
     if (!current) return setHardToRead([]);
     // The colors reach the page in an effect of their own.
     queueMicrotask(() => {
-      const worst = new Map<string, number>();
+      const worst = new Map<Msg, number>();
       for (const { what, ratio } of measurePage()) {
         worst.set(what, Math.min(ratio, worst.get(what) ?? Infinity));
       }
-      setHardToRead([...worst].map(([what, ratio]) => `${what} (${ratio.toFixed(1)}:1)`));
+      setHardToRead([...worst]);
     });
   });
+
+  const tooLow = () =>
+    hardToRead()
+      .map(([what, ratio]) => {
+        const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+        return `${tr(what)} (${number(ratio, digits)}:1)`;
+      })
+      .join(", ");
 
   // Unlike the other appearance radiogroups this one can have nothing checked
   // (custom themes are toggleable off) — the roving tabindex then falls back
@@ -81,12 +91,12 @@ export const CustomThemesCard: Component = () => {
 
   return (
     <Card
-      title="Custom themes"
-      subtitle="JSON theme files layered over a built-in base. Edit a file, hit Reload, and the app re-skins live. See the sample for the full token vocabulary."
+      title={t("Custom themes")}
+      subtitle={t("JSON theme files layered over a built-in base. Edit a file, hit Reload, and the app re-skins live. See the sample for the full token vocabulary.")}
     >
       <ToggleRow
         setting="custom-themes"
-        hint="While a custom theme is active the built-in theme and accent pickers above are bypassed."
+        hint={t("While a custom theme is active the built-in theme and accent pickers above are bypassed.")}
         checked={customThemesEnabled()}
         onChange={setCustomThemesEnabled}
       />
@@ -96,16 +106,17 @@ export const CustomThemesCard: Component = () => {
             when={customThemes().length > 0}
             fallback={
               <div class="text-sm leading-relaxed text-fg-3">
-                No theme files yet. Create the sample to get a working file you
-                can copy and recolor. Each file needs a <span class="mono">name</span>,
-                a <span class="mono">base</span> ({THEMES.slice(0, -1).join(", ")}, or{" "}
-                {THEMES.at(-1)}), and a <span class="mono">tokens</span> map.
+                {rich(
+                  "No theme files yet. Create the sample to get a working file you can copy and recolor. Each file needs a <a>name</a>, a <a>base</a> ({themes}), and a <a>tokens</a> map.",
+                  { a: (text) => <span class="mono">{text}</span> },
+                  { themes: list(THEMES, { type: "disjunction" }) },
+                )}
               </div>
             }
           >
             <div
               role="radiogroup"
-              aria-label="Custom theme"
+              aria-label={t("Custom theme")}
               onKeyDown={handleRadiogroupKeydown}
               class="grid grid-cols-4 gap-3"
             >
@@ -117,7 +128,7 @@ export const CustomThemesCard: Component = () => {
                   return (
                     <ThemeChoice
                       name={t.name}
-                      detail={THEME_META[t.base as Theme]?.name ?? t.base}
+                      detail={THEME_ROSTER[t.base as Theme]?.label ?? t.base}
                       active={active()}
                       tabindex={active() || (!anyTileChecked() && i() === 0) ? 0 : -1}
                       onClick={() => setActiveCustomTheme(active() ? null : t.id)}
@@ -135,9 +146,10 @@ export const CustomThemesCard: Component = () => {
           </Show>
           <Show when={missingActive()}>
             <div class="mt-3 text-xs" style={{ color: "var(--color-warn)" }}>
-              The previously active theme "{activeCustomTheme()}" wasn't found.
-              Its file may have been renamed or removed. The base theme is shown
-              until you pick another.
+              {t(
+                'The previously active theme "{theme}" wasn\'t found. Its file may have been renamed or removed. The base theme is shown until you pick another.',
+                { theme: activeCustomTheme() ?? "" },
+              )}
             </div>
           </Show>
           <Show when={hardToRead().length > 0}>
@@ -147,8 +159,10 @@ export const CustomThemesCard: Component = () => {
               role="status"
               class="mt-3 select-text rounded-md bg-[Canvas] [color-scheme:light_dark] px-3 py-2 text-xs leading-relaxed text-[CanvasText]"
             >
-              Some of this theme is hard to see. Text needs a contrast of 4.5:1, and
-              marks and switches 3:1. Too low: {hardToRead().join(", ")}.
+              {t(
+                "Some of this theme is hard to see. Text needs a contrast of 4.5:1, and marks and switches 3:1. Too low: {places}.",
+                { places: tooLow() },
+              )}
             </div>
           </Show>
           <Show when={customThemeWarnings().length > 0}>
@@ -165,7 +179,7 @@ export const CustomThemesCard: Component = () => {
         </div>
         <Row
           setting="theme-files"
-          hint="One .json per theme in the app's themes folder. The file name becomes the theme id."
+          hint={t("One .json per theme in the app's themes folder. The file name becomes the theme id.")}
         >
           <div class="flex items-center gap-1.5">
             <Button
@@ -174,7 +188,7 @@ export const CustomThemesCard: Component = () => {
               class="h-8"
               onClick={() => inBackground(run(() => ipc.customThemesOpenDir()))}
             >
-              Open folder
+              {t("Open folder")}
             </Button>
             <Button
               variant="secondary"
@@ -182,7 +196,7 @@ export const CustomThemesCard: Component = () => {
               class="h-8"
               onClick={() => inBackground(createSample())}
             >
-              Create sample
+              {t("Create sample")}
             </Button>
             <Button
               variant="secondary"
@@ -190,7 +204,7 @@ export const CustomThemesCard: Component = () => {
               class="h-8"
               onClick={() => inBackground(run(() => reloadCustomThemes()))}
             >
-              Reload
+              {t("Reload")}
             </Button>
           </div>
         </Row>

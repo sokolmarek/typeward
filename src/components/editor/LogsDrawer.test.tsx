@@ -97,7 +97,7 @@ describe("the logs panel", () => {
     const { getByText, queryByText } = render(() => <LogsDrawer onClose={() => {}} />);
     requestLogsTab("all");
     expect(queryByText("line 0")).toBeNull();
-    getByText("1000 earlier lines hidden. Copy or save the log to see all of it.");
+    getByText("1,000 earlier lines hidden. Copy or save the log to see all of it.");
     fireEvent.click(getByText("Copy full log"));
     await waitFor(() => expect(out.copied).toEqual([log]));
     fireEvent.click(getByText("Save log…"));

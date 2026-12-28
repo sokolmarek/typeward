@@ -4,6 +4,7 @@ import { Show, createMemo, createSignal } from "solid-js";
 
 import type { ProjectFormat } from "~/adapters/types";
 import { SelectControl, SelectRoot } from "~/components/forms/Select";
+import { t } from "~/i18n";
 import {
   ENGLISH,
   documentLanguageName,
@@ -39,20 +40,24 @@ export const DocumentLanguage: Component<{
         onChange={props.choice.choose}
         class="flex flex-col items-start gap-1"
       >
-        <KSelect.Label class="text-sm font-medium text-fg-2">Document language</KSelect.Label>
+        <KSelect.Label class="text-sm font-medium text-fg-2">{t("Document language")}</KSelect.Label>
         <SelectControl />
       </SelectRoot>
       <Show
         when={props.choice.unavailable()}
         fallback={
           <span class="text-xs text-fg-3">
-            Sets hyphenation and words such as "Contents". You can change it in the document later.
+            {t(
+              'Sets hyphenation and words such as "Contents". You can change it in the document later.',
+            )}
           </span>
         }
       >
         {(tag) => (
           <span class="text-xs text-fg-3">
-            {documentLanguageName(tag())} can be set up in Typst projects only.
+            {t("{language} can be set up in Typst projects only.", {
+              language: documentLanguageName(tag()),
+            })}
           </span>
         )}
       </Show>

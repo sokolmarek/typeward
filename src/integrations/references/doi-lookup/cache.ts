@@ -10,6 +10,7 @@
  * project so per-project lookups don't bleed across projects.
  */
 
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
 
@@ -40,7 +41,7 @@ export async function appendLocalAddition(
   bibtex: string,
 ): Promise<{ added: boolean; key: string }> {
   const [entry] = parseBibTex(bibtex);
-  if (!entry) throw new Error("The answer to this lookup has no BibTeX entry in it.");
+  if (!entry) throw new Error(t("The answer to this lookup has no BibTeX entry in it."));
   const existing = await readLocalAdditions(project);
   const local = parseBibTex(existing);
   const doiOf = (e: ParsedEntry) => extractFields(e.source).doi?.toLowerCase();

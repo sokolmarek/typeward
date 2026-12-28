@@ -6,10 +6,12 @@ import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, msg, rich, t, tr } from "~/i18n";
 import type { Snippet, SnippetFormat } from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { folded } from "~/lib/fuzzy";
 import { inBackground } from "~/lib/in-background";
-import { BUILTIN_SNIPPETS } from "~/lib/snippets/builtin";
+import { BUILTIN_SNIPPETS, snippetName } from "~/lib/snippets/builtin";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import {
   changeSnippets,
@@ -22,19 +24,16 @@ import {
 import { assignShortcut, shortcutOverrides } from "~/stores/shortcut-store";
 import { Card } from "./panel-parts";
 
-const FORMATS: { id: SnippetFormat; label: string }[] = [
-  { id: "latex", label: "LaTeX" },
-  { id: "typst", label: "Typst" },
-  { id: "markdown", label: "Markdown" },
-  { id: "any", label: "All files" },
-];
+const FORMATS: SnippetFormat[] = ["latex", "typst", "markdown", "any"];
+const FORMAT_NAMES = { latex: "LaTeX", typst: "Typst", markdown: "Markdown" };
 const formatLabel = (format: SnippetFormat): string =>
-  FORMATS.find((f) => f.id === format)!.label;
+  format === "any" ? t("All files") : FORMAT_NAMES[format];
 
 const matches = (snippet: Snippet, query: string): boolean => {
-  const q = query.trim().toLowerCase();
-  return [snippet.name, snippet.trigger, snippet.body, formatLabel(snippet.format)].some((text) =>
-    text.toLowerCase().includes(q),
+  const { name, trigger, body, format } = snippet;
+  const q = folded(query.trim());
+  return [name, snippetName(snippet), trigger, body, formatLabel(format)].some((text) =>
+    folded(text).includes(q),
   );
 };
 
@@ -45,20 +44,25 @@ async function removeSnippet(snippet: Snippet): Promise<void> {
   try {
     await changeSnippets((all) => all.filter((s) => s.id !== snippet.id));
   } catch (e) {
-    notifyError(`Couldn't delete ${snippet.name}`, describeIpcError(e));
+    notifyError(t("Couldn't delete {snippet}", { snippet: snippet.name }), describeIpcError(e));
     return;
   }
   const command = `snippet.${snippet.id}`;
   const shortcut = shortcutOverrides()[command];
   if (shortcut) assignShortcut({ id: command }, "");
-  notifySuccess(`Deleted ${snippet.name}`, undefined, {
-    label: "Undo",
+  notifySuccess(t("Deleted {snippet}", { snippet: snippet.name }), undefined, {
+    label: t("Undo"),
     run: () => {
       changeSnippets((all) => [...all.slice(0, at), snippet, ...all.slice(at)])
         .then(() => {
           if (shortcut) assignShortcut({ id: command }, shortcut);
         })
-        .catch((e) => notifyError(`Couldn't restore ${snippet.name}`, describeIpcError(e)));
+        .catch((e) =>
+          notifyError(
+            t("Couldn't restore {snippet}", { snippet: snippet.name }),
+            describeIpcError(e),
+          ),
+        );
     },
   });
 }
@@ -73,11 +77,11 @@ export const SnippetsPanel: Component = () => {
     <div class="space-y-3">
       <Card
         setting="own-snippets"
-        subtitle="Text you use often. Type its trigger and press Tab, or pick it in the command palette. Give one a shortcut under Keyboard."
+        subtitle={t("Text you use often. Type its trigger and press Tab, or pick it in the command palette. Give one a shortcut under Keyboard.")}
         action={
           <div class="flex flex-shrink-0 gap-2">
             <Button variant="secondary" size="sm" onClick={() => inBackground(importSnippets())}>
-              Import
+              {t("Import")}
             </Button>
             <Button
               variant="secondary"
@@ -85,10 +89,10 @@ export const SnippetsPanel: Component = () => {
               disabled={userSnippets().length === 0}
               onClick={() => inBackground(exportSnippets())}
             >
-              Export
+              {t("Export")}
             </Button>
             <Button variant="primary" size="sm" onClick={() => setEditing(EMPTY)}>
-              New snippet
+              {t("New snippet")}
             </Button>
           </div>
         }
@@ -97,24 +101,24 @@ export const SnippetsPanel: Component = () => {
           <div class="select-text space-y-1 border-b border-glass-stroke px-5 py-3 text-sm text-fg-2">
             <p class="font-medium text-[var(--color-err)]">
               {snippetsLoaded()
-                ? "Some of your snippets could not be read"
-                : "Your snippets could not be read"}
+                ? t("Some of your snippets could not be read")
+                : t("Your snippets could not be read")}
             </p>
             <For each={snippetProblems()}>{(problem) => <p>{problem}</p>}</For>
             <p>
               {snippetsLoaded()
-                ? "The file as it was is kept as snippets.json.corrupt in the app data folder."
-                : "The file snippets.json in the app data folder was not changed. You can save snippets again once it can be read."}
+                ? t("The file as it was is kept as snippets.json.corrupt in the app data folder.")
+                : t("The file snippets.json in the app data folder was not changed. You can save snippets again once it can be read.")}
             </p>
           </div>
         </Show>
         <div class="border-b border-glass-stroke px-5 py-3.5">
           <TextField
-            label="Filter snippets"
+            label={t("Filter snippets")}
             hideLabel
             size="sm"
             type="search"
-            placeholder="Filter by name, trigger, or text"
+            placeholder={t("Filter by name, trigger, or text")}
             value={filter()}
             onInput={(e) => setFilter(e.currentTarget.value)}
           />
@@ -123,21 +127,23 @@ export const SnippetsPanel: Component = () => {
           each={own()}
           fallback={
             <p class="px-5 py-6 text-center text-sm text-fg-3">
-              {filter() ? "None of yours matches the filter." : "None yet. Start with a new one, or copy one from below."}
+              {filter()
+                ? t("None of yours matches the filter.")
+                : t("None yet. Start with a new one, or copy one from below.")}
             </p>
           }
         >
           {(snippet) => (
             <SnippetRow snippet={snippet}>
               <IconButton
-                label={`Edit ${snippet.name}`}
+                label={t("Edit {snippet}", { snippet: snippet.name })}
                 touchTarget
                 onClick={() => setEditing(snippet)}
               >
                 <Pencil size={13} />
               </IconButton>
               <IconButton
-                label={`Delete ${snippet.name}`}
+                label={t("Delete {snippet}", { snippet: snippet.name })}
                 touchTarget
                 onClick={() => inBackground(removeSnippet(snippet))}
               >
@@ -149,24 +155,27 @@ export const SnippetsPanel: Component = () => {
       </Card>
       <Card
         setting="builtin-snippets"
-        subtitle="Copy one to change it. With the same trigger, yours is used instead."
+        subtitle={t("Copy one to change it. With the same trigger, yours is used instead.")}
       >
         <For
           each={builtin()}
           fallback={
             <p class="px-5 py-6 text-center text-sm text-fg-3">
-              No built-in snippet matches the filter.
+              {t("No built-in snippet matches the filter.")}
             </p>
           }
         >
           {(snippet) => (
             <SnippetRow snippet={snippet}>
               <IconButton
-                label={`Copy ${snippet.name} for ${formatLabel(snippet.format)}`}
+                label={t("Copy {snippet} for {format}", {
+                  snippet: snippetName(snippet),
+                  format: formatLabel(snippet.format),
+                })}
                 touchTarget
                 onClick={() => {
-                  const { name, trigger, body, format } = snippet;
-                  setEditing({ id: "", name, trigger, body, format });
+                  const { trigger, body, format } = snippet;
+                  setEditing({ id: "", name: snippetName(snippet), trigger, body, format });
                 }}
               >
                 <Copy size={13} />
@@ -186,11 +195,11 @@ const SnippetRow: Component<{ snippet: Snippet; children: JSX.Element }> = (prop
   <div class="flex items-center gap-4 border-t border-glass-stroke px-5 py-3 first:border-t-0">
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2 text-base font-medium text-fg-1">
-        <span class="truncate">{props.snippet.name}</span>
+        <span class="truncate">{snippetName(props.snippet)}</span>
         <Show when={props.snippet.trigger}>
           <span
             class="mono flex-shrink-0 rounded border border-[var(--color-control-stroke)] bg-[var(--color-control-fill)] px-1.5 text-xs font-normal text-fg-2"
-            title="Trigger"
+            title={t("Trigger")}
           >
             {props.snippet.trigger}
           </span>
@@ -206,10 +215,10 @@ const SnippetRow: Component<{ snippet: Snippet; children: JSX.Element }> = (prop
 );
 
 /** What can be put into the text besides text, by what it does. */
-const MARKS: { label: string; mark: (nextNumber: number) => string }[] = [
-  { label: "Place to fill in", mark: (n) => `\${${n}:text}` },
-  { label: "Selected text", mark: () => "${selection}" },
-  { label: "Where the cursor ends", mark: () => "${0}" },
+const MARKS: { label: Msg; mark: (nextNumber: number) => string }[] = [
+  { label: msg("Place to fill in"), mark: (n) => `\${${n}:text}` },
+  { label: msg("Selected text"), mark: () => "${selection}" },
+  { label: msg("Where the cursor ends"), mark: () => "${0}" },
 ];
 
 const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (props) => {
@@ -221,7 +230,7 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
   const [error, setError] = createSignal<string | null>(null);
   let textarea: HTMLTextAreaElement | undefined;
 
-  const triggerError = () => (/\s/.test(trigger()) ? "A trigger has no spaces." : undefined);
+  const triggerError = () => (/\s/.test(trigger()) ? t("A trigger has no spaces.") : undefined);
   const alsoTriggeredBy = () =>
     trigger() === ""
       ? undefined
@@ -271,12 +280,12 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title={props.snippet.id ? "Edit snippet" : "New snippet"}
+      title={props.snippet.id ? t("Edit snippet") : t("New snippet")}
       widthClass="w-[560px]"
       footer={
         <>
           <Button variant="secondary" size="compact" onClick={() => props.onClose()}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -285,7 +294,7 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
             loading={saving()}
             onClick={() => inBackground(save())}
           >
-            Save
+            {t("Save")}
           </Button>
         </>
       }
@@ -293,13 +302,13 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
       <div class="flex flex-col gap-4">
         <div class="grid grid-cols-[1fr_10rem] gap-3">
           <TextField
-            label="Name"
+            label={t("Name##of a snippet")}
             maxLength={80}
             value={name()}
             onInput={(e) => setName(e.currentTarget.value)}
           />
           <TextField
-            label="Trigger (optional)"
+            label={t("Trigger (optional)")}
             mono
             maxLength={32}
             autocapitalize="off"
@@ -313,7 +322,9 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
         <Show when={alsoTriggeredBy()}>
           {(other) => (
             <p class="text-xs text-fg-2">
-              {other().name} has this trigger too. The list shows both, and Tab takes the first.
+              {t("{snippet} has this trigger too. The list shows both, and Tab takes the first.", {
+                snippet: other().name,
+              })}
             </p>
           )}
         </Show>
@@ -323,14 +334,16 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
           onChange={(value) => setFormat(value as SnippetFormat)}
           class="flex flex-col gap-1"
         >
-          <RadioGroup.Label class="text-sm font-medium text-fg-2">Use in</RadioGroup.Label>
+          <RadioGroup.Label class="text-sm font-medium text-fg-2">
+            {t("Use in")}
+          </RadioGroup.Label>
           <div class="flex gap-1 self-start rounded-md bg-[var(--color-control-fill)] p-0.5">
             <For each={FORMATS}>
               {(option) => (
-                <RadioGroup.Item value={option.id} class="relative">
+                <RadioGroup.Item value={option} class="relative">
                   <RadioGroup.ItemInput class="peer sr-only" />
                   <RadioGroup.ItemLabel class="flex h-7 pointer-coarse:min-h-11 cursor-pointer items-center rounded border border-transparent px-2.5 text-sm text-fg-2 hover:text-fg-1 data-[checked]:border-[var(--color-control-stroke)] data-[checked]:bg-[var(--color-control-fill-hover)] data-[checked]:font-medium data-[checked]:text-fg-1 peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--color-focus-ring)]">
-                    {option.label}
+                    {formatLabel(option)}
                   </RadioGroup.ItemLabel>
                 </RadioGroup.Item>
               )}
@@ -339,7 +352,7 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
         </RadioGroup>
         <div class="flex flex-col gap-1.5">
           <label class="text-sm font-medium text-fg-2" for="snippet-text">
-            Text
+            {t("Text")}
           </label>
           <textarea
             id="snippet-text"
@@ -353,20 +366,21 @@ const SnippetDialog: Component<{ snippet: Snippet; onClose: () => void }> = (pro
             onInput={(e) => setBody(e.currentTarget.value)}
             class="glass-inset mono w-full resize-y rounded-md px-3 py-2 text-sm leading-relaxed text-fg-1 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
           />
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Insert into the text">
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label={t("Insert into the text")}>
             <For each={MARKS}>
               {(m) => (
                 <Button variant="secondary" size="sm" onClick={() => insertMark(m.mark)}>
-                  {m.label}
+                  {tr(m.label)}
                 </Button>
               )}
             </For>
           </div>
           <p id="snippet-text-help" class="text-xs leading-relaxed text-fg-3">
-            Tab goes through the places to fill in by their number, as in{" "}
-            <code class="mono text-fg-2">{"${1:text}"}</code>. The same number twice is filled in
-            once. With <code class="mono text-fg-2">{"${selection}"}</code>, the snippet goes around
-            what you selected.
+            {rich(
+              "Tab goes through the places to fill in by their number, as in <a>{place}</a>. The same number twice is filled in once. With <a>{selection}</a>, the snippet goes around what you selected.",
+              { a: (text) => <code class="mono text-fg-2">{text}</code> },
+              { place: "${1:text}", selection: "${selection}" },
+            )}
           </p>
         </div>
         <Show when={error()}>

@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { Show, createEffect, onCleanup } from "solid-js";
 import { EditorSidebar, type LeftTab } from "~/components/editor/EditorSidebar";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
+import { t } from "~/i18n";
 import { logsSheetOpen, setLogsSheetOpen } from "~/stores/viewport-store";
 
 /** Opaque, unlike a menu: these are large, and lie over text and over the page
@@ -71,7 +72,7 @@ export const FilesDrawer: Component<{
       {/* Backdrop dims the panes behind the drawer; tapping closes it. */}
       <button
         type="button"
-        aria-label="Close project files"
+        aria-label={t("Close project files")}
         onClick={() => props.onClose()}
         class="absolute inset-0 z-30 bg-[var(--color-overlay-scrim)] backdrop-blur-[1px]"
       />
@@ -81,7 +82,7 @@ export const FilesDrawer: Component<{
         style={{ background: SHEET_BG }}
         role="dialog"
         aria-modal="true"
-        aria-label="Project files"
+        aria-label={t("Project files")}
       >
         <EditorSidebar
           tab={props.leftTab}
@@ -147,7 +148,7 @@ export const LogsSheet: Component = () => {
       {/* Backdrop dims the pane behind the sheet; tapping closes it. */}
       <button
         type="button"
-        aria-label="Close logs"
+        aria-label={t("Close logs")}
         onClick={() => setLogsSheetOpen(false)}
         class="absolute inset-0 z-30 bg-[var(--color-overlay-scrim)] backdrop-blur-[1px]"
       />
@@ -157,7 +158,7 @@ export const LogsSheet: Component = () => {
         style={{ background: SHEET_BG }}
         role="dialog"
         aria-modal="true"
-        aria-label="Logs"
+        aria-label={t("Logs")}
       >
         <LogsDrawer onClose={() => setLogsSheetOpen(false)} />
       </div>

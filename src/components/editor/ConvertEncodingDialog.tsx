@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
@@ -9,24 +10,24 @@ import { inBackground } from "~/lib/in-background";
 import { openProjectFile } from "~/lib/open-project";
 import { notifySuccess } from "~/lib/toast";
 
-const ENCODINGS: [encoding: string, label: string][] = [
-  ["windows-1252", "Western European (Windows-1252, Latin-1)"],
-  ["iso-8859-15", "Western European (Latin-9)"],
-  ["macintosh", "Western European (Mac OS Roman)"],
-  ["windows-1250", "Central European (Windows-1250)"],
-  ["iso-8859-2", "Central European (Latin-2)"],
-  ["windows-1257", "Baltic (Windows-1257)"],
-  ["windows-1251", "Cyrillic (Windows-1251)"],
-  ["koi8-r", "Cyrillic (KOI8-R)"],
-  ["windows-1253", "Greek (Windows-1253)"],
-  ["windows-1254", "Turkish (Windows-1254, Latin-5)"],
-  ["shift_jis", "Japanese (Shift JIS)"],
-  ["euc-jp", "Japanese (EUC-JP)"],
-  ["gb18030", "Chinese, simplified (GB 18030)"],
-  ["big5", "Chinese, traditional (Big5)"],
-  ["euc-kr", "Korean (EUC-KR)"],
-  ["utf-16le", "UTF-16 (little endian)"],
-  ["utf-16be", "UTF-16 (big endian)"],
+const ENCODINGS: [encoding: string, label: Msg][] = [
+  ["windows-1252", msg("Western European (Windows-1252, Latin-1)")],
+  ["iso-8859-15", msg("Western European (Latin-9)")],
+  ["macintosh", msg("Western European (Mac OS Roman)")],
+  ["windows-1250", msg("Central European (Windows-1250)")],
+  ["iso-8859-2", msg("Central European (Latin-2)")],
+  ["windows-1257", msg("Baltic (Windows-1257)")],
+  ["windows-1251", msg("Cyrillic (Windows-1251)")],
+  ["koi8-r", msg("Cyrillic (KOI8-R)")],
+  ["windows-1253", msg("Greek (Windows-1253)")],
+  ["windows-1254", msg("Turkish (Windows-1254, Latin-5)")],
+  ["shift_jis", msg("Japanese (Shift JIS)")],
+  ["euc-jp", msg("Japanese (EUC-JP)")],
+  ["gb18030", msg("Chinese, simplified (GB 18030)")],
+  ["big5", msg("Chinese, traditional (Big5)")],
+  ["euc-kr", msg("Korean (EUC-KR)")],
+  ["utf-16le", msg("UTF-16 (little endian)")],
+  ["utf-16be", msg("UTF-16 (big endian)")],
 ];
 
 /**
@@ -76,7 +77,7 @@ export const ConvertEncodingDialog: Component<{
   const options = () =>
     encoding() === "" || ENCODINGS.some(([id]) => id === encoding())
       ? ENCODINGS
-      : [...ENCODINGS, [encoding(), encoding()] as [string, string]];
+      : [...ENCODINGS, [encoding(), encoding()] as [string, Msg]];
 
   const convert = async (): Promise<void> => {
     const relPath = props.relPath;
@@ -88,10 +89,12 @@ export const ConvertEncodingDialog: Component<{
       notifyLocalPathsChanged(root, { changed: [copy] });
       props.onClose();
       notifySuccess(
-        `Saved "${copy}"`,
+        t('Saved "{name}"', { name: copy }),
         relPath.toLowerCase().endsWith(".tex")
-          ? "The original file is unchanged. If your document sets another encoding with the inputenc package, change it to utf8, and use the new file name where the old one is included."
-          : "The original file is unchanged.",
+          ? t(
+              "The original file is unchanged. If your document sets another encoding with the inputenc package, change it to utf8, and use the new file name where the old one is included.",
+            )
+          : t("The original file is unchanged."),
       );
       await openProjectFile(copy);
     } catch (e) {
@@ -107,13 +110,16 @@ export const ConvertEncodingDialog: Component<{
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title="This file is not UTF-8"
-      description={`"${props.relPath ?? ""}" is saved in an older text encoding. Typeward edits UTF-8 only, because saving the file any other way would damage its accented letters. It can save a UTF-8 copy and leave the original as it is.`}
+      title={t("This file is not UTF-8")}
+      description={t(
+        '"{file}" is saved in an older text encoding. Typeward edits UTF-8 only, because saving the file any other way would damage its accented letters. It can save a UTF-8 copy and leave the original as it is.',
+        { file: props.relPath ?? "" },
+      )}
       widthClass="w-[560px]"
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={props.onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -122,13 +128,13 @@ export const ConvertEncodingDialog: Component<{
             loading={saving()}
             onClick={() => inBackground(convert())}
           >
-            Save a UTF-8 copy
+            {t("Save a UTF-8 copy")}
           </Button>
         </>
       }
     >
       <label class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-fg-1">
-        Encoding of the original
+        {t("Encoding of the original")}
         <select
           autofocus
           value={encoding()}
@@ -141,7 +147,7 @@ export const ConvertEncodingDialog: Component<{
           <For each={options()}>
             {([id, label]) => (
               <option value={id} selected={id === encoding()}>
-                {label}
+                {tr(label)}
               </option>
             )}
           </For>
@@ -158,15 +164,14 @@ export const ConvertEncodingDialog: Component<{
             <>
               <Show when={!result().fits}>
                 <p class="mb-2 text-[var(--color-err)]">
-                  Parts of the file have no meaning in this encoding, so it cannot
-                  be the right one.
+                  {t("Parts of the file have no meaning in this encoding, so it cannot be the right one.")}
                 </p>
               </Show>
               <Show
                 when={result().lines.length > 0}
-                fallback={<p>The file has no accented or special letters to compare.</p>}
+                fallback={<p>{t("The file has no accented or special letters to compare.")}</p>}
               >
-                <p>These lines should read correctly. If not, try another encoding.</p>
+                <p>{t("These lines should read correctly. If not, try another encoding.")}</p>
                 <pre class="glass-inset mono scroll mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md p-2.5 text-xs text-fg-1">
                   {result().lines.join("\n")}
                 </pre>

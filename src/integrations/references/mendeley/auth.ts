@@ -23,6 +23,7 @@
  * account `app-secret`).
  */
 
+import { t } from "~/i18n";
 import { runOauthFlow } from "~/integrations/auth/oauth-client";
 import {
   credentialExists,
@@ -65,7 +66,7 @@ function clientId(): string {
     integrationsSettings().references.mendeley.clientId?.trim() || builtInMendeleyClientId();
   if (!id) {
     throw new Error(
-      "The Mendeley client ID is missing. Enter it in Settings → References (Mendeley) first.",
+      t("The Mendeley client ID is missing. Enter it in Settings → References (Mendeley) first."),
     );
   }
   return id;
@@ -74,7 +75,7 @@ function clientId(): string {
 async function assertClientSecretConfigured(): Promise<void> {
   if (!(await hasMendeleyClientSecret())) {
     throw new Error(
-      "Mendeley client secret is not set. Paste it in Settings → References (Mendeley) first.",
+      t("Mendeley client secret is not set. Paste it in Settings → References (Mendeley) first."),
     );
   }
 }
@@ -140,7 +141,9 @@ async function fetchProfile(accessToken: string): Promise<MendeleyAccount> {
     },
   });
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Mendeley profile fetch failed (status ${res.status})`);
+    throw new Error(
+      t("Mendeley profile fetch failed (status {status})", { status: res.status }),
+    );
   }
   const data = JSON.parse(res.body) as {
     id?: string;
@@ -148,7 +151,7 @@ async function fetchProfile(accessToken: string): Promise<MendeleyAccount> {
     email?: string;
   };
   if (!data.id) {
-    throw new Error("Mendeley profile response is missing id");
+    throw new Error(t("Mendeley profile response is missing id"));
   }
   return {
     profileId: data.id,

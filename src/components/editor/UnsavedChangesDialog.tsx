@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t, tn } from "~/i18n";
 import { unsavedPrompt } from "~/lib/open-project";
 
 /**
@@ -12,16 +13,20 @@ import { unsavedPrompt } from "~/lib/open-project";
 export const UnsavedChangesDialog: Component = () => {
   const title = () => {
     const p = unsavedPrompt();
-    if (!p) return "Unsaved changes";
+    if (!p) return t("Unsaved changes");
     return p.next
-      ? `Save changes before opening ${p.next.name}?`
-      : `Save changes before closing ${p.project.name}?`;
+      ? t("Save changes before opening {project}?", { project: p.next.name })
+      : t("Save changes before closing {project}?", { project: p.project.name });
   };
   const description = () => {
     const p = unsavedPrompt();
     if (!p) return undefined;
-    const files = p.files.length === 1 ? "This file has" : "These files have";
-    return `${files} unsaved changes in ${p.project.name}. If you do not save them, they are lost.`;
+    return tn(
+      p.files.length,
+      "This file has unsaved changes in {project}. If you do not save them, they are lost.",
+      "These files have unsaved changes in {project}. If you do not save them, they are lost.",
+      { project: p.project.name },
+    );
   };
   return (
     <Dialog
@@ -34,13 +39,13 @@ export const UnsavedChangesDialog: Component = () => {
       footer={
         <>
           <Button variant="ghost" onClick={() => unsavedPrompt()?.answer("cancel")}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="danger" onClick={() => unsavedPrompt()?.answer("discard")}>
-            Don't save
+            {t("Don't save")}
           </Button>
           <Button variant="primary" onClick={() => unsavedPrompt()?.answer("save")}>
-            {unsavedPrompt()?.error ? "Try saving again" : "Save"}
+            {unsavedPrompt()?.error ? t("Try saving again") : t("Save")}
           </Button>
         </>
       }
@@ -48,7 +53,7 @@ export const UnsavedChangesDialog: Component = () => {
       <Show when={unsavedPrompt()?.error}>
         {(error) => (
           <p role="alert" class="mb-3 select-text break-words text-sm text-[var(--color-err)]">
-            Saving failed: {error()}
+            {t("Saving failed: {reason}", { reason: error() })}
           </p>
         )}
       </Show>

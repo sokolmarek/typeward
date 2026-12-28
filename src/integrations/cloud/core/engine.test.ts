@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/plugin-fs", async () => (await import("~/test/memory-fs")).pluginFsMock);
 vi.mock("~/integrations/cloud/webdav/ipc", async () => (await import("~/test/memory-dav")).davIpcMock);
 
+import { setLanguage } from "~/i18n";
 import { pendingToasts } from "~/lib/toast";
 import { notifications } from "~/stores/notifications-store";
 import { memoryDav } from "~/test/memory-dav";
@@ -27,6 +28,7 @@ import {
 
 beforeEach(resetSync);
 afterEach(teardownSync);
+afterEach(() => setLanguage("en"));
 
 const STATE_DIR = `${PROJECT_ROOT}/.typeward/integrations/webdav%3Ame@dav.example.com`;
 const stateFile = `${STATE_DIR}/sync-state.json`;
@@ -414,6 +416,23 @@ describe("remote entries that cannot be applied", () => {
     expect(local.text("aux.tex")).toBe("poison");
     expect(syncState().pendingRetries).toEqual({});
     expect(status().phase).toBe("idle");
+  });
+
+  it("keeps the reason in English on disk, and shows it in the language of the interface", async () => {
+    await setLanguage("cs");
+    memoryDav.before = (request) => {
+      if (request.startsWith("GET ")) throw "server returned 500: Internal Server Error";
+    };
+    remote.put("a.tex", "theirs");
+    const engine = await startEngine();
+    await expect(engine.pullNow()).rejects.toThrow();
+    await expect(engine.pullNow()).rejects.toThrow();
+    await engine.pullNow();
+
+    expect(syncState().pendingRetries?.["a.tex"].reason).toBe(
+      "server returned 500: Internal Server Error",
+    );
+    expect(status().message).toContain("Server odpověděl 500: Internal Server Error");
   });
 
   it("applies what the server holds by the time the retry works, not the old change", async () => {

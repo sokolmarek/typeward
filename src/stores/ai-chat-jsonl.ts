@@ -57,13 +57,16 @@ export function makeChatId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** The title until the user has said something. Saved, so it stays English on disk. */
+export const UNTITLED = "New conversation";
+
 /** Conversation title = the first non-empty line of the first user turn. */
 export function deriveTitle(text: string): string {
   const line = text
     .split("\n")
     .map((l) => l.trim())
     .find((l) => l.length > 0);
-  if (!line) return "New conversation";
+  if (!line) return UNTITLED;
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
 }
 

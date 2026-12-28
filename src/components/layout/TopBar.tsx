@@ -8,6 +8,7 @@ import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import { GitStatusBar } from "~/components/vcs/GitStatusBar";
+import { t } from "~/i18n";
 import { notifOpen } from "~/stores/notifications-store";
 import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 
@@ -49,7 +50,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
           when={props.search}
           fallback={
             <PaletteButton
-              label="Search commands and projects…"
+              label={t("Search commands and projects…")}
               class="h-9 w-full rounded-lg"
             />
           }
@@ -60,8 +61,8 @@ export const TopBar: Component<TopBarProps> = (props) => {
               <input
                 type="text"
                 value={search().value}
-                placeholder="Search projects…"
-                aria-label="Search projects"
+                placeholder={t("Search projects…")}
+                aria-label={t("Search projects")}
                 onInput={(e) => search().onInput(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
@@ -79,7 +80,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => search().onInput("")}
-                  aria-label="Clear search"
+                  aria-label={t("Clear search")}
                   class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
                 >
                   <X size={12} />
@@ -88,8 +89,8 @@ export const TopBar: Component<TopBarProps> = (props) => {
               <button
                 type="button"
                 onClick={() => openPalette()}
-                aria-label="Open command palette"
-                title={withShortcut("Command palette", "core.togglePalette")}
+                aria-label={t("Open command palette")}
+                title={withShortcut(t("Command palette"), "core.togglePalette")}
                 class={`lift -mr-1.5 flex flex-shrink-0 items-center justify-center gap-1.5 rounded px-1.5 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
                   touchAffordances() ? "h-9 min-w-11" : "h-6 min-w-6"
                 }`}
@@ -113,7 +114,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
         {/* Inline fg-2 keeps the chrome tint the ghost variant's text
             utilities would otherwise override. */}
         <IconButton
-          label="Notifications"
+          label={t("Notifications")}
           size="lg"
           touchTarget
           data-notif-toggle
@@ -136,7 +137,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
           </Show>
         </IconButton>
         <IconButton
-          label="Settings"
+          label={t("Settings")}
           size="lg"
           touchTarget
           onClick={() => props.onOpenSettings?.()}

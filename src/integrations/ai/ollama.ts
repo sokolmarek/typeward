@@ -9,6 +9,7 @@
  * Streams NDJSON; the Rust parser handles the line splitting.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import { aiStream, type AiStreamChunk } from "~/integrations/ai/stream";
 import type {
@@ -42,15 +43,15 @@ export function parseOllamaUrl(raw: string): { url?: string; error?: string } {
   try {
     url = new URL(/^\w+:\/\//.test(text) ? text : `http://${text}`);
   } catch {
-    return { error: `This is not a valid address. Example: ${DEFAULT_BASE}` };
+    return { error: t("This is not a valid address. Example: {address}", { address: DEFAULT_BASE }) };
   }
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
     return {
-      error: "Typeward connects to Ollama on this computer only. Use localhost or 127.0.0.1.",
+      error: t("Typeward connects to Ollama on this computer only. Use localhost or 127.0.0.1."),
     };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { error: "The address has to start with http:// or https://." };
+    return { error: t("The address has to start with http:// or https://.") };
   }
   if (!url.port) url.port = new URL(DEFAULT_BASE).port;
   return url.origin === DEFAULT_BASE ? {} : { url: url.origin };
@@ -76,7 +77,9 @@ export function createOllamaProvider(baseUrl?: string): AiProvider {
     async models(): Promise<ModelInfo[]> {
       const res = await httpRequest({ method: "GET", url: `${base}/api/tags` });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Ollama /api/tags failed (status ${res.status})`);
+        throw new Error(
+          t("{request} failed (status {status})", { request: "Ollama /api/tags", status: res.status }),
+        );
       }
       const list = JSON.parse(res.body) as OllamaTagList;
       return list.models.map((m) => ({

@@ -10,6 +10,7 @@ import {
   onCleanup,
 } from "solid-js";
 import { languageForFile, lspLanguageForFile } from "~/adapters/languages";
+import { t } from "~/i18n";
 import { pathToFileUri } from "~/lib/lsp/protocol";
 import { perfMeasure } from "~/lib/perf-marks";
 import { requestDocumentSymbols } from "~/lib/lsp/symbols";
@@ -133,8 +134,8 @@ export const OutlinePanel: Component<{
         }`}
       >
         <ListTree size={12} style={{ opacity: 0.65 }} />
-        <span class="text-sm font-medium text-fg-2">Outline</span>
-        <span class="mono text-[10px] text-fg-3">document structure</span>
+        <span class="text-sm font-medium text-fg-2">{t("Outline")}</span>
+        <span class="mono text-[10px] text-fg-3">{t("document structure")}</span>
         <Show
           when={props.collapsed}
           fallback={<ChevronDown size={12} class="ml-auto opacity-55" />}
@@ -149,8 +150,8 @@ export const OutlinePanel: Component<{
             fallback={
               <div class="px-3 py-1.5 text-xs italic text-fg-3">
                 {canOutline()
-                  ? "No headings in this file."
-                  : "Outline unavailable for this file type."}
+                  ? t("No headings in this file.")
+                  : t("Outline unavailable for this file type.")}
               </div>
             }
           >
@@ -197,7 +198,7 @@ const OutlineNode: Component<{
         >
           <button
             type="button"
-            aria-label={isCollapsed() ? "Expand" : "Collapse"}
+            aria-label={isCollapsed() ? t("Expand") : t("Collapse")}
             onClick={() => props.toggle(key())}
             // The padding grows the hit box to 24px, and to 44px high for a
             // finger, leftward into the indent, without moving the 14px chevron

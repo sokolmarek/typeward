@@ -20,6 +20,7 @@ import { SaveStateIndicator } from "~/components/editor/SaveStateIndicator";
 import { SpellingItem } from "~/components/editor/SpellingItem";
 import { WordCounts } from "~/components/editor/WordCounts";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { type ExportKind, exportProject, exporting, openThreads } from "~/lib/export-project";
 import { inBackground } from "~/lib/in-background";
@@ -43,13 +44,17 @@ import { Stepper } from "./Stepper";
 import { goodPdf } from "./build-state";
 import { showPanel } from "./state";
 
-const EXPORTS: { kind: ExportKind; label: string; when?: () => boolean }[] = [
-  { kind: "share", label: "Share the PDF", when: isTauriAndroid },
-  { kind: "pdf", label: "Save the PDF" },
-  { kind: "annotated", label: "Save the PDF with comments", when: () => openThreads().length > 0 },
-  { kind: "zip", label: "Save the project as zip" },
-  { kind: "docx", label: "Export to Word", when: () => !isTauriMobile() },
-  { kind: "html", label: "Export to HTML", when: () => !isTauriMobile() },
+const EXPORTS: { kind: ExportKind; label: Msg; when?: () => boolean }[] = [
+  { kind: "share", label: msg("Share the PDF"), when: isTauriAndroid },
+  { kind: "pdf", label: msg("Save the PDF") },
+  {
+    kind: "annotated",
+    label: msg("Save the PDF with comments"),
+    when: () => openThreads().length > 0,
+  },
+  { kind: "zip", label: msg("Save the project as zip") },
+  { kind: "docx", label: msg("Export to Word"), when: () => !isTauriMobile() },
+  { kind: "html", label: msg("Export to HTML"), when: () => !isTauriMobile() },
 ];
 const needsPdf = (kind: ExportKind) => kind === "share" || kind === "pdf" || kind === "annotated";
 
@@ -73,14 +78,16 @@ export const MoreSheet: Component = () => {
     setLayoutChoice(layout);
   };
   return (
-    <Sheet panel="more" label="More" dim class="bottom-2 right-2 max-h-[calc(100%-16px)] w-[416px]">
+    <Sheet panel="more" label={t("More")} dim class="bottom-2 right-2 max-h-[calc(100%-16px)] w-[416px]">
       <div class="scroll min-h-0 flex-1 overflow-y-auto p-2">
         <div class="mono flex min-h-9 flex-wrap items-center gap-x-3 px-3 text-sm text-fg-2">
           <Show when={activeFile()}>
-            {(file) => <span>{file().dirty ? "Unsaved" : "Saved"}</span>}
+            {(file) => <span>{file().dirty ? t("Unsaved") : t("Saved")}</span>}
           </Show>
-          <Show when={cursorLine() !== null}>
-            <span>{`Ln ${cursorLine()}, Col ${cursorCol()}`}</span>
+          <Show when={cursorLine()}>
+            {(line) => (
+              <span>{t("Ln {line}, Col {column}", { line: line(), column: cursorCol() ?? "–" })}</span>
+            )}
           </Show>
           <SaveStateIndicator />
           <Show when={project()?.format === "latex"}>
@@ -93,14 +100,14 @@ export const MoreSheet: Component = () => {
           <WordCounts />
         </div>
         <Show when={activeFile()?.relPath.endsWith(".tex")}>
-          <SheetRow label="Edit as" value={<VisualModeToggle />} />
+          <SheetRow label={t("Edit as")} value={<VisualModeToggle />} />
         </Show>
         <Show when={scalesPage()}>
           <SheetRow
-            label="Interface size"
+            label={t("Interface size")}
             value={
               <Stepper
-                label="Interface size"
+                label={t("Interface size")}
                 value={`${size()} %`}
                 atMin={size() === PAGE_SIZES[0]}
                 atMax={size() === PAGE_SIZES.at(-1)}
@@ -110,10 +117,10 @@ export const MoreSheet: Component = () => {
           />
         </Show>
         <SheetRow
-          label="Text size"
+          label={t("Text size")}
           value={
             <Stepper
-              label="Text size"
+              label={t("Text size")}
               value={`${editorSettings().fontSize} px`}
               atMin={nextText(-1) === editorSettings().fontSize}
               atMax={nextText(1) === editorSettings().fontSize}
@@ -126,27 +133,27 @@ export const MoreSheet: Component = () => {
           {(e) => (
             <SheetRow
               icon={Share2}
-              label={e.label}
+              label={tr(e.label)}
               disabled={exporting() !== null || (needsPdf(e.kind) && !goodPdf())}
               onSelect={leave(() =>
                 inBackground(
                   exportProject(e.kind, goodPdf(), pdfControls()?.highlightGeometry),
-                  "Couldn't export",
+                  t("Couldn't export"),
                 ),
               )}
             />
           )}
         </For>
         <Line />
-        <SheetRow icon={History} label="Project history" onSelect={() => showPanel("history")} />
-        <SheetRow icon={FileCog} label="Project settings" onSelect={leave(openProjectSettings)} />
+        <SheetRow icon={History} label={t("Project history")} onSelect={() => showPanel("history")} />
+        <SheetRow icon={FileCog} label={t("Project settings")} onSelect={leave(openProjectSettings)} />
         <Show when={aiAssistantEnabled()}>
-          <SheetRow icon={Sparkles} label="AI chat" onSelect={leave(run("view.ai"))} />
+          <SheetRow icon={Sparkles} label={t("AI chat")} onSelect={leave(run("view.ai"))} />
         </Show>
-        <SheetRow icon={Command} label="All commands" onSelect={leave(togglePalette)} />
+        <SheetRow icon={Command} label={t("All commands")} onSelect={leave(togglePalette)} />
         <SheetRow
           icon={Bell}
-          label="Notifications"
+          label={t("Notifications")}
           value={
             <Show when={unreadCount() > 0}>
               <span class="mono text-sm text-[var(--color-err)]">{unreadCount()}</span>
@@ -157,11 +164,11 @@ export const MoreSheet: Component = () => {
         <Show when={layoutIsOffered()}>
           <SheetRow
             icon={LayoutTemplate}
-            label="Use the desktop layout"
+            label={t("Use the desktop layout")}
             onSelect={chooseLayout("desktop")}
           />
         </Show>
-        <SheetRow icon={Settings} label="Settings" onSelect={leave(() => openSettings())} />
+        <SheetRow icon={Settings} label={t("Settings")} onSelect={leave(() => openSettings())} />
       </div>
     </Sheet>
   );

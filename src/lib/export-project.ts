@@ -2,7 +2,9 @@ import { createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { runCompile } from "~/commands/compile-runner";
 import type { PtRect } from "~/components/pdf/annotation-rects";
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
+import { describeIpcError } from "~/lib/errors";
 import { isTauriAndroid } from "~/lib/platform";
 import { relPathWithin } from "~/lib/project-paths";
 import { offsetToLine } from "~/lib/reviews/lines";
@@ -57,7 +59,7 @@ function washedTint(token: string): [number, number, number] | undefined {
 function artifact(source: string): { root: string; rel: string } {
   const root = project()?.rootPath ?? "";
   const rel = relPathWithin(root, source);
-  if (!rel) throw new Error("The file is outside the open project.");
+  if (!rel) throw new Error(t("The file is outside the open project."));
   return { root, rel };
 }
 
@@ -74,7 +76,7 @@ async function copyToChosenDest(
   if (isTauriAndroid()) {
     const { root, rel } = artifact(source);
     if (!(await ipc.exportFile(root, rel, suggested))) return false;
-    notifySuccess(`Saved ${suggested}`);
+    notifySuccess(t("Saved {name}", { name: suggested }));
     return true;
   }
   const { save } = await import("@tauri-apps/plugin-dialog");
@@ -123,13 +125,17 @@ async function exportAnnotated(
     extensions: ["pdf"],
   });
   if (!saved) return false;
-  notifySuccess(`${result.annotated} comment${result.annotated === 1 ? "" : "s"} placed`);
+  notifySuccess(tn(result.annotated, "{n} comment placed", "{n} comments placed"));
   if (result.skipped.length > 0) {
     notifyInfo(
-      `${result.skipped.length} comment${result.skipped.length === 1 ? "" : "s"} couldn't be placed`,
+      tn(
+        result.skipped.length,
+        "{n} comment couldn't be placed",
+        "{n} comments couldn't be placed",
+      ),
       result.skipped
         .slice(0, 5)
-        .map((s) => `${s.file}:${s.line}: ${s.reason}`)
+        .map((s) => `${s.file}:${s.line}: ${describeIpcError(s.reason)}`)
         .join("\n"),
     );
   }
@@ -139,10 +145,13 @@ async function exportAnnotated(
 /** A chapter draft lies where the PDF of the whole document belongs, and nobody
  *  means to hand in one chapter. */
 async function compileWholeDocument(): Promise<void> {
-  notifyInfo("Compiling the whole document first", "The PDF holds only the drafted chapter.");
+  notifyInfo(
+    t("Compiling the whole document first"),
+    t("The PDF holds only the drafted chapter."),
+  );
   await runCompile();
   if (compileState() !== "ok" || lastResult()?.chapterOnly) {
-    throw new Error("The whole document could not be compiled, so nothing was exported.");
+    throw new Error(t("The whole document could not be compiled, so nothing was exported."));
   }
 }
 
@@ -162,13 +171,13 @@ export async function exportProject(
   try {
     if (kind === "zip") {
       return await copyToChosenDest(await ipc.exportProjectZip(p), `${p.name}-source.zip`, {
-        name: "Zip archive",
+        name: t("Zip archive"),
         extensions: ["zip"],
       });
     }
     if (kind === "docx" || kind === "html") {
       return await copyToChosenDest(await ipc.exportPandoc(p, kind), `${p.name}.${kind}`, {
-        name: kind === "docx" ? "Word document" : "HTML page",
+        name: kind === "docx" ? t("Word document") : t("HTML page"),
         extensions: [kind],
       });
     }

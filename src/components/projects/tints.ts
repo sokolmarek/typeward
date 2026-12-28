@@ -1,3 +1,4 @@
+import { type Msg, msg } from "~/i18n";
 import {
   SPACE_TINTS,
   coerceSpaceTint,
@@ -18,6 +19,17 @@ const TINT_COLOR: Record<SpaceTint, string> = {
   rose: "var(--color-err)",
   green: "var(--color-ok)",
   slate: "var(--color-fg-3)",
+};
+
+/** What a screen reader says for a swatch. */
+export const TINT_LABEL: Record<SpaceTint, Msg> = {
+  accent: msg("Color accent"),
+  violet: msg("Color violet"),
+  teal: msg("Color teal"),
+  amber: msg("Color amber"),
+  rose: msg("Color rose"),
+  green: msg("Color green"),
+  slate: msg("Color slate"),
 };
 
 /** Resolve a persisted tint id (coerced) to its CSS color. */

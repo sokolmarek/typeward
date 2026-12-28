@@ -16,8 +16,10 @@ import type { Component } from "solid-js";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 
 import { DocumentLanguage, createDocumentLanguage } from "./DocumentLanguage";
+import { shownTemplate } from "./builtin-templates";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
 import { SETTINGS_NOT_LOADED, profile, projectsRoot } from "~/stores/settings-store";
@@ -70,10 +72,11 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
   const filtered = createMemo(() => {
     const q = search().trim().toLowerCase();
     if (!q) return available();
-    return available().filter((t) => {
-      const hay = [t.name, t.description, ...t.tags, t.format].join(" ").toLowerCase();
-      return hay.includes(q);
-    });
+    return available().filter((template) =>
+      [template, shownTemplate(template)].some((x) =>
+        [x.name, x.description, ...x.tags, x.format].join(" ").toLowerCase().includes(q),
+      ),
+    );
   });
 
   const reset = () => {
@@ -99,11 +102,11 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
     const dest = projectsRoot();
     if (!template) return;
     if (!dest) {
-      setError(SETTINGS_NOT_LOADED);
+      setError(tr(SETTINGS_NOT_LOADED));
       return;
     }
     if (!name().trim()) {
-      setError("Name is required.");
+      setError(t("Name is required."));
       return;
     }
     setError(null);
@@ -133,11 +136,17 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
         if (!open) reset();
         props.onOpenChange(open);
       }}
-      title={selected() ? `New project from ${selected()!.name}` : "Pick a template"}
+      title={
+        selected()
+          ? t("New project from {template}", { template: shownTemplate(selected()!).name })
+          : t("Pick a template")
+      }
       description={
         selected()
-          ? "Fill in the variables. They substitute into the starter files at create time."
-          : "Built-in templates ship with the app. Custom templates live under your app data directory."
+          ? t("Fill in the variables. They substitute into the starter files at create time.")
+          : t(
+              "Built-in templates ship with the app. Custom templates live under your app data directory.",
+            )
       }
       widthClass="w-[680px]"
       footer={
@@ -145,7 +154,7 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
           when={selected()}
           fallback={
             <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
           }
         >
@@ -155,10 +164,10 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
               leadingIcon={<ChevronLeft class="ui-icon-sm" />}
               onClick={() => setSelected(null)}
             >
-              Back
+              {t("Back")}
             </Button>
             <Button variant="primary" loading={busy()} onClick={() => inBackground(handleInstantiate())}>
-              {busy() ? "Creating…" : "Create"}
+              {busy() ? t("Creating…") : t("Create")}
             </Button>
           </>
         </Show>
@@ -214,7 +223,7 @@ const GalleryGrid: Component<{
       <Search class="ui-icon-sm text-fg-3" />
       <input
         type="search"
-        placeholder="Filter by name, format, or tag…"
+        placeholder={t("Filter by name, format, or tag…")}
         value={props.search}
         onInput={(e) => props.onSearchChange(e.currentTarget.value)}
         class="h-full flex-1 bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none"
@@ -225,7 +234,7 @@ const GalleryGrid: Component<{
       when={props.templates.length > 0}
       fallback={
         <div class="py-8 text-center text-sm text-fg-3">
-          {props.loading ? "Loading templates…" : "No matching templates."}
+          {props.loading ? t("Loading templates…") : t("No matching templates.")}
         </div>
       }
     >
@@ -237,7 +246,9 @@ const GalleryGrid: Component<{
             </Show>
             <div class="grid grid-cols-2 gap-2">
               <For each={group.templates}>
-                {(t) => <TemplateCard template={t} onSelect={() => props.onSelect(t)} />}
+                {(template) => (
+                  <TemplateCard template={template} onSelect={() => props.onSelect(template)} />
+                )}
               </For>
             </div>
           </section>
@@ -251,57 +262,60 @@ const GalleryGrid: Component<{
 function groups(
   templates: ipc.TemplateManifest[],
 ): { heading?: string; templates: ipc.TemplateManifest[] }[] {
-  const custom = templates.filter((t) => t.source === "custom");
+  const custom = templates.filter((template) => template.source === "custom");
   if (custom.length === 0) return [{ templates }];
-  const builtin = templates.filter((t) => t.source !== "custom");
+  const builtin = templates.filter((template) => template.source !== "custom");
   return [
-    { heading: "Custom", templates: custom },
-    { heading: "Built in", templates: builtin },
+    { heading: t("Custom##templates"), templates: custom },
+    { heading: t("Built in##templates"), templates: builtin },
   ].filter((group) => group.templates.length > 0);
 }
 
 const TemplateCard: Component<{
   template: ipc.TemplateManifest;
   onSelect: () => void;
-}> = (props) => (
-  <button
-    type="button"
-    onClick={() => props.onSelect()}
-    class="lift glass-inset flex flex-col items-start gap-1 rounded-lg border border-glass-stroke p-3 text-left hover:border-[var(--color-accent-1)]/40 hover:bg-[var(--color-control-fill)]"
-  >
-    <div class="flex w-full items-center gap-2">
-      <FileText class="ui-icon-sm text-fg-3" />
-      <span class="text-sm font-medium text-fg-1">
-        {props.template.name}
-      </span>
-      <span
-        class="mono ml-auto rounded-full px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
-        style={{
-          background: "var(--color-control-fill)",
-          color: "var(--color-fg-3)",
-        }}
-      >
-        {props.template.format}
-      </span>
-    </div>
-    <Show when={props.template.description}>
-      <p class="line-clamp-2 text-xs leading-relaxed text-fg-3">
-        {props.template.description}
-      </p>
-    </Show>
-    <Show when={props.template.tags.length > 0}>
-      <div class="flex flex-wrap gap-1">
-        <For each={props.template.tags}>
-          {(tag) => (
-            <span class="mono rounded-full bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[10px] text-fg-3">
-              {tag}
-            </span>
-          )}
-        </For>
+}> = (props) => {
+  const shown = createMemo(() => shownTemplate(props.template));
+  return (
+    <button
+      type="button"
+      onClick={() => props.onSelect()}
+      class="lift glass-inset flex flex-col items-start gap-1 rounded-lg border border-glass-stroke p-3 text-left hover:border-[var(--color-accent-1)]/40 hover:bg-[var(--color-control-fill)]"
+    >
+      <div class="flex w-full items-center gap-2">
+        <FileText class="ui-icon-sm text-fg-3" />
+        <span class="text-sm font-medium text-fg-1">
+          {shown().name}
+        </span>
+        <span
+          class="mono ml-auto rounded-full px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
+          style={{
+            background: "var(--color-control-fill)",
+            color: "var(--color-fg-3)",
+          }}
+        >
+          {props.template.format}
+        </span>
       </div>
-    </Show>
-  </button>
-);
+      <Show when={shown().description}>
+        <p class="line-clamp-2 text-xs leading-relaxed text-fg-3">
+          {shown().description}
+        </p>
+      </Show>
+      <Show when={shown().tags.length > 0}>
+        <div class="flex flex-wrap gap-1">
+          <For each={shown().tags}>
+            {(tag) => (
+              <span class="mono rounded-full bg-[var(--color-control-fill)] px-1.5 py-0.5 text-[10px] text-fg-3">
+                {tag}
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+    </button>
+  );
+};
 
 const VariableForm: Component<{
   template: ipc.TemplateManifest;
@@ -316,7 +330,7 @@ const VariableForm: Component<{
   <div class="flex flex-col gap-3">
     <label class="flex flex-col gap-1">
       <span class="text-sm font-medium text-fg-2">
-        Project name
+        {t("Project name")}
       </span>
       <input
         type="text"
@@ -329,7 +343,7 @@ const VariableForm: Component<{
       />
     </label>
 
-    <For each={props.template.variables}>
+    <For each={shownTemplate(props.template).variables}>
       {(variable) => (
         <label class="flex flex-col gap-1">
           <span class="text-sm font-medium text-fg-2">

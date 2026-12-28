@@ -4,7 +4,10 @@
  */
 
 import { createSignal } from "solid-js";
+import { language as shownLanguage, t } from "~/i18n";
+import { list, number } from "~/i18n/format";
 import * as ipc from "~/ipc";
+import { documentLanguageName } from "~/lib/document-language";
 import { describeIpcError } from "~/lib/errors";
 import { languagesChanged } from "~/lib/grammar/issues";
 import { notifyError, notifySuccess } from "~/lib/toast";
@@ -20,7 +23,7 @@ export async function refreshDictionaries(): Promise<void> {
   try {
     setDictionaries(await ipc.spellDictionaries());
   } catch (e) {
-    notifyError("Couldn't list the dictionaries", describeIpcError(e));
+    notifyError(t("Couldn't list the dictionaries"), describeIpcError(e));
   }
 }
 
@@ -30,14 +33,17 @@ async function changed(): Promise<void> {
 }
 
 export async function downloadDictionary(dictionary: ipc.SpellDictionary): Promise<void> {
-  const { id, name } = dictionary;
+  const { id } = dictionary;
   if (isDownloading(id)) return;
   setDownloading(new Set(downloading()).add(id));
   try {
     await ipc.spellDownloadDictionary(id);
     await changed();
   } catch (e) {
-    notifyError(`Couldn't download the ${name} dictionary`, describeIpcError(e));
+    notifyError(
+      t("Couldn't download the {language} dictionary", { language: languageName(id) }),
+      describeIpcError(e),
+    );
   } finally {
     const rest = new Set(downloading());
     rest.delete(id);
@@ -49,7 +55,10 @@ export async function removeDictionary(dictionary: ipc.SpellDictionary): Promise
   try {
     await ipc.spellRemoveDictionary(dictionary.id);
   } catch (e) {
-    notifyError(`Couldn't remove the ${dictionary.name} dictionary`, describeIpcError(e));
+    notifyError(
+      t("Couldn't remove the {language} dictionary", { language: languageName(dictionary.id) }),
+      describeIpcError(e),
+    );
   }
   await changed();
 }
@@ -57,35 +66,32 @@ export async function removeDictionary(dictionary: ipc.SpellDictionary): Promise
 export async function importDictionary(): Promise<void> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({
-    title: "Choose a Hunspell dictionary",
-    filters: [{ name: "Hunspell dictionary", extensions: ["dic", "aff"] }],
+    title: t("Choose a Hunspell dictionary"),
+    filters: [{ name: t("Hunspell dictionary"), extensions: ["dic", "aff"] }],
   });
   if (typeof picked !== "string") return;
   try {
     const tag = await ipc.spellImportDictionary(picked);
     await changed();
-    notifySuccess(`${languageName(tag)} dictionary imported`);
+    notifySuccess(t("{language} dictionary imported", { language: languageName(tag) }));
   } catch (e) {
-    notifyError("Couldn't import the dictionary", describeIpcError(e));
+    notifyError(t("Couldn't import the dictionary"), describeIpcError(e));
   }
 }
 
-const names = new Intl.DisplayNames(["en"], { type: "language" });
-
-/** "Czech" for `cs`, "Brazilian Portuguese" for `pt-BR`. */
-export function languageName(tag: string): string {
-  // The names a webview has for regional languages differ from the list's.
-  const listed = dictionaries().find((d) => d.id === tag);
-  if (listed) return listed.name;
-  try {
-    return names.of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
+/**
+ * "Czech" for `cs`, "Brazilian Portuguese" for `pt-BR`. "start" is for a name
+ * that starts a line or an option: see `documentLanguageName`.
+ */
+export function languageName(tag: string, place?: "start"): string {
+  // The names a webview has for regional languages differ from the list's, which
+  // is in English.
+  const listed = shownLanguage() === "en" && dictionaries().find((d) => d.id === tag);
+  return listed ? listed.name : documentLanguageName(tag, place);
 }
 
 export const languageNames = (tags: string[]): string =>
-  new Intl.ListFormat("en").format(tags.map(languageName));
+  list(tags.map((tag) => languageName(tag)));
 
 export const isEnglish = (tag: string): boolean => tag.split("-")[0] === "en";
 
@@ -110,11 +116,13 @@ export function offersFor(language: string): ipc.SpellDictionary[] {
   return exact ? offers.filter((d) => d === exact || otherAlphabet(d.id)) : offers;
 }
 
+const TENTHS = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 export const dictionarySize = ({ size }: ipc.SpellDictionary): string =>
-  `${(size / 1_000_000).toFixed(1)} MB`;
+  `${number(size / 1_000_000, TENTHS)} MB`;
 
 /** What to know before downloading it: "3.8 MB · License: GPL". */
 export function describeDictionary(dictionary: ipc.SpellDictionary): string {
   const size = dictionarySize(dictionary);
-  return dictionary.license ? `${size} · License: ${dictionary.license}` : size;
+  const { license } = dictionary;
+  return license ? t("{size} · License: {license}", { size, license }) : size;
 }

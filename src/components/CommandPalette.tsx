@@ -25,9 +25,10 @@ import { commands as registryCommands } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
 import { BrandMark } from "~/components/primitives/BrandMark";
 import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, english, msg, t, tr } from "~/i18n";
 import { editorOnScreen } from "~/lib/editor-screen";
 import { isTextFile } from "~/lib/file-kinds";
-import { scoreFields } from "~/lib/fuzzy";
+import { type FuzzyField, scoreFields } from "~/lib/fuzzy";
 import { shortcutTokens } from "~/lib/shortcuts";
 import {
   SECTIONS,
@@ -59,14 +60,14 @@ interface PaletteRow {
   kind: "command" | "project" | "file" | "setting";
   /** Stable id used for selection state. */
   id: string;
-  /** Display title. */
+  /** Display title, in the language of the user like the subtitle. */
   title: string;
   /** Secondary line under the title. */
   subtitle?: string;
   /** Tokens rendered as <kbd> chips on the right. */
   shortcut?: string;
-  /** Group label shown above the first row of each group. */
-  group: string;
+  /** Shown above the first row of each group, and compared in English. */
+  group: Msg;
   run: () => void;
 }
 
@@ -77,6 +78,15 @@ const W_TITLE = 1;
 const W_ALIAS = 0.9;
 const W_SUBTITLE = 0.7;
 const W_META = 0.4;
+
+/** Both languages are searched: somebody may know a command from an English guide. */
+const inBoth = (text: Msg | undefined, weight: number): FuzzyField[] =>
+  text === undefined
+    ? []
+    : [
+        { text: tr(text), weight },
+        { text: english(text), weight },
+      ];
 
 /** Hard cap on rendered rows in ranked/file mode — the listbox scrolls, but
  *  thousands of buttons would make every keystroke re-render sluggish. */
@@ -215,11 +225,11 @@ export const CommandPalette: Component = () => {
     const fileMode = raw.toLowerCase().startsWith("file:");
     const q = fileMode ? raw.slice("file:".length).trim() : raw;
 
-    const toCommandRow = (c: EditorCommand, group: string): PaletteRow => ({
+    const toCommandRow = (c: EditorCommand, group: Msg): PaletteRow => ({
       kind: "command",
       id: c.id,
-      title: c.title,
-      subtitle: c.subtitle,
+      title: tr(c.title),
+      subtitle: c.subtitle && tr(c.subtitle),
       shortcut: c.shortcut,
       group,
       run: () => {
@@ -228,7 +238,7 @@ export const CommandPalette: Component = () => {
         dispatchCommand(c);
       },
     });
-    const toProjectRow = (p: Project, group: string): PaletteRow => ({
+    const toProjectRow = (p: Project, group: Msg): PaletteRow => ({
       kind: "project",
       id: `project:${p.rootPath}`,
       title: p.name,
@@ -239,7 +249,7 @@ export const CommandPalette: Component = () => {
         openProject(p);
       },
     });
-    const toFileRow = (f: FileHit, group: string): PaletteRow => ({
+    const toFileRow = (f: FileHit, group: Msg): PaletteRow => ({
       kind: "file",
       id: `file:${f.relPath}`,
       title: f.name,
@@ -259,7 +269,7 @@ export const CommandPalette: Component = () => {
       id: `setting:${id}`,
       title: label,
       subtitle: isSection(id) ? undefined : SECTIONS[section].label,
-      group: "Settings",
+      group: msg("Settings"),
       run: () => {
         closePalette();
         openSettings(id);
@@ -291,7 +301,7 @@ export const CommandPalette: Component = () => {
         .filter((s): s is { f: FileHit; score: number } => s.score !== null)
         .sort((a, b) => b.score - a.score || a.f.relPath.length - b.f.relPath.length)
         .slice(0, RANKED_ROW_CAP)
-        .map((s) => toFileRow(s.f, "Files"));
+        .map((s) => toFileRow(s.f, msg("Files")));
     }
 
     const visibleCommands = registryCommands()
@@ -308,19 +318,20 @@ export const CommandPalette: Component = () => {
       const recentRows = recentCommandIds_()
         .map((id) => byId.get(id))
         .filter((c): c is EditorCommand => c !== undefined)
-        .map((c) => toCommandRow(c, "Recently used"));
-      const projectRows = recentProjects(5).map((p) => toProjectRow(p, "Recent projects"));
-      const groups = new Map<string, PaletteRow[]>();
+        .map((c) => toCommandRow(c, msg("Recently used")));
+      const projectRows = recentProjects(5).map((p) => toProjectRow(p, msg("Recent projects")));
+      const groups = new Map<Msg, PaletteRow[]>();
       for (const c of visibleCommands) {
-        const group = c.group ?? "Commands";
+        const group = c.group ?? msg("Commands");
         groups.set(group, [...(groups.get(group) ?? []), toCommandRow(c, group)]);
       }
       const settingRows = sectionsHere().map((id) =>
         toSettingRow({ id, label: SECTIONS[id].label, section: id }),
       );
       // As many as somebody has, and found by their names.
-      const snippets = groups.get("Snippets") ?? [];
-      groups.delete("Snippets");
+      const snippetGroup = msg("Snippets");
+      const snippets = groups.get(snippetGroup) ?? [];
+      groups.delete(snippetGroup);
       return [
         ...recentRows,
         ...projectRows,
@@ -334,15 +345,16 @@ export const CommandPalette: Component = () => {
     // highest score first; ties break toward shorter titles. Settings stay
     // together, above that list only when one of them is the best match.
     const scored: Array<{ row: PaletteRow; score: number }> = [];
+    const found = msg("Results");
     for (const c of visibleCommands) {
       const score = scoreFields(q, [
-        { text: c.title, weight: W_TITLE },
+        ...inBoth(c.title, W_TITLE),
         ...(c.aliases ?? []).map((text) => ({ text, weight: W_ALIAS })),
-        { text: c.subtitle, weight: W_SUBTITLE },
+        ...inBoth(c.subtitle, W_SUBTITLE),
         { text: c.id, weight: W_META },
-        { text: c.group, weight: W_META },
+        ...inBoth(c.group, W_META),
       ]);
-      if (score !== null) scored.push({ row: toCommandRow(c, "Results"), score });
+      if (score !== null) scored.push({ row: toCommandRow(c, found), score });
     }
     for (const p of openProjects) {
       const score = scoreFields(q, [
@@ -350,14 +362,14 @@ export const CommandPalette: Component = () => {
         { text: p.rootFile, weight: W_SUBTITLE },
         { text: p.format, weight: W_META },
       ]);
-      if (score !== null) scored.push({ row: toProjectRow(p, "Results"), score });
+      if (score !== null) scored.push({ row: toProjectRow(p, found), score });
     }
     for (const f of fileHits) {
       const score = scoreFields(q, [
         { text: f.name, weight: W_TITLE },
         { text: f.relPath, weight: W_META },
       ]);
-      if (score !== null) scored.push({ row: toFileRow(f, "Results"), score });
+      if (score !== null) scored.push({ row: toFileRow(f, found), score });
     }
     const results = scored
       .sort((a, b) => b.score - a.score || a.row.title.length - b.row.title.length)
@@ -376,7 +388,7 @@ export const CommandPalette: Component = () => {
   const groupedRows = createMemo(() => {
     const list = rows();
     const groups: Array<{
-      label: string;
+      label: Msg;
       rows: Array<{ row: PaletteRow; idx: number }>;
     }> = [];
     list.forEach((row, idx) => {
@@ -445,7 +457,7 @@ export const CommandPalette: Component = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Command palette"
+          aria-label={t("Command palette")}
           class="glass glow-accent w-[560px] max-w-full overflow-hidden rounded-2xl"
           onClick={(e) => e.stopPropagation()}
           style={{ background: "var(--color-popover-bg)" }}
@@ -455,10 +467,10 @@ export const CommandPalette: Component = () => {
             <Search size={14} class="flex-shrink-0" style={{ opacity: 0.6 }} />
             <input
               ref={(el) => (inputRef = el)}
-              placeholder="Search commands, files, projects, and settings…"
+              placeholder={t("Search commands, files, projects, and settings…")}
               value={query()}
               role="combobox"
-              aria-label="Search commands, files, projects, and settings"
+              aria-label={t("Search commands, files, projects, and settings")}
               aria-expanded="true"
               aria-controls="palette-listbox"
               aria-activedescendant={
@@ -474,7 +486,7 @@ export const CommandPalette: Component = () => {
               when={!touchAffordances()}
               fallback={
                 <IconButton
-                  label="Close command palette"
+                  label={t("Close command palette")}
                   touchTarget
                   class="-mr-2.5"
                   onClick={() => closePalette()}
@@ -498,21 +510,21 @@ export const CommandPalette: Component = () => {
           <div
             id="palette-listbox"
             role="listbox"
-            aria-label="Results"
+            aria-label={t("Results")}
             class="max-h-[min(360px,60vh)] overflow-auto scroll p-2"
           >
             <Show
               when={rows().length > 0}
               fallback={
                 <div class="px-3 py-8 text-center text-sm text-fg-3">
-                  No matches for "{query()}"
+                  {t('No matches for "{query}"', { query: query() })}
                 </div>
               }
             >
               <For each={groupedRows()}>
                 {(g) => (
                   <div>
-                    <div class="label-xs px-2.5 pb-1.5 pt-2 text-fg-3">{g.label}</div>
+                    <div class="label-xs px-2.5 pb-1.5 pt-2 text-fg-3">{tr(g.label)}</div>
                     <For each={g.rows}>
                       {({ row, idx }) => {
                         const active = () => idx === selectedIdx();
@@ -593,7 +605,7 @@ export const CommandPalette: Component = () => {
                 >
                   ↑↓
                 </kbd>
-                navigate
+                {t("navigate##what the arrow keys do in a list")}
               </span>
               <span class="flex items-center gap-1">
                 <kbd
@@ -605,7 +617,7 @@ export const CommandPalette: Component = () => {
                 >
                   ↵
                 </kbd>
-                run
+                {t("run##what Enter does with a command")}
               </span>
             </Show>
             <Show when={editorOnScreen()}>
@@ -631,7 +643,7 @@ export const CommandPalette: Component = () => {
                 >
                   file:
                 </span>{" "}
-                only files
+                {t("only files")}
               </button>
             </Show>
             <span class="ml-auto flex items-center gap-1.5">

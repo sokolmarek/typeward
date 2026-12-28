@@ -1,6 +1,6 @@
 [
   {
-    "label": "Greek letters",
+    "id": "greek",
     "symbols": [
       { "char": "α", "latex": "\\alpha", "typst": "alpha", "words": "alpha" },
       { "char": "β", "latex": "\\beta", "typst": "beta", "words": "beta" },
@@ -47,7 +47,7 @@
     ]
   },
   {
-    "label": "Operators",
+    "id": "operators",
     "symbols": [
       { "char": "±", "latex": "\\pm", "typst": "plus.minus", "words": "plus or minus, +-" },
       { "char": "∓", "latex": "\\mp", "typst": "minus.plus", "words": "minus or plus, -+" },
@@ -84,7 +84,7 @@
     ]
   },
   {
-    "label": "Relations",
+    "id": "relations",
     "symbols": [
       { "char": "=", "latex": "=", "typst": "eq", "words": "equals" },
       { "char": "≠", "latex": "\\neq", "typst": "eq.not", "words": "not equal, unequal, !=, /=" },
@@ -129,7 +129,7 @@
     ]
   },
   {
-    "label": "Sets and logic",
+    "id": "sets",
     "symbols": [
       { "char": "∈", "latex": "\\in", "typst": "in", "words": "element of, in, belongs to" },
       { "char": "∉", "latex": "\\notin", "typst": "in.not", "words": "not an element of, not in" },
@@ -169,7 +169,7 @@
     ]
   },
   {
-    "label": "Arrows",
+    "id": "arrows",
     "symbols": [
       { "char": "→", "latex": "\\rightarrow", "typst": "arrow.r", "words": "right arrow, to, tends to, ->" },
       { "char": "←", "latex": "\\leftarrow", "typst": "arrow.l", "words": "left arrow, gets, <-" },
@@ -212,7 +212,7 @@
     ]
   },
   {
-    "label": "Sums, integrals and calculus",
+    "id": "calculus",
     "symbols": [
       { "char": "∑", "latex": "\\sum", "typst": "sum", "words": "sum, summation" },
       { "char": "∏", "latex": "\\prod", "typst": "product", "words": "product" },
@@ -237,7 +237,7 @@
     ]
   },
   {
-    "label": "Brackets and dots",
+    "id": "brackets",
     "symbols": [
       { "char": "⟨", "latex": "\\langle", "typst": "chevron.l", "words": "left angle bracket, bra, inner product" },
       { "char": "⟩", "latex": "\\rangle", "typst": "chevron.r", "words": "right angle bracket, ket, inner product" },
@@ -258,7 +258,7 @@
     ]
   },
   {
-    "label": "Letters and shapes",
+    "id": "letters",
     "symbols": [
       { "char": "ℏ", "latex": "\\hbar", "typst": "planck", "words": "reduced planck constant, h bar" },
       { "char": "ℓ", "latex": "\\ell", "typst": "ell", "words": "script l, length" },
@@ -287,7 +287,7 @@
     ]
   },
   {
-    "label": "Accents and letter styles",
+    "id": "accents",
     "symbols": [
       { "char": "x̂", "latex": "\\hat{}", "typst": "hat()", "words": "hat, circumflex, estimate" },
       { "char": "x̃", "latex": "\\tilde{}", "typst": "tilde()", "words": "tilde" },
@@ -308,7 +308,7 @@
     ]
   },
   {
-    "label": "Text and punctuation",
+    "id": "text",
     "symbols": [
       { "char": "§", "latex": "\\S", "words": "section sign, paragraph", "text": true },
       { "char": "¶", "latex": "\\P", "words": "pilcrow, paragraph sign", "text": true },

@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderInput } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { describeIpcError } from "~/lib/errors";
@@ -58,7 +59,9 @@ export const DropImport: Component = () => {
       insertBlock(view, figuresMarkup(lang, p, file.relPath, created), at, at);
     }
     await reportFigures(
-      created.length === 1 ? `Saved ${created[0]}` : `Saved ${created.length} pictures`,
+      created.length === 1
+        ? t("Saved {name}", { name: created[0] })
+        : tn(created.length, "Saved {n} picture", "Saved {n} pictures"),
       lang,
     );
   };
@@ -77,11 +80,11 @@ export const DropImport: Component = () => {
       notifyLocalPathsChanged(p.rootPath, { changed: created });
       notifySuccess(
         created.length === 1
-          ? `Added ${created[0].split("/").pop()}`
-          : `Added ${created.length} files`,
+          ? t("Added {name}", { name: created[0].split("/").pop()! })
+          : tn(created.length, "Added {n} file", "Added {n} files"),
       );
     } catch (e) {
-      notifyError("Couldn't add dropped files", describeIpcError(e));
+      notifyError(t("Couldn't add dropped files"), describeIpcError(e));
       recordError("drop-import", "importing dropped files failed", e);
     }
   };
@@ -135,8 +138,8 @@ export const DropImport: Component = () => {
           <FolderInput size={18} style={{ color: "var(--color-accent-1)" }} />
           <span class="text-base font-medium text-fg-1">
             {hovering() === "figure"
-              ? "Drop to insert as a figure"
-              : `Drop to add to ${project()?.name}`}
+              ? t("Drop to insert as a figure")
+              : t("Drop to add to {project}", { project: project()?.name ?? "" })}
           </span>
         </div>
       </div>

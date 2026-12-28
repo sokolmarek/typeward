@@ -4,6 +4,7 @@ import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { Button } from "~/components/primitives/Button";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { notifyError } from "~/lib/toast";
@@ -36,11 +37,11 @@ import { MiniLatexEditor } from "./MiniLatexEditor";
  * clobbering unknown text.
  */
 
-const HEADER: Record<string, string> = {
-  newMath: "Insert math",
-  widget: "Edit LaTeX",
-  doc: "Document settings (preamble)",
-  glyph: "Edit LaTeX",
+const HEADER: Record<string, Msg> = {
+  newMath: msg("Insert math"),
+  widget: msg("Edit LaTeX"),
+  doc: msg("Document settings (preamble)"),
+  glyph: msg("Edit LaTeX"),
 };
 
 const MATHY_PREFIXES = ["$", "\\[", "\\begin{align", "\\begin{equation", "\\begin{gather", "\\begin{multline", "\\begin{eqnarray"];
@@ -97,6 +98,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
     }
   });
 
+  const header = () => tr(HEADER[props.intent.kind] ?? HEADER.widget);
   const close = (): void => {
     clearVisualPopover();
     view?.focus();
@@ -165,8 +167,8 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
       }
       if (snapshot === "" || best === -1) {
         notifyError(
-          "Couldn't apply the edit",
-          "The document changed while the editor was open; the construct moved or was removed.",
+          t("Couldn't apply the edit"),
+          t("The document changed while the editor was open; the construct moved or was removed."),
         );
         return close();
       }
@@ -197,7 +199,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={HEADER[props.intent.kind] ?? "Edit LaTeX"}
+      aria-label={header()}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -207,10 +209,10 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
     >
       <div class="flex items-center justify-between">
         <span class="text-xs font-medium" style={{ color: "var(--color-fg-3)" }}>
-          {HEADER[props.intent.kind] ?? "Edit LaTeX"}
+          {header()}
         </span>
         <span class="text-[10px]" style={{ color: "var(--color-fg-3)" }}>
-          {formatShortcutForDisplay("Mod+Enter")} to apply
+          {t("{shortcut} to apply", { shortcut: formatShortcutForDisplay("Mod+Enter") })}
         </span>
       </div>
       <MiniLatexEditor initial={snapshot} onChange={setDraft} onSubmit={apply} />
@@ -227,10 +229,10 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
       </Show>
       <div class="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={close}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button size="sm" onClick={apply}>
-          Apply
+          {t("Apply")}
         </Button>
       </div>
       </div>

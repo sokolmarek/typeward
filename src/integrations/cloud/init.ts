@@ -9,6 +9,7 @@
 import { createEffect, createRoot } from "solid-js";
 
 import type { Project } from "~/adapters/types";
+import { language, t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import { project } from "~/stores/editor-store";
@@ -77,7 +78,9 @@ export function initCloudSync(): void {
   createRoot(() => {
     createEffect(() => {
       // Read every reactive dependency synchronously, then hand a plain target
-      // (or null) to the serialized async reconcile.
+      // (or null) to the serialized async reconcile. The language is one of
+      // them, because the status of a project that cannot sync is a text.
+      language();
       const target = computeTarget();
       lifecycle = lifecycle.then(() => reconcile(target)).catch(() => {});
     });
@@ -282,7 +285,10 @@ function showDisconnected(target: DisconnectedTarget): void {
     target.providerId,
     target.projectId,
     "disconnected",
-    `${label} isn't connected on this machine. Reconnect it in Settings to resume syncing. Your files stay safe locally.`,
+    t(
+      "{service} isn't connected on this machine. Reconnect it in Settings to resume syncing. Your files stay safe locally.",
+      { service: label },
+    ),
   );
   disconnectedShown = {
     providerId: target.providerId,

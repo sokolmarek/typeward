@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Crosshair, MessageCircle, RotateCcw, Trash2 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For, Show, createUniqueId } from "solid-js";
+import { t, tn } from "~/i18n";
 import type { CommentThread } from "~/lib/reviews/types";
 import { authorLabel } from "~/lib/reviews/identity";
 import { formatShortcutForDisplay } from "~/lib/shortcuts";
@@ -76,9 +77,11 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
               props.onClickAnchor();
             }}
             class="mono -my-1 block max-w-full truncate py-1 text-xs text-fg-2 hover:text-[var(--color-accent-1)]"
-            title="Show this text in the editor"
+            title={t("Show this text in the editor")}
           >
-            {props.orphaned ? `(anchor lost) ${props.thread.anchorText}` : `"${props.thread.anchorText}"`}
+            {props.orphaned
+              ? t("(anchor lost) {text}", { text: props.thread.anchorText })
+              : t('"{text}"', { text: props.thread.anchorText })}
           </button>
 
           <div class="mt-0.5 text-[10px] text-fg-3">
@@ -101,13 +104,13 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
               <Show when={replies().length > 0}>
                 <span class="flex items-center gap-0.5">
                   <MessageCircle size={10} />
-                  {replies().length} {replies().length === 1 ? "reply" : "replies"}
+                  {tn(replies().length, "{n} reply", "{n} replies")}
                 </span>
               </Show>
               <Show when={props.orphaned}>
                 <span class="flex items-center gap-0.5 text-[var(--color-warn)]">
                   <AlertTriangle size={10} />
-                  orphaned
+                  {t("orphaned")}
                 </span>
               </Show>
             </div>
@@ -118,7 +121,7 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
           type="button"
           aria-expanded={props.expanded}
           aria-controls={props.expanded ? detailsId : undefined}
-          aria-label={`Replies and actions for "${props.thread.anchorText}"`}
+          aria-label={t('Replies and actions for "{text}"', { text: props.thread.anchorText })}
           onClick={(e) => {
             e.stopPropagation();
             props.onToggle();
@@ -157,8 +160,10 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
               onInput={(e) => setReplyDraft(props.thread.id, e.currentTarget.value)}
               onKeyDown={handleKeyDown}
               disabled={props.readOnly}
-              aria-label="Reply"
-              placeholder={`Reply... (${formatShortcutForDisplay("Mod+Enter")} to send)`}
+              aria-label={t("Reply##the field to write it in")}
+              placeholder={t("Reply... ({keys} to send)", {
+                keys: formatShortcutForDisplay("Mod+Enter"),
+              })}
               class="w-full resize-none rounded-md border border-glass-stroke bg-transparent px-2 py-1.5 text-sm text-fg-1 placeholder:text-fg-2 focus:border-[var(--color-accent-1)] focus:outline-none disabled:opacity-[var(--ui-disabled-opacity)]"
               rows={2}
             />
@@ -169,7 +174,7 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                 disabled={!draft().trim() || props.readOnly}
                 class="accent-grad rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-[var(--ui-disabled-opacity)]"
               >
-                Reply
+                {t("Reply")}
               </button>
 
               <Show
@@ -182,7 +187,7 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                     class={`${ACTION} text-fg-3`}
                     style={{ background: "var(--color-control-fill)" }}
                   >
-                    <Check size={10} /> Resolve
+                    <Check size={10} /> {t("Resolve")}
                   </button>
                 }
               >
@@ -193,7 +198,7 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                   class={`${ACTION} text-fg-3`}
                   style={{ background: "var(--color-control-fill)" }}
                 >
-                  <RotateCcw size={10} /> Reopen
+                  <RotateCcw size={10} /> {t("Reopen")}
                 </button>
               </Show>
 
@@ -202,11 +207,11 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                   type="button"
                   onClick={props.onReanchor}
                   disabled={props.readOnly}
-                  title="Attach this to the text selected in the editor"
+                  title={t("Attach this to the text selected in the editor")}
                   class={`${ACTION} text-[var(--color-warn)]`}
                   style={{ background: "var(--color-control-fill)" }}
                 >
-                  <Crosshair size={10} /> Re-anchor
+                  <Crosshair size={10} /> {t("Re-anchor")}
                 </button>
               </Show>
 
@@ -214,8 +219,8 @@ export const ThreadCard: Component<ThreadCardProps> = (props) => {
                 type="button"
                 onClick={props.onDelete}
                 disabled={props.readOnly}
-                aria-label="Delete thread"
-                title="Delete thread"
+                aria-label={t("Delete thread")}
+                title={t("Delete thread")}
                 class="ml-auto flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-fg-3 enabled:hover:text-[var(--color-err)] disabled:opacity-[var(--ui-disabled-opacity)]"
               >
                 <Trash2 size={12} />

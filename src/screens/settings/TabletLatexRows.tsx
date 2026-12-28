@@ -1,6 +1,7 @@
 import { type Component, Show, createSignal, onMount } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import {
   cancelPackages,
@@ -24,34 +25,45 @@ export const TabletLatexRows: Component = () => {
   };
   const hint = () => {
     const s = packagesStatus();
-    const what =
-      "Beamer, biblatex, TikZ, scientific and font packages from TeX Live, for documents that need more than the basic files.";
+    const what = t("Beamer, biblatex, TikZ, scientific and font packages from TeX Live, for documents that need more than the basic files.");
     if (!s) return what;
-    if (packagesProgress()?.step === "unpack") return `Checking and unpacking, ${percent()} %.`;
-    if (packagesProgress()) {
-      return `Downloading, ${percent()} % of ${inMegabytes(s.downloadBytes)}. You can go on writing, but keep the app open.`;
+    if (packagesProgress()?.step === "unpack") {
+      return t("Checking and unpacking, {percent} %.", { percent: percent() });
     }
-    if (s.installed) return `${what} Installed, ${inMegabytes(s.installedBytes)}.`;
-    const size = `The download is ${inMegabytes(s.downloadBytes)} and takes ${inMegabytes(s.installedBytes)} on this tablet.`;
-    return s.downloaded > 0
-      ? `${what} ${size} ${inMegabytes(s.downloaded)} are already here, and the download goes on from there.`
-      : `${what} ${size}`;
+    if (packagesProgress()) {
+      return t("Downloading, {percent} % of {size}. You can go on writing, but keep the app open.", {
+        percent: percent(),
+        size: inMegabytes(s.downloadBytes),
+      });
+    }
+    if (s.installed) {
+      return `${what} ${t("Installed, {size}.", { size: inMegabytes(s.installedBytes) })}`;
+    }
+    const size = t("The download is {download} and takes {installed} on this tablet.", {
+      download: inMegabytes(s.downloadBytes),
+      installed: inMegabytes(s.installedBytes),
+    });
+    if (s.downloaded === 0) return `${what} ${size}`;
+    const rest = t("{size} are already here, and the download goes on from there.", {
+      size: inMegabytes(s.downloaded),
+    });
+    return `${what} ${size} ${rest}`;
   };
 
   return (
     <>
       <Row
         setting="builtin-latex"
-        hint="pdfLaTeX with BibTeX, Biber and makeindex, built into the app. XeLaTeX and LuaLaTeX do not run on tablets yet."
+        hint={t("pdfLaTeX with BibTeX, Biber and makeindex, built into the app. XeLaTeX and LuaLaTeX do not run on tablets yet.")}
       >
-        <span class="text-sm text-fg-2">Built in</span>
+        <span class="text-sm text-fg-2">{t("Built in")}</span>
       </Row>
       <Row setting="latex-packages" hint={hint()}>
         <Show
           when={!packagesProgress()}
           fallback={
             <Button class="h-11" onClick={() => inBackground(cancelPackages())}>
-              Stop
+              {t("Stop")}
             </Button>
           }
         >
@@ -61,7 +73,7 @@ export const TabletLatexRows: Component = () => {
               <div class="flex gap-2">
                 <Show when={packagesStatus()?.downloaded}>
                   <Button variant="ghost" class="h-11" onClick={() => inBackground(deletePackages())}>
-                    Discard
+                    {t("Discard")}
                   </Button>
                 </Show>
                 <Button
@@ -69,13 +81,13 @@ export const TabletLatexRows: Component = () => {
                   disabled={!packagesStatus()}
                   onClick={() => inBackground(installPackages())}
                 >
-                  {packagesStatus()?.downloaded ? "Continue" : "Download"}
+                  {packagesStatus()?.downloaded ? t("Continue") : t("Download")}
                 </Button>
               </div>
             }
           >
             <Button variant="ghost" class="h-11" onClick={() => setConfirming(true)}>
-              Remove…
+              {t("Remove…")}
             </Button>
           </Show>
         </Show>
@@ -100,11 +112,11 @@ export const TabletLatexRows: Component = () => {
       <Dialog
         open={confirming()}
         onOpenChange={setConfirming}
-        title="Remove the LaTeX packages?"
+        title={t("Remove the LaTeX packages?")}
         footer={
           <>
             <Button class="h-11" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               variant="danger"
@@ -114,14 +126,16 @@ export const TabletLatexRows: Component = () => {
                 inBackground(deletePackages());
               }}
             >
-              Remove
+              {t("Remove")}
             </Button>
           </>
         }
       >
         <p class="text-base text-fg-2">
-          Documents that use them do not compile until you download them again. This frees{" "}
-          {inMegabytes(packagesStatus()?.installedBytes ?? 0)}.
+          {t(
+            "Documents that use them do not compile until you download them again. This frees {size}.",
+            { size: inMegabytes(packagesStatus()?.installedBytes ?? 0) },
+          )}
         </p>
       </Dialog>
     </>

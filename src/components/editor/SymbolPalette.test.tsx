@@ -26,6 +26,7 @@ vi.mock("~/ipc", async () => {
 import { EDITOR_COMMANDS } from "~/commands/editor-commands";
 import { claimedBy } from "~/commands/keyboard";
 import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
+import { msg } from "~/i18n";
 import { pendingToasts } from "~/lib/toast";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 import { setActiveEditorView } from "~/stores/editor-view-store";
@@ -115,7 +116,7 @@ describe("the symbol palette", () => {
 
   it("leaves the shortcuts of the editor working", () => {
     open("main.tex", "");
-    const save = { id: "x", title: "X", shortcut: "Mod+S", scope: "editor" as const, run: () => {} };
+    const save = { id: "x", title: msg("X"), shortcut: "Mod+S", scope: "editor" as const, run: () => {} };
     let claim: unknown;
     const listen = (e: KeyboardEvent) => (claim = claimedBy(e, [save]));
     window.addEventListener("keydown", listen);

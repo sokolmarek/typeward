@@ -4,6 +4,7 @@ import type {
   EditorCommand,
   Project,
 } from "~/adapters/types";
+import { msg } from "~/i18n";
 import * as ipc from "~/ipc";
 import { currentCompileId, runCompile, runSyncForward } from "~/commands/compile-runner";
 import { typstEngine } from "~/stores/settings-store";
@@ -24,11 +25,11 @@ const compile = async (project: Project): Promise<CompileResult> =>
 const commands: EditorCommand[] = [
   {
     id: "typst.compile",
-    title: "Compile",
-    subtitle: "Typeset the project",
+    title: msg("Compile"),
+    subtitle: msg("Typeset the project"),
     aliases: ["build", "recompile", "render", "make PDF"],
     shortcut: "Mod+Enter",
-    group: "Build",
+    group: msg("Build"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -37,11 +38,11 @@ const commands: EditorCommand[] = [
   },
   {
     id: "typst.syncForward",
-    title: "Jump to PDF",
-    subtitle: "Scroll the preview to the place of the cursor",
+    title: msg("Jump to PDF"),
+    subtitle: msg("Scroll the preview to the place of the cursor"),
     aliases: ["forward search", "reveal in PDF"],
     shortcut: "Mod+J",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "editor",
     when: () => true,
     run: async () => {

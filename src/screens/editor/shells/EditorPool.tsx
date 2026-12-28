@@ -15,6 +15,7 @@ import {
   proseSyntaxForFile,
 } from "~/adapters/languages";
 import { CodeMirror } from "~/components/editor/CodeMirror";
+import { t } from "~/i18n";
 import { asGrammarDialect } from "~/ipc";
 import { buildMarks } from "~/lib/build-marks";
 import { resolveProjectAsset } from "~/lib/file-url";
@@ -112,7 +113,7 @@ export const EditorPool: Component = () => {
       when={pool().length > 0}
       fallback={
         <div class="flex h-full items-center justify-center text-sm text-fg-3">
-          Open a file from the sidebar.
+          {t("Open a file from the sidebar.")}
         </div>
       }
     >

@@ -205,7 +205,7 @@ export const AppearancePanel: Component = () => {
                   <For each={group.themes}>
                     {(t) => (
                       <ThemeChoice
-                        name={THEME_META[t].name}
+                        name={THEME_ROSTER[t].label}
                         active={themeSetting() === t}
                         disabled={customThemeActive()}
                         onClick={() => setTheme(t)}

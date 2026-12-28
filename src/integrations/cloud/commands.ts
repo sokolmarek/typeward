@@ -9,6 +9,7 @@ import {
   saveAllDirtyFiles,
   saveOpenFile,
 } from "~/commands/actions";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import type { SyncConflict } from "~/integrations/types";
 import { holdAutosave, queueOnFile } from "~/lib/autosave/save-queue";
@@ -39,7 +40,7 @@ export async function syncProjectNow(): Promise<void> {
     await saveAllDirtyFiles({ undecided: "skip" });
   } catch (e) {
     // The files that are saved can still be synced.
-    notifyError("Some files are not saved, so they are not synced", describeIpcError(e));
+    notifyError(t("Some files are not saved, so they are not synced"), describeIpcError(e));
   }
   await engine.syncNow();
 }
@@ -87,19 +88,21 @@ export async function resolveCloudConflict(
 ): Promise<void> {
   const engine = runningEngine();
   const p = project();
-  if (!engine || !p) throw new Error("Sync is not running for this project.");
+  if (!engine || !p) throw new Error(t("Sync is not running for this project."));
   const { relPath, sidecarRelPath } = conflict;
   const release = holdAutosave();
   try {
     if (tabOf(sidecarRelPath)?.dirty) {
-      throw new Error(`"${sidecarRelPath}" has unsaved changes. Save or close it, then try again.`);
+      throw new Error(
+        t('"{file}" has unsaved changes. Save or close it, then try again.', { file: sidecarRelPath }),
+      );
     }
     const settle = async (): Promise<void> => {
       const versions = await Promise.all([relPath, sidecarRelPath].map((rel) => readText(p, rel)));
       const unsaved = hasUnsavedText(relPath, versions);
       const survives = keepsUnsavedText(conflict, keep);
       if (unsaved && !survives && !shown.unsavedText) {
-        throw new Error("The file changed in the meantime. Look at both versions, then choose again.");
+        throw new Error(t("The file changed in the meantime. Look at both versions, then choose again."));
       }
       await engine.resolveConflict(sidecarRelPath, keep, shown.hash);
       const copy = tabOf(sidecarRelPath);

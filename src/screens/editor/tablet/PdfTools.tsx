@@ -11,6 +11,7 @@ import { Show } from "solid-js";
 import { syncForwardFromCursor, syncInverseFromPdfClick } from "~/commands/actions";
 import { getCommand } from "~/commands/registry";
 import { stepZoom } from "~/components/pdf/zoom";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { pdfViewportTop } from "~/stores/editor-store";
 import { pdfControls } from "~/stores/pdf-controls-store";
@@ -39,7 +40,7 @@ export const PageButton: Component = () => (
   <Show
     when={previewMode() !== "ai"}
     fallback={
-      <BarButton label="Back to the PDF" wide onClick={() => setPreviewMode("pdf")}>
+      <BarButton label={t("Back to the PDF")} wide onClick={() => setPreviewMode("pdf")}>
         <span class="px-1 text-base font-medium">PDF</span>
       </BarButton>
     }
@@ -50,7 +51,10 @@ export const PageButton: Component = () => (
         data-opens="page"
         aria-haspopup="dialog"
         aria-expanded={openPanel() === "page"}
-        aria-label={`Page ${pdfControls()!.page()} of ${pdfControls()!.pages()}. Page and zoom`}
+        aria-label={t("Page {page} of {pages}. Page and zoom", {
+          page: pdfControls()!.page(),
+          pages: pdfControls()!.pages(),
+        })}
         onClick={() => togglePanel("page")}
         class="mono flex h-12 flex-shrink-0 items-center whitespace-nowrap rounded-xl px-3 text-base text-fg-1 active:bg-[var(--color-control-fill-hover)]"
       >
@@ -66,7 +70,7 @@ export const PdfTools: Component<{ leftOut: (step: number) => boolean }> = (prop
   <div data-fit class="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden">
     <Show when={!props.leftOut(LEAVE_OUT.pageSteps)}>
       <BarButton
-        label="Previous page"
+        label={t("Previous page")}
         disabled={!hasPages()}
         onClick={() => run("pdf.previousPage")}
       >
@@ -75,20 +79,24 @@ export const PdfTools: Component<{ leftOut: (step: number) => boolean }> = (prop
     </Show>
     <PageButton />
     <Show when={!props.leftOut(LEAVE_OUT.pageSteps)}>
-      <BarButton label="Next page" disabled={!hasPages()} onClick={() => run("pdf.nextPage")}>
+      <BarButton label={t("Next page")} disabled={!hasPages()} onClick={() => run("pdf.nextPage")}>
         <ChevronRight size={22} />
       </BarButton>
     </Show>
     <Show when={pdfControls()?.canGoBack()}>
-      <BarButton label="Back to where you were" word="Back" onClick={() => run("pdf.back")}>
+      <BarButton
+        label={t("Back to where you were")}
+        word={t("Back##to the place before a jump")}
+        onClick={() => run("pdf.back")}
+      >
         <Undo2 size={20} />
       </BarButton>
     </Show>
     <Show when={!props.leftOut(LEAVE_OUT.tools)}>
       <Show when={pdfControls()?.hasOutline()}>
         <BarButton
-          label="Contents"
-          word="Contents"
+          label={t("Contents##table of contents")}
+          word={t("Contents##table of contents")}
           on={pdfControls()?.outlineOpen()}
           onClick={() => run("pdf.outline")}
         >
@@ -96,8 +104,8 @@ export const PdfTools: Component<{ leftOut: (step: number) => boolean }> = (prop
         </BarButton>
       </Show>
       <BarButton
-        label="Show this place in the text"
-        word="In text"
+        label={t("Show this place in the text")}
+        word={t("In text##show it there")}
         disabled={!hasPages()}
         onClick={showPlaceInText}
       >
@@ -110,7 +118,7 @@ export const PdfTools: Component<{ leftOut: (step: number) => boolean }> = (prop
 /** Page, zoom, contents, and the way between text and PDF. Nothing is dimmed:
  *  one watches the page while changing it. */
 export const PageSheet: Component = () => (
-  <Sheet panel="page" label="Page" class="bottom-2 right-2 w-[372px] p-2">
+  <Sheet panel="page" label={t("Page")} class="bottom-2 right-2 w-[372px] p-2">
     <Show when={pdfControls()}>
       {(pdf) => {
         const percent = () => Math.round(pdf().scale() * 100);
@@ -132,10 +140,10 @@ export const PageSheet: Component = () => (
         return (
           <>
             <SheetRow
-              label="Page"
+              label={t("Page")}
               value={
                 <Stepper
-                  label="Page"
+                  label={t("Page")}
                   value={`${pdf().page()} / ${pdf().pages()}`}
                   atMin={pdf().page() <= 1}
                   atMax={pdf().page() >= pdf().pages()}
@@ -144,10 +152,10 @@ export const PageSheet: Component = () => (
               }
             />
             <SheetRow
-              label="Zoom"
+              label={t("Zoom")}
               value={
                 <Stepper
-                  label="Zoom"
+                  label={t("Zoom")}
                   value={`${percent()} %`}
                   onStep={(d) => pdf().setZoom(stepZoom(percent(), d))}
                 />
@@ -155,26 +163,26 @@ export const PageSheet: Component = () => (
             />
             <div
               role="group"
-              aria-label="Fit the page"
+              aria-label={t("Fit the page")}
               class="mx-3 my-1 flex rounded-xl bg-[var(--color-control-fill)] p-0.5"
             >
-              {fit("fit-width", "Width")}
-              {fit("fit-page", "Whole page")}
+              {fit("fit-width", t("Width##fit the page to it"))}
+              {fit("fit-page", t("Whole page"))}
             </div>
             <SheetRow
               icon={ScanSearch}
-              label="Show the cursor in the PDF"
+              label={t("Show the cursor in the PDF")}
               onSelect={leave(() => inBackground(syncForwardFromCursor()))}
             />
             <SheetRow
               icon={TextCursorInput}
-              label="Show this place in the text"
+              label={t("Show this place in the text")}
               onSelect={leave(showPlaceInText)}
             />
             <Show when={pdf().hasOutline()}>
               <SheetRow
                 icon={ListTree}
-                label="Contents"
+                label={t("Contents##table of contents")}
                 onSelect={leave(() => run("pdf.outline"))}
               />
             </Show>

@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Router, Route, useNavigate } from "@solidjs/router";
+import { t } from "~/i18n";
 import {
   settingsLoadFailed,
   settingsLoaded,
@@ -157,7 +158,7 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
           "max-width": "480px",
         }}
       >
-        <div class="text-base font-medium text-fg-1">Something went wrong</div>
+        <div class="text-base font-medium text-fg-1">{t("Something went wrong")}</div>
         <p class="mt-2 select-text break-words text-sm text-fg-3">
           {describeIpcError(props.err)}
         </p>
@@ -166,7 +167,7 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
           class="lift accent-grad mt-4 rounded-lg px-4 py-2 text-sm font-medium text-accent-fg"
           onClick={props.reset}
         >
-          Try again
+          {t("Try again")}
         </button>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { effectiveBuild } from "~/adapters/latex/build-config";
 import { ensureShellEscapeTrust } from "~/adapters/latex/LatexAdapter";
 import { cleanAuxiliaryFiles } from "~/commands/actions";
 import { Switch } from "~/components/forms/Switch";
+import { type Msg, msg, t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
@@ -17,13 +18,15 @@ import { touchAffordances } from "~/stores/viewport-store";
 
 type OverrideEngine = NonNullable<ProjectBuild["engine"]>;
 
-export const ENGINE_LABEL: Record<string, string> = {
+const ENGINE_LABEL: Record<string, string> = {
   pdflatex: "pdfLaTeX",
   xelatex: "XeLaTeX",
   lualatex: "LuaLaTeX",
   tectonic: "Tectonic",
-  "texlive-wasm": "Built-in pdfLaTeX",
 };
+
+export const engineLabel = (id: string): string =>
+  id === "texlive-wasm" ? t("Built-in pdfLaTeX") : (ENGINE_LABEL[id] ?? id);
 
 export const ENGINES: { id: OverrideEngine; label: string }[] = [
   { id: "pdflatex", label: "pdfLaTeX" },
@@ -32,26 +35,26 @@ export const ENGINES: { id: OverrideEngine; label: string }[] = [
   { id: "tectonic", label: "Tectonic" },
 ];
 
-export const RECIPES: { id: BuildRecipe; label: string; hint: string }[] = [
+export const RECIPES: { id: BuildRecipe; label: Msg; hint: Msg }[] = [
   {
     id: "latexmk",
-    label: "Latexmk (auto)",
-    hint: "Automatic bibliography and rerun passes",
+    label: msg("Latexmk (auto)"),
+    hint: msg("Automatic bibliography and rerun passes"),
   },
   {
     id: "engine-only",
-    label: "Engine only (×2)",
-    hint: "Two engine passes, no bibliography",
+    label: msg("Engine only (×2)"),
+    hint: msg("Two engine passes, no bibliography"),
   },
   {
     id: "engine-bibtex",
-    label: "Engine + BibTeX",
-    hint: "BibTeX between passes (classic .bib)",
+    label: msg("Engine + BibTeX"),
+    hint: msg("BibTeX between passes (classic .bib)"),
   },
   {
     id: "engine-biber",
-    label: "Engine + Biber",
-    hint: "Biber between passes (biblatex)",
+    label: msg("Engine + Biber"),
+    hint: msg("Biber between passes (biblatex)"),
   },
 ];
 
@@ -122,9 +125,9 @@ export function usePerProjectBuild(active: () => boolean) {
   );
 
   const patch = (change: Partial<ProjectBuild>) =>
-    writeBuild((build) => ({ ...build, ...change }), "Couldn't update build settings");
+    writeBuild((build) => ({ ...build, ...change }), t("Couldn't update build settings"));
 
-  const reset = () => writeBuild(() => null, "Couldn't reset build settings");
+  const reset = () => writeBuild(() => null, t("Couldn't reset build settings"));
 
   const onToggleShellEscape = async (on: boolean) => {
     const asked = project()?.rootPath;
@@ -147,7 +150,7 @@ export function usePerProjectBuild(active: () => boolean) {
     try {
       await ipc.trustClearDenial(p.rootPath, "shell-escape");
     } catch (e) {
-      notifyError("Couldn't clear the shell-escape block", describeIpcError(e));
+      notifyError(t("Couldn't clear the shell-escape block"), describeIpcError(e));
       return;
     }
     await ensureShellEscapeTrust(p);
@@ -163,7 +166,7 @@ export function usePerProjectBuild(active: () => boolean) {
       if (on) await ipc.trustClearDenial(p.rootPath, "latexmkrc");
       await ipc.trustSet(p.rootPath, "latexmkrc", on ? "granted" : "denied");
     } catch (e) {
-      notifyError("Couldn't change the latexmkrc approval", describeIpcError(e));
+      notifyError(t("Couldn't change the latexmkrc approval"), describeIpcError(e));
     }
     inBackground(refetchRcTrust());
   };
@@ -183,12 +186,12 @@ export function usePerProjectBuild(active: () => boolean) {
 /** What the "Project latexmkrc" row says for each stored decision. */
 export const latexmkrcHint = (trust: string): string =>
   trust === "granted"
-    ? "latexmk runs the code in this project's latexmkrc"
+    ? t("latexmk runs the code in this project's latexmkrc")
     : trust === "denied"
-      ? "Blocked on this machine. Turn on to be asked again"
+      ? t("Blocked on this machine. Turn on to be asked again")
       : trust === "changed"
-        ? "Changed since you allowed it. Read it, then turn on again"
-        : "Not used, because it can run programs (needs approval)";
+        ? t("Changed since you allowed it. Read it, then turn on again")
+        : t("Not used, because it can run programs (needs approval)");
 
 /** What the "Shell-escape" row says. Turning it on does not ask again once it
  *  was declined, so the way back is here. */
@@ -198,14 +201,14 @@ export const ShellEscapeHint: Component<{
 }> = (props) => (
   <Show
     when={props.trust === "denied"}
-    fallback={<>Lets the document run programs (needs approval)</>}
+    fallback={<>{t("Lets the document run programs (needs approval)")}</>}
   >
     <button
       type="button"
       onClick={() => inBackground(props.onReapprove())}
       class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
     >
-      Blocked on this machine. Re-approve…
+      {t("Blocked on this machine. Re-approve…")}
     </button>
   </Show>
 );
@@ -217,11 +220,13 @@ export const TabletEngineNote: Component = () => {
   return (
     <p class="text-xs leading-relaxed text-fg-3">
       <Show when={asksFor() === "xelatex" || asksFor() === "lualatex"}>
-        This project is set to {ENGINE_LABEL[asksFor()!]}, which does not run on
-        tablets yet.{" "}
+        {t("This project is set to {engine}, which does not run on tablets yet.", {
+          engine: engineLabel(asksFor()!),
+        })}{" "}
       </Show>
-      Tablets compile with the pdfLaTeX that is built into the app. It makes the
-      bibliography and the index when the document needs them.
+      {t(
+        "Tablets compile with the pdfLaTeX that is built into the app. It makes the bibliography and the index when the document needs them.",
+      )}
     </p>
   );
 };
@@ -278,7 +283,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
     <div
       ref={panelRef}
       role="group"
-      aria-label="Build configuration"
+      aria-label={t("Build configuration")}
       tabindex={-1}
       onKeyDown={(e) => handleListboxKeydown(e, panelRef, props.onClose)}
       class="glass scroll absolute bottom-full left-0 z-50 mb-1 max-h-[calc(100dvh-140px)] w-[264px] overflow-y-auto whitespace-normal rounded-lg py-1.5 font-sans"
@@ -289,8 +294,8 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           when={!onTablet()}
           fallback={<div class="px-3 py-1"><TabletEngineNote /></div>}
         >
-          <div class="label-xs px-3 py-1 text-fg-3">Engine</div>
-          <div role="listbox" aria-label="Engine">
+          <div class="label-xs px-3 py-1 text-fg-3">{t("Engine")}</div>
+          <div role="listbox" aria-label={t("Engine")}>
             <For each={ENGINES}>
               {(en) => {
                 const activeEngine = () => eff()!.engine === en.id;
@@ -321,13 +326,14 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
             when={recipeApplies()}
             fallback={
               <div class="px-3 py-1 text-[10px] leading-tight text-fg-3">
-                {ENGINE_LABEL[eff()!.engine] ?? eff()!.engine} runs its own
-                bibliography passes, so the recipe is ignored.
+                {t("{engine} runs its own bibliography passes, so the recipe is ignored.", {
+                  engine: engineLabel(eff()!.engine),
+                })}
               </div>
             }
           >
-            <div class="label-xs px-3 py-1 text-fg-3">Recipe</div>
-            <div role="listbox" aria-label="Recipe">
+            <div class="label-xs px-3 py-1 text-fg-3">{t("Recipe")}</div>
+            <div role="listbox" aria-label={t("Recipe")}>
               <For each={RECIPES}>
                 {(rc) => {
                   const activeRecipe = () => eff()!.recipe === rc.id;
@@ -338,11 +344,11 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
                       aria-selected={activeRecipe()}
                       tabindex={-1}
                       onClick={() => inBackground(patch({ recipe: rc.id }))}
-                      title={rc.hint}
+                      title={tr(rc.hint)}
                       class={row()}
                     >
                       <span class={activeRecipe() ? "font-medium text-fg-1" : "text-fg-2"}>
-                        {rc.label}
+                        {tr(rc.label)}
                       </span>
                       <Show when={activeRecipe()}>
                         <Check size={12} class="ml-auto" style={{ color: "var(--color-accent-1)" }} />
@@ -357,7 +363,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           <div class="my-1.5 border-t border-glass-stroke" />
 
           <BuildToggle
-            label="Shell-escape"
+            label={t("Shell-escape")}
             hint={
               <ShellEscapeHint trust={trust()} onReapprove={reapproveShellEscape} />
             }
@@ -369,7 +375,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
         <Show when={rcTrust()}>
           {(state) => (
             <BuildToggle
-              label="Project latexmkrc"
+              label={t("Project latexmkrc")}
               hint={latexmkrcHint(state())}
               checked={state() === "granted"}
               onChange={(v) => inBackground(onToggleLatexmkrc(v))}
@@ -378,18 +384,18 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
         </Show>
         <BuildToggle
           label="SyncTeX"
-          hint="Forward/inverse search between source and PDF"
+          hint={t("Forward/inverse search between source and PDF")}
           checked={eff()!.synctex}
           onChange={(v) => inBackground(patch({ synctex: v }))}
         />
         <BuildToggle
-          label="Stop on first error"
-          hint="Halt at the first error instead of collecting all"
+          label={t("Stop on first error")}
+          hint={t("Halt at the first error instead of collecting all")}
           checked={eff()!.stopOnFirstError}
           onChange={(v) => inBackground(patch({ stopOnFirstError: v }))}
         />
         <BuildToggle
-          label="Compile after autosave"
+          label={t("Compile after autosave")}
           checked={eff()!.autoCompile}
           onChange={(v) => inBackground(patch({ autoCompile: v }))}
         />
@@ -399,15 +405,17 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
         <button
           type="button"
           onClick={() => inBackground(doClean())}
-          title="Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)"
+          title={t(
+            "Delete aux/bbl/log build artifacts. Fixes builds wedged by stale auxiliary files (e.g. after changing the bibliography setup)",
+          )}
           class={`${row()} text-fg-2`}
         >
           <Eraser size={12} class="text-fg-3" />
-          Clean auxiliary files
+          {t("Clean auxiliary files")}
         </button>
         <button type="button" onClick={() => inBackground(doReset())} class={`${row()} text-fg-2`}>
           <RotateCcw size={12} class="text-fg-3" />
-          Reset to global defaults
+          {t("Reset to global defaults")}
         </button>
         <button
           type="button"
@@ -418,7 +426,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           class={`${row()} text-fg-2`}
         >
           <Settings2 size={12} class="text-fg-3" />
-          Project settings…
+          {t("Project settings…")}
         </button>
       </Show>
     </div>

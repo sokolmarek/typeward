@@ -10,7 +10,7 @@ import { type EditorView, keymap } from "@codemirror/view";
 import type { FormattingLanguage } from "~/commands/format-actions";
 import { editorSettings } from "~/stores/settings-store";
 import { snippetLanguage, snippetsFor } from "~/stores/snippet-store";
-import type { BuiltinSnippet } from "./builtin";
+import { type BuiltinSnippet, snippetName } from "./builtin";
 import { insertSnippet } from "./insert";
 import { previewSnippet } from "./template";
 
@@ -50,11 +50,12 @@ function typedTriggers(state: EditorState, pos: number, lang: FormattingLanguage
 const wholeTrigger = ({ snippet, length }: Typed): boolean => length === snippet.trigger.length;
 
 function asCompletion(snippet: BuiltinSnippet): Completion {
+  const name = snippetName(snippet);
   return {
-    // Found by its name as well when somebody asks for the list.
-    label: snippet.trigger ? `${snippet.trigger} ${snippet.name}` : snippet.name,
-    displayLabel: snippet.trigger || snippet.name,
-    detail: snippet.trigger ? snippet.name : undefined,
+    // Found by its name as well when somebody asks for the list, also in English.
+    label: [...new Set([snippet.trigger, name, snippet.name])].filter(Boolean).join(" "),
+    displayLabel: snippet.trigger || name,
+    detail: snippet.trigger ? name : undefined,
     type: "text",
     boost: 10,
     info: () => {

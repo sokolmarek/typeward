@@ -1,5 +1,7 @@
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { saveOpenFile } from "~/commands/actions";
+import { t, tn } from "~/i18n";
+import { list } from "~/i18n/format";
 import { readProjectTextFile } from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { sha256Hex } from "~/lib/hash";
@@ -66,8 +68,6 @@ export async function documentHas(name: string): Promise<boolean> {
 const LOAD_RE = /^\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/gm;
 const CLASS_RE = /^[^\S\n]*\\documentclass\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/m;
 
-const listed = (names: readonly string[]): string => new Intl.ListFormat("en").format(names);
-
 /**
  * The change that loads `names` in the main file `text`, or null when it has no
  * preamble to put it in. It goes below the packages that are there. An indented
@@ -95,7 +95,7 @@ export async function addPackages(names: readonly string[]): Promise<void> {
   const p = project();
   if (!p) return;
   const relPath = p.rootFile;
-  const what = listed(names);
+  const packages = list(names);
   const tab = openFiles().find((f) => f.relPath === relPath);
   const view = getActiveEditorView();
   try {
@@ -107,8 +107,11 @@ export async function addPackages(names: readonly string[]): Promise<void> {
     const change = loadPackages(text, names);
     if (!change) {
       notifyError(
-        `Couldn't add ${what}`,
-        `${relPath} has no \\documentclass line. Add ${names.map(loading).join(" ")} where the document loads its packages.`,
+        t("Couldn't add {packages}", { packages }),
+        t(
+          "{file} has no \\documentclass line. Add {code} where the document loads its packages.",
+          { file: relPath, code: names.map(loading).join(" ") },
+        ),
       );
       return;
     }
@@ -131,9 +134,9 @@ export async function addPackages(names: readonly string[]): Promise<void> {
     // The button that asked for this is gone, and with it the focus. What was
     // inserted still has a caption or a name selected to be typed over.
     view?.focus();
-    notifySuccess(`${relPath} now loads ${what}`);
+    notifySuccess(t("{file} now loads {packages}", { file: relPath, packages }));
   } catch (e) {
-    notifyError(`Couldn't add ${what}`, describeIpcError(e));
+    notifyError(t("Couldn't add {packages}", { packages }), describeIpcError(e));
   }
 }
 
@@ -146,11 +149,19 @@ export async function offerPackages(names: readonly string[], title: string): Pr
   const has = await Promise.all(names.map(documentHas));
   const missing = names.filter((_, i) => !has[i]);
   if (missing.length === 0) return false;
-  const [packages, them] = missing.length === 1 ? ["package", "it"] : ["packages", "them"];
+  const packages = list(missing);
   notifyInfo(
     title,
-    `This needs the ${packages} ${listed(missing)}. The document does not load ${them}, so it does not compile yet.`,
-    { label: `Add ${listed(missing)}`, run: () => inBackground(addPackages(missing)) },
+    tn(
+      missing.length,
+      "This needs the package {packages}. The document does not load it, so it does not compile yet.",
+      "This needs the packages {packages}. The document does not load them, so it does not compile yet.",
+      { packages },
+    ),
+    {
+      label: t("Add {packages}", { packages }),
+      run: () => inBackground(addPackages(missing)),
+    },
   );
   return true;
 }

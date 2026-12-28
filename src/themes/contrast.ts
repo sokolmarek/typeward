@@ -4,6 +4,8 @@
  * composited here the way the window does it, ambient lights included.
  */
 
+import { type Msg, msg } from "~/i18n";
+
 /** Red, green, blue and alpha, each from 0 to 1. */
 export type Rgba = readonly [number, number, number, number];
 
@@ -12,7 +14,7 @@ export type ColorOf = (token: string) => Rgba;
 
 export interface LowContrast {
   /** What is hard to see, and on what. */
-  what: string;
+  what: Msg;
   where: string;
   ratio: number;
   needed: number;
@@ -115,47 +117,47 @@ const MESSAGES = [...PANELS, "a group in a panel", "a button"];
 
 /** What is drawn, in which token, on which surfaces, and how clear it has to be. */
 const RULES: readonly {
-  what: string;
+  what: Msg;
   token: string;
   on: readonly string[];
   needed: number;
 }[] = [
-  { what: "Text", token: "--color-fg-1", on: ALL, needed: TEXT },
-  { what: "Secondary text", token: "--color-fg-2", on: ALL, needed: TEXT },
-  { what: "Hints and labels", token: "--color-fg-3", on: ALL, needed: TEXT },
-  { what: "Faint marks", token: "--color-fg-4", on: PANELS, needed: GRAPHIC },
-  { what: "Links", token: "--color-accent-1", on: PANELS, needed: TEXT },
-  { what: "Emphasis", token: "--accent-text-1", on: ["the page", "a panel"], needed: GRAPHIC },
-  { what: "Emphasis", token: "--accent-text-2", on: ["the page", "a panel"], needed: GRAPHIC },
-  { what: "Success messages", token: "--color-ok", on: MESSAGES, needed: TEXT },
-  { what: "Warnings", token: "--color-warn", on: MESSAGES, needed: TEXT },
-  { what: "Errors", token: "--color-err", on: MESSAGES, needed: TEXT },
-  { what: "Grammar marks", token: "--color-info", on: EDITOR, needed: GRAPHIC },
-  { what: "The LaTeX label", token: "--format-latex", on: PANELS, needed: TEXT },
-  { what: "The Typst label", token: "--format-typst", on: PANELS, needed: TEXT },
-  { what: "Commands in the editor", token: "--syntax-cmd", on: EDITOR, needed: TEXT },
-  { what: "Environments in the editor", token: "--syntax-env", on: EDITOR, needed: TEXT },
-  { what: "Math in the editor", token: "--syntax-math", on: EDITOR, needed: TEXT },
-  { what: "Comments in the editor", token: "--syntax-comment", on: EDITOR, needed: TEXT },
-  { what: "Brackets in the editor", token: "--syntax-bracket", on: EDITOR, needed: TEXT },
-  { what: "Options in the editor", token: "--syntax-attr", on: EDITOR, needed: TEXT },
-  { what: "The keyboard focus", token: "--color-focus-ring", on: ALL, needed: GRAPHIC },
-  { what: "A switch that is off", token: "--color-control-track-off", on: PANELS, needed: GRAPHIC },
-  { what: "A switch that is on", token: "--color-accent-1", on: PANELS, needed: GRAPHIC },
-  { what: "Scrollbars", token: "--color-scroll-thumb", on: PANELS, needed: GRAPHIC },
+  { what: msg("Text"), token: "--color-fg-1", on: ALL, needed: TEXT },
+  { what: msg("Secondary text"), token: "--color-fg-2", on: ALL, needed: TEXT },
+  { what: msg("Hints and labels"), token: "--color-fg-3", on: ALL, needed: TEXT },
+  { what: msg("Faint marks"), token: "--color-fg-4", on: PANELS, needed: GRAPHIC },
+  { what: msg("Links"), token: "--color-accent-1", on: PANELS, needed: TEXT },
+  { what: msg("Emphasis"), token: "--accent-text-1", on: ["the page", "a panel"], needed: GRAPHIC },
+  { what: msg("Emphasis"), token: "--accent-text-2", on: ["the page", "a panel"], needed: GRAPHIC },
+  { what: msg("Success messages"), token: "--color-ok", on: MESSAGES, needed: TEXT },
+  { what: msg("Warnings"), token: "--color-warn", on: MESSAGES, needed: TEXT },
+  { what: msg("Errors"), token: "--color-err", on: MESSAGES, needed: TEXT },
+  { what: msg("Grammar marks"), token: "--color-info", on: EDITOR, needed: GRAPHIC },
+  { what: msg("The LaTeX label"), token: "--format-latex", on: PANELS, needed: TEXT },
+  { what: msg("The Typst label"), token: "--format-typst", on: PANELS, needed: TEXT },
+  { what: msg("Commands in the editor"), token: "--syntax-cmd", on: EDITOR, needed: TEXT },
+  { what: msg("Environments in the editor"), token: "--syntax-env", on: EDITOR, needed: TEXT },
+  { what: msg("Math in the editor"), token: "--syntax-math", on: EDITOR, needed: TEXT },
+  { what: msg("Comments in the editor"), token: "--syntax-comment", on: EDITOR, needed: TEXT },
+  { what: msg("Brackets in the editor"), token: "--syntax-bracket", on: EDITOR, needed: TEXT },
+  { what: msg("Options in the editor"), token: "--syntax-attr", on: EDITOR, needed: TEXT },
+  { what: msg("The keyboard focus"), token: "--color-focus-ring", on: ALL, needed: GRAPHIC },
+  { what: msg("A switch that is off"), token: "--color-control-track-off", on: PANELS, needed: GRAPHIC },
+  { what: msg("A switch that is on"), token: "--color-accent-1", on: PANELS, needed: GRAPHIC },
+  { what: msg("Scrollbars"), token: "--color-scroll-thumb", on: PANELS, needed: GRAPHIC },
 ];
 
 /** Badges and notices write a color on a tint of itself, at most this strong. */
-const TINTED: readonly { what: string; token: string; tint: number }[] = [
-  { what: "Success messages", token: "--color-ok", tint: 0.14 },
-  { what: "Warnings", token: "--color-warn", tint: 0.14 },
-  { what: "Errors", token: "--color-err", tint: 0.18 },
+const TINTED: readonly { what: Msg; token: string; tint: number }[] = [
+  { what: msg("Success messages"), token: "--color-ok", tint: 0.14 },
+  { what: msg("Warnings"), token: "--color-warn", tint: 0.14 },
+  { what: msg("Errors"), token: "--color-err", tint: 0.18 },
 ];
 
 /** Everything in a theme that is harder to see than it should be. */
 export function lowContrast(color: ColorOf): LowContrast[] {
   const found: LowContrast[] = [];
-  const check = (what: string, where: string, ratio: number, needed: number) => {
+  const check = (what: Msg, where: string, ratio: number, needed: number) => {
     // Rounded, as everybody reports it: 4.496 is not a finding.
     if (Math.round(ratio * 100) / 100 < needed) found.push({ what, where, ratio, needed });
   };
@@ -177,14 +179,14 @@ export function lowContrast(color: ColorOf): LowContrast[] {
   }
   const panel = surface("a panel");
   for (const accent of ["--color-accent-1", "--color-accent-2"]) {
-    check("The label of a main button", "the accent color",
+    check(msg("The label of a main button"), "the accent color",
       contrast(color("--color-accent-fg"), color(accent)), TEXT);
   }
-  check("The knob of a switch", "a switch that is off",
+  check(msg("The knob of a switch"), "a switch that is off",
     Math.min(...panel.map((below) =>
       contrast(color("--color-control-thumb"), over(color("--color-control-track-off"), below)))),
     GRAPHIC);
-  check("The label of a delete button", "its red",
+  check(msg("The label of a delete button"), "its red",
     contrast([1, 1, 1, 1], color("--color-danger-fill")), TEXT);
   const underTint = [...PANELS, "the top bar"].flatMap(surface);
   for (const { what, token, tint } of TINTED) {
@@ -192,7 +194,7 @@ export function lowContrast(color: ColorOf): LowContrast[] {
       contrast(color(token), over(fade(color(token), tint), below)));
     check(what, "their own tint", Math.min(...ratios), TEXT);
   }
-  check("Selected text", "the selection",
+  check(msg("Selected text"), "the selection",
     Math.min(...panel.map((below) =>
       contrast(color("--color-fg-1"), over(color("--color-text-selection"), below)))), TEXT);
   return found;

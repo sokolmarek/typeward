@@ -98,7 +98,11 @@ if (typeof window !== "undefined") {
   createRoot(() => createEffect(() => (document.documentElement.lang = language())));
 }
 
-const english = (message: string): string => message.split("##", 1)[0];
+/** The text without its note. */
+export const english = (message: string): string => {
+  const note = message.lastIndexOf("##");
+  return note < 0 ? message : message.slice(0, note);
+};
 const fill = (text: string, values?: Values): string =>
   values
     ? text.replace(/\{(\w+)\}/g, (all, name: string) => String(values[name] ?? all))
@@ -117,6 +121,9 @@ export const t = <const S extends string>(
 
 /** Marks a text of a table that is made before the language is known. */
 export const msg = <const S extends string>(message: Literal<S>): Msg => message as string as Msg;
+/** A name that somebody chose, where a `Msg` is asked for. It has a note, which
+ *  no text of a catalog has, so it stays as it is even if it is called "Table". */
+export const verbatim = (text: string): Msg => `${text}##` as Msg;
 /** Translates such a text where it is shown. */
 export const tr = (message: Msg, values?: Values): string => fill(find(message), values);
 

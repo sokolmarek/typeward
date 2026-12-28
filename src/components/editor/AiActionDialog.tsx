@@ -17,6 +17,7 @@ import {
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { mountHistoryDiff } from "~/components/editor/history-diff";
+import { t } from "~/i18n";
 import {
   type TextRange,
   bareReply,
@@ -93,15 +94,17 @@ export const AiActionDialog: Component = () => {
   const note = (): string | null => {
     if (streaming() || !result()) return null;
     if (target() === null) {
-      return "This passage has changed since the action started. Copy the reply and put it in by hand.";
+      return t("This passage has changed since the action started. Copy the reply and put it in by hand.");
     }
     switch (outcome()) {
       case "stopped":
-        return "You stopped this reply before it was complete, so it cannot replace the selection.";
+        return t("You stopped this reply before it was complete, so it cannot replace the selection.");
       case "cut-off":
         return request()?.kind === "transform"
-          ? "The model reached its length limit and the end is missing, so this cannot replace the selection. Select a shorter passage."
-          : "The model reached its length limit, so the end is missing.";
+          ? t(
+              "The model reached its length limit and the end is missing, so this cannot replace the selection. Select a shorter passage.",
+            )
+          : t("The model reached its length limit, so the end is missing.");
       default:
         return null;
     }
@@ -148,15 +151,13 @@ export const AiActionDialog: Component = () => {
     try {
       const prov = activeProvider(integrationsSettings().ai.ollamaBaseUrl);
       if (!prov) {
-        throw new Error(
-          "No AI provider active. Pick one in Settings → AI providers.",
-        );
+        throw new Error(t("No AI provider active. Pick one in Settings → AI providers."));
       }
       const model = await untilAborted(resolveSelectedModel(prov), controller.signal);
       if (model === undefined) return;
       if (!model) {
         throw new Error(
-          "No model available; the provider may be unreachable. Check Settings → AI providers.",
+          t("No model available; the provider may be unreachable. Check Settings → AI providers."),
         );
       }
       // Only model + messages — no temperature/maxTokens (the o-series
@@ -227,9 +228,9 @@ export const AiActionDialog: Component = () => {
   const copyResult = async () => {
     try {
       await writeText(result());
-      notifySuccess("Copied");
+      notifySuccess(t("Copied"));
     } catch (e) {
-      notifyError("Couldn't copy", describeIpcError(e));
+      notifyError(t("Couldn't copy"), describeIpcError(e));
     }
   };
 
@@ -242,8 +243,8 @@ export const AiActionDialog: Component = () => {
       title={request()?.label ?? "AI"}
       description={
         request()?.kind === "transform"
-          ? "Review the change, then replace the selection or insert below it."
-          : "Review the draft, then insert it at the cursor."
+          ? t("Review the change, then replace the selection or insert below it.")
+          : t("Review the draft, then insert it at the cursor.")
       }
       widthClass="w-[640px]"
       footer={
@@ -256,7 +257,7 @@ export const AiActionDialog: Component = () => {
               onClick={() => abortController?.abort()}
               leadingIcon={<Square size={12} stroke-width={2.2} />}
             >
-              Stop
+              {t("Stop")}
             </Button>
           </Show>
           <Show when={!streaming() && result().length > 0}>
@@ -266,7 +267,7 @@ export const AiActionDialog: Component = () => {
               onClick={() => inBackground(copyResult())}
               leadingIcon={<Copy size={12} />}
             >
-              Copy
+              {t("Copy")}
             </Button>
             <Button
               size="compact"
@@ -274,7 +275,7 @@ export const AiActionDialog: Component = () => {
               disabled={target() === null}
               onClick={applyInsert}
             >
-              {request()?.kind === "transform" ? "Insert below" : "Insert at cursor"}
+              {request()?.kind === "transform" ? t("Insert below") : t("Insert at cursor")}
             </Button>
             <Show when={request()?.kind === "transform"}>
               <Button
@@ -285,7 +286,7 @@ export const AiActionDialog: Component = () => {
                 onClick={applyReplace}
                 leadingIcon={<Check size={12} stroke-width={2.2} />}
               >
-                Replace
+                {t("Replace")}
               </Button>
             </Show>
           </Show>
@@ -296,7 +297,7 @@ export const AiActionDialog: Component = () => {
         <Show when={streaming()}>
           <div class="flex items-center gap-2 text-sm text-fg-3">
             <Loader2 size={13} class="animate-spin" />
-            Generating…
+            {t("Generating…")}
           </div>
           <div
             class="mono select-text whitespace-pre-wrap rounded-md p-3 text-sm leading-relaxed text-fg-1 glass-inset max-h-[300px] overflow-auto scroll"
@@ -324,8 +325,8 @@ export const AiActionDialog: Component = () => {
         <Show when={!streaming() && !result() && !error()}>
           <div class="text-sm text-fg-3">
             {outcome() === "stopped"
-              ? "Stopped before anything came back."
-              : "Nothing came back from the provider."}
+              ? t("Stopped before anything came back.")
+              : t("Nothing came back from the provider.")}
           </div>
         </Show>
 

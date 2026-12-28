@@ -13,8 +13,11 @@ import {
 
 import { sha256Hex } from "~/lib/hash";
 
+import { msg } from "~/i18n";
+
 import { isSkippedDir } from "./ignore";
 import { cachePathForRemoteRel, normalizeRemoteRelPath } from "./paths";
+import { SyncError } from "./sync-error";
 
 export interface LocalFile {
   bytes: Uint8Array;
@@ -55,7 +58,9 @@ export async function writeVerified(
   await writeFile(stagingPath, file.bytes);
   try {
     if ((await sha256Hex(await readFile(stagingPath))) !== file.hash) {
-      throw new Error(`Writing "${absPath}" failed: the file on disk is incomplete.`);
+      throw new SyncError(msg('Writing "{path}" failed: the file on disk is incomplete.'), {
+        path: absPath,
+      });
     }
     await rename(stagingPath, absPath);
   } catch (e) {

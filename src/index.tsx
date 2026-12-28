@@ -21,7 +21,7 @@ if (isPreviewWindow) {
     window.setTimeout(dismissBootSplash, 4000);
   }).catch(failedToStart);
 } else {
-  void Promise.all([import("./App"), language]).then(([{ default: App }]) => {
+  void Promise.all([import("./App"), language, import("./i18n/native")]).then(([{ default: App }]) => {
     // The splash stays painted (it sits above the app) until the first screen
     // mounts and calls dismissBootSplash() — see src/lib/boot-splash.ts. This
     // safety net guarantees it never strands if a screen fails to mount.

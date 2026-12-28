@@ -4,6 +4,7 @@ import { Show, createResource } from "solid-js";
 import { withShortcut } from "~/commands/registry";
 import { zoomLabel, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { latexmkRuns, shortToolVersion } from "~/lib/compile-readiness";
 import { inBackground } from "~/lib/in-background";
@@ -22,18 +23,6 @@ import {
 import { Card, SelectRow, ToggleRow } from "./panel-parts";
 import { TabletLatexRows } from "./TabletLatexRows";
 
-const ENGINE_LABEL: Record<CompileEngine, string> = {
-  "system-tex": "System TeX",
-  tectonic: "Tectonic",
-  "texlive-wasm": "Built-in pdfLaTeX",
-};
-
-const TYPST_ENGINE_LABEL: Record<ipc.TypstEngine, string> = {
-  auto: "Automatic",
-  builtin: "Built in",
-  cli: "Installed typst",
-};
-
 interface EngineStatus {
   text: string;
   tone: "ok" | "warn" | "err";
@@ -44,6 +33,9 @@ const ENGINE_STATUS_COLOR: Record<EngineStatus["tone"], string> = {
   warn: "var(--color-warn)",
   err: "var(--color-err)",
 };
+
+const nameAndVersion = (name: string, version: string | null | undefined): string =>
+  [name, shortToolVersion(version ?? null)].filter(Boolean).join(" ");
 
 /** One status line for the selected engine from the detect_tex probe. Red only
  *  when the SELECTED engine cannot work; degraded-but-working states warn. */
@@ -57,29 +49,26 @@ const engineStatusFor = (
   if (engine === "tectonic") {
     const tectonic = installed("tectonic");
     if (tectonic) {
-      const v = shortToolVersion(tectonic.version);
-      return { text: `tectonic${v ? ` ${v}` : ""} found`, tone: "ok" };
+      const tool = nameAndVersion("tectonic", tectonic.version);
+      return { text: t("{tool} found", { tool }), tone: "ok" };
     }
     // The probe already checks the sidecar before PATH, so reaching here means
     // this build does not ship it (ARM64 builds do not) and none is installed.
     return {
-      text: "tectonic isn't installed and this build doesn't include it. Install it, or switch the engine",
+      text: t("tectonic isn't installed and this build doesn't include it. Install it, or switch the engine"),
       tone: "err",
     };
   }
   if (engine !== "system-tex") return null;
   const latexmk = installed("latexmk");
   if (probe.anyLatexAvailable) {
-    const found = installed("pdflatex") ? " · pdflatex found" : "";
-    const repeats = "so Typeward repeats the engine itself";
-    let builder = `latexmk is missing, ${repeats}`;
-    if (latexmkRuns(probe)) {
-      const v = shortToolVersion(latexmk?.version ?? null);
-      builder = `latexmk${v ? ` ${v}` : ""}`;
-    } else if (latexmk) {
-      builder = `latexmk does not run without Perl, ${repeats}`;
-    }
-    return { text: `${builder}${found}`, tone: "ok" };
+    const builder = latexmkRuns(probe)
+      ? nameAndVersion("latexmk", latexmk?.version)
+      : latexmk
+        ? t("latexmk does not run without Perl, so Typeward repeats the engine itself")
+        : t("latexmk is missing, so Typeward repeats the engine itself");
+    const found = installed("pdflatex") ? [t("{tool} found", { tool: "pdflatex" })] : [];
+    return { text: [builder, ...found].join(" · "), tone: "ok" };
   }
   // Only point at Tectonic when this machine can actually use it (bundled in
   // the build, or installed): ARM64 builds ship without the sidecar.
@@ -87,15 +76,15 @@ const engineStatusFor = (
   if (latexmk) {
     return {
       text: tectonicAvailable
-        ? "latexmk found but no TeX engine. Install a TeX distribution or switch to Tectonic"
-        : "latexmk found but no TeX engine. Install a TeX distribution",
+        ? t("latexmk found but no TeX engine. Install a TeX distribution or switch to Tectonic")
+        : t("latexmk found but no TeX engine. Install a TeX distribution"),
       tone: "err",
     };
   }
   return {
     text: tectonicAvailable
-      ? "No TeX installation detected; the Tectonic engine runs without one"
-      : "No TeX installation detected. Install a TeX distribution to compile LaTeX",
+      ? t("No TeX installation detected; the Tectonic engine runs without one")
+      : t("No TeX installation detected. Install a TeX distribution to compile LaTeX"),
     tone: "err",
   };
 };
@@ -112,30 +101,29 @@ export const CompilePanel: Component = () => {
   const engineStatus = () => engineStatusFor(texProbe() ?? null, compileEngine());
   const typstHint = () => {
     const found = texProbe()?.engines.find((e) => e.name === "typst" && e.installed);
-    const version = shortToolVersion(found?.version ?? null);
-    const base =
-      "Automatic uses the typst tool installed on this computer, or the built-in compiler when there is none. Jumping between source and PDF needs the built-in one.";
+    const base = t("Automatic uses the typst tool installed on this computer, or the built-in compiler when there is none. Jumping between source and PDF needs the built-in one.");
     if (!texProbe()) return base;
-    return found
-      ? `${base} Found typst${version ? ` ${version}` : ""}.`
-      : `${base} No typst tool found.`;
+    const result = found
+      ? t("Found {tool}.", { tool: nameAndVersion("typst", found.version) })
+      : t("No typst tool found.");
+    return `${base} ${result}`;
   };
 
   return (
     <div class="space-y-3">
       <Card
-        title="Compilation"
-        subtitle="How your project compiles to PDF when you write."
+        title={t("Compilation")}
+        subtitle={t("How your project compiles to PDF when you write.")}
       >
         <Show when={!isTauriMobile()}>
           <SelectRow
             setting="latex-engine"
-            hint="Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained."
+            hint={t("Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained.")}
             value={compileEngine()}
-            options={(["system-tex", "tectonic"] as const).map((value) => ({
-              value: value as CompileEngine,
-              label: ENGINE_LABEL[value],
-            }))}
+            options={[
+              { value: "system-tex", label: t("System TeX") },
+              { value: "tectonic", label: "Tectonic" },
+            ]}
             onChange={setCompileEngine}
           />
           <div
@@ -146,7 +134,7 @@ export const CompilePanel: Component = () => {
               when={engineStatus()}
               fallback={
                 <span class="text-xs text-fg-3">
-                  {texProbe.loading ? "Checking installed TeX tools…" : "TeX detection unavailable"}
+                  {texProbe.loading ? t("Checking installed TeX tools…") : t("TeX detection unavailable")}
                 </span>
               }
             >
@@ -175,17 +163,18 @@ export const CompilePanel: Component = () => {
               loading={texProbe.loading}
               onClick={() => inBackground(refetchTexProbe())}
             >
-              Re-check
+              {t("Re-check")}
             </Button>
           </div>
           <SelectRow
             setting="typst-compiler"
             hint={typstHint()}
             value={typstEngine()}
-            options={(["auto", "builtin", "cli"] as const).map((value) => ({
-              value: value as ipc.TypstEngine,
-              label: TYPST_ENGINE_LABEL[value],
-            }))}
+            options={[
+              { value: "auto", label: t("Automatic") },
+              { value: "builtin", label: t("Built in") },
+              { value: "cli", label: t("Installed typst") },
+            ]}
             onChange={setTypstEngine}
           />
         </Show>
@@ -196,15 +185,18 @@ export const CompilePanel: Component = () => {
           setting="compile-offline"
           hint={
             isTauriMobile()
-              ? "The built-in Typst compiler never downloads packages, and the LaTeX packages above are not downloaded. Compile each Typst document once while online first."
-              : "Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first."
+              ? t("The built-in Typst compiler never downloads packages, and the LaTeX packages above are not downloaded. Compile each Typst document once while online first.")
+              : t("Tectonic and the built-in Typst compiler never download packages. Compile each document once while online first.")
           }
           checked={compileOffline()}
           onChange={setCompileOffline}
         />
         <ToggleRow
           setting="auto-compile"
-          hint={`Recompile each time autosave writes your changes. ${withShortcut("Save and compile", "core.save")} always does both, also with this off.`}
+          hint={t(
+            "Recompile each time autosave writes your changes. {command} always does both, also with this off.",
+            { command: withShortcut(t("Save and compile"), "core.save") },
+          )}
           checked={editorSettings().autoCompile}
           onChange={(v) => updateEditorSetting("autoCompile", v)}
         />
@@ -212,25 +204,25 @@ export const CompilePanel: Component = () => {
           setting="stop-on-error"
           hint={
             isTauriMobile()
-              ? "Stop a LaTeX document at its first error. When off, compiling goes on and lists every error."
-              : "Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)."
+              ? t("Stop a LaTeX document at its first error. When off, compiling goes on and lists every error.")
+              : t("Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts).")
           }
           checked={editorSettings().stopOnFirstError}
           onChange={(v) => updateEditorSetting("stopOnFirstError", v)}
         />
       </Card>
 
-      <Card title="PDF preview" subtitle="How the compiled output is displayed.">
+      <Card title={t("PDF preview")} subtitle={t("How the compiled output is displayed.")}>
         <SelectRow
           setting="pdf-zoom"
-          hint="Zoom level the preview opens at."
+          hint={t("Zoom level the preview opens at.")}
           value={editorSettings().pdfDefaultZoom}
           options={DEFAULT_ZOOMS.map((zoom) => ({ value: zoom, label: zoomLabel(zoom) }))}
           onChange={(v) => updateEditorSetting("pdfDefaultZoom", v)}
         />
         <ToggleRow
           setting="pdf-invert"
-          hint="Flip the white page to dark for night reading (only while a dark theme is active)."
+          hint={t("Flip the white page to dark for night reading (only while a dark theme is active).")}
           checked={editorSettings().pdfInvertDark}
           onChange={(v) => updateEditorSetting("pdfInvertDark", v)}
         />

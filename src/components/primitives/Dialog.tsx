@@ -3,6 +3,7 @@ import { X } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { createEffect, createRenderEffect, on } from "solid-js";
 
+import { t } from "~/i18n";
 import { isTauriMobile } from "~/lib/platform";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 
@@ -136,7 +137,7 @@ export const Dialog: Component<DialogProps> = (props) => {
                 ) : null}
               </div>
               <KDialog.CloseButton
-                aria-label="Close dialog"
+                aria-label={t("Close dialog")}
                 class="lift -m-2 flex items-center justify-center rounded-md p-2 pointer-coarse:min-w-11 pointer-coarse:min-h-11 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <X size={14} />

@@ -7,6 +7,8 @@
 
 import { WidgetType } from "@codemirror/view";
 
+import { t } from "~/i18n";
+
 const el = (
   tag: string,
   className: string,
@@ -181,7 +183,7 @@ export class TitleWidget extends WidgetType {
     card.appendChild(el("div", "cm-vis-title-main", this.title));
     if (this.author) card.appendChild(el("div", "cm-vis-title-sub", this.author));
     if (this.date) card.appendChild(el("div", "cm-vis-title-sub", this.date));
-    card.title = "Title block (\\maketitle), built from \\title, \\author, \\date";
+    card.title = t("Title block (\\maketitle), built from \\title, \\author, \\date");
     return card;
   }
 
@@ -207,7 +209,7 @@ export class PreambleWidget extends WidgetType {
     const chip = el("div", "cm-vis-preamble");
     if (this.selected) chip.classList.add("cm-vis-card-selected");
     chip.appendChild(el("span", "cm-vis-preamble-text", this.summary));
-    chip.title = "Document settings. Click to view the preamble.";
+    chip.title = t("Document settings. Click to view the preamble.");
     return chip;
   }
 

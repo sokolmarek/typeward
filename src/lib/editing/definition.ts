@@ -1,5 +1,6 @@
 import { Facet, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { isMac } from "~/lib/shortcuts";
 import { notifyInfo } from "~/lib/toast";
@@ -18,7 +19,10 @@ export async function goToDefinition(view: EditorView): Promise<void> {
   for (const source of view.state.facet(definitionSource)) {
     if (await source(view, pos)) return;
   }
-  notifyInfo("No definition found", "Nothing at the cursor has one that Typeward knows.");
+  notifyInfo(
+    t("No definition found"),
+    t("Nothing at the cursor has one that Typeward knows."),
+  );
 }
 
 /**

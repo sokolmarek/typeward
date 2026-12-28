@@ -4,6 +4,7 @@ import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { ReviewsReadOnlyNotice, ThreadList } from "./ThreadList";
 import { shortcutOf } from "~/commands/registry";
+import { t } from "~/i18n";
 import { activeFile } from "~/stores/editor-store";
 import {
   allThreads,
@@ -18,8 +19,12 @@ import { formatShortcutForDisplay } from "~/lib/shortcuts";
 const howToStartReview = (): string => {
   const shortcut = shortcutOf("review.addComment");
   return shortcut
-    ? `Select text and press ${formatShortcutForDisplay(shortcut)} to start a review thread.`
-    : "Select text and run Add review comment to start a review thread.";
+    ? t("Select text and press {keys} to start a review thread.", {
+        keys: formatShortcutForDisplay(shortcut),
+      })
+    : t("Select text and run {command} to start a review thread.", {
+        command: t("Add review comment"),
+      });
 };
 
 type ReviewScope = "file" | "all";
@@ -77,12 +82,12 @@ export const ReviewPanel: Component = () => {
       <div class="flex flex-shrink-0 items-center justify-between border-b border-glass-stroke px-3 py-2">
         <div
           role="group"
-          aria-label="Which comments to show"
+          aria-label={t("Which comments to show")}
           class="flex items-center gap-1 rounded-md p-0.5"
           style={{ background: "var(--color-control-fill)" }}
         >
-          <ScopeButton label="This file" active={scope() === "file"} onSelect={() => setScope("file")} />
-          <ScopeButton label="All files" active={scope() === "all"} onSelect={() => setScope("all")} />
+          <ScopeButton label={t("This file")} active={scope() === "file"} onSelect={() => setScope("file")} />
+          <ScopeButton label={t("All files")} active={scope() === "all"} onSelect={() => setScope("all")} />
         </div>
         <label class="-m-1.5 flex items-center gap-1.5 p-1.5 text-[10px] text-fg-3 select-none">
           <input
@@ -91,7 +96,7 @@ export const ReviewPanel: Component = () => {
             onChange={(e) => setShowResolved(e.currentTarget.checked)}
             class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
           />
-          Resolved
+          {t("Resolved")}
         </label>
       </div>
 
@@ -110,7 +115,7 @@ export const ReviewPanel: Component = () => {
                 >
                   <Inbox size={20} />
                 </div>
-                <div class="text-base font-semibold text-fg-1">No review threads</div>
+                <div class="text-base font-semibold text-fg-1">{t("No review threads")}</div>
                 <div class="text-xs leading-relaxed text-fg-3">
                   {howToStartReview()}
                 </div>

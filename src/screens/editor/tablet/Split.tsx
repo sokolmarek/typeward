@@ -1,5 +1,6 @@
 import type { Component, JSX } from "solid-js";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { t } from "~/i18n";
 import { DEFAULT_CENTER_SPLIT, centerSplit, editorLayout, setCenterSplit } from "~/stores/ui-store";
 import { softKeyboardOpen } from "~/stores/viewport-store";
 import { type Size, arrange, clampShare } from "./arrange";
@@ -96,7 +97,7 @@ export const Split: Component<{ text: JSX.Element; pdf: JSX.Element }> = (props)
       <div
         role="separator"
         tabindex={0}
-        aria-label="Resize text and PDF"
+        aria-label={t("Resize text and PDF")}
         aria-orientation={at().sideBySide ? "vertical" : "horizontal"}
         aria-valuemin={25}
         aria-valuemax={75}

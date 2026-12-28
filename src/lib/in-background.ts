@@ -1,3 +1,4 @@
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import { notifyError } from "~/lib/toast";
 
@@ -13,8 +14,8 @@ import { notifyError } from "~/lib/toast";
  * Work that the app repeats by itself should end in a `.catch` of its own, or
  * the same message comes up over and over.
  */
-export function inBackground(work: unknown, title = "Something went wrong"): void {
+export function inBackground(work: unknown, title?: string): void {
   Promise.resolve(typeof work === "function" ? (work() as unknown) : work).catch((e: unknown) =>
-    notifyError(title, describeIpcError(e)),
+    notifyError(title ?? t("Something went wrong"), describeIpcError(e)),
   );
 }

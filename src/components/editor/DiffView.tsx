@@ -1,5 +1,6 @@
 import type { Component } from "solid-js";
 import { Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { t } from "~/i18n";
 import { toLF } from "~/lib/reviews/lines";
 import { recordError } from "~/lib/telemetry";
 import { mountHistoryDiff } from "./history-diff";
@@ -28,8 +29,8 @@ export const DiffView: Component<{
       fallback={
         <div class="glass-inset rounded-md px-3 py-6 text-center text-sm text-fg-2">
           {props.before === props.after
-            ? "Both have the same text."
-            : "Both have the same text. Only the line endings differ."}
+            ? t("Both have the same text.")
+            : t("Both have the same text. Only the line endings differ.")}
         </div>
       }
     >
@@ -49,13 +50,13 @@ export const DiffView: Component<{
               onChange={(e) => setShowAll(e.currentTarget.checked)}
               class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
             />
-            Show the whole file
+            {t("Show the whole file")}
           </label>
         </Show>
       </div>
       <Show when={failed()}>
         <div role="alert" class="mb-2 text-xs text-[var(--color-err)]">
-          The comparison could not be shown. Close this window and try again.
+          {t("The comparison could not be shown. Close this window and try again.")}
         </div>
       </Show>
       <DiffHost
@@ -124,7 +125,7 @@ const DiffHost: Component<{
     <div
       ref={el}
       role="region"
-      aria-label="Comparison"
+      aria-label={t("Comparison")}
       // Scrolls, so the keyboard has to reach it.
       tabindex="0"
       class="glass-inset overflow-auto scroll rounded-md outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"

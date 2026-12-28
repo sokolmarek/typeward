@@ -11,6 +11,7 @@ import { Show, createMemo, createSignal } from "solid-js";
 
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
 import { fileUrlFromPath } from "~/lib/file-url";
@@ -68,14 +69,14 @@ export const ProfileSection: Component = () => {
     try {
       const [picked] = await pickFiles("image", {
         multiple: false,
-        filters: [{ name: "Image", extensions: PICTURE_EXTENSIONS }],
-        title: "Choose a profile picture",
+        filters: [{ name: t("Image"), extensions: PICTURE_EXTENSIONS }],
+        title: t("Choose a profile picture"),
       });
       if (!picked) return;
       noteProfileAvatar(await ipc.setProfileAvatar(picked));
       setPictureVersion((v) => v + 1);
     } catch (e) {
-      notifyError("Couldn't set the picture", describeIpcError(e));
+      notifyError(t("Couldn't set the picture"), describeIpcError(e));
     } finally {
       setBusy(false);
     }
@@ -88,7 +89,7 @@ export const ProfileSection: Component = () => {
       await ipc.clearProfileAvatar();
       noteProfileAvatar(null);
     } catch (e) {
-      notifyError("Couldn't remove the picture", describeIpcError(e));
+      notifyError(t("Couldn't remove the picture"), describeIpcError(e));
     } finally {
       setBusy(false);
     }
@@ -97,12 +98,12 @@ export const ProfileSection: Component = () => {
   return (
     <div class="space-y-3">
       <Card
-        title="Profile"
-        subtitle="Stored on this machine. Fills in new projects and signs your review comments."
+        title={t("Profile")}
+        subtitle={t("Stored on this machine. Fills in new projects and signs your review comments.")}
       >
         <Row
           setting="picture"
-          hint="PNG, JPEG, WebP, or GIF up to 8 MB. The image is copied into Typeward's data folder, so moving the original doesn't break it."
+          hint={t("PNG, JPEG, WebP, or GIF up to 8 MB. The image is copied into Typeward's data folder, so moving the original doesn't break it.")}
         >
           <div class="flex items-center gap-2">
             <div
@@ -135,7 +136,7 @@ export const ProfileSection: Component = () => {
               class="h-8"
               onClick={() => inBackground(changePicture())}
             >
-              Change picture
+              {t("Change picture")}
             </Button>
             <Show when={profileAvatarPath()}>
               <Button
@@ -144,7 +145,7 @@ export const ProfileSection: Component = () => {
                 class="h-8"
                 onClick={() => inBackground(removePicture())}
               >
-                Remove
+                {t("Remove")}
               </Button>
             </Show>
           </div>
@@ -166,7 +167,7 @@ export const ProfileSection: Component = () => {
                 label={SETTINGS.email.label}
                 size="sm"
                 type="email"
-                placeholder="e.g. you@example.com"
+                placeholder={t("e.g. {example}", { example: "you@example.com" })}
                 value={profile().email}
                 onInput={(e) => update({ email: e.currentTarget.value })}
               />
@@ -177,16 +178,13 @@ export const ProfileSection: Component = () => {
               label={SETTINGS.affiliation.label}
               size="sm"
               type="text"
-              placeholder="e.g. Department of Physics"
+              placeholder={t("e.g. Department of Physics")}
               value={profile().affiliation}
               onInput={(e) => update({ affiliation: e.currentTarget.value })}
             />
           </div>
           <p class="text-xs leading-relaxed text-fg-3">
-            The name and affiliation fill in templates that ask for them. The
-            name also signs your review comments, so anyone you share a project
-            folder with sees it. It starts as your computer account name. Git
-            commits use the identity from your git config.
+            {t("The name and affiliation fill in templates that ask for them. The name also signs your review comments, so anyone you share a project folder with sees it. It starts as your computer account name. Git commits use the identity from your git config.")}
           </p>
         </div>
       </Card>

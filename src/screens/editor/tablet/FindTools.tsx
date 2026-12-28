@@ -2,6 +2,7 @@ import { findNext, findPrevious, replaceAll, replaceNext } from "@codemirror/sea
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, Replace, WholeWord } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
+import { t } from "~/i18n";
 import { type Find, countMatches, currentFind, setFind } from "~/lib/editing/find";
 import { matches as matchesShortcut } from "~/lib/shortcuts";
 import { findChanged, getActiveEditorView } from "~/stores/editor-view-store";
@@ -60,9 +61,11 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
   const status = () => {
     const { count, position, more } = matches();
     if (!text().trim()) return "";
-    if (count === 0) return more ? "Searching" : "No results";
-    return `${position > 0 ? `${position} of ` : ""}${count}${more ? "+" : ""}`;
+    if (count === 0) return more ? t("Searching") : t("No results");
+    const all = `${count}${more ? "+" : ""}`;
+    return position > 0 ? t("{position} of {count}", { position, count: all }) : all;
   };
+  const none = () => text().trim() !== "" && matches().count === 0 && !matches().more;
 
   const look = (what: string) => {
     const search = pdf();
@@ -97,31 +100,28 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
   });
   createEffect(on(finding, focus, { defer: true }));
 
-  const scopes: { id: Scope; label: string }[] = [
-    { id: "file", label: "File" },
-    { id: "pdf", label: "PDF" },
-  ];
+  const scopes: Scope[] = ["file", "pdf"];
 
   return (
-    <div role="search" aria-label="Find" class="flex min-w-0 flex-1 items-center gap-1">
+    <div role="search" aria-label={t("Find")} class="flex min-w-0 flex-1 items-center gap-1">
       <Show when={!props.leftOut(LEAVE_OUT.findScope)}>
         <div
           role="group"
-          aria-label="Find in"
+          aria-label={t("Find in##where to look")}
           class="flex h-11 flex-shrink-0 items-center rounded-xl bg-[var(--color-control-fill)] p-0.5"
         >
           <For each={scopes}>
             {(scope) => (
               <ScopeButton
-                label={scope.label}
-                on={finding() === scope.id}
-                disabled={!canFind(scope.id)}
-                onClick={() => startFind(scope.id, text())}
+                label={scope === "file" ? t("File") : "PDF"}
+                on={finding() === scope}
+                disabled={!canFind(scope)}
+                onClick={() => startFind(scope, text())}
               />
             )}
           </For>
           <Show when={!props.leftOut(LEAVE_OUT.findProject)}>
-            <ScopeButton label="Project" on={false} onClick={() => findInProject(text())} />
+            <ScopeButton label={t("Project")} on={false} onClick={() => findInProject(text())} />
           </Show>
         </div>
       </Show>
@@ -130,8 +130,8 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
           ref={input}
           type="text"
           value={text()}
-          placeholder={finding() === "pdf" ? "Find in the PDF" : "Find in the file"}
-          aria-label={finding() === "pdf" ? "Find in the PDF" : "Find in the file"}
+          placeholder={finding() === "pdf" ? t("Find in the PDF") : t("Find in the file")}
+          aria-label={finding() === "pdf" ? t("Find in the PDF") : t("Find in the file")}
           spellcheck={false}
           autocomplete="off"
           autocapitalize="off"
@@ -147,7 +147,7 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
         <span
           role="status"
           class={`mono flex-shrink-0 whitespace-nowrap text-sm tabular-nums ${
-            status() === "No results" ? "text-[var(--color-err)]" : "text-fg-3"
+            none() ? "text-[var(--color-err)]" : "text-fg-3"
           }`}
         >
           {status()}
@@ -155,7 +155,7 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
       </div>
       <Show when={!props.leftOut(LEAVE_OUT.findOptions)}>
         <BarButton
-          label="Match case"
+          label={t("Match case")}
           aria-pressed={matchCase()}
           on={matchCase()}
           onClick={() => {
@@ -167,15 +167,15 @@ export const FindTools: Component<{ leftOut: (step: number) => boolean }> = (pro
           <CaseSensitive size={22} />
         </BarButton>
       </Show>
-      <BarButton label="Previous match" disabled={matches().count === 0} onClick={() => step(-1)}>
+      <BarButton label={t("Previous match")} disabled={matches().count === 0} onClick={() => step(-1)}>
         <ChevronUp size={22} />
       </BarButton>
-      <BarButton label="Next match" disabled={matches().count === 0} onClick={() => step(1)}>
+      <BarButton label={t("Next match")} disabled={matches().count === 0} onClick={() => step(1)}>
         <ChevronDown size={22} />
       </BarButton>
       <Show when={finding() === "file" && !props.leftOut(LEAVE_OUT.findOptions)}>
         <BarButton
-          label="Replace"
+          label={t("Replace")}
           aria-expanded={replacing()}
           on={replacing()}
           onClick={() => setReplacing(!replacing())}
@@ -230,13 +230,13 @@ export const ReplaceRow: Component = () => {
   return (
     <div
       role="group"
-      aria-label="Replace"
+      aria-label={t("Replace")}
       class="flex h-13 flex-shrink-0 items-center gap-1 border-t border-glass-stroke px-2"
       style={{ background: BAR_BACKGROUND }}
       onMouseDown={keepFocus}
     >
       <BarButton
-        label="Whole word"
+        label={t("Whole word")}
         aria-pressed={inFile().wholeWord}
         on={inFile().wholeWord}
         onClick={() => change({ wholeWord: !inFile().wholeWord })}
@@ -244,7 +244,7 @@ export const ReplaceRow: Component = () => {
         <WholeWord size={22} />
       </BarButton>
       <BarButton
-        label="Regular expression"
+        label={t("Regular expression")}
         aria-pressed={inFile().regexp}
         on={inFile().regexp}
         onClick={() => change({ regexp: !inFile().regexp })}
@@ -255,8 +255,8 @@ export const ReplaceRow: Component = () => {
         <input
           type="text"
           value={inFile().replace}
-          placeholder="Replace with"
-          aria-label="Replace with"
+          placeholder={t("Replace with")}
+          aria-label={t("Replace with")}
           spellcheck={false}
           autocomplete="off"
           autocapitalize="off"
@@ -269,8 +269,8 @@ export const ReplaceRow: Component = () => {
           class={FIELD}
         />
       </div>
-      {wide("Replace", run(replaceNext))}
-      {wide("Replace all", run(replaceAll))}
+      {wide(t("Replace"), run(replaceNext))}
+      {wide(t("Replace all"), run(replaceAll))}
     </div>
   );
 };

@@ -5,7 +5,6 @@ import {
   MAX_IMAGE_BASE64_BYTES,
   MAX_REQUEST_BASE64_BYTES,
   encodeBase64,
-  formatBytes,
   sniffImageMime,
   totalAttachmentBase64Bytes,
 } from "./attachments";
@@ -66,14 +65,6 @@ describe("caps", () => {
     expect(MAX_IMAGE_BASE64_BYTES).toBe(5 * 1024 * 1024);
     expect(MAX_REQUEST_BASE64_BYTES).toBe(15 * 1024 * 1024);
     expect(MAX_REQUEST_BASE64_BYTES).toBeLessThan(20 * 1024 * 1024);
-  });
-});
-
-describe("formatBytes", () => {
-  it("formats human-readable sizes", () => {
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(2048)).toBe("2 KB");
-    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
   });
 });
 

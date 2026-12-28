@@ -1,6 +1,7 @@
 import { Eye, FileText, FolderTree, ScrollText } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
+import { type Msg, msg, t, tn, tr } from "~/i18n";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
 import { compileState, lastResult } from "~/stores/editor-store";
 import {
@@ -17,29 +18,33 @@ import {
  * there) and lives at the bottom of the viewport for thumb-reach.
  */
 
-const OPTIONS: { pane: Pane; label: string; icon: () => JSX.Element }[] = [
-  { pane: "sidebar", label: "Files", icon: () => <FolderTree size={18} /> },
-  { pane: "editor", label: "Edit", icon: () => <FileText size={18} /> },
-  { pane: "preview", label: "Preview", icon: () => <Eye size={18} /> },
+const OPTIONS: { pane: Pane; label: Msg; icon: () => JSX.Element }[] = [
+  { pane: "sidebar", label: msg("Files"), icon: () => <FolderTree size={18} /> },
+  {
+    pane: "editor",
+    label: msg("Edit##the pane with the text of the document"),
+    icon: () => <FileText size={18} />,
+  },
+  { pane: "preview", label: msg("Preview"), icon: () => <Eye size={18} /> },
 ];
 
 export const PaneSwitcher: Component = () => {
   const errorCount = (): number =>
     lastResult()?.diagnostics.filter((d) => d.severity === "error").length ?? 0;
   const logsLabel = (): string => {
-    if (compileState() !== "error") return "Toggle logs";
+    if (compileState() !== "error") return t("Toggle logs");
     const n = errorCount();
     // Zero errors with an error state = the compile itself blew up before
     // producing diagnostics; the dot badge still needs a spoken counterpart.
     return n > 0
-      ? `Toggle logs, ${n} error${n === 1 ? "" : "s"}`
-      : "Toggle logs, compile failed";
+      ? tn(n, "Toggle logs, {n} error", "Toggle logs, {n} errors")
+      : t("Toggle logs, compile failed");
   };
   return (
     <div
       class="glass-soft mx-2 mb-2 flex min-h-[52px] flex-shrink-0 items-center gap-1 rounded-xl border border-glass-stroke p-1"
       role="tablist"
-      aria-label="Editor panes"
+      aria-label={t("Editor panes")}
       onKeyDown={(e) =>
         handleTablistKeydown(e, {
           count: OPTIONS.length,
@@ -72,7 +77,7 @@ export const PaneSwitcher: Component = () => {
               }
             >
               {opt.icon()}
-              <span>{opt.label}</span>
+              <span>{tr(opt.label)}</span>
             </button>
           );
         }}

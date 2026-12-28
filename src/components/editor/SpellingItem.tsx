@@ -4,6 +4,7 @@ import { Match, Show, Switch, createEffect, on } from "solid-js";
 
 import { proseSyntaxForFile } from "~/adapters/languages";
 import { STATUS_ITEM } from "~/components/editor/status-item";
+import { t, tn } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import {
   describeDictionary,
@@ -63,21 +64,27 @@ export const SpellingItem: Component = () => {
   return (
     <Switch>
       <Match when={!enabled() && canCheck()}>
-        <Item onClick={turnOn} title="Check the spelling in the language of the document">
-          Spelling off
+        <Item onClick={turnOn} title={t("Check the spelling in the language of the document")}>
+          {t("Spelling off")}
         </Item>
       </Match>
       <Match when={offer()}>
         {(dictionary) => (
           <Item
             onClick={() => inBackground(downloadDictionary(dictionary()))}
-            title={`Download the ${dictionary().name} dictionary to check the spelling (${describeDictionary(dictionary())})`}
+            title={t("Download the {language} dictionary to check the spelling ({details})", {
+              language: languageName(dictionary().id),
+              details: describeDictionary(dictionary()),
+            })}
             dot="var(--color-info)"
             busy={isDownloading(dictionary().id)}
           >
             {isDownloading(dictionary().id)
-              ? `Downloading ${dictionary().name}…`
-              : `Get ${dictionary().name} dictionary, ${dictionarySize(dictionary())}`}
+              ? t("Downloading {language}…", { language: languageName(dictionary().id) })
+              : t("Get {language} dictionary, {size}", {
+                  language: languageName(dictionary().id),
+                  size: dictionarySize(dictionary()),
+                })}
           </Item>
         )}
       </Match>
@@ -85,22 +92,22 @@ export const SpellingItem: Component = () => {
         {(report) => (
           <Item
             onClick={showProblems}
-            title="Show spelling and grammar problems"
+            title={t("Show spelling and grammar problems")}
             dot="var(--color-info)"
           >
             {report().unclear
-              ? "Language not clear"
-              : `No ${languageName(report().languages[0])} dictionary`}
+              ? t("Language not clear")
+              : t("No {language} dictionary", { language: languageName(report().languages[0]) })}
           </Item>
         )}
       </Match>
       <Match when={enabled() && count() > 0}>
         <Item
           onClick={showProblems}
-          title="Show spelling and grammar problems"
+          title={t("Show spelling and grammar problems")}
           dot="var(--color-warn)"
         >
-          {`${count()} problem${count() === 1 ? "" : "s"}`}
+          {tn(count(), "{n} problem", "{n} problems")}
         </Item>
       </Match>
     </Switch>

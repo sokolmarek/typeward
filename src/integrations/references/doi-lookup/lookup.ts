@@ -12,6 +12,7 @@
  * gaps emerge.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 
 import { extractFields, withKey } from "../bibtex";
@@ -57,7 +58,10 @@ export async function lookupCitation(input: string): Promise<LookupResult> {
       return lookupArxiv(classified.id);
     default:
       throw new Error(
-        `Could not parse '${input}' as a DOI or arXiv id. Examples: "10.1145/3290605.3300479", "2403.04132".`,
+        t(
+          "Could not parse '{input}' as a DOI or arXiv id. Examples: \"10.1145/3290605.3300479\", \"2403.04132\".",
+          { input },
+        ),
       );
   }
 }
@@ -71,12 +75,17 @@ async function lookupViaDoi(doi: string): Promise<LookupResult> {
   });
 
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`DOI lookup failed (status ${res.status}): ${doi}`);
+    throw new Error(
+      t("DOI lookup failed (status {status}): {doi}", { status: res.status, doi }),
+    );
   }
   const bibtex = res.body.trim();
   if (!bibtex.startsWith("@")) {
     throw new Error(
-      `DOI lookup returned non-BibTeX content for ${doi}. Check that the DOI is registered with the DOI Foundation.`,
+      t(
+        "DOI lookup returned non-BibTeX content for {doi}. Check that the DOI is registered with the DOI Foundation.",
+        { doi },
+      ),
     );
   }
   const key = extractKey(bibtex) ?? doi;
@@ -118,7 +127,9 @@ async function lookupArxivAtom(arxivId: string): Promise<LookupResult> {
   const url = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`;
   const res = await httpRequest({ method: "GET", url, headers: { Accept: "application/atom+xml" } });
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`arXiv lookup failed (status ${res.status}): ${arxivId}`);
+    throw new Error(
+      t("arXiv lookup failed (status {status}): {id}", { status: res.status, id: arxivId }),
+    );
   }
   return atomEntryToBibTex(arxivId, res.body);
 }

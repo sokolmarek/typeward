@@ -27,6 +27,7 @@ import type { Diagnostic } from "~/adapters/types";
 import { usesTectonic } from "~/adapters/latex/build-config";
 import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, msg, t, tn, tr } from "~/i18n";
 import {
   compileState,
   lastResult,
@@ -56,16 +57,16 @@ type DiagSeverity = "error" | "warning" | "info";
 
 interface LogsTabDef {
   id: LogsTabId;
-  label: string;
+  label: Msg;
   icon: Component<{ size?: number; class?: string }>;
 }
 
 const TABS: LogsTabDef[] = [
-  { id: "all", label: "All logs", icon: Terminal },
-  { id: "errors", label: "Errors", icon: XCircle },
-  { id: "warnings", label: "Warnings", icon: AlertTriangle },
-  { id: "info", label: "Info", icon: Info },
-  { id: "grammar", label: "Spelling", icon: SpellCheck },
+  { id: "all", label: msg("All logs"), icon: Terminal },
+  { id: "errors", label: msg("Errors"), icon: XCircle },
+  { id: "warnings", label: msg("Warnings"), icon: AlertTriangle },
+  { id: "info", label: msg("Info"), icon: Info },
+  { id: "grammar", label: msg("Spelling"), icon: SpellCheck },
 ];
 
 function diagCount(severity: DiagSeverity): number {
@@ -149,7 +150,7 @@ export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
       >
         <div
           role="tablist"
-          aria-label="Log panels"
+          aria-label={t("Log panels")}
           onKeyDown={(e) =>
             handleTablistKeydown(e, {
               count: TABS.length,
@@ -184,7 +185,7 @@ export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
                   }}
                 >
                   <t.icon size={12} class="" />
-                  {t.label}
+                  {tr(t.label)}
                   <Show when={count() > 0}>
                     <span
                       class="mono rounded-full px-1.5 py-0.5 text-[10px]"
@@ -217,7 +218,7 @@ export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
           when={props.onClose}
           fallback={
             <IconButton
-              label={minimized() ? "Expand logs" : "Minimize logs"}
+              label={minimized() ? t("Expand logs") : t("Minimize logs")}
               size="md"
               touchTarget
               onClick={() => setMinimized((v) => !v)}
@@ -229,7 +230,7 @@ export const LogsDrawer: Component<{ onClose?: () => void }> = (props) => {
           }
         >
           {(close) => (
-            <IconButton label="Close logs" size="md" touchTarget onClick={() => close()()}>
+            <IconButton label={t("Close logs")} size="md" touchTarget onClick={() => close()()}>
               <X size={16} />
             </IconButton>
           )}
@@ -306,11 +307,13 @@ const LogsTabBody: Component = () => {
       when={text().trim().length > 0}
       fallback={
         <EmptyTab
-          title={compileState() === "compiling" ? "Compiling…" : "No build log yet"}
+          title={compileState() === "compiling" ? t("Compiling…") : t("No build log yet")}
           body={
             compileState() === "compiling"
-              ? "Waiting for compiler output."
-              : `Hit ${withShortcut("Compile", ...COMPILE_COMMAND_IDS)} to see compiler output here.`
+              ? t("Waiting for compiler output.")
+              : t("Hit {command} to see compiler output here.", {
+                  command: withShortcut(t("Compile"), ...COMPILE_COMMAND_IDS),
+                })
           }
         />
       }
@@ -323,7 +326,7 @@ const LogsTabBody: Component = () => {
             leadingIcon={<Copy size={12} />}
             onClick={() => inBackground(copyLog())}
           >
-            Copy full log
+            {t("Copy full log")}
           </Button>
           <Button
             size="sm"
@@ -331,14 +334,18 @@ const LogsTabBody: Component = () => {
             leadingIcon={<Save size={12} />}
             onClick={() => inBackground(saveLog())}
           >
-            Save log…
+            {t("Save log…")}
           </Button>
         </div>
       </Show>
       <div class="mono-output select-text p-3 text-xs leading-[1.55] text-fg-2">
         <Show when={view().dropped > 0}>
           <div class="pb-2 italic opacity-70">
-            {view().dropped} earlier lines hidden. Copy or save the log to see all of it.
+            {tn(
+              view().dropped,
+              "{n} earlier line hidden. Copy or save the log to see all of it.",
+              "{n} earlier lines hidden. Copy or save the log to see all of it.",
+            )}
           </div>
         </Show>
         <For each={view().lines}>
@@ -382,8 +389,8 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
       when={result()}
       fallback={
         <EmptyTab
-          title="Nothing yet"
-          body="Compile a document to surface diagnostics here."
+          title={t("Nothing yet")}
+          body={t("Compile a document to surface diagnostics here.")}
         />
       }
     >
@@ -416,7 +423,17 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
             }}
             onClick={() => setShowExternal((v) => !v)}
           >
-            {showExternal() ? "Hide" : "Show"} {external().length} from packages and classes
+            {showExternal()
+              ? tn(
+                  external().length,
+                  "Hide {n} from packages and classes",
+                  "Hide {n} from packages and classes",
+                )
+              : tn(
+                  external().length,
+                  "Show {n} from packages and classes",
+                  "Show {n} from packages and classes",
+                )}
           </button>
           <Show when={showExternal()}>
             <For each={external()}>
@@ -425,7 +442,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
                   severity={props.severity}
                   icon={<Icon size={12} />}
                   title={d.message}
-                  meta={`${d.file}:${d.line} (external)`}
+                  meta={t("{place} (external)", { place: `${d.file}:${d.line}` })}
                   context={d.context}
                   help={diagnosticHelp(d, tectonic())}
                 />
@@ -435,7 +452,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
         </Show>
         {/* Non-primary tabs: a quiet empty state when this severity is clear. */}
         <Show when={!props.primary && items().length === 0 && external().length === 0}>
-          <EmptyTab title="Nothing here" body="No diagnostics of this kind." />
+          <EmptyTab title={t("Nothing here")} body={t("No diagnostics of this kind.")} />
         </Show>
         {/* Errors tab only: success + failure summary cards. A seeded result
             never compiled, so claiming "Compiled successfully" would lie. */}
@@ -450,14 +467,14 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
           <IssueCard
             severity="success"
             icon={<CheckCircle2 size={12} />}
-            title="Compiled successfully"
+            title={t("Compiled successfully")}
             meta={formatDuration(result()!.durationMs)}
           />
         </Show>
         <Show when={props.primary && result()!.seeded === true}>
           <EmptyTab
-            title="Showing the last build"
-            body="The preview was restored from disk. Compile to refresh it and surface diagnostics."
+            title={t("Showing the last build")}
+            body={t("The preview was restored from disk. Compile to refresh it and surface diagnostics.")}
           />
         </Show>
         <Show when={props.primary && !result()!.ok && errs().length === 0}>
@@ -478,7 +495,7 @@ const DiagnosticsTab: Component<{ severity: DiagSeverity; primary?: boolean }> =
               </div>
               <div class="flex-1">
                 <div class="text-sm font-semibold" style={{ color: "var(--color-err)" }}>
-                  Compile failed. The All logs tab has the full output.
+                  {t("Compile failed. The All logs tab has the full output.")}
                 </div>
                 <pre class="mono-output select-text mt-2 max-h-[120px] overflow-auto whitespace-pre-wrap text-xs text-fg-3 scroll">
                   {result()!.log.slice(-500)}
@@ -515,7 +532,7 @@ const IssueCard: Component<{
     type="button"
     disabled={!props.onJump}
     onClick={() => props.onJump?.()}
-    title={props.onJump ? "Jump to source" : undefined}
+    title={props.onJump ? t("Jump to source") : undefined}
     aria-current={props.current ? "true" : undefined}
     data-current-problem={props.current ? "" : undefined}
     class="block w-full rounded-lg p-3 text-left enabled:hover:bg-[var(--color-control-fill-hover)]"
@@ -603,7 +620,7 @@ export const LogsView: Component = () => {
               active={tab() === t.id}
               onClick={() => setTab(t.id)}
               icon={<t.icon size={13} />}
-              label={t.label}
+              label={tr(t.label)}
               count={counts()[t.id] || undefined}
             />
           )}

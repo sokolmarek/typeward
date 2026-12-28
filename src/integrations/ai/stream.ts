@@ -16,6 +16,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { t } from "~/i18n";
 import type { HttpAuthRef } from "~/integrations/http";
 
 export type AiStreamFormat =
@@ -108,7 +109,7 @@ export async function* aiStream(
       done = true;
       pump();
     } else if (payload.kind === "error") {
-      error = payload.error ?? "Unknown AI stream error";
+      error = payload.error ?? t("Unknown AI stream error");
       done = true;
       pump();
     }

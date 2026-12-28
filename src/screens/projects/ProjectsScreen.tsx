@@ -14,6 +14,8 @@ import { ProjectMenu } from "~/components/projects/ProjectMenu";
 import { TagEditorPopover } from "~/components/projects/TagEditorPopover";
 import type { LibrarySelection } from "~/components/projects/library-selection";
 import { TemplateGallery } from "~/components/templates/TemplateGallery";
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
 import { syncStopped } from "~/integrations/cloud/init";
 import { readCloudOrigin } from "~/integrations/cloud/registry";
 import * as ipc from "~/ipc";
@@ -170,18 +172,18 @@ const ProjectsScreen: Component = () => {
     // in the Files app shows up by itself; everything else arrives as a zip.
     if (isTauriAndroid()) {
       try {
-        const project = await pickZipProject("Pick the .zip file of a project");
+        const project = await pickZipProject(t("Pick the .zip file of a project"));
         if (!project) return;
         await refresh();
         openProject(project);
       } catch (e) {
-        setImportError(`Could not import the zip file: ${describeIpcError(e)}`);
+        setImportError(t("Could not import the zip file: {reason}", { reason: describeIpcError(e) }));
       }
       return;
     }
     const root = projectsRoot();
     const picked = await openFileDialog({
-      title: "Pick a project folder to import",
+      title: t("Pick a project folder to import"),
       directory: true,
       multiple: false,
       defaultPath: root || undefined,
@@ -193,11 +195,16 @@ const ProjectsScreen: Component = () => {
       openProject(project);
     } catch (e) {
       setImportError(
-        isOutsideProjectsRootError(e)
-          ? `Import only works for folders inside your projects root${
-              root ? ` (${root})` : ""
-            }. Move the folder there first, or use Clone / Overleaf import from New project.`
-          : `Could not import folder: ${describeIpcError(e)}`,
+        !isOutsideProjectsRootError(e)
+          ? t("Could not import folder: {reason}", { reason: describeIpcError(e) })
+          : root
+            ? t(
+                "Import only works for folders inside your projects root ({folder}). Move the folder there first, or use Clone / Overleaf import from New project.",
+                { folder: root },
+              )
+            : t(
+                "Import only works for folders inside your projects root. Move the folder there first, or use Clone / Overleaf import from New project.",
+              ),
       );
     }
   };
@@ -233,7 +240,7 @@ const ProjectsScreen: Component = () => {
     try {
       await setTrashed(p.rootPath, false);
     } catch (e) {
-      notifyError("Couldn't restore project", describeIpcError(e));
+      notifyError(t("Couldn't restore project"), describeIpcError(e));
     }
   };
   const trashProject = async (p: Project) => {
@@ -242,14 +249,17 @@ const ProjectsScreen: Component = () => {
       await setTrashed(p.rootPath, true);
       const origin = readCloudOrigin(p);
       const what = origin
-        ? `${p.name} is in the trash on this device. Its files on the server stay in ${origin.remotePath}.`
+        ? t(
+            "{name} is in the trash on this device. Its files on the server stay in {path}.",
+            { name: p.name, path: origin.remotePath },
+          )
         : p.name;
-      notifySuccess("Moved to trash", what, {
-        label: "Undo",
+      notifySuccess(t("Moved to trash"), what, {
+        label: t("Undo"),
         run: () => inBackground(restoreProject(p)),
       });
     } catch (e) {
-      notifyError("Couldn't move to trash", describeIpcError(e));
+      notifyError(t("Couldn't move to trash"), describeIpcError(e));
     }
   };
 
@@ -260,9 +270,9 @@ const ProjectsScreen: Component = () => {
     const set = new Set<string>();
     for (const p of projects()) {
       if (isTrashed(p)) continue;
-      for (const t of p.tags ?? []) set.add(t);
+      for (const tag of p.tags ?? []) set.add(tag);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(set).sort(compare);
   });
 
   const untrashedCount = createMemo(
@@ -293,7 +303,7 @@ const ProjectsScreen: Component = () => {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.rootFile.toLowerCase().includes(q) ||
-          (p.tags ?? []).some((t) => t.toLowerCase().includes(q)),
+          (p.tags ?? []).some((tag) => tag.toLowerCase().includes(q)),
       );
     }
 
@@ -301,13 +311,12 @@ const ProjectsScreen: Component = () => {
     const sorted = [...list];
     switch (defaultSort()) {
       case "name":
-        return sorted.sort((a, b) => a.name.localeCompare(b.name));
+        return sorted.sort((a, b) => compare(a.name, b.name));
       case "name-desc":
-        return sorted.sort((a, b) => b.name.localeCompare(a.name));
+        return sorted.sort((a, b) => compare(b.name, a.name));
       case "format":
         return sorted.sort(
-          (a, b) =>
-            a.format.localeCompare(b.format) || a.name.localeCompare(b.name),
+          (a, b) => compare(a.format, b.format) || compare(a.name, b.name),
         );
       case "created":
         return sorted.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -317,7 +326,7 @@ const ProjectsScreen: Component = () => {
         return sorted.sort((a, b) => {
           const da = a.deadline ? Date.parse(a.deadline) : Number.POSITIVE_INFINITY;
           const db = b.deadline ? Date.parse(b.deadline) : Number.POSITIVE_INFINITY;
-          return da - db || a.name.localeCompare(b.name);
+          return da - db || compare(a.name, b.name);
         });
       case "last-opened":
       default:
@@ -325,7 +334,7 @@ const ProjectsScreen: Component = () => {
         return sorted.sort((a, b) => {
           const ta = a.lastOpenedAt ?? Number.NEGATIVE_INFINITY;
           const tb = b.lastOpenedAt ?? Number.NEGATIVE_INFINITY;
-          return tb - ta || a.name.localeCompare(b.name);
+          return tb - ta || compare(a.name, b.name);
         });
     }
   });
@@ -405,17 +414,20 @@ const ProjectsScreen: Component = () => {
             <div class="flex items-end justify-between px-2 pt-3">
               <div>
                 <h1 class="text-xl font-semibold tracking-tight text-fg-1">
-                  Library
+                  {t("Library")}
                 </h1>
                 <div class="mono mt-0.5 text-xs text-fg-2">
-                  {untrashedCount()} project{untrashedCount() === 1 ? "" : "s"} ·
-                  local-first
+                  {tn(
+                    untrashedCount(),
+                    "{n} project · local-first",
+                    "{n} projects · local-first",
+                  )}
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
                 <Show when={sidebarInDrawer() && !isTabletLayout()}>
                   <IconButton
-                    label="Library filters"
+                    label={t("Library filters")}
                     variant="control"
                     size="lg"
                     data-library-toggle
@@ -437,7 +449,7 @@ const ProjectsScreen: Component = () => {
                     type="button"
                     onClick={() => setImportError(null)}
                     class="-m-1.5 flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded p-1.5 text-fg-3 hover:text-fg-1"
-                    aria-label="Dismiss"
+                    aria-label={t("Dismiss")}
                   >
                     <X size={14} />
                   </button>
@@ -445,14 +457,14 @@ const ProjectsScreen: Component = () => {
               </Show>
               <Show when={projectsError()}>
                 <div class="mb-3 select-text rounded-md border border-[var(--color-err)]/40 bg-[var(--color-err)]/10 px-3 py-2 text-sm text-[var(--color-err)]">
-                  Failed to list projects: {projectsError()}
+                  {t("Failed to list projects: {reason}", { reason: projectsError() ?? "" })}
                 </div>
               </Show>
               <Show
                 when={!loading() || projects().length > 0}
                 fallback={
                   <div class="py-10 text-center text-sm text-fg-3">
-                    Loading projects…
+                    {t("Loading projects…")}
                   </div>
                 }
               >
@@ -487,8 +499,11 @@ const ProjectsScreen: Component = () => {
                       </Show>
                       <Show when={visibleProjects().length > 0}>
                         <div class="mono py-6 text-center text-xs text-fg-3">
-                          · end of {visibleProjects().length} project
-                          {visibleProjects().length === 1 ? "" : "s"} ·
+                          {tn(
+                            visibleProjects().length,
+                            "· end of {n} project ·",
+                            "· end of {n} projects ·",
+                          )}
                         </div>
                       </Show>
                     </>
@@ -517,7 +532,7 @@ const ProjectsScreen: Component = () => {
             <Show when={libraryOpen()}>
               <button
                 type="button"
-                aria-label="Close library filters"
+                aria-label={t("Close library filters")}
                 onClick={() => setLibraryOpen(false)}
                 class="absolute inset-0 z-30 bg-[var(--color-overlay-scrim)] backdrop-blur-[1px]"
               />
@@ -526,7 +541,7 @@ const ProjectsScreen: Component = () => {
               ref={libraryDrawerRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Library filters"
+              aria-label={t("Library filters")}
               class="absolute bottom-2 left-2 top-2 z-40 overflow-hidden rounded-xl"
               style={{
                 width: "280px",
@@ -611,11 +626,11 @@ const ProjectsScreen: Component = () => {
       </Show>
 
       <Show when={tagEditor()}>
-        {(t) => (
+        {(at) => (
           <TagEditorPopover
-            project={t().project}
-            x={t().x}
-            y={t().y}
+            project={at().project}
+            x={at().x}
+            y={at().y}
             suggestions={knownTags()}
             onClose={() => setTagEditor(null)}
           />
@@ -635,28 +650,32 @@ const ProjectsScreen: Component = () => {
 
       <NameDialog
         open={renameTarget() != null}
-        title="Rename project"
+        title={t("Rename project")}
         description={
           isCloud(renameTarget())
-            ? "Changes the display name on this device only. The folders here and on the server keep their names."
-            : "Changes the display name only; the folder path is unchanged."
+            ? t(
+                "Changes the display name on this device only. The folders here and on the server keep their names.",
+              )
+            : t("Changes the display name only; the folder path is unchanged.")
         }
         initial={renameTarget()?.name ?? ""}
-        confirmLabel="Rename"
+        confirmLabel={t("Rename")}
         onClose={() => setRenameTarget(null)}
         onSubmit={(name) => rename(renameTarget()!.rootPath, name)}
       />
 
       <NameDialog
         open={duplicateTarget() != null}
-        title="Duplicate project"
+        title={t("Duplicate project")}
         description={
           isCloud(duplicateTarget())
-            ? "Copies the project into a new folder under your projects root. The copy stays on this device and does not sync."
-            : "Copies the project into a new folder under your projects root."
+            ? t(
+                "Copies the project into a new folder under your projects root. The copy stays on this device and does not sync.",
+              )
+            : t("Copies the project into a new folder under your projects root.")
         }
         initial={duplicateTarget() ? `${duplicateTarget()!.name} copy` : ""}
-        confirmLabel="Duplicate"
+        confirmLabel={t("Duplicate")}
         onClose={() => setDuplicateTarget(null)}
         onSubmit={async (name) => {
           await duplicate(duplicateTarget()!.rootPath, name);

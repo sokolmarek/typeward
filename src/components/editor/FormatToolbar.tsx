@@ -28,6 +28,7 @@ import { isVisualEligibleFile } from "~/adapters/languages";
 import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
 import { shortcutOf, withShortcut } from "~/commands/registry";
 import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { activeFile } from "~/stores/editor-store";
 import { editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { VISUAL_PAUSED_TOOLTIP, visualPaused } from "~/stores/visual-store";
@@ -35,36 +36,36 @@ import { touchAffordances } from "~/stores/viewport-store";
 
 interface ToolBtn {
   kind: FormatKind;
-  label: string;
+  label: Msg;
   icon: (size: number) => JSX.Element;
 }
 
 const STYLE_GROUP: ToolBtn[] = [
-  { kind: "bold", label: "Bold", icon: (s) => <Bold size={s} /> },
-  { kind: "italic", label: "Italic", icon: (s) => <Italic size={s} /> },
-  { kind: "underline", label: "Underline", icon: (s) => <Underline size={s} /> },
-  { kind: "code", label: "Inline code", icon: (s) => <Code2 size={s} /> },
+  { kind: "bold", label: msg("Bold"), icon: (s) => <Bold size={s} /> },
+  { kind: "italic", label: msg("Italic"), icon: (s) => <Italic size={s} /> },
+  { kind: "underline", label: msg("Underline"), icon: (s) => <Underline size={s} /> },
+  { kind: "code", label: msg("Inline code"), icon: (s) => <Code2 size={s} /> },
 ];
 
 const STRUCTURE_GROUP: ToolBtn[] = [
-  { kind: "heading", label: "Heading", icon: (s) => <Heading1 size={s} /> },
-  { kind: "list", label: "Bulleted list", icon: (s) => <List size={s} /> },
+  { kind: "heading", label: msg("Heading"), icon: (s) => <Heading1 size={s} /> },
+  { kind: "list", label: msg("Bulleted list"), icon: (s) => <List size={s} /> },
   {
     kind: "orderedList",
-    label: "Numbered list",
+    label: msg("Numbered list"),
     icon: (s) => <ListOrdered size={s} />,
   },
-  { kind: "quote", label: "Block quote", icon: (s) => <Quote size={s} /> },
+  { kind: "quote", label: msg("Block quote"), icon: (s) => <Quote size={s} /> },
 ];
 
 // Only what is inserted says so: the others wrap or convert the selection.
 const INSERT_GROUP: ToolBtn[] = [
-  { kind: "inlineMath", label: "Insert inline math", icon: (s) => <Pi size={s} /> },
-  { kind: "equation", label: "Insert equation", icon: (s) => <Sigma size={s} /> },
-  { kind: "figure", label: "Insert figure", icon: (s) => <ImageIcon size={s} /> },
-  { kind: "table", label: "Insert table", icon: (s) => <Table2 size={s} /> },
-  { kind: "link", label: "Insert link", icon: (s) => <LinkIcon size={s} /> },
-  { kind: "citation", label: "Insert citation", icon: (s) => <AtSign size={s} /> },
+  { kind: "inlineMath", label: msg("Insert inline math"), icon: (s) => <Pi size={s} /> },
+  { kind: "equation", label: msg("Insert equation"), icon: (s) => <Sigma size={s} /> },
+  { kind: "figure", label: msg("Insert figure"), icon: (s) => <ImageIcon size={s} /> },
+  { kind: "table", label: msg("Insert table"), icon: (s) => <Table2 size={s} /> },
+  { kind: "link", label: msg("Insert link"), icon: (s) => <LinkIcon size={s} /> },
+  { kind: "citation", label: msg("Insert citation"), icon: (s) => <AtSign size={s} /> },
 ];
 
 /**
@@ -105,7 +106,7 @@ export const FormatTools: Component<{ lang: FormattingLanguage }> = (props) => (
     <Divider />
     <ToolGroup buttons={INSERT_GROUP} lang={props.lang} />
     <IconButton
-      label="Insert symbol"
+      label={t("Insert symbol")}
       shortcut={shortcutOf("editor.insertSymbol")}
       touchTarget
       aria-expanded={symbolsOpen()}
@@ -160,8 +161,8 @@ export const VisualModeToggle: Component = () => {
         }`}
         style={{ background: "var(--color-control-fill)" }}
         role="group"
-        aria-label="Editing mode"
-        title={paused() ? VISUAL_PAUSED_TOOLTIP : undefined}
+        aria-label={t("Editing mode")}
+        title={paused() ? tr(VISUAL_PAUSED_TOOLTIP) : undefined}
       >
         <button
           type="button"
@@ -170,7 +171,7 @@ export const VisualModeToggle: Component = () => {
           class={segClass(!visualOn())}
           style={segStyle(!visualOn())}
         >
-          Source
+          {t("Source")}
         </button>
         <button
           type="button"
@@ -178,14 +179,14 @@ export const VisualModeToggle: Component = () => {
           disabled={paused()}
           title={
             paused()
-              ? VISUAL_PAUSED_TOOLTIP
-              : withShortcut("Edit as a formatted document", "core.toggleVisualMode")
+              ? tr(VISUAL_PAUSED_TOOLTIP)
+              : withShortcut(t("Edit as a formatted document"), "core.toggleVisualMode")
           }
           onClick={() => setMode(true)}
           class={segClass(visualOn())}
           style={segStyle(visualOn())}
         >
-          Visual
+          {t("Visual")}
         </button>
       </div>
     </Show>
@@ -201,7 +202,7 @@ const ToolGroup: Component<{
       // touchTarget: this toolbar is the surface the 44px touch bump was
       // designed for (the container grows to h-12 alongside it).
       <IconButton
-        label={b.label}
+        label={tr(b.label)}
         shortcut={shortcutOf(`format.${b.kind}`)}
         size="md"
         touchTarget

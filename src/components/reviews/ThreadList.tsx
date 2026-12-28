@@ -3,6 +3,7 @@ import { For, Show, createMemo } from "solid-js";
 
 import { ThreadCard } from "./ThreadCard";
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { getCurrentRanges } from "~/lib/reviews/cm6";
 import { localAuthor } from "~/lib/reviews/identity";
@@ -97,8 +98,11 @@ export const ThreadList: Component<{
     const selected = view?.state.selection.main;
     if (!view || !selected || selected.empty || activeFile()?.relPath !== thread.fileRelPath) {
       notifyInfo(
-        "Select the new text first",
-        `Select the text in ${thread.fileRelPath} that this belongs to, then use Re-anchor again.`,
+        t("Select the new text first"),
+        t("Select the text in {file} that this belongs to, then use {button} again.", {
+          file: thread.fileRelPath,
+          button: t("Re-anchor"),
+        }),
       );
       return;
     }
@@ -108,8 +112,8 @@ export const ThreadList: Component<{
 
   const remove = (thread: CommentThread) => {
     const undo = removeThread(thread.id);
-    notifyInfo(thread.kind === "todo" ? "TODO deleted" : "Comment deleted", undefined, {
-      label: "Undo",
+    notifyInfo(thread.kind === "todo" ? t("TODO deleted") : t("Comment deleted"), undefined, {
+      label: t("Undo"),
       run: undo,
     });
   };
@@ -144,11 +148,16 @@ export const ThreadList: Component<{
 
 const WHY_READ_ONLY: Record<ReviewsReadOnly, () => string> = {
   unreadable: () =>
-    "The file that holds your comments could not be read, so nothing you add can be saved. Another program, such as a sync client, may be using it.",
+    t(
+      "The file that holds your comments could not be read, so nothing you add can be saved. Another program, such as a sync client, may be using it.",
+    ),
   damaged: () =>
-    `The file that holds your comments is damaged, so nothing you add can be saved. Typeward leaves it as it is, so that it can be repaired: ${localShardPath()}`,
+    t(
+      "The file that holds your comments is damaged, so nothing you add can be saved. Typeward leaves it as it is, so that it can be repaired: {file}",
+      { file: localShardPath() },
+    ),
   "no-identity": () =>
-    "Your settings have not loaded yet, so comments cannot be signed or saved.",
+    t("Your settings have not loaded yet, so comments cannot be signed or saved."),
 };
 
 /** Says why comments cannot be saved. Renders nothing while they can. */
@@ -163,12 +172,12 @@ export const ReviewsReadOnlyNotice: Component = () => (
           background: "color-mix(in srgb, var(--color-warn) 10%, transparent)",
         }}
       >
-        <div class="font-medium text-fg-1">Comments are read-only</div>
+        <div class="font-medium text-fg-1">{t("Comments are read-only")}</div>
         <div class="mt-0.5 select-text break-words">{WHY_READ_ONLY[reason()]()}</div>
         {/* Settings that load later start this over by themselves. */}
         <Show when={reason() !== "no-identity"}>
           <Button size="sm" class="mt-1.5" onClick={() => inBackground(retryLoadThreads())}>
-            Try again
+            {t("Try again")}
           </Button>
         </Show>
       </div>

@@ -125,6 +125,7 @@ export function linkAt(links: readonly PageLink[], x: number, y: number): PageLi
 
 /** One line of the document's outline, in reading order. */
 export interface OutlineEntry {
+  /** Empty when the file gives it none. */
   title: string;
   /** 0 for a top-level entry. */
   level: number;
@@ -150,7 +151,7 @@ export function flattenOutline(
   const walk = (list: readonly RawOutlineNode[], level: number) => {
     for (const n of list) {
       const title = (n.title ?? "").replace(/\s+/g, " ").trim();
-      out.push({ title: title || "Untitled", level, target: linkTarget(n) });
+      out.push({ title, level, target: linkTarget(n) });
       if (n.items?.length && level < MAX_OUTLINE_DEPTH) walk(n.items, level + 1);
     }
   };

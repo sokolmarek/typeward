@@ -4,6 +4,7 @@ import { For, Show, createMemo } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { shortcutOf } from "~/commands/registry";
 import { KbdHint } from "~/components/primitives/KbdHint";
+import { t } from "~/i18n";
 import { ProjectCard, ProjectRow } from "./ProjectCard";
 
 interface CardCollectionProps {
@@ -86,7 +87,7 @@ export const ProjectList: Component<CardCollectionProps> = (props) => (
         <span class="flex h-6 w-6 items-center justify-center rounded-md accent-grad">
           <Plus size={13} stroke-width={2.4} />
         </span>
-        <span class="text-sm font-medium text-fg-1">New project</span>
+        <span class="text-sm font-medium text-fg-1">{t("New project")}</span>
         <span class="ml-auto">
           <KbdHint shortcut={shortcutOf("core.newProject")} size="sm" />
         </span>
@@ -122,8 +123,8 @@ const NewProjectTile: Component<{ onClick: () => void }> = (props) => (
       <Plus size={16} stroke-width={2.4} />
     </div>
     <div>
-      <div class="text-base font-semibold text-fg-1">New project</div>
-      <div class="mt-0.5 text-xs text-fg-3">template, import, or compose</div>
+      <div class="text-base font-semibold text-fg-1">{t("New project")}</div>
+      <div class="mt-0.5 text-xs text-fg-3">{t("template, import, or compose")}</div>
     </div>
     <KbdHint shortcut={shortcutOf("core.newProject")} size="sm" />
   </button>

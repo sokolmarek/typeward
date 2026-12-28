@@ -15,6 +15,7 @@ export type {
   EnvironmentBlock,
   InlineNode,
   Span,
+  StyleKind,
   VisualDoc,
 } from "./nodes";
 export {

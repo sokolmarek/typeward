@@ -4,6 +4,8 @@ import { For, Show, createSignal } from "solid-js";
 
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
@@ -53,15 +55,9 @@ export const UpdateDialog: Component = () => {
       // here; if it somehow does, the dialog just stays until restart.
     } catch (e) {
       if (e instanceof UnsavedBeforeUpdateError) setUnsaved(e);
-      else notifyError("Update failed to install", describeIpcError(e));
+      else notifyError(t("Update failed to install"), describeIpcError(e));
       setInstalling(false);
     }
-  };
-
-  const percent = () => {
-    const p = progress();
-    if (!p || p.fraction === undefined) return null;
-    return Math.round(p.fraction * 100);
   };
 
   return (
@@ -70,10 +66,13 @@ export const UpdateDialog: Component = () => {
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title="Update available"
+      title={t("Update available")}
       description={
         info()
-          ? `Typeward ${info()!.version} is ready to install (you're on ${info()!.currentVersion}).`
+          ? t("Typeward {version} is ready to install (you're on {current}).", {
+              version: info()!.version,
+              current: info()!.currentVersion,
+            })
           : undefined
       }
       widthClass="w-[480px]"
@@ -82,9 +81,11 @@ export const UpdateDialog: Component = () => {
           when={!installing()}
           fallback={
             <div class="text-sm text-fg-3">
-              {percent() !== null
-                ? `Downloading… ${percent()}%`
-                : "Downloading update…"}
+              {progress()?.fraction === undefined
+                ? t("Downloading update…")
+                : t("Downloading… {percent}", {
+                    percent: number(progress()!.fraction!, { style: "percent" }),
+                  })}
             </div>
           }
         >
@@ -93,23 +94,23 @@ export const UpdateDialog: Component = () => {
             fallback={
               <>
                 <Button variant="ghost" onClick={close}>
-                  Later
+                  {t("Later")}
                 </Button>
                 <Button
                   variant="primary"
                   leadingIcon={<Download class="ui-icon-sm" />}
                   onClick={() => inBackground(install())}
                 >
-                  Install and relaunch
+                  {t("Install and relaunch")}
                 </Button>
               </>
             }
           >
             <Button variant="ghost" onClick={() => setUnsaved(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="danger" onClick={() => inBackground(install())}>
-              Install anyway
+              {t("Install anyway")}
             </Button>
           </Show>
         </Show>
@@ -118,14 +119,14 @@ export const UpdateDialog: Component = () => {
       <Show when={unsaved()}>
         {(u) => (
           <div role="alert" class="flex flex-col gap-2 text-sm text-fg-2">
-            <div>Nothing was installed. Typeward could not save:</div>
+            <div>{t("Nothing was installed. Typeward could not save:")}</div>
             <ul class="mono scroll glass-inset max-h-40 select-text overflow-auto rounded-md px-3 py-2 text-xs text-fg-1">
               <For each={u().files}>{(rel) => <li>{rel}</li>}</For>
             </ul>
             <div>
               {u().recoverable
-                ? "Cancel to save them yourself first. If you install now, Typeward closes without saving them. It kept a recovery copy of each one and offers it when you open this project again."
-                : "Cancel to save them yourself first. If you install now, Typeward closes and the edits in them are lost."}
+                ? t("Cancel to save them yourself first. If you install now, Typeward closes without saving them. It kept a recovery copy of each one and offers it when you open this project again.")
+                : t("Cancel to save them yourself first. If you install now, Typeward closes and the edits in them are lost.")}
             </div>
           </div>
         )}
@@ -137,21 +138,19 @@ export const UpdateDialog: Component = () => {
               when={i().notes.length > 0}
               fallback={
                 <div class="text-sm text-fg-3">
-                  This release has no notes. Install to get the latest fixes and
-                  improvements.
+                  {t("This release has no notes. Install to get the latest fixes and improvements.")}
                 </div>
               }
             >
               <div>
-                <div class="label-xs mb-1.5 text-fg-3">What's new</div>
+                <div class="label-xs mb-1.5 text-fg-3">{t("What's new")}</div>
                 <pre class="mono scroll max-h-64 select-text overflow-auto whitespace-pre-wrap break-words rounded-md p-3 text-xs leading-relaxed text-fg-2 glass-inset">
                   {i().notes}
                 </pre>
               </div>
             </Show>
             <div class="text-xs text-fg-3">
-              Typeward saves your open files first, then closes and reopens on
-              the new version.
+              {t("Typeward saves your open files first, then closes and reopens on the new version.")}
             </div>
           </div>
         )}

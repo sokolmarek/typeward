@@ -1,3 +1,4 @@
+import { t, tn } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import {
   FileCode,
@@ -72,10 +73,14 @@ export const ExportMenu: Component<{
   };
 
   const annHint = (): string => {
-    if (!props.pdfPath) return "Compile first";
+    if (!props.pdfPath) return t("Compile first");
     const n = openThreads().length;
-    if (n === 0) return "No open comments to place";
-    return `Highlight ${n} open comment${n === 1 ? "" : "s"} in the PDF`;
+    if (n === 0) return t("No open comments to place");
+    return tn(
+      n,
+      "Highlight {n} open comment in the PDF",
+      "Highlight {n} open comments in the PDF",
+    );
   };
 
   const OptionRow: Component<{
@@ -106,7 +111,7 @@ export const ExportMenu: Component<{
       </span>
       <div class="min-w-0 flex-1">
         <div class="text-sm font-medium text-fg-1">{o.label}</div>
-        <div class="mono mt-0.5 text-[10px] text-fg-3">{o.spinning ? "Exporting…" : o.hint}</div>
+        <div class="mono mt-0.5 text-[10px] text-fg-3">{o.spinning ? t("Exporting…") : o.hint}</div>
       </div>
     </button>
   );
@@ -116,7 +121,7 @@ export const ExportMenu: Component<{
       {/* Inline fg-2 keeps the toolbar tint the ghost variant's text
           utilities would otherwise override. */}
       <IconButton
-        label="Export"
+        label={t("Export")}
         size="lg"
         touchTarget
         onClick={onTrigger}
@@ -130,7 +135,7 @@ export const ExportMenu: Component<{
       <Show when={open()}>
         <div
           role="menu"
-          aria-label="Export as"
+          aria-label={t("Export as")}
           tabindex={-1}
           onKeyDown={(e) => handleMenuKeydown(e, rootRef, () => setOpen(false))}
           class="glass absolute top-full z-50 mt-1 rounded-xl"
@@ -141,10 +146,10 @@ export const ExportMenu: Component<{
             background: "var(--color-popover-bg)",
           }}
         >
-          <span class="label-xs mb-1 block px-1 text-fg-3">Export as</span>
+          <span class="label-xs mb-1 block px-1 text-fg-3">{t("Export as")}</span>
           <OptionRow
-            label="Export PDF"
-            hint={props.pdfPath ? "Save the compiled PDF as…" : "Compile first"}
+            label={t("Export PDF")}
+            hint={props.pdfPath ? t("Save the compiled PDF as…") : t("Compile first")}
             icon={<FileDown size={13} />}
             disabled={!props.pdfPath || busy()}
             spinning={exporting() === "pdf"}
@@ -152,8 +157,8 @@ export const ExportMenu: Component<{
           />
           <Show when={isTauriAndroid()}>
             <OptionRow
-              label="Share PDF"
-              hint={props.pdfPath ? "Send a copy to another app" : "Compile first"}
+              label={t("Share PDF")}
+              hint={props.pdfPath ? t("Send a copy to another app") : t("Compile first")}
               icon={<Share2 size={13} />}
               disabled={!props.pdfPath || busy()}
               spinning={exporting() === "share"}
@@ -161,8 +166,8 @@ export const ExportMenu: Component<{
             />
           </Show>
           <OptionRow
-            label="Source bundle (.zip)"
-            hint="Sources only; excludes build junk, .git and .typeward"
+            label={t("Source bundle (.zip)")}
+            hint={t("Sources only; excludes build junk, .git and .typeward")}
             icon={<Package size={13} />}
             disabled={!project() || busy()}
             spinning={exporting() === "zip"}
@@ -173,7 +178,7 @@ export const ExportMenu: Component<{
               rather than surface calls that always error. */}
           <Show when={!isTauriMobile()}>
             <OptionRow
-              label="PDF + annotations"
+              label={t("PDF + annotations")}
               hint={annHint()}
               icon={<MessageSquare size={13} />}
               disabled={!props.pdfPath || busy() || openThreads().length === 0}
@@ -181,8 +186,8 @@ export const ExportMenu: Component<{
               onSelect={() => inBackground(run("annotated"))}
             />
             <OptionRow
-              label="Word (.docx)"
-              hint="Pandoc → Word; complex macros may not convert"
+              label={t("Word (.docx)")}
+              hint={t("Pandoc → Word; complex macros may not convert")}
               icon={<FileType2 size={13} />}
               disabled={!project() || busy()}
               spinning={exporting() === "docx"}
@@ -190,7 +195,7 @@ export const ExportMenu: Component<{
             />
             <OptionRow
               label="HTML"
-              hint="Pandoc → standalone HTML; complex macros may not convert"
+              hint={t("Pandoc → standalone HTML; complex macros may not convert")}
               icon={<FileCode size={13} />}
               disabled={!project() || busy()}
               spinning={exporting() === "html"}

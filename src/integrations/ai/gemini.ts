@@ -6,6 +6,7 @@
  * `x-goog-api-key` so the key does not cross into frontend code.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import { aiStream, type AiStreamChunk } from "~/integrations/ai/stream";
 import type {
@@ -62,7 +63,9 @@ export function createGeminiProvider(): AiProvider {
         authRef,
       });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Gemini /models failed (status ${res.status})`);
+        throw new Error(
+          t("{request} failed (status {status})", { request: "Gemini /models", status: res.status }),
+        );
       }
       const list = JSON.parse(res.body) as GeminiModelList;
       return list.models

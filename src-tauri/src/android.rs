@@ -423,12 +423,14 @@ mod device {
                     crate::open_with::deliver(&app, path.to_string_lossy().into_owned());
                 }
                 // Not through the webview, which may not have loaded yet.
-                Err(e) => app
-                    .dialog()
-                    .message(e)
-                    .title("Couldn't open the file")
-                    .kind(MessageDialogKind::Error)
-                    .show(|_| {}),
+                Err(e) => {
+                    let own = crate::language::texts();
+                    app.dialog()
+                        .message(own.about_file(&e))
+                        .title(own.file_not_opened)
+                        .kind(MessageDialogKind::Error)
+                        .show(|_| {});
+                }
             }
         });
     }

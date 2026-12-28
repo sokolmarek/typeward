@@ -11,6 +11,7 @@ import {
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorLanguage } from "~/adapters/languages";
+import { t } from "~/i18n";
 import { foldRange, inVerbatim, latexStructure, typstStructure } from "~/lib/editing/structure";
 
 export { unfoldAll, unfoldCode };
@@ -54,7 +55,7 @@ const foldTheme = EditorView.theme({
 function foldMarker(open: boolean): HTMLElement {
   const span = document.createElement("span");
   span.className = open ? "cm-fold-marker" : "cm-fold-marker cm-fold-marker-closed";
-  span.title = open ? "Fold" : "Unfold";
+  span.title = open ? t("Fold") : t("Unfold");
   return span;
 }
 
@@ -100,7 +101,9 @@ export function foldAtCursor(view: EditorView): boolean {
     view.dispatch({
       effects: [
         foldEffect.of(range),
-        EditorView.announce.of(`Folded lines ${n + 1} to ${state.doc.lineAt(range.to).number}`),
+        EditorView.announce.of(
+          t("Folded lines {from} to {to}", { from: n + 1, to: state.doc.lineAt(range.to).number }),
+        ),
       ],
       // The text around the cursor is hidden now, so it waits in front of it.
       selection: { anchor: range.from },

@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { t } from "~/i18n";
 import { isTauriMobile } from "~/lib/platform";
 import * as lspIpc from "~/lib/lsp/client";
 import type { LspSession } from "~/lib/lsp/cm6";
@@ -142,7 +143,10 @@ async function doStartSession(
     console.warn(`LSP unavailable for ${language}:`, e);
     if (isCurrent() && serverTrouble(language)) {
       noteTrouble(language, "stopped");
-      notifyError(`${SERVER_NAMES[language]} did not start`, describeIpcError(e));
+      notifyError(
+        t("{server} did not start", { server: SERVER_NAMES[language] }),
+        describeIpcError(e),
+      );
     }
     return null;
   }
@@ -200,9 +204,9 @@ function restartAfterCrash(language: LspLanguage): void {
   if (delay === undefined) {
     noteTrouble(language, "stopped");
     notifyError(
-      `${SERVER_NAMES[language]} keeps stopping`,
-      "Its completion and checks are off for now. Editing and compiling work as before.",
-      { label: "Restart", run: () => inBackground(restartServer(language)) },
+      t("{server} keeps stopping", { server: SERVER_NAMES[language] }),
+      t("Its completion and checks are off for now. Editing and compiling work as before."),
+      { label: t("Restart"), run: () => inBackground(restartServer(language)) },
     );
     return;
   }

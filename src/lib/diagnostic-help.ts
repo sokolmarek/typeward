@@ -1,4 +1,5 @@
 import type { Diagnostic } from "~/adapters/types";
+import { t } from "~/i18n";
 
 /**
  * One plain sentence for the errors writers meet most, shown under the
@@ -74,47 +75,94 @@ function byName(table: Record<string, string>): Map<string, string> {
 const packageOfCommand = byName(PACKAGE_COMMANDS);
 const packageOfEnvironment = byName(PACKAGE_ENVIRONMENTS);
 
-const loadPackage = (what: string, pkg: string): string =>
-  `${what} comes from the package ${pkg}: add \\usepackage{${pkg}} before \\begin{document}.`;
+const BEGIN = "\\begin{document}";
+const loading = (pkg: string) => ({ pkg, code: `\\usepackage{${pkg}}`, begin: BEGIN });
 
 function undefinedCommand(context: string | undefined): string {
   // TeX breaks the line after the command it does not know, so it is the last.
   const command = context?.match(/\\(?:[A-Za-z@]+|[^A-Za-z@\s])/g)?.at(-1);
   if (!command) {
-    return "TeX does not know a command on this line: check the spelling, or load the package that defines it.";
+    return t(
+      "TeX does not know a command on this line: check the spelling, or load the package that defines it.",
+    );
   }
   const pkg = packageOfCommand.get(command);
   return pkg
-    ? loadPackage(command, pkg)
-    : `TeX does not know ${command}: check the spelling, or load the package that defines it.`;
+    ? t("{command} comes from the package {pkg}: add {code} before {begin}.", {
+        command,
+        ...loading(pkg),
+      })
+    : t(
+        "TeX does not know {command}: check the spelling, or load the package that defines it.",
+        { command },
+      );
 }
 
 function undefinedEnvironment(name: string): string {
   const pkg = packageOfEnvironment.get(name.replace(/\*$/, ""));
   return pkg
-    ? loadPackage(`The environment ${name}`, pkg)
-    : `No package you load defines the environment ${name}: check the spelling, or define it with \\newenvironment or \\newtheorem.`;
+    ? t("The environment {name} comes from the package {pkg}: add {code} before {begin}.", {
+        name,
+        ...loading(pkg),
+      })
+    : t(
+        "No package you load defines the environment {name}: check the spelling, or define it with \\newenvironment or \\newtheorem.",
+        { name },
+      );
 }
 
 function unmatchedEnd(opened: string, line: string, closed: string): string {
+  const [end, other] = [`\\end{${opened}}`, `\\end{${closed}}`];
   if (opened === "document") {
-    return `\\end{${closed}} has no \\begin{${closed}} that worked: add it, or fix the error reported before this one.`;
+    return t(
+      "{end} has no {begin} that worked: add it, or fix the error reported before this one.",
+      { end: other, begin: `\\begin{${closed}}` },
+    );
   }
   return closed === "document"
-    ? `The ${opened} that starts on line ${line} is never closed: add \\end{${opened}}.`
-    : `The ${opened} that starts on line ${line} has to end with \\end{${opened}} before \\end{${closed}}.`;
+    ? t("The {name} that starts on line {line} is never closed: add {end}.", {
+        name: opened,
+        line,
+        end,
+      })
+    : t("The {name} that starts on line {line} has to end with {end} before {other}.", {
+        name: opened,
+        line,
+        end,
+        other,
+      });
 }
 
 function missingFile(name: string, tectonic: boolean): string {
   const [, stem, ext] = /^(.*?)(?:\.([A-Za-z0-9]+))?$/.exec(name) ?? [];
   if (ext === "sty" || ext === "cls") {
-    const what = `${ext === "sty" ? "package" : "document class"} ${stem}`;
+    const what = { name: stem, file: name };
     // Tectonic has already looked for a download, so there is none to install.
-    return tectonic
-      ? `Tectonic could not get the ${what}: check its name, the internet connection, and that Compile offline is off in Settings, or add ${name} to the project.`
-      : `The ${what} is missing: check its name, install it with your TeX distribution, or add ${name} to the project.`;
+    if (tectonic) {
+      return ext === "sty"
+        ? t(
+            "Tectonic could not get the package {name}: check its name, the internet connection, and that Compile offline is off in Settings, or add {file} to the project.",
+            what,
+          )
+        : t(
+            "Tectonic could not get the document class {name}: check its name, the internet connection, and that Compile offline is off in Settings, or add {file} to the project.",
+            what,
+          );
+    }
+    return ext === "sty"
+      ? t(
+          "The package {name} is missing: check its name, install it with your TeX distribution, or add {file} to the project.",
+          what,
+        )
+      : t(
+          "The document class {name} is missing: check its name, install it with your TeX distribution, or add {file} to the project.",
+          what,
+        );
   }
-  return `There is no file ${name} at that path: check the name, its capital letters and its folder.`;
+  return t(
+    "There is no file {name} at that path: check the name, its capital letters and its folder.",
+    { name },
+  );
 }
 
 interface Circumstances {
@@ -131,7 +179,7 @@ const RULES: Rule[] = [
   [/Environment (\S+) undefined/, (m) => undefinedEnvironment(m[1])],
   [
     /requires either XeTeX or LuaTeX/,
-    () => "This package needs XeLaTeX or LuaLaTeX: choose one of them as the engine in the build menu.",
+    () => t("This package needs XeLaTeX or LuaLaTeX: choose one of them as the engine in the build menu."),
   ],
   [/File [`'"]([^'"]+)['"] not found/, (m, c) => missingFile(m[1], c.tectonic)],
   [/Bibliography file not found: (.+)$/, (m, c) => missingFile(m[1], c.tectonic)],
@@ -140,53 +188,74 @@ const RULES: Rule[] = [
   [
     // The file is there: a missing one is reported before the engine opens it.
     /Unable to load picture or PDF file '([^']+)'|\(file (?:\.\/)?([^)]+)\).*reading .*(?:image|PDF)/,
-    (m) => `TeX cannot read ${m[1] ?? m[2]}: the file is damaged, or its content is not what its extension says. Export the picture again.`,
+    (m) =>
+      t(
+        "TeX cannot read {file}: the file is damaged, or its content is not what its extension says. Export the picture again.",
+        { file: m[1] ?? m[2] },
+      ),
   ],
   [
     /Unknown graphics extension: \.?(\w+)/,
-    (m) => `LaTeX cannot read .${m[1]} images: save the image as PDF, PNG or JPG.`,
+    (m) =>
+      t("LaTeX cannot read {kind} images: save the image as PDF, PNG or JPG.", {
+        kind: `.${m[1]}`,
+      }),
   ],
   [
     /Tectonic failed to download/,
     () =>
-      "Tectonic downloads a package the first time a document needs it: check the internet connection, and that Compile offline is off in Settings.",
+      t("Tectonic downloads a package the first time a document needs it: check the internet connection, and that Compile offline is off in Settings."),
   ],
   [
     // What Tectonic says about a font that it may not download.
     /without \.vf or "physical" font/,
     () =>
-      "A font of this document is not on this computer yet: connect to the internet, turn off Compile offline in Settings, and compile again.",
+      t("A font of this document is not on this computer yet: connect to the internet, turn off Compile offline in Settings, and compile again."),
   ],
   [
     /invoke LaTeX with the -shell-escape flag/,
     () =>
-      "This package has to start another program: turn on Shell-escape in the build menu if you trust the document.",
+      t("This package has to start another program: turn on Shell-escape in the build menu if you trust the document."),
   ],
   [
     /Option clash for package ([^\s.]+)/,
-    (m) => `The package ${m[1]} is loaded twice with different options: load it once, with all the options together.`,
+    (m) =>
+      t(
+        "The package {name} is loaded twice with different options: load it once, with all the options together.",
+        { name: m[1] },
+      ),
   ],
   [
     /Command (\\?\S+) already defined/,
-    (m) => `${m[1]} already exists: choose another name, or use \\renewcommand to replace it.`,
+    (m) =>
+      t("{command} already exists: choose another name, or use \\renewcommand to replace it.", {
+        command: m[1],
+      }),
   ],
   [
     /Unknown float option [`']H'/,
-    () => loadPackage("The option H", "float"),
+    () =>
+      t("The option H comes from the package {pkg}: add {code} before {begin}.", loading("float")),
   ],
   [
     /The font "([^"]+)" cannot be found/,
-    (m) => `The font ${m[1]} is not installed on this computer: install it, or choose another one.`,
+    (m) =>
+      t("The font {name} is not installed on this computer: install it, or choose another one.", {
+        name: m[1],
+      }),
   ],
   [
     /can't write on file [`']([^']+)'|dvipdfmx: Unable to open "([^"]+)"/,
-    (m) => `Another program has ${m[1] ?? m[2]} open: close it there, then compile again.`,
+    (m) =>
+      t("Another program has {file} open: close it there, then compile again.", {
+        file: m[1] ?? m[2],
+      }),
   ],
   [
     // Tectonic does not name the file, and Windows words the rest in its own
     // language.
     /(?<!Broken pipe )\(os error 32\)/,
-    () => "Another program, often a PDF viewer, has a file of this build open: close it there, then compile again.",
+    () => t("Another program, often a PDF viewer, has a file of this build open: close it there, then compile again."),
   ],
 
   // ---- LaTeX: structure
@@ -196,7 +265,11 @@ const RULES: Rule[] = [
   ],
   [
     /no legal \\end found/,
-    () => "TeX reached the end of the file without \\end{document}: add it, or close the brace or environment that hides it.",
+    () =>
+      t(
+        "TeX reached the end of the file without {end}: add it, or close the brace or environment that hides it.",
+        { end: "\\end{document}" },
+      ),
   ],
   [
     /File ended while scanning use of (\\\S+)|Paragraph ended before (\\\S+)\s+was complete/,
@@ -204,142 +277,178 @@ const RULES: Rule[] = [
       const command = m[1] ?? m[2];
       // A macro inside \section or \footnote, which is not in the source.
       return command.includes("@")
-        ? "A brace that opens here is never closed: add the missing }."
-        : `The brace that opens after ${command} is never closed: add the missing }.`;
+        ? t("A brace that opens here is never closed: add the missing {brace}.", { brace: "}" })
+        : t("The brace that opens after {command} is never closed: add the missing {brace}.", {
+            command,
+            brace: "}",
+          });
     },
   ],
   [
     /Missing \\begin\{document\}/,
-    () => "Text or a stray character stands before \\begin{document}: only commands belong there.",
+    () =>
+      t("Text or a stray character stands before {begin}: only commands belong there.", {
+        begin: BEGIN,
+      }),
   ],
   [
     /Can be used only in preamble/,
-    () => "This command has to stand before \\begin{document}.",
+    () => t("This command has to stand before {begin}.", { begin: BEGIN }),
   ],
   [
     /Too many \}'s/,
-    () => "This line closes a brace that was never opened: remove the }, or add the missing {.",
+    () =>
+      t("This line closes a brace that was never opened: remove the {close}, or add the missing {open}.", {
+        close: "}",
+        open: "{",
+      }),
   ],
   [
     /Extra \}, or forgotten/,
-    () => "A brace or a math formula is not closed in the right order: check the braces and dollar signs on this line.",
+    () => t("A brace or a math formula is not closed in the right order: check the braces and dollar signs on this line."),
   ],
   [
     /missing \\item/,
-    () => "A list holds text before its first \\item: start every entry with \\item.",
+    () => t("A list holds text before its first \\item: start every entry with \\item."),
   ],
-  [/Too deeply nested/, () => "LaTeX allows four lists inside each other: take one level out."],
+  [/Too deeply nested/, () => t("LaTeX allows four lists inside each other: take one level out.")],
   [
     /\\caption outside float/,
-    () => "\\caption works only inside a figure or table environment.",
+    () => t("\\caption works only inside a figure or table environment."),
   ],
   [
     /no line here to end/,
-    () => "\\\\ stands where no line has begun: remove it, or leave an empty line for a new paragraph.",
+    () => t("\\\\ stands where no line has begun: remove it, or leave an empty line for a new paragraph."),
   ],
   [
     /\\verb ended by end of line/,
-    () => "\\verb has to end on the line it starts on, with the character that follows \\verb.",
+    () => t("\\verb has to end on the line it starts on, with the character that follows \\verb."),
   ],
 
   // ---- LaTeX: math and tables
   [
     /Missing \$ inserted/,
-    () => "A math symbol stands outside a formula: put it between $ and $, or write \\_ for a plain underscore.",
+    () => t("A math symbol stands outside a formula: put it between $ and $, or write \\_ for a plain underscore."),
   ],
   [
     /Double (super|sub)script/,
     (m) => (m[1] === "super"
-      ? "Two exponents follow each other: group them with braces, as in x^{a^b}."
-      : "Two indices follow each other: group them with braces, as in x_{a_b}."),
+      ? t("Two exponents follow each other: group them with braces, as in {example}.", {
+          example: "x^{a^b}",
+        })
+      : t("Two indices follow each other: group them with braces, as in {example}.", {
+          example: "x_{a_b}",
+        })),
   ],
   [
     /Missing \\right|Extra \\right/,
-    () => "Every \\left needs a \\right in the same formula: use \\right. where no bracket should show.",
+    () => t("Every \\left needs a \\right in the same formula: use \\right. where no bracket should show."),
   ],
   [
     /Extra alignment tab/,
-    () => "This row has more cells than the table has columns: remove an &, or add a column.",
+    () => t("This row has more cells than the table has columns: remove an &, or add a column."),
   ],
   [
     /Misplaced alignment tab character/,
-    () => "& separates table cells: write \\& for the character itself.",
+    () => t("& separates table cells: write \\& for the character itself."),
   ],
   [
     /Misplaced \\noalign/,
-    () => "A line such as \\hline stands inside a table row: end the row with \\\\ before it.",
+    () => t("A line such as \\hline stands inside a table row: end the row with \\\\ before it."),
   ],
   [
     /macro parameter character #/,
-    () => "# has a special meaning in TeX: write \\# for the character itself.",
+    () => t("# has a special meaning in TeX: write \\# for the character itself."),
   ],
   [
     /Missing number, treated as zero|Illegal unit of measure/,
-    () => "TeX expected a length or a number here: write a value with its unit, such as 2cm or 12pt.",
+    () => t("TeX expected a length or a number here: write a value with its unit, such as 2cm or 12pt."),
   ],
   [
     /Unicode character (\S+)(?: \(U\+\w+\))?/,
-    (m) => `pdfLaTeX has no definition for ${m[1]}: replace it with a command, or choose XeLaTeX or LuaLaTeX in the build menu.`,
+    (m) =>
+      t(
+        "pdfLaTeX has no definition for {character}: replace it with a command, or choose XeLaTeX or LuaLaTeX in the build menu.",
+        { character: m[1] },
+      ),
   ],
 
   // ---- LaTeX: references and the bibliography
   [
     /Reference [`']([^']+)' on page \S+ undefined/,
-    (m) => `No \\label{${m[1]}} was found: check the spelling, or compile once more if the label is new.`,
+    (m) =>
+      t("No {label} was found: check the spelling, or compile once more if the label is new.", {
+        label: `\\label{${m[1]}}`,
+      }),
   ],
   [
     /Citation [`']([^']+)' on page \S+ undefined/,
-    (m) => `The bibliography has no entry with the key ${m[1]}: check the spelling, or add the entry.`,
+    (m) =>
+      t("The bibliography has no entry with the key {key}: check the spelling, or add the entry.", {
+        key: m[1],
+      }),
   ],
   [
     /Label [`']([^']+)' multiply defined/,
-    (m) => `Two places use \\label{${m[1]}}: rename one of them.`,
+    (m) => t("Two places use {label}: rename one of them.", { label: `\\label{${m[1]}}` }),
   ],
   [
     /^I was expecting a [`']|syntax error: found/,
-    () => "The bibliography entry around this line has a mistake: look for a missing comma, brace or quotation mark.",
+    () => t("The bibliography entry around this line has a mistake: look for a missing comma, brace or quotation mark."),
   ],
   [
     /^Overfull \\hbox \(([\d.]+)pt too wide\)/,
-    (m) => `This line runs ${m[1]}pt into the margin: rephrase it, or allow a break in a long word or link.`,
+    (m) =>
+      t("This line runs {width} into the margin: rephrase it, or allow a break in a long word or link.", {
+        width: `${m[1]}pt`,
+      }),
   ],
 
   // ---- Typst
   [
     /^unclosed delimiter/,
-    () => "A bracket, parenthesis, brace, dollar sign or * that opens here is never closed.",
+    () => t("A bracket, parenthesis, brace, dollar sign or * that opens here is never closed."),
   ],
   [
     /would escape the project root|outside of the project sandbox/,
-    () => "A document can read only files inside its own project: copy the file into the project folder.",
+    () => t("A document can read only files inside its own project: copy the file into the project folder."),
   ],
   [
     /^package not found \(searched for (@[^:)\s]+)/,
-    (m) => `There is no package ${m[1]}: check its name on Typst Universe.`,
+    (m) => t("There is no package {name}: check its name on Typst Universe.", { name: m[1] }),
   ],
   [
     /^file not found/,
-    () => "There is no file at that path: a path starts from the folder of the document that names it, or from the project folder when it begins with /.",
+    () => t("There is no file at that path: a path starts from the folder of the document that names it, or from the project folder when it begins with /."),
   ],
   [
     /^unknown font family: (.+)$/,
-    (m) => `The font ${m[1]} is not installed on this computer, so the text uses another one.`,
+    (m) =>
+      t("The font {name} is not installed on this computer, so the text uses another one.", {
+        name: m[1],
+      }),
   ],
   [
     /^label `<(.+)>` does not exist/,
-    (m) => `Nothing has the label <${m[1]}>, and no bibliography entry has that key: check the spelling.`,
+    (m) =>
+      t("Nothing has the label {label}, and no bibliography entry has that key: check the spelling.", {
+        label: `<${m[1]}>`,
+      }),
   ],
   [
     /^label `<(.+)>` occurs multiple times/,
-    (m) => `Two places use the label <${m[1]}>: rename one of them.`,
+    (m) => t("Two places use the label {label}: rename one of them.", { label: `<${m[1]}>` }),
   ],
   [
     /^the document does not contain a bibliography/,
-    () => 'Citations need a bibliography: add #bibliography("refs.bib") with the name of your .bib file.',
+    () => t('Citations need a bibliography: add #bibliography("refs.bib") with the name of your .bib file.'),
   ],
   [
     /^unknown variable: (\S+)$/,
-    (m) => `Nothing here is called ${m[1]}: check the spelling, define it with #let, or import it.`,
+    (m) =>
+      t("Nothing here is called {name}: check the spelling, define it with #let, or import it.", {
+        name: m[1],
+      }),
   ],
 ];
 

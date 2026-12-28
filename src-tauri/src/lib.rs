@@ -28,6 +28,7 @@ mod index;
 mod install_kind;
 mod integrations;
 mod ipc_guard;
+mod language;
 mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
@@ -412,6 +413,7 @@ pub fn run() {
         external_link::open_external_link,
         #[cfg(desktop)]
         menu_shortcuts::set_menu_shortcuts,
+        language::set_interface_language,
         snippets::snippets_load,
         snippets::snippets_save,
         snippets::snippets_read_file,

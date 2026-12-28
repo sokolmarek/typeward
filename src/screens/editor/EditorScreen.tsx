@@ -7,6 +7,7 @@ import {
   Settings as SettingsIcon,
   Square,
 } from "lucide-solid";
+import { t } from "~/i18n";
 import {
   notifOpen,
   toggleNotifications,
@@ -143,11 +144,11 @@ const EditorScreen: Component = () => {
     perfDiscard("project-open");
     if (outcome.status === "failed") {
       console.error("Failed to open project", outcome.error);
-      notifyError("Couldn't open project", errorText(outcome.error));
+      notifyError(t("Couldn't open project"), errorText(outcome.error));
     } else if (outcome.status === "trashed") {
       notifyError(
-        "Project is in the trash",
-        "Restore it from the library to open it.",
+        t("Project is in the trash"),
+        t("Restore it from the library to open it."),
       );
     }
     turnBack();
@@ -254,11 +255,11 @@ const EditorScreen: Component = () => {
           announcements for assistive tech — this one never unmounts. */}
       <div role="status" class="sr-only">
         {compileState() === "compiling"
-          ? "Compiling"
+          ? t("Compiling")
           : compileState() === "ok"
-            ? "Compile succeeded"
+            ? t("Compile succeeded")
             : compileState() === "error"
-              ? "Compile failed"
+              ? t("Compile failed")
               : ""}
       </div>
       <AmbientBackdrop />
@@ -336,7 +337,7 @@ const CompileButton: Component = () => {
   const running = () => compileState() === "compiling";
   return (
     <IconButton
-      label={running() ? "Stop compiling" : "Compile"}
+      label={running() ? t("Stop compiling") : t("Compile")}
       shortcut={running() ? undefined : shortcutOf(...COMPILE_COMMAND_IDS)}
       size="lg"
       touchTarget
@@ -367,7 +368,7 @@ const EditorTopBar: Component<{
 
       <div class="flex min-w-0 flex-1 items-center justify-center gap-2.5 px-2">
         <PaletteButton
-          label="Search files and commands…"
+          label={t("Search files and commands…")}
           class={`w-full max-w-[420px] rounded-md ${touchAffordances() ? "h-9" : "h-7"}`}
         />
         <Show when={activeFile()}>
@@ -387,7 +388,7 @@ const EditorTopBar: Component<{
                 }}
               />
             </span>
-            <span>{unsaved() ? "Unsaved" : "Saved"}</span>
+            <span>{unsaved() ? t("Unsaved") : t("Saved")}</span>
           </div>
         </Show>
       </div>
@@ -400,7 +401,7 @@ const EditorTopBar: Component<{
         <HistoryMenu />
         <LayoutMenu />
         <IconButton
-          label="Notifications"
+          label={t("Notifications")}
           size="lg"
           touchTarget
           data-notif-toggle
@@ -423,7 +424,7 @@ const EditorTopBar: Component<{
           </Show>
         </IconButton>
         <IconButton
-          label="Settings"
+          label={t("Settings")}
           shortcut={shortcutOf("core.openSettings")}
           size="lg"
           touchTarget
@@ -444,7 +445,7 @@ const OpeningProject: Component<{ name: string }> = (props) => (
         <Folder size={20} class="text-fg-3" />
       </div>
       <h2 class="text-base font-semibold text-fg-1">
-        Opening {props.name || "project"}…
+        {props.name ? t("Opening {name}…", { name: props.name }) : t("Opening project…")}
       </h2>
     </Glass>
   </div>
@@ -456,12 +457,12 @@ const NoProject: Component<{ onBack: () => void }> = (props) => (
       <div class="flex h-10 w-10 items-center justify-center rounded-full bg-glass-fill">
         <FileQuestion size={20} class="text-fg-3" />
       </div>
-      <h2 class="text-base font-semibold text-fg-1">No project open</h2>
+      <h2 class="text-base font-semibold text-fg-1">{t("No project open")}</h2>
       <p class="text-sm text-fg-3">
-        Pick a project from the Projects screen to start editing.
+        {t("Pick a project from the Projects screen to start editing.")}
       </p>
       <Button variant="primary" size="md" onClick={props.onBack}>
-        Open Projects
+        {t("Open Projects")}
       </Button>
     </Glass>
   </div>

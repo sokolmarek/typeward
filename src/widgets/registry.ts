@@ -1,4 +1,5 @@
 import type { Component, JSX } from "solid-js";
+import type { Msg } from "~/i18n";
 
 /**
  * Widget contract. Every widget is a self-contained card rendered inside the
@@ -11,9 +12,9 @@ import type { Component, JSX } from "solid-js";
 export interface WidgetDef {
   /** Stable id, used in settings persistence. */
   id: string;
-  title: string;
+  title: Msg;
   /** Short blurb shown in the Widgets dropdown. */
-  description: string;
+  description: Msg;
   defaultEnabled: boolean;
   icon: (size?: number) => JSX.Element;
   /** Render the widget body. The shelf provides its own card chrome. */

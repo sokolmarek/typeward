@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TemplateManifest } from "~/ipc";
 
@@ -20,6 +21,7 @@ vi.mock("~/ipc", async () => {
 
 import { setProjectsRoot } from "~/stores/settings-store";
 import { TemplateGallery } from "./TemplateGallery";
+import { BUILTIN_TEMPLATES, TEMPLATE_TAGS } from "./builtin-templates";
 
 const template = (id: string, source: TemplateManifest["source"]) => ({
   id,
@@ -77,5 +79,30 @@ describe("the template gallery", () => {
     fireEvent.click(screen.getByText("Create"));
     await waitFor(() => expect(backend.made).toHaveLength(2));
     expect(backend.made[1][4]).toBeUndefined();
+  });
+
+  it("has a translation for what the shipped templates say", () => {
+    const root = "src-tauri/resources/templates";
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith("template.json"))
+      .map(
+        (file) =>
+          JSON.parse(readFileSync(`${root}/${file}`, "utf8")) as Omit<TemplateManifest, "variables"> &
+            Partial<TemplateManifest>,
+      );
+    const texts = files.map(({ id, name, description, variables = [] }) => [
+      `builtin:${id}`,
+      {
+        name,
+        description,
+        ...(variables.length > 0 && {
+          labels: Object.fromEntries(variables.map((v) => [v.key, v.label])),
+        }),
+      },
+    ]);
+    expect(BUILTIN_TEMPLATES).toEqual(Object.fromEntries(texts));
+    const names = ["beamer", "ieee", "typst"];
+    const tags = new Set(files.flatMap((file) => file.tags).filter((tag) => !names.includes(tag)));
+    expect(Object.keys(TEMPLATE_TAGS).sort()).toEqual([...tags].sort());
   });
 });

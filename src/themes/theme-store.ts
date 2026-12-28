@@ -1,5 +1,6 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 
+import { t } from "~/i18n";
 import { isPreviewWindow } from "~/lib/window-role";
 
 export const THEMES = [
@@ -26,8 +27,8 @@ export type ThemeSetting = (typeof THEME_SETTINGS)[number];
 export type ThemeCategory = "basic" | "styled";
 
 export interface ThemeInfo {
-  /** Display label. */
-  label: string;
+  /** In the language of the user. The styled ones go by the same name everywhere. */
+  readonly label: string;
   /** Dark-surface theme — the single truth for every light/dark decision
    * (Markdown preview prose variant, Settings picker swatch). */
   dark: boolean;
@@ -48,8 +49,20 @@ export interface ThemeInfo {
  * daylight/lamplight mapping for the pre-bundle splash.
  */
 export const THEME_ROSTER: Record<Theme, ThemeInfo> = {
-  light: { label: "Light", dark: false, category: "basic" },
-  dark: { label: "Dark", dark: true, category: "basic" },
+  light: {
+    get label() {
+      return t("Light##the theme");
+    },
+    dark: false,
+    category: "basic",
+  },
+  dark: {
+    get label() {
+      return t("Dark##the theme");
+    },
+    dark: true,
+    category: "basic",
+  },
   daylight: { label: "Daylight", dark: false, category: "styled" },
   lamplight: { label: "Lamplight", dark: true, category: "styled" },
   aurora: { label: "Aurora", dark: true, category: "styled" },

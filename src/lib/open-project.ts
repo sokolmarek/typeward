@@ -8,6 +8,7 @@ import {
   reconcileOpenFilesWithDisk,
   saveAllDirtyFiles,
 } from "~/commands/actions";
+import { t } from "~/i18n";
 import { notifyDiskChange } from "~/integrations/cloud/init";
 import * as ipc from "~/ipc";
 import { describeIpcError, isNotFoundError, isNotUtf8Error } from "~/lib/errors";
@@ -99,7 +100,7 @@ export async function openProjectFile(relPath: string): Promise<boolean> {
   // The file tree lists figures and other binaries, which the text read would
   // reject with a raw UTF-8 error.
   if (isBinaryFile(relPath)) {
-    notifyInfo("Binary file", "This file can't be opened in the text editor.");
+    notifyInfo(t("Binary file"), t("This file can't be opened in the text editor."));
     return false;
   }
   if (activateFileIfOpen(joinProjectPath(p.rootPath, relPath))) return true;
@@ -112,7 +113,7 @@ export async function openProjectFile(relPath: string): Promise<boolean> {
   } catch (e) {
     if (!stillHere()) return false;
     if (isNotUtf8Error(e)) setFileToConvert(relPath);
-    else notifyError("Couldn't open file", describeIpcError(e));
+    else notifyError(t("Couldn't open file"), describeIpcError(e));
     return false;
   }
 }
@@ -123,10 +124,10 @@ function reportUnreadableTab(p: Project, relPath: string, e: unknown): void {
     if (project()?.rootPath === p.rootPath) setFileToConvert(relPath);
   };
   notifyError(
-    `Couldn't open "${relPath}"`,
+    t("Couldn't open \"{file}\"", { file: relPath }),
     `${describeIpcError(e).replace(/\.$/, "")}.`,
     isNotUtf8Error(e)
-      ? { label: "Convert a copy…", run: convert }
+      ? { label: t("Convert a copy…"), run: convert }
       : undefined,
   );
 }

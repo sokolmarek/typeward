@@ -1,4 +1,5 @@
 import type { Command, KeyBinding } from "@codemirror/view";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { isMac, sameShortcut } from "~/lib/shortcuts";
 import { chosenShortcut, commandCatalog, type CatalogEntry } from "./catalog";
 
@@ -11,53 +12,53 @@ export interface ShortcutConflicts {
   notes: string[];
 }
 
-const TEXT_KEYS: [string, string][] = [
-  ["Mod+C", "copy"],
-  ["Mod+X", "cut"],
-  ["Mod+V", "paste"],
-  ["Mod+A", "select all"],
-  ["Mod+Z", "undo"],
-  ["Mod+Shift+Z", "redo"],
+const TEXT_KEYS: [string, Msg][] = [
+  ["Mod+C", msg("copy##what keys do")],
+  ["Mod+X", msg("cut##what keys do")],
+  ["Mod+V", msg("paste##what keys do")],
+  ["Mod+A", msg("select all")],
+  ["Mod+Z", msg("undo##what keys do")],
+  ["Mod+Shift+Z", msg("redo##what keys do")],
   ...(isMac
     ? []
     : ([
-        ["Mod+Y", "redo"],
-        ["Mod+Insert", "copy"],
-      ] as [string, string][])),
+        ["Mod+Y", msg("redo##what keys do")],
+        ["Mod+Insert", msg("copy##what keys do")],
+      ] as [string, Msg][])),
 ];
 
 /** Keys the system keeps for itself. */
-const SYSTEM_KEYS: [string, string][] = isMac
+const SYSTEM_KEYS: [string, Msg][] = isMac
   ? [
-      ["Mod+Q", "quit Typeward"],
-      ["Mod+H", "hide Typeward"],
-      ["Mod+Alt+H", "hide the other apps"],
-      ["Mod+M", "minimize the window"],
-      ["Mod+Shift+W", "close the window"],
-      ["Mod+Ctrl+F", "switch to full screen"],
-      ["Mod+Tab", "switch between apps"],
-      ["Mod+Space", "open Spotlight"],
+      ["Mod+Q", msg("quit Typeward")],
+      ["Mod+H", msg("hide Typeward")],
+      ["Mod+Alt+H", msg("hide the other apps")],
+      ["Mod+M", msg("minimize the window")],
+      ["Mod+Shift+W", msg("close the window")],
+      ["Mod+Ctrl+F", msg("switch to full screen")],
+      ["Mod+Tab", msg("switch between apps")],
+      ["Mod+Space", msg("open Spotlight")],
     ]
   : [
-      ["Alt+F4", "close the window"],
-      ["Alt+Tab", "switch between windows"],
-      ["Alt+Space", "open the window menu"],
-      ["Alt+Escape", "switch between windows"],
-      ["Mod+Escape", "open the Start menu"],
-      ["Mod+Alt+Delete", "open the security screen"],
+      ["Alt+F4", msg("close the window")],
+      ["Alt+Tab", msg("switch between windows")],
+      ["Alt+Space", msg("open the window menu")],
+      ["Alt+Escape", msg("switch between windows")],
+      ["Mod+Escape", msg("open the Start menu")],
+      ["Mod+Alt+Delete", msg("open the security screen")],
     ];
 
 /** Fixed keys of the PDF preview, while the keyboard focus is on it. */
-const PDF_KEYS: [string, string][] = [
-  ["Mod+F", "find text"],
-  ["F3", "go to the next match"],
-  ["Mod+G", "go to the next match"],
-  ["Shift+F3", "go to the previous match"],
-  ["Mod+Shift+G", "go to the previous match"],
-  ["Alt+ArrowLeft", "go back"],
+const PDF_KEYS: [string, Msg][] = [
+  ["Mod+F", msg("find text")],
+  ["F3", msg("go to the next match")],
+  ["Mod+G", msg("go to the next match")],
+  ["Shift+F3", msg("go to the previous match")],
+  ["Mod+Shift+G", msg("go to the previous match")],
+  ["Alt+ArrowLeft", msg("go back##what keys do")],
 ];
 
-const find = (table: [string, string][], shortcut: string): string | undefined =>
+const find = (table: [string, Msg][], shortcut: string): Msg | undefined =>
   table.find(([keys]) => sameShortcut(keys, shortcut))?.[1];
 
 /** The keys a CodeMirror binding has on this system, written our way. */
@@ -78,36 +79,36 @@ function keysOf(binding: KeyBinding): string | undefined {
  * loaded when a shortcut is being chosen: these settings are open without an
  * editor.
  */
-async function editorAction(shortcut: string): Promise<string | undefined> {
+async function editorAction(shortcut: string): Promise<Msg | undefined> {
   const [c, s, a] = await Promise.all([
     import("@codemirror/commands"),
     import("@codemirror/search"),
     import("@codemirror/autocomplete"),
   ]);
-  const names = new Map<Command | undefined, string>([
-    [c.moveLineUp, "move the line up"],
-    [c.moveLineDown, "move the line down"],
-    [c.copyLineUp, "copy the line up"],
-    [c.copyLineDown, "copy the line down"],
-    [c.selectLine, "select the line"],
-    [c.selectParentSyntax, "select the text around the cursor"],
-    [c.indentLess, "indent less"],
-    [c.indentMore, "indent more"],
-    [c.indentSelection, "indent the selection"],
-    [c.deleteLine, "delete the line"],
-    [c.cursorMatchingBracket, "go to the matching bracket"],
-    [c.toggleComment, "turn lines into comments"],
-    [c.toggleBlockComment, "turn the selection into a comment"],
-    [c.toggleTabFocusMode, "let Tab move the focus"],
-    [c.deleteGroupBackward, "delete the word before the cursor"],
-    [c.deleteGroupForward, "delete the word after the cursor"],
-    [s.openSearchPanel, "find text"],
-    [s.findNext, "go to the next match"],
-    [s.findPrevious, "go to the previous match"],
-    [s.gotoLine, "go to a line"],
-    [s.selectNextOccurrence, "select the next occurrence"],
-    [s.selectSelectionMatches, "select all occurrences"],
-    [a.startCompletion, "open the completion list"],
+  const names = new Map<Command | undefined, Msg>([
+    [c.moveLineUp, msg("move the line up")],
+    [c.moveLineDown, msg("move the line down")],
+    [c.copyLineUp, msg("copy the line up")],
+    [c.copyLineDown, msg("copy the line down")],
+    [c.selectLine, msg("select the line")],
+    [c.selectParentSyntax, msg("select the text around the cursor")],
+    [c.indentLess, msg("indent less")],
+    [c.indentMore, msg("indent more")],
+    [c.indentSelection, msg("indent the selection")],
+    [c.deleteLine, msg("delete the line")],
+    [c.cursorMatchingBracket, msg("go to the matching bracket")],
+    [c.toggleComment, msg("turn lines into comments")],
+    [c.toggleBlockComment, msg("turn the selection into a comment")],
+    [c.toggleTabFocusMode, msg("let Tab move the focus")],
+    [c.deleteGroupBackward, msg("delete the word before the cursor")],
+    [c.deleteGroupForward, msg("delete the word after the cursor")],
+    [s.openSearchPanel, msg("find text")],
+    [s.findNext, msg("go to the next match")],
+    [s.findPrevious, msg("go to the previous match")],
+    [s.gotoLine, msg("go to a line")],
+    [s.selectNextOccurrence, msg("select the next occurrence")],
+    [s.selectSelectionMatches, msg("select all occurrences")],
+    [a.startCompletion, msg("open the completion list")],
   ]);
   const bindings = [
     ...c.defaultKeymap,
@@ -118,9 +119,9 @@ async function editorAction(shortcut: string): Promise<string | undefined> {
   for (const binding of bindings) {
     const keys = keysOf(binding);
     if (!keys) continue;
-    if (sameShortcut(keys, shortcut)) return names.get(binding.run) ?? "move the cursor or edit";
+    if (sameShortcut(keys, shortcut)) return names.get(binding.run) ?? msg("move the cursor or edit");
     if (binding.shift && sameShortcut(`Shift+${keys}`, shortcut)) {
-      return names.get(binding.shift) ?? "extend the selection";
+      return names.get(binding.shift) ?? msg("extend the selection");
     }
   }
   return undefined;
@@ -136,8 +137,12 @@ export async function shortcutConflicts(
   if (text ?? system) {
     return {
       blocked: text
-        ? `These keys ${text} in every text field, so a command cannot have them.`
-        : `The system uses these keys to ${system}, so a command cannot have them.`,
+        ? t("These keys {action} in every text field, so a command cannot have them.", {
+            action: tr(text),
+          })
+        : t("The system uses these keys to {action}, so a command cannot have them.", {
+            action: tr(system!),
+          }),
       commands: [],
       notes: [],
     };
@@ -157,10 +162,14 @@ export async function shortcutConflicts(
     commands,
     notes: [
       ...(editor
-        ? [`In the source, these keys ${editor} now. The command takes their place.`]
+        ? [
+            t("In the source, these keys {action} now. The command takes their place.", {
+              action: tr(editor),
+            }),
+          ]
         : []),
       ...(pdf
-        ? [`While you are in the PDF preview, these keys ${pdf} instead.`]
+        ? [t("While you are in the PDF preview, these keys {action} instead.", { action: tr(pdf) })]
         : []),
     ],
   };

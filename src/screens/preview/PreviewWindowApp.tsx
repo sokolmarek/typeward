@@ -1,7 +1,7 @@
 import type { Component } from "solid-js";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
-import { languageSetting, setLanguage } from "~/i18n";
+import { languageSetting, setLanguage, t } from "~/i18n";
 import type { PdfAnnotation } from "~/lib/pdf-annotations/types";
 import {
   ACCENTS,
@@ -94,11 +94,11 @@ export const PreviewWindowApp: Component = () => {
       <button
         type="button"
         onClick={reattach}
-        title="Reattach to the main window"
+        title={t("Reattach to the main window")}
         class="lift glass absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-3 text-xs text-fg-2 hover:text-fg-1"
         style={{ background: "var(--color-popover-bg)" }}
       >
-        Reattach
+        {t("Reattach")}
       </button>
     </div>
   );

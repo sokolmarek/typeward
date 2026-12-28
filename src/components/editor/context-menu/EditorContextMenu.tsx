@@ -7,12 +7,14 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "~/components/primitives/ContextMenu";
+import { t, tr } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import {
   addToDictionary,
   applyReplacement,
   ignoreIssue,
   liveIssues,
+  messageOf,
   replacementLabel,
   suggestionsFor,
   type LiveIssue,
@@ -60,7 +62,7 @@ export const EditorContextMenu: Component<{
               {(action) => (
                 <ContextMenuItem
                   icon={action.icon}
-                  label={action.label}
+                  label={tr(action.label)}
                   disabled={action.enabled ? !action.enabled(props.ctx) : false}
                   onClick={() => {
                     // Read everything BEFORE closing: onClose unmounts this
@@ -72,7 +74,7 @@ export const EditorContextMenu: Component<{
                     const { run, label } = action;
                     props.onClose();
                     void Promise.resolve(run(ctx)).catch((e) =>
-                      notifyError(`Couldn't run "${label}"`, describeIpcError(e)),
+                      notifyError(t("Couldn't run \"{command}\"", { command: tr(label) }), describeIpcError(e)),
                     );
                   }}
                 />
@@ -111,13 +113,13 @@ const IssueActions: Component<{
   };
 
   return (
-    <div ref={group} role="group" aria-label={issue.message}>
+    <div ref={group} role="group" aria-label={messageOf(issue)}>
       <For
         each={suggestions()}
         fallback={
           <Show when={word}>
             <ContextMenuItem
-              label={suggestions.loading ? "Looking for suggestions…" : "No suggestions"}
+              label={suggestions.loading ? t("Looking for suggestions…") : t("No suggestions")}
               pending
               onClick={() => {}}
             />
@@ -138,13 +140,13 @@ const IssueActions: Component<{
       <Show when={word}>
         <ContextMenuItem
           icon={BookPlus}
-          label="Add to dictionary"
+          label={t("Add to dictionary")}
           onClick={choose(() => inBackground(addToDictionary(word!)))}
         />
       </Show>
       <ContextMenuItem
         icon={EyeOff}
-        label="Ignore"
+        label={t("Ignore")}
         onClick={choose(() => inBackground(ignoreIssue(issue)))}
       />
     </div>

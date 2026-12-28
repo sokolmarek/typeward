@@ -29,6 +29,7 @@ import { replaceMatch, replaceMatches, type Picked } from "~/commands/replace";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { IconButton } from "~/components/primitives/IconButton";
+import { rich, t, tn } from "~/i18n";
 import { inBackground } from "~/lib/in-background";
 import { openFiles, project, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -57,10 +58,6 @@ import { fsVersion } from "~/stores/watcher-store";
 const TYPING_MS = 200;
 /** Longer than a pause between two words, so that writing is not interrupted. */
 const FILES_CHANGED_MS = 700;
-
-const number = (n: number): string => n.toLocaleString("en-US");
-const plural = (n: number, one: string, many = `${one}s`): string =>
-  `${number(n)} ${n === 1 ? one : many}`;
 
 /** Find and replace in all files of the project. */
 export const SearchPanel: Component<{
@@ -160,16 +157,21 @@ export const SearchPanel: Component<{
   const becomes = (m: FoundMatch) => m.replacement ?? replacement();
   const tabIndex = (key: string) => (isStop(key) ? 0 : -1);
 
+  /** "12 matches in 3 files" */
+  const matches = () =>
+    t("{places} {files}", {
+      places: tn(total(), "{n} match", "{n} matches"),
+      files: tn(found.files.length, "in {n} file", "in {n} files"),
+    });
   const status = () => {
     const n = total();
-    const where = `${plural(n, "match", "matches")} in ${plural(found.files.length, "file")}`;
     switch (searchState()) {
       case "searching":
-        return n > 0 ? `${where}, still searching…` : "Searching…";
+        return n > 0 ? t("{matches}, still searching…", { matches: matches() }) : t("Searching…");
       case "stopped":
-        return n > 0 ? `Stopped after ${where}` : "Stopped";
+        return n > 0 ? t("Stopped after {matches}", { matches: matches() }) : t("Stopped");
       case "done":
-        return n > 0 ? where : "No matches";
+        return n > 0 ? matches() : t("No matches");
       default:
         return "";
     }
@@ -265,7 +267,7 @@ export const SearchPanel: Component<{
     <div class="flex h-full flex-col text-sm">
       <div
         role="search"
-        aria-label="Search the project"
+        aria-label={t("Search the project")}
         class="flex flex-shrink-0 flex-col gap-1.5 p-2"
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.isComposing) {
@@ -282,7 +284,7 @@ export const SearchPanel: Component<{
       >
         <div class="flex items-center gap-1">
           <IconButton
-            label={replacing() ? "Hide replace" : "Show replace"}
+            label={replacing() ? t("Hide replace") : t("Show replace")}
             size="sm"
             touchTarget
             aria-expanded={replacing()}
@@ -297,10 +299,10 @@ export const SearchPanel: Component<{
             <input
               ref={field}
               type="text"
-              aria-label="Search the project"
+              aria-label={t("Search the project")}
               aria-invalid={searchError() !== null}
               aria-describedby="project-search-error"
-              placeholder="Search in all files"
+              placeholder={t("Search in all files")}
               spellcheck={false}
               autocomplete="off"
               value={searchOptions.text}
@@ -308,19 +310,19 @@ export const SearchPanel: Component<{
               class={INPUT}
             />
             <Option
-              label="Match case"
+              label={t("Match case")}
               icon={CaseSensitive}
               on={searchOptions.matchCase}
               onChange={(on) => setSearchOptions("matchCase", on)}
             />
             <Option
-              label="Whole words"
+              label={t("Whole words")}
               icon={WholeWord}
               on={searchOptions.wholeWord}
               onChange={(on) => setSearchOptions("wholeWord", on)}
             />
             <Option
-              label="Regular expression"
+              label={t("Regular expression")}
               icon={Regex}
               on={searchOptions.regex}
               onChange={(on) => setSearchOptions("regex", on)}
@@ -337,8 +339,8 @@ export const SearchPanel: Component<{
             <Field icon={Replace}>
               <input
                 type="text"
-                aria-label="Replace with"
-                placeholder="Replace with"
+                aria-label={t("Replace with")}
+                placeholder={t("Replace with")}
                 spellcheck={false}
                 autocomplete="off"
                 value={replacement()}
@@ -347,7 +349,7 @@ export const SearchPanel: Component<{
               />
             </Field>
             <IconButton
-              label="Replace all…"
+              label={t("Replace all…")}
               size="md"
               touchTarget
               disabled={!canReplace()}
@@ -361,8 +363,8 @@ export const SearchPanel: Component<{
           <Field>
             <input
               type="text"
-              aria-label="Files to search"
-              placeholder="All files, or for example *.tex, !old"
+              aria-label={t("Files to search")}
+              placeholder={t("All files, or for example *.tex, !old")}
               spellcheck={false}
               autocomplete="off"
               value={searchOptions.files}
@@ -378,13 +380,13 @@ export const SearchPanel: Component<{
           {status()}
         </span>
         <Show when={searchState() === "searching"}>
-          <IconButton label="Stop searching" size="sm" touchTarget onClick={stopSearch}>
+          <IconButton label={t("Stop searching")} size="sm" touchTarget onClick={stopSearch}>
             <Square class="ui-icon-sm" />
           </IconButton>
         </Show>
         <Show when={found.files.length > 1}>
           <IconButton
-            label="Collapse all"
+            label={t("Collapse all")}
             size="sm"
             touchTarget
             onClick={() => setCollapsed(new Set(found.files.map((f) => f.id)))}
@@ -400,21 +402,28 @@ export const SearchPanel: Component<{
             <div class="flex flex-col gap-1 px-2 text-xs leading-relaxed text-fg-2 empty:hidden">
               <Show when={summary().moreMatches}>
                 <p class="pb-1">
-                  Only the first {number(total())} matches are listed.
-                  {replacing() ? " Replace all changes these and no others." : ""} Make the search
-                  narrower to see the rest.
+                  {tn(
+                    total(),
+                    "Only the first {n} match is listed.",
+                    "Only the first {n} matches are listed.",
+                  )}{" "}
+                  {replacing() ? `${t("Replace all changes these and no others.")} ` : ""}
+                  {t("Make the search narrower to see the rest.")}
                 </p>
               </Show>
               <Show when={summary().moreFiles}>
                 <p class="pb-1">
-                  This project has too many files to search at once. Name a folder or a file type
-                  above to search the rest.
+                  {t(
+                    "This project has too many files to search at once. Name a folder or a file type above to search the rest.",
+                  )}
                 </p>
               </Show>
               <Show when={summary().unread.length > 0}>
                 <details class="pb-1">
-                  <summary>{plural(summary().unread.length, "file")} not searched</summary>
-                  <p>Larger than 8 MB, or not saved as UTF-8 text:</p>
+                  <summary>
+                    {tn(summary().unread.length, "{n} file not searched", "{n} files not searched")}
+                  </summary>
+                  <p>{t("Larger than 8 MB, or not saved as UTF-8 text:")}</p>
                   <ul>
                     <For each={summary().unread}>
                       {(path) => <li class="mono truncate" title={path}>{path}</li>}
@@ -426,7 +435,7 @@ export const SearchPanel: Component<{
           )}
         </Show>
 
-        <ul ref={list} aria-label="Matches" onKeyDown={onListKeyDown}>
+        <ul ref={list} aria-label={t("Matches")} onKeyDown={onListKeyDown}>
           <For each={found.files}>
             {(file) => (
               <li>
@@ -453,13 +462,13 @@ export const SearchPanel: Component<{
                       {file.relPath.split("/").slice(0, -1).join("/")}
                     </span>
                     <span class="mono flex-shrink-0 px-1 text-xs text-fg-3">
-                      <span class="sr-only">, matches: </span>
+                      <span class="sr-only">, {t("matches:")} </span>
                       {file.matches.length}
                     </span>
                   </button>
                   <Show when={replacing()}>
                     <RowAction
-                      label={`Replace all in ${file.relPath.split("/").pop()}`}
+                      label={t("Replace all in {file}", { file: file.relPath.split("/").pop()! })}
                       icon={ReplaceAll}
                       tabIndex={tabIndex(file.id)}
                       disabled={!canReplace()}
@@ -486,7 +495,7 @@ export const SearchPanel: Component<{
                             classList={{ "min-h-11": touchAffordances() }}
                           >
                             <span class="w-7 flex-shrink-0 text-right text-fg-3">
-                              <span class="sr-only">Line </span>
+                              <span class="sr-only">{t("Line")} </span>
                               {m.line}
                             </span>
                             <span
@@ -501,7 +510,7 @@ export const SearchPanel: Component<{
                                 fallback={<mark class={FOUND}>{oneLine(m.found)}</mark>}
                               >
                                 <del class={REMOVED}>{oneLine(m.found)}</del>
-                                <span class="sr-only"> becomes </span>
+                                <span class="sr-only"> {t("becomes##between a match and its replacement")} </span>
                                 <ins class={ADDED}>{oneLine(becomes(m))}</ins>
                               </Show>
                               {m.after}
@@ -509,7 +518,7 @@ export const SearchPanel: Component<{
                           </button>
                           <Show when={replacing()}>
                             <RowAction
-                              label="Replace this match"
+                              label={t("Replace this match")}
                               icon={Replace}
                               tabIndex={tabIndex(matchKey(file, m))}
                               disabled={!canReplace()}
@@ -536,12 +545,12 @@ export const SearchPanel: Component<{
           e.preventDefault();
           field.focus();
         }}
-        title={`Replace ${plural(total(), "match", "matches")} in ${plural(found.files.length, "file")}?`}
+        title={t("Replace {matches}?", { matches: matches() })}
         widthClass="w-[460px]"
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -554,7 +563,7 @@ export const SearchPanel: Component<{
                 });
               }}
             >
-              Replace all
+              {t("Replace all")}
             </Button>
           </>
         }
@@ -563,17 +572,26 @@ export const SearchPanel: Component<{
           <p class="break-words">
             <Show
               when={!searchOptions.regex}
-              fallback="Every match changes as the list shows."
+              fallback={t("Every match changes as the list shows.")}
             >
-              <del class={REMOVED}>{searchOptions.text}</del>{" "}
-              <Show when={replacement()} fallback="is removed.">
-                becomes <ins class={ADDED}>{replacement()}</ins>
+              <Show
+                when={replacement()}
+                fallback={rich("<a>{found}</a> is removed.", { a: removed }, {
+                  found: searchOptions.text,
+                })}
+              >
+                {rich(
+                  "<a>{found}</a> becomes <b>{replacement}</b>",
+                  { a: removed, b: (text) => <ins class={ADDED}>{text}</ins> },
+                  { found: searchOptions.text, replacement: replacement() },
+                )}
               </Show>
             </Show>
           </p>
           <p>
-            Open files change in the editor, where undo takes it back. The project history keeps
-            the present text of all others, so you can restore them.
+            {t(
+              "Open files change in the editor, where undo takes it back. The project history keeps the present text of all others, so you can restore them.",
+            )}
           </p>
         </div>
       </Dialog>
@@ -590,6 +608,8 @@ const REMOVED =
   "rounded-sm bg-[color-mix(in_srgb,var(--color-err)_22%,transparent)] text-fg-1 line-through";
 const ADDED =
   "rounded-sm bg-[color-mix(in_srgb,var(--color-ok)_26%,transparent)] text-fg-1 no-underline";
+
+const removed = (text: string) => <del class={REMOVED}>{text}</del>;
 
 /** The match itself has to be in view in a narrow sidebar, and its replacement next to it. */
 const shorter = (before: string) => (before.length > 14 ? `…${before.slice(-12)}` : before);

@@ -1,4 +1,5 @@
 import type { EngineConfig, EngineHandle, EngineId, RunResult, VfsBackend } from "@typeward/texlive-wasm";
+import { t } from "~/i18n";
 import type { Files } from "./texlive-wasm-passes";
 
 /**
@@ -111,7 +112,9 @@ async function run(
     // What WebAssembly says when a program crashes means nothing to a writer.
     if (e instanceof Error && e.name === "RuntimeError") {
       throw new Error(
-        "The LaTeX engine crashed on this document. Look for a macro that never ends or prints without end.",
+        t(
+          "The LaTeX engine crashed on this document. Look for a macro that never ends or prints without end.",
+        ),
       );
     }
     throw e;
@@ -153,7 +156,9 @@ export async function runTex(
       const outOfMemory = e instanceof Error && e.name === "EngineOutOfMemoryError";
       if (!outOfMemory) throw e;
       if (attempt > 1) {
-        throw new Error("This document needs more memory than the app can use on this tablet.");
+        throw new Error(
+          t("This document needs more memory than the app can use on this tablet."),
+        );
       }
     } finally {
       running = false;

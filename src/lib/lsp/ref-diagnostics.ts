@@ -2,6 +2,7 @@ import { linter, type Diagnostic } from "@codemirror/lint";
 import { StateEffect, type Extension } from "@codemirror/state";
 import { ViewPlugin } from "@codemirror/view";
 import { createEffect, createRoot, on } from "solid-js";
+import { t } from "~/i18n";
 import { indexLabels, indexLoaded } from "~/stores/index-store";
 import type { IndexEntry } from "~/ipc";
 
@@ -178,7 +179,7 @@ export function refDiagnosticsExtension(activeRelPath: string): Extension {
             to: d.to,
             severity: "warning",
             source: "ref-check",
-            message: `Reference to undefined label "${d.key}"`,
+            message: t('Reference to undefined label "{label}"', { label: d.key }),
             markClass: "cm-lint-ref-undefined",
           });
         }
@@ -189,7 +190,7 @@ export function refDiagnosticsExtension(activeRelPath: string): Extension {
           to: d.to,
           severity: "warning",
           source: "ref-check",
-          message: `Label "${d.key}" is defined more than once`,
+          message: t('Label "{label}" is defined more than once', { label: d.key }),
           markClass: "cm-lint-label-duplicate",
         });
       }

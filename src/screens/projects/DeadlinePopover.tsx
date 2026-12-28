@@ -4,6 +4,8 @@ import { Show, createSignal, onCleanup } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { Switch } from "~/components/forms/Switch";
 import { AnchoredPopover } from "~/components/projects/AnchoredPopover";
+import { t } from "~/i18n";
+import { date } from "~/i18n/format";
 import {
   DEADLINE_TONE_COLOR,
   deadlineStatus,
@@ -28,12 +30,15 @@ export const DeadlineButton: Component<{ deadline?: string; onOpen: OpenDeadline
     <button
       type="button"
       data-deadline-toggle
-      aria-label={status() ? "Change deadline" : "Set a deadline"}
+      aria-label={status() ? t("Change deadline") : t("Set a deadline")}
       aria-haspopup="dialog"
       title={
         status()
-          ? `Deadline: ${status()!.label} (${status()!.relative}). Click to change.`
-          : "Set a deadline"
+          ? t("Deadline: {date} ({when}). Click to change.", {
+              date: status()!.label,
+              when: status()!.relative,
+            })
+          : t("Set a deadline")
       }
       onClick={(e) => {
         e.stopPropagation();
@@ -83,7 +88,7 @@ export const DeadlinePopover: Component<{
     setSaved(next);
     setDeadline(rootPath, next || null).catch((e: unknown) => {
       setSaved(before);
-      notifyError("Couldn't save the deadline", describeIpcError(e));
+      notifyError(t("Couldn't save the deadline"), describeIpcError(e));
     });
   };
 
@@ -91,9 +96,9 @@ export const DeadlinePopover: Component<{
   const commit = (): string | undefined => {
     if (!enabled()) return undefined;
     // A half-typed date reads as empty.
-    if (field?.validity.badInput) return "Enter the whole date.";
+    if (field?.validity.badInput) return t("Enter the whole date.");
     if (draft() !== "" && draft() !== saved() && !isPlausibleDeadline(draft())) {
-      return "Enter a year from 2000 to 2099.";
+      return t("Enter a year from 2000 to 2099.");
     }
     save(draft());
     return undefined;
@@ -101,10 +106,12 @@ export const DeadlinePopover: Component<{
 
   onCleanup(() => {
     if (!commit()) return;
-    const due = parseDeadline(saved())?.toLocaleDateString(undefined, { dateStyle: "medium" });
+    const due = parseDeadline(saved());
     notifyInfo(
-      "Deadline not changed",
-      due ? `${name} is still due on ${due}.` : `${name} still has no deadline.`,
+      t("Deadline not changed"),
+      due
+        ? t("{name} is still due on {date}.", { name, date: date(due, { dateStyle: "medium" }) })
+        : t("{name} still has no deadline.", { name }),
     );
   });
 
@@ -123,19 +130,19 @@ export const DeadlinePopover: Component<{
 
   return (
     <AnchoredPopover
-      label={`Deadline of ${name}`}
+      label={t("Deadline of {name}", { name })}
       x={props.x}
       y={props.y}
       width={POPOVER_WIDTH}
       onClose={props.onClose}
       ignoreSelector="[data-deadline-toggle]"
     >
-      <Switch label="Deadline" checked={enabled()} onChange={toggle} />
+      <Switch label={t("Deadline")} checked={enabled()} onChange={toggle} />
       <Show when={enabled()}>
         <DateField
           ref={(el: HTMLInputElement) => (field = el)}
           autofocus
-          label="Deadline"
+          label={t("Deadline")}
           hideLabel
           size="sm"
           class="w-full"

@@ -15,6 +15,7 @@ import {
   type PageLink,
   type PagePoint,
 } from "~/components/pdf/page-links";
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { perfMeasure } from "~/lib/perf-marks";
@@ -586,7 +587,9 @@ export function createRenderEngine(opts: RenderEngineOptions): RenderEngine {
       const reason = describeIpcError(e);
       if (reload) {
         opts.onError(
-          `The new PDF could not be read, so this is still the previous version. ${reason}`,
+          t("The new PDF could not be read, so this is still the previous version. {reason}", {
+            reason,
+          }),
         );
       } else {
         release();

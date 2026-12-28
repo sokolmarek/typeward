@@ -1,3 +1,4 @@
+import { t, tn } from "~/i18n";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { inBackground } from "~/lib/in-background";
 import { notifyError, notifyInfo } from "~/lib/toast";
@@ -237,8 +238,8 @@ function addThread(thread: CommentThread): void {
   scheduleSave();
   if (reviewsReadOnly() !== null) {
     notifyError(
-      "This comment is not saved yet",
-      "Comments in this project cannot be saved right now. The Review panel says why.",
+      t("This comment is not saved yet"),
+      t("Comments in this project cannot be saved right now. The Review panel says why."),
     );
   }
 }
@@ -570,7 +571,10 @@ function announceArrivals(before: CommentThread[], after: CommentThread[]): void
   for (const { thread, comment } of arrivals.slice(0, MAX_ARRIVAL_NOTIFICATIONS)) {
     pushNotification({
       kind: "info",
-      title: `${comment.author} commented on ${thread.fileRelPath}`,
+      title: t("{name} commented on {file}", {
+        name: comment.author,
+        file: thread.fileRelPath,
+      }),
       body: comment.body.slice(0, 200),
       // One row per thread: a back-and-forth refreshes it instead of stacking.
       key: `review:${thread.id}`,
@@ -578,8 +582,8 @@ function announceArrivals(before: CommentThread[], after: CommentThread[]): void
   }
   const names = [...new Set(arrivals.map((a) => a.comment.author))];
   notifyInfo(
-    arrivals.length === 1 ? "New review comment" : `${arrivals.length} new review comments`,
-    `From ${names.join(", ")}`,
+    tn(arrivals.length, "New review comment", "{n} new review comments"),
+    t("From {names}", { names: names.join(", ") }),
   );
 }
 
@@ -673,7 +677,7 @@ async function writeThreads(rootPath: string): Promise<void> {
     recordError("reviews-save", `writing ${relPath} failed`, e);
     if (_writeErrorToastedRoot !== rootPath) {
       _writeErrorToastedRoot = rootPath;
-      notifyError("Couldn't save review comments", describeIpcError(e));
+      notifyError(t("Couldn't save review comments"), describeIpcError(e));
     }
     if (rootPath === project()?.rootPath) scheduleSave();
   }

@@ -1,3 +1,5 @@
+import { t } from "~/i18n";
+
 /**
  * Read-only unified diff of two texts, rendered with `@codemirror/merge`. Small
  * edits are marked inside the line, because a paragraph is often one long line
@@ -76,6 +78,8 @@ export async function mountHistoryDiff(
     doc: current,
     extensions: [
       EditorState.readOnly.of(true),
+      // The merge package puts the number in the place of the "$".
+      EditorState.phrases.of({ "$ unchanged lines": t("{n} unchanged lines", { n: "$" }) }),
       EditorView.editable.of(false),
       EditorView.lineWrapping,
       unifiedMergeView({

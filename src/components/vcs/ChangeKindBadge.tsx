@@ -1,4 +1,5 @@
 import type { Component } from "solid-js";
+import { type Msg, msg, t, tr } from "~/i18n";
 import type * as ipc from "~/ipc";
 
 const KIND_LABEL: Record<ipc.GitChangeKind, string> = {
@@ -19,9 +20,17 @@ const KIND_COLOR: Record<ipc.GitChangeKind, string> = {
   none: "var(--color-fg-3)",
 };
 
+const KIND_WORD: Record<ipc.GitChangeKind, Msg> = {
+  added: msg("added##a file in git"),
+  modified: msg("modified##a file in git"),
+  deleted: msg("deleted##a file in git"),
+  renamed: msg("renamed##a file in git"),
+  typechange: msg("type changed##a file in git"),
+  none: msg("none##a file in git that did not change"),
+};
+
 /** What happened to the file, in a word. */
-export const kindWord = (kind: ipc.GitChangeKind): string =>
-  kind === "typechange" ? "type changed" : kind;
+export const kindWord = (kind: ipc.GitChangeKind): string => tr(KIND_WORD[kind]);
 
 export const ChangeKindBadge: Component<{ kind: ipc.GitChangeKind; untracked?: boolean }> = (
   props,
@@ -32,7 +41,7 @@ export const ChangeKindBadge: Component<{ kind: ipc.GitChangeKind; untracked?: b
       color: KIND_COLOR[props.kind],
       background: `color-mix(in srgb, ${KIND_COLOR[props.kind]} 13%, transparent)`,
     }}
-    title={props.untracked ? "Untracked" : kindWord(props.kind)}
+    title={props.untracked ? t("Untracked##a file in git") : kindWord(props.kind)}
   >
     {props.untracked ? "U" : KIND_LABEL[props.kind]}
   </span>

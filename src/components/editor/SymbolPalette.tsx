@@ -17,6 +17,7 @@ import { activeFormattingLanguage } from "~/commands/format-actions";
 import { setSymbolsOpen, symbolsAsked, symbolsOpen } from "~/commands/palette-store";
 import { Switch } from "~/components/forms/Switch";
 import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 import { renderMath } from "~/lib/editing/math-render";
 import { offerPackages } from "~/lib/editing/packages";
 import { inBackground } from "~/lib/in-background";
@@ -115,8 +116,8 @@ export const SymbolPalette: Component = () => {
     // everything under the pointer.
     const lately = untrack(recent);
     const groups = query().trim()
-      ? [{ label: "Results", symbols: findSymbols(query(), lately) }]
-      : [{ label: "Recently used", symbols: lately }, ...SYMBOL_GROUPS];
+      ? [{ label: t("Results"), symbols: findSymbols(query(), lately) }]
+      : [{ label: t("Recently used"), symbols: lately }, ...SYMBOL_GROUPS];
     let start = 0;
     return groups
       .filter(({ symbols }) => symbols.length > 0)
@@ -189,7 +190,7 @@ export const SymbolPalette: Component = () => {
     store(RECENT_KEY, recent().map((s) => s.latex));
     if (lang === "latex" && symbol.package && !offered.has(symbol.package)) {
       offered.add(symbol.package);
-      inBackground(offerPackages([symbol.package], `Inserted ${symbolName(symbol).toLowerCase()}`));
+      inBackground(offerPackages([symbol.package], t("Inserted {symbol}", { symbol: symbolName(symbol).toLowerCase() })));
     }
     if (!keepOpen()) {
       close();
@@ -276,18 +277,18 @@ export const SymbolPalette: Component = () => {
             if (!content?.contains(e.target as Node)) e.preventDefault();
           }}
         >
-          <Popover.Title class="sr-only">Insert symbol</Popover.Title>
+          <Popover.Title class="sr-only">{t("Insert symbol")}</Popover.Title>
           <div class="flex items-center gap-1.5 border-b border-glass-stroke p-2">
             <input
               ref={input}
               type="text"
               role="combobox"
-              aria-label="Find a symbol"
+              aria-label={t("Find a symbol")}
               aria-expanded="true"
               aria-autocomplete="list"
               aria-controls={`${id}-list`}
               aria-activedescendant={current() ? optionId(active()) : undefined}
-              placeholder="Name, command, or character"
+              placeholder={t("Name, command, or character")}
               autocomplete="off"
               autocapitalize="off"
               spellcheck={false}
@@ -300,13 +301,13 @@ export const SymbolPalette: Component = () => {
               onKeyDown={onKeyDown}
               class="glass-inset h-8 min-w-0 flex-1 rounded-md px-2.5 text-sm text-fg-1 outline-none placeholder:text-fg-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]"
             />
-            <IconButton label="Close" touchTarget onClick={close}>
+            <IconButton label={t("Close")} touchTarget onClick={close}>
               <X size={14} />
             </IconButton>
           </div>
           <div
             role="group"
-            aria-label="Go to a group"
+            aria-label={t("Go to a group")}
             class="flex justify-between border-b border-glass-stroke px-2 py-1"
           >
             <For each={SYMBOL_GROUPS}>
@@ -317,7 +318,7 @@ export const SymbolPalette: Component = () => {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     setQuery("");
-                    const section = sections().find((s) => s.label === group.label);
+                    const section = sections().find((s) => s.symbols === group.symbols);
                     if (section) activate(section.start, "start");
                     // From the keyboard: on to the arrow keys.
                     if (document.activeElement === e.currentTarget) input?.focus();
@@ -334,14 +335,14 @@ export const SymbolPalette: Component = () => {
             ref={list}
             id={`${id}-list`}
             role="listbox"
-            aria-label="Symbols"
+            aria-label={t("Symbols")}
             class="scroll min-h-0 flex-[0_1_260px] overflow-y-auto overflow-x-hidden px-2 pb-2"
           >
             <For
               each={sections()}
               fallback={
                 <p class="px-1 py-6 text-center text-sm text-fg-3">
-                  No symbol has this name. Try another word for it.
+                  {t("No symbol has this name. Try another word for it.")}
                 </p>
               }
             >
@@ -398,7 +399,7 @@ export const SymbolPalette: Component = () => {
                     </div>
                     <div class="h-4 truncate text-fg-3">
                       <Show when={activeFormattingLanguage() === "latex" && symbol().package}>
-                        Needs the package {symbol().package}
+                        {t("Needs the package {name}", { name: symbol().package! })}
                       </Show>
                     </div>
                   </>
@@ -406,7 +407,7 @@ export const SymbolPalette: Component = () => {
               </Show>
             </div>
             <Switch
-              label="Keep open"
+              label={t("Keep open")}
               checked={keepOpen()}
               onChange={(on) => {
                 setKeepOpen(on);

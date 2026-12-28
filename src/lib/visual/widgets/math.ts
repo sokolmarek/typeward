@@ -13,6 +13,8 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { WidgetType } from "@codemirror/view";
 
+import { t } from "~/i18n";
+
 const CACHE_MAX = 300;
 const cache = new Map<string, HTMLElement | null>();
 
@@ -69,11 +71,11 @@ export class InlineMathWidget extends WidgetType {
     wrap.className = "cm-vis-math cm-vis-math-inline";
     const tpl = rendered(this.tex, false);
     if (tpl === null) {
-      wrap.appendChild(errorChip("math error", this.tex));
+      wrap.appendChild(errorChip(t("math error"), this.tex));
     } else {
       wrap.appendChild(tpl.cloneNode(true));
     }
-    wrap.title = "Click to edit";
+    wrap.title = t("Click to edit");
     return wrap;
   }
 
@@ -106,12 +108,12 @@ export class MathBlockWidget extends WidgetType {
     body.className = "cm-vis-math-block-body";
     const tpl = rendered(this.tex, true);
     if (tpl === null) {
-      body.appendChild(errorChip(`${this.label} error`, this.tex));
+      body.appendChild(errorChip(t("{name} error", { name: this.label }), this.tex));
     } else {
       body.appendChild(tpl.cloneNode(true));
     }
     wrap.appendChild(body);
-    wrap.title = "Click to edit";
+    wrap.title = t("Click to edit");
     return wrap;
   }
 

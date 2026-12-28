@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { bootCoreCommands, registerAdapterCommands, unregisterAdapterCommands } from "./boot";
 import { _resetForTests, commands, getCommand } from "./registry";
 import type { EditorAdapter, Project } from "~/adapters/types";
+import { msg } from "~/i18n";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
 
 // bootCoreCommands is idempotent across the entire app lifetime — calling
@@ -125,7 +126,7 @@ describe("adapter command (un)registration", () => {
     commands: [
       {
         id: "fake.runner",
-        title: "Fake runner",
+        title: msg("Fake runner"),
         run: () => {},
       },
     ],

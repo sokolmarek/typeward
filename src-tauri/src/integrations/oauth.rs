@@ -56,12 +56,22 @@ use crate::panic_guard::contain;
 
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TOKEN_RESPONSE_BYTES: usize = 1024 * 1024;
-const CALLBACK_HTML_SUCCESS: &str = "<!doctype html><html><head><title>Typeward</title>\
-<style>body{font-family:system-ui;background:#0A0B0F;color:#E5E7EB;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center}</style>\
-</head><body><div><h1>Signed in.</h1><p>You can close this tab and return to Typeward.</p></div></body></html>";
-const CALLBACK_HTML_ERROR: &str = "<!doctype html><html><head><title>Typeward</title>\
-<style>body{font-family:system-ui;background:#0A0B0F;color:#F87171;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center}</style>\
-</head><body><div><h1>Sign-in failed.</h1><p>Return to Typeward and try again.</p></div></body></html>";
+
+/// What the browser shows when the provider sends the user back.
+fn callback_page(signed_in: bool) -> String {
+    let own = crate::language::texts();
+    let (color, title, next) = if signed_in {
+        ("#E5E7EB", own.signed_in, own.signed_in_next)
+    } else {
+        ("#F87171", own.sign_in_failed, own.sign_in_failed_next)
+    };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Typeward</title>\
+<style>body{{font-family:system-ui;background:#0A0B0F;color:{color};display:flex;align-items:center;justify-content:center;height:100vh;margin:0}}div{{text-align:center}}</style>\
+</head><body><div><h1>{title}</h1><p>{next}</p></div></body></html>"
+    )
+}
+
 // Returned for stray requests that aren't an OAuth callback (e.g. a probe or a
 // manually opened loopback root), so they don't consume the result channel.
 const CALLBACK_HTML_WAITING: &str =
@@ -415,13 +425,13 @@ async fn build_listeners(
 async fn callback_handler(
     State(state): State<CallbackState>,
     Query(params): Query<CallbackQuery>,
-) -> Html<&'static str> {
+) -> Html<String> {
     // Only the provider's answer to this flow knows the state. The port of a
     // registered redirect is fixed, so any web page can request this URL, and
     // probes and prefetches do too. None of them may end the sign-in, not even
     // with an error, so the answer is a blank page and nothing changes.
     if params.state.as_deref() != Some(state.expected_state.as_str()) {
-        return Html(CALLBACK_HTML_WAITING);
+        return Html(CALLBACK_HTML_WAITING.into());
     }
     let result: Result<String, OauthError> = match (params.error, params.code) {
         (Some(error), _) => {
@@ -432,7 +442,7 @@ async fn callback_handler(
             Err(OauthError::CallbackError(short_server_text(&desc)))
         }
         (None, Some(code)) => Ok(code),
-        (None, None) => return Html(CALLBACK_HTML_WAITING),
+        (None, None) => return Html(CALLBACK_HTML_WAITING.into()),
     };
 
     let is_ok = result.is_ok();
@@ -443,9 +453,9 @@ async fn callback_handler(
     let _ = state.shutdown.send(());
 
     if is_ok {
-        Html(CALLBACK_HTML_SUCCESS)
+        Html(callback_page(true))
     } else {
-        Html(CALLBACK_HTML_ERROR)
+        Html(callback_page(false))
     }
 }
 
@@ -919,7 +929,7 @@ mod tests {
         }
         // The provider's own answer still arrives.
         let page = flow.visit("code=real&state=expected").await;
-        assert_eq!(page, CALLBACK_HTML_SUCCESS);
+        assert_eq!(page, callback_page(true));
         assert_eq!(flow.result.await.unwrap().unwrap(), "real");
     }
 
@@ -932,7 +942,7 @@ mod tests {
                 "state=expected&error=access_denied&error_description={long}"
             ))
             .await;
-        assert_eq!(page, CALLBACK_HTML_ERROR);
+        assert_eq!(page, callback_page(false));
         let error = flow.result.await.unwrap().unwrap_err().to_string();
         assert!(error.contains("access_denied: denied xxx"), "{error}");
         assert!(error.len() < 300, "{}", error.len());

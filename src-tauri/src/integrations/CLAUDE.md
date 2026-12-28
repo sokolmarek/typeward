@@ -28,5 +28,6 @@ The rules of `src-tauri/CLAUDE.md` apply too. Git has its own notes in `vcs/`.
 - `spell/prose` alone decides what is prose, for the Hunspell dictionaries and Harper's rules alike. Harper's own tokenizer and markup parsers know English only.
 - A document whose main language has no dictionary reports it in `missing` and gets no spelling outside its English paragraphs. Flagging every word of it would be worse than nothing.
 - Harper needs seconds for a long document, so `grammar_check` stops after `RULES_BUDGET` with `complete: false`, and the frontend has to ask again at once.
+- **A word can take a Hunspell dictionary exponential time.** `spell/vocabulary.rs` does not judge words over 40 letters and stops looking up after 3 s of slow words in one check. Hungarian needs both.
 - `spelling_hash` is what `grammar/ignored.json` stores. Computing it differently brings back every problem the user has ignored.
 - The dictionaries on offer are pinned to one commit, with a size and a SHA-256 per file. They are fetched on a click only, without redirects.

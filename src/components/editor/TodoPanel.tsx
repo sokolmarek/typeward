@@ -1,5 +1,6 @@
 import type { Component, JSX } from "solid-js";
 import { Index, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { rich, t } from "~/i18n";
 import type * as ipc from "~/ipc";
 import type { CommentThread } from "~/lib/reviews/types";
 import { ReviewsReadOnlyNotice, ThreadList } from "~/components/reviews/ThreadList";
@@ -54,7 +55,7 @@ export const TodoPanel: Component = () => {
           </span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm text-fg-1">
-              {item().text || <span class="text-fg-3 italic">(no text)</span>}
+              {item().text || <span class="text-fg-3 italic">{t("(no text)")}</span>}
             </span>
             <span class="mono block truncate text-[10px] text-fg-3">
               {item().file}:{item().line}
@@ -94,12 +95,12 @@ export const TodoPanel: Component = () => {
           // Without the file that holds them, nobody knows that there are none.
           <Show when={reviewsReadOnly() === null}>
             <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-              <div class="text-base font-semibold text-fg-1">No TODOs found</div>
+              <div class="text-base font-semibold text-fg-1">{t("No TODOs found")}</div>
               <div class="text-xs leading-relaxed text-fg-3">
-                Markers like <span class="mono">% TODO</span>,{" "}
-                <span class="mono">// FIXME</span>, and{" "}
-                <span class="mono">NOTE</span> in your sources, plus TODOs you add from
-                the editor or PDF, show up here.
+                {rich(
+                  "Markers like <a>% TODO</a>, <a>// FIXME</a>, and <a>NOTE</a> in your sources, plus TODOs you add from the editor or PDF, show up here.",
+                  { a: (text) => <span class="mono">{text}</span> },
+                )}
               </div>
             </div>
           </Show>
@@ -114,7 +115,7 @@ export const TodoPanel: Component = () => {
                 onChange={(e) => setShowResolved(e.currentTarget.checked)}
                 class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
               />
-              Resolved
+              {t("Resolved##threads that are done")}
             </label>
           </div>
         </Show>
@@ -129,7 +130,7 @@ export const TodoPanel: Component = () => {
           <Index each={scannedTodos()}>{(item) => renderScan(item)}</Index>
           <Show when={shownThreads().length + scannedTodos().length === 0}>
             <div class="px-4 py-6 text-center text-xs text-fg-3">
-              Every TODO is resolved.
+              {t("Every TODO is resolved.")}
             </div>
           </Show>
         </div>

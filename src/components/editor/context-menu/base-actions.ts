@@ -14,6 +14,7 @@ import {
   TextSelect,
 } from "lucide-solid";
 import { syncForwardFromCursor } from "~/commands/actions";
+import { msg, t } from "~/i18n";
 import { setFocusMode } from "~/stores/ui-store";
 import { setRequestHistoryPanel } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
@@ -52,7 +53,7 @@ const cut = async ({ view }: EditorMenuContext) => {
   try {
     await writeText(text);
   } catch (e) {
-    notifyError("Couldn't cut", describeIpcError(e));
+    notifyError(t("Couldn't cut"), describeIpcError(e));
     return;
   }
   view.dispatch(view.state.replaceSelection(""));
@@ -65,7 +66,7 @@ const copy = async ({ view }: EditorMenuContext) => {
   try {
     await writeText(text);
   } catch (e) {
-    notifyError("Couldn't copy", describeIpcError(e));
+    notifyError(t("Couldn't copy"), describeIpcError(e));
   }
 };
 
@@ -74,7 +75,7 @@ const paste = async ({ view }: EditorMenuContext) => {
   try {
     text = await readText();
   } catch (e) {
-    notifyError("Couldn't paste", describeIpcError(e));
+    notifyError(t("Couldn't paste"), describeIpcError(e));
     return;
   }
   if (!text) return;
@@ -92,7 +93,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.cut",
-    label: "Cut",
+    label: msg("Cut"),
     icon: Scissors,
     group: "clipboard",
     order: 0,
@@ -101,7 +102,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.copy",
-    label: "Copy",
+    label: msg("Copy"),
     icon: Copy,
     group: "clipboard",
     order: 1,
@@ -110,7 +111,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.paste",
-    label: "Paste",
+    label: msg("Paste"),
     icon: ClipboardPaste,
     group: "clipboard",
     order: 2,
@@ -118,7 +119,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.pasteAsTable",
-    label: "Paste as table",
+    label: msg("Paste as table"),
     icon: Table2,
     group: "clipboard",
     order: 2.5,
@@ -127,7 +128,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.selectAll",
-    label: "Select all",
+    label: msg("Select all"),
     icon: TextSelect,
     group: "clipboard",
     order: 3,
@@ -139,7 +140,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.toggleComment",
-    label: "Toggle comment",
+    label: msg("Toggle comment"),
     icon: SquareSlash,
     group: "edit",
     // CM's toggleComment reads `commentTokens` language data (stex declares
@@ -158,7 +159,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.addComment",
-    label: "Add comment",
+    label: msg("Add comment"),
     icon: MessageSquarePlus,
     group: "review",
     order: 0,
@@ -167,7 +168,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.addTodo",
-    label: "Add TODO",
+    label: msg("Add TODO"),
     icon: ListTodo,
     group: "review",
     order: 1,
@@ -177,7 +178,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.fileHistory",
-    label: "Project history",
+    label: msg("Project history"),
     icon: History,
     group: "navigate",
     order: 0,
@@ -189,7 +190,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.revealInPdf",
-    label: "Reveal in PDF",
+    label: msg("Reveal in PDF"),
     icon: ScanSearch,
     group: "navigate",
     order: 1,
