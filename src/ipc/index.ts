@@ -491,11 +491,18 @@ export interface ReferenceHit {
   context: string;
 }
 
+export interface FoundReferences {
+  references: ReferenceHit[];
+  /** TeX files that were not searched. */
+  unread: string[];
+  truncated: boolean;
+}
+
 /** Every occurrence of a label key (definition + uses) across the project. */
 export const findProjectReferences = (
   projectRoot: string,
   key: string,
-): Promise<ReferenceHit[]> =>
+): Promise<FoundReferences> =>
   invoke("find_project_references", { projectRoot, key });
 
 export const compileLatex = async (

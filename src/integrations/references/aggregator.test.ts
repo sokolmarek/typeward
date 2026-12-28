@@ -28,6 +28,9 @@ vi.mock("~/ipc", () => ({
   }),
 }));
 
+const indexAgain = vi.hoisted(() => vi.fn());
+vi.mock("~/stores/index-store", () => ({ noteProjectFilesChanged: indexAgain }));
+
 const project = {
   rootPath: "/tmp/proj",
   rootFile: "main.tex",
@@ -54,6 +57,15 @@ afterEach(() => {
 });
 
 describe("refreshLibraryBib", () => {
+  it("lets the new keys complete, and scans nothing when there are none", async () => {
+    const cleanup = registerCitationProvider(fakeProvider("zotero", "@article{a, title = {A}}"));
+    await refreshLibraryBib(project);
+    expect(indexAgain).toHaveBeenCalledOnce();
+    await refreshLibraryBib(project);
+    cleanup();
+    expect(indexAgain).toHaveBeenCalledOnce();
+  });
+
   it("writes a unified library.bib to the project-scoped path", async () => {
     const cleanup = registerCitationProvider(
       fakeProvider("zotero", `@article{a, title = {From Zotero}}`),

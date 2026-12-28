@@ -87,20 +87,18 @@ const BetterBibTexRow: Component = () => {
       probeZoteroLocalApi(),
       probeBetterBibTexPlugin(),
     ]);
-    return { reachable: server || localApi, bbt };
+    // Both caches outlive this row: the provider holds a 60s library/entry TTL
+    // and `readyProviders` is probed once per session. Without clearing them,
+    // this badge says Ready for a Zotero that was started in the meantime while
+    // the References panel and the sidebar's Refs tab stay empty.
+    if (settings().enabled) {
+      citationProviders()
+        .find((p) => p.id === ZOTERO_LOCAL_PROVIDER_ID)
+        ?.invalidate?.();
+      refreshAvailability();
+    }
+    return { reachable: server || localApi, readable: localApi || bbt, bbt };
   });
-
-  // Both caches outlive this row: the provider holds a 60s library/entry TTL
-  // and `readyProviders` is probed once per session. Without clearing them,
-  // starting Zotero and re-checking here flipped this badge to Ready while the
-  // References panel and the sidebar's Refs tab stayed empty.
-  const recheck = async () => {
-    await refetch();
-    citationProviders()
-      .find((p) => p.id === ZOTERO_LOCAL_PROVIDER_ID)
-      ?.invalidate?.();
-    refreshAvailability();
-  };
 
   const settings = () => integrationsSettings().references.betterBibTex;
 
@@ -127,13 +125,13 @@ const BetterBibTexRow: Component = () => {
       }
       controls={
         <div class="flex items-center gap-1.5">
-          <Show when={!probe()?.reachable}>
+          <Show when={!probe()?.readable}>
             <Button
               variant="ghost"
               size="sm"
               class="h-8"
               loading={probe.loading}
-              onClick={() => inBackground(recheck())}
+              onClick={() => inBackground(async () => void (await refetch()))}
             >
               {probe.loading ? "Checking…" : "Re-check"}
             </Button>
@@ -149,8 +147,19 @@ const BetterBibTexRow: Component = () => {
     >
       <Show when={settings().enabled && probe()?.reachable && !probe()?.bbt}>
         <div class="mt-3 text-sm text-fg-3">
-          Using Zotero's built-in API. Install Better BibTeX for stable,
-          human-readable citation keys.
+          <Show
+            when={probe()?.readable}
+            fallback={
+              <>
+                Zotero is running, but it does not let other apps read your
+                library. Turn on "Allow other applications…" under Settings →
+                Advanced in Zotero, then select Re-check.
+              </>
+            }
+          >
+            Using Zotero's built-in API. Install Better BibTeX for stable,
+            human-readable citation keys.
+          </Show>
         </div>
       </Show>
     </ProviderRow>
@@ -1097,14 +1106,13 @@ async function probeProvider(
 // Shared layout
 // =================================================================
 
-type ProviderStatus = "ready" | "unconfigured" | "unreachable" | "checking" | "error";
+type ProviderStatus = "ready" | "unconfigured" | "unreachable" | "checking";
 
 const STATUS_TEXT: Record<ProviderStatus, string> = {
   ready: "Ready",
   unconfigured: "Not configured",
   unreachable: "Not reachable",
   checking: "Checking…",
-  error: "Error",
 };
 
 const STATUS_BG: Record<ProviderStatus, string> = {
@@ -1112,7 +1120,6 @@ const STATUS_BG: Record<ProviderStatus, string> = {
   unconfigured: "var(--color-control-fill)",
   unreachable: "color-mix(in srgb, var(--color-err) 18%, transparent)",
   checking: "var(--color-control-fill)",
-  error: "color-mix(in srgb, var(--color-err) 18%, transparent)",
 };
 
 const STATUS_FG: Record<ProviderStatus, string> = {
@@ -1120,7 +1127,6 @@ const STATUS_FG: Record<ProviderStatus, string> = {
   unconfigured: "var(--color-fg-3)",
   unreachable: "color-mix(in srgb, var(--color-err) 65%, var(--color-fg-1))",
   checking: "var(--color-fg-3)",
-  error: "color-mix(in srgb, var(--color-err) 65%, var(--color-fg-1))",
 };
 
 const ProviderRow: Component<{
@@ -1149,7 +1155,7 @@ const ProviderRow: Component<{
             <Show when={props.status === "ready"}>
               <Check class="ui-icon-sm" />
             </Show>
-            <Show when={props.status === "unreachable" || props.status === "error"}>
+            <Show when={props.status === "unreachable"}>
               <X class="ui-icon-sm" />
             </Show>
             <Show when={props.status === "checking"}>

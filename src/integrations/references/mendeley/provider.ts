@@ -49,7 +49,6 @@ const MAX_PAGES = 50;
 const MAX_FOLDER_DOCS = 500; // cap per-folder per-document BibTeX fetches
 const DOC_FETCH_CONCURRENCY = 6;
 const CACHE_TTL_MS = 60_000;
-const LIST_LIMIT = 200;
 const PERSONAL_LIBRARY_NAME = "My Library";
 
 interface TaggedEntry {
@@ -275,7 +274,6 @@ export function createMendeleyProvider(account: MendeleyAccount): CitationProvid
       }
       return pool
         .filter((e) => matchesQuery(e, q))
-        .slice(0, LIST_LIMIT)
         .map(toCitation);
     },
 

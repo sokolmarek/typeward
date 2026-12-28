@@ -5,7 +5,8 @@
 //! This is the saved-files half of the Phase 4 ownership split: Rust indexes
 //! what is on disk; the frontend overlays the active buffer's own labels. The
 //! walk reuses `templates::collect_project_files` (symlink / sidecar / VCS /
-//! build-artifact skipping, depth cap) and is bounded like the TODO scan so a
+//! build-artifact skipping, depth cap), adds the library of the connected
+//! reference managers, which lives in the sidecar, and is bounded like the TODO scan so a
 //! large or adversarial project can't wedge it. Results are cached per
 //! canonical root in [`IndexManager`] and reused until the frontend asks for a
 //! refresh (driven by watcher events, same as the TODO scan).
@@ -49,6 +50,8 @@ const MAX_FILES: usize = 2000;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 50_000;
 const MAX_CONTEXT_CHARS: usize = 120;
+/// What `aggregator.ts` writes from Zotero, Mendeley and DOI lookups.
+const LIBRARY_REL_PATH: &str = ".typeward/citations/library.bib";
 const TEX_EXTS: &[&str] = &["tex", "ltx", "cls", "sty", "def", "clo"];
 
 /// Cloneable (state is behind an `Arc`) so commands can move a handle into
@@ -124,10 +127,14 @@ pub async fn unindex_project(
 }
 
 fn scan(root: &Path) -> ProjectIndex {
-    let files = match crate::integrations::templates::collect_project_files(root) {
+    let mut files = match crate::integrations::templates::collect_project_files(root) {
         Ok(f) => f,
         Err(_) => return ProjectIndex::default(),
     };
+    // Last, so a key that the project has in a file of its own leads there.
+    if project::resolve_existing_project_path(root, LIBRARY_REL_PATH).is_ok() {
+        files.push(root.join(LIBRARY_REL_PATH));
+    }
     let mut index = ProjectIndex::default();
     let mut scanned = 0usize;
     for path in files {
@@ -364,6 +371,33 @@ fn cap(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_connected_library_is_indexed_after_the_project_itself() {
+        let root = std::env::temp_dir().join(format!("typeward-index-{}", std::process::id()));
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("refs.bib", "@book{own, title={Own}}\n");
+        write(LIBRARY_REL_PATH, "@book{zotero, title={Shared}}\n");
+        write(
+            ".typeward/citations/local.bib",
+            "@book{zotero, title={Shared}}\n",
+        );
+        let found: Vec<_> = scan(&root)
+            .citations
+            .into_iter()
+            .map(|c| (c.key, c.file))
+            .collect();
+        let entry = |key: &str, file: &str| (key.to_string(), file.to_string());
+        assert_eq!(
+            found,
+            [entry("own", "refs.bib"), entry("zotero", LIBRARY_REL_PATH)]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn scan_tex_extracts_labels_with_section_context() {

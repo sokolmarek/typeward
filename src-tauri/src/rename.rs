@@ -353,24 +353,43 @@ pub async fn rename_project_label(
 
 const MAX_REFERENCES: usize = 5000;
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundReferences {
+    pub references: Vec<Reference>,
+    /// TeX files that were not searched: too large, not UTF-8, or not readable.
+    pub unread: Vec<String>,
+    /// There is more than was looked at or is listed.
+    pub truncated: bool,
+}
+
+fn find_in(root: &Path, key: &str) -> Result<FoundReferences, String> {
+    let sources = read_sources(root)?;
+    let mut references = Vec::new();
+    for (_, rel, content) in &sources.files {
+        if references.len() >= MAX_REFERENCES {
+            break;
+        }
+        find_uses_in_content(content, key, rel, &mut references);
+    }
+    Ok(FoundReferences {
+        truncated: sources.truncated || references.len() >= MAX_REFERENCES,
+        references,
+        unread: sources.unread,
+    })
+}
+
 /// Every occurrence of `key` (as a label definition or reference) across the
 /// project. Read-only — powers a find-references list and the pre-rename count.
 #[tauri::command]
 pub async fn find_project_references(
     project_root: String,
     key: String,
-) -> Result<Vec<Reference>, String> {
-    tokio::task::spawn_blocking(move || -> Result<Vec<Reference>, String> {
+) -> Result<FoundReferences, String> {
+    tokio::task::spawn_blocking(move || -> Result<FoundReferences, String> {
         let root = Path::new(&project_root);
         project::require_registered_root(root).map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for (_, rel, content) in read_sources(root)?.files {
-            if out.len() >= MAX_REFERENCES {
-                break;
-            }
-            find_uses_in_content(&content, &key, &rel, &mut out);
-        }
-        Ok(out)
+        find_in(root, &key)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -588,6 +607,19 @@ mod tests {
         let result = rename_in(&root, "k", "z").unwrap();
         assert_eq!(result.files_changed, ["main.tex"]);
         assert!(!result.truncated);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_search_names_the_files_it_left_out() {
+        let root = project(&[
+            ("main.tex", b"\\label{k} \\ref{k}"),
+            ("old.tex", b"\\ref{k} caf\xe9"),
+        ]);
+        let found = find_in(&root, "k").unwrap();
+        assert_eq!(found.references.len(), 2);
+        assert_eq!(found.unread, ["old.tex"]);
+        assert!(!found.truncated);
         std::fs::remove_dir_all(root).unwrap();
     }
 

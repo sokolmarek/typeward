@@ -60,7 +60,7 @@ export const RenameLabelDialog: Component = () => {
         });
         void ipc
           .findProjectReferences(p.rootPath, k)
-          .then((refs) => {
+          .then(({ references: refs }) => {
             const files = new Set(refs.map((r) => r.file)).size;
             setSummary(
               `${refs.length} occurrence${refs.length === 1 ? "" : "s"} in ${files} file${files === 1 ? "" : "s"}`,

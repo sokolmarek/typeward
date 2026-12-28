@@ -62,7 +62,6 @@ const GROUPS_URL = `${BASE}/api/users/0/groups?format=json`;
 const PERSONAL_ITEMS = `${BASE}/api/users/0/items`;
 const PERSONAL_LIBRARY_NAME = "My Library";
 const CACHE_TTL_MS = 60_000;
-const LIST_LIMIT = 200;
 const MAX_COLLECTION_PAGES = 25; // 2500 collections cap during discovery
 
 interface TaggedEntry {
@@ -496,7 +495,6 @@ export function createBetterBibTexProvider(): CitationProvider {
 
       return pool
         .filter((e) => matchesQuery(e, q))
-        .slice(0, LIST_LIMIT)
         .map(toCitation);
     },
 

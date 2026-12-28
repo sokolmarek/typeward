@@ -39,7 +39,7 @@ Loads when you work under `src/integrations/references/`. Covers the Zotero (loc
 
 - **`listCollections` is deliberately not cached.** It costs one cheap request, and a cached tree kept showing folders deleted in Zotero.
 - Entry, library and node caches live for 60 seconds. Browsing exports only the selected library (`libEntriesCache`) or collection (`collCache`), not the whole catalog.
-- **A Re-check in Settings must clear both downstream caches**: the provider's (`invalidate()`) and the session-cached `readyProviders` probe (`refreshAvailability()`). Without both, the badge flips to Ready while the References panel and the **Refs** tab stay empty.
+- **The probe in Settings must clear both downstream caches**: the provider's (`invalidate()`) and the session-cached `readyProviders` probe (`refreshAvailability()`). Without both, the badge flips to Ready while the References panel and the **Refs** tab stay empty.
 
 ## References panel
 

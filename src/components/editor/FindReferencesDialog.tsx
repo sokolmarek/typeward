@@ -11,6 +11,8 @@ import * as ipc from "~/ipc";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { describeIpcError } from "~/lib/errors";
 
+const NOTHING: ipc.FoundReferences = { references: [], unread: [], truncated: false };
+
 /**
  * List every occurrence of the `\label`/`\ref` key under the cursor across the
  * project (definition + uses), grouped by file; click a row to jump. Mounted
@@ -21,7 +23,8 @@ import { describeIpcError } from "~/lib/errors";
 export const FindReferencesDialog: Component = () => {
   const [open, setOpen] = createSignal(false);
   const [key, setKey] = createSignal("");
-  const [refs, setRefs] = createSignal<ipc.ReferenceHit[]>([]);
+  const [found, setFound] = createSignal<ipc.FoundReferences>(NOTHING);
+  const refs = () => found().references;
   const [loading, setLoading] = createSignal(false);
 
   createEffect(
@@ -39,12 +42,12 @@ export const FindReferencesDialog: Component = () => {
         return;
       }
       setKey(k);
-      setRefs([]);
+      setFound(NOTHING);
       setLoading(true);
       setOpen(true);
       ipc
         .findProjectReferences(p.rootPath, k)
-        .then((r) => setRefs(r))
+        .then(setFound)
         .catch((e) => notifyError("Couldn't find references", describeIpcError(e)))
         .finally(() => setLoading(false));
     }),
@@ -117,6 +120,14 @@ export const FindReferencesDialog: Component = () => {
             <div class="px-1 text-xs text-fg-3">No references found.</div>
           </Show>
         </div>
+        <Show when={found().unread.length > 0}>
+          <p class="text-xs text-fg-2">
+            Not searched, because they could not be read: {found().unread.join(", ")}.
+          </p>
+        </Show>
+        <Show when={found().truncated}>
+          <p class="text-xs text-fg-2">There may be more. The project is too large to list all.</p>
+        </Show>
       </div>
     </Dialog>
   );

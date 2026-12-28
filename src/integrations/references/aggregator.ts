@@ -26,6 +26,7 @@ import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
 import { describeIpcError, isNotFoundError } from "~/lib/errors";
 import { recordError } from "~/lib/telemetry";
+import { noteProjectFilesChanged } from "~/stores/index-store";
 
 import { dedupeBibTex, entriesBySource } from "./bibtex";
 import { LIBRARY_REL_PATH, readLocalAdditions } from "./doi-lookup/cache";
@@ -110,6 +111,8 @@ export async function refreshLibraryBib(project: Project): Promise<RefreshResult
   // file and spuriously invalidate texlab's parse.
   if (existing !== bibtex) {
     await ipc.writeProjectTextFile(project.rootPath, LIBRARY_REL_PATH, bibtex);
+    // The watcher says nothing about this folder, and \cite completes from it.
+    noteProjectFilesChanged();
   }
 
   return {
