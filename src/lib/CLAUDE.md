@@ -20,6 +20,7 @@ Loads when you work under `src/lib/`. `src/CLAUDE.md` has the rules for the whol
 ## Watcher and language servers
 
 - **One Rust watcher serves the app**, and `fsVersion` is the signal the file tree reads. Its id is unique per start: with an id made from the folder, a late `stop()` ended the watcher that had just started for the same folder.
+- **The watcher asks for changes only** (`EventKindMask::CORE`). Linux and Android also report that a folder was opened, and the file tree opens it to list it, so each refresh would cause the next one. Windows and macOS do not report it, so nothing shows there.
 - `.typeward/` never reaches `paths`. A write under `.typeward/reviews/` sets `reviewsChanged` instead, which is how a comment from a synced folder arrives without waking the file tree.
 - **Language servers talk over Tauri event channels, not `invoke`** (`lsp/client.ts`, `lsp/cm6.ts`). Rust owns the processes. `invoke` is for starting, stopping and sending.
 - texlab reports the LaTeX log a second time under the source `latex`. `lsp/cm6.ts` drops those, so nothing is marked twice.

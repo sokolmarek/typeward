@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use thiserror::Error;
@@ -93,7 +93,11 @@ fn watch_project_impl(
     // notify uses synchronous callbacks; we hop onto a tokio mpsc to bridge
     // to the async Tauri emit.
     let (tx, mut rx) = mpsc::unbounded_channel::<Event>();
-    let mut watcher: RecommendedWatcher = notify::recommended_watcher(move |res| {
+    // Only changes. The default also reports that something was opened, and on
+    // Linux and Android the frontend opens the folder to list it: every event
+    // would lead to the next one for as long as the project is open.
+    let config = Config::default().with_event_kinds(EventKindMask::CORE);
+    let on_event = move |res: notify::Result<Event>| {
         match res {
             Ok(ev) => {
                 let _ = tx.send(ev);
@@ -110,13 +114,8 @@ fn watch_project_impl(
                 );
             }
         }
-    })?;
-
-    watcher.configure(
-        Config::default()
-            .with_poll_interval(Duration::from_secs(1))
-            .with_compare_contents(false),
-    )?;
+    };
+    let mut watcher = RecommendedWatcher::new(on_event, config)?;
     watcher.watch(&root_path, RecursiveMode::Recursive)?;
 
     let event_name = format!("watcher:{}:event", project_id);
@@ -184,6 +183,9 @@ fn summarize(events: &[Event], root: &Path) -> Option<WatcherEvent> {
     let mut reviews_changed = false;
     for ev in events {
         needs_rescan |= ev.need_rescan();
+        if matches!(ev.kind, EventKind::Access(_)) {
+            continue;
+        }
         kind = classify(&ev.kind);
         for p in &ev.paths {
             let s = p.to_string_lossy().into_owned();
@@ -362,6 +364,47 @@ mod tests {
         );
         assert_eq!(paths(&[rescan()]), Some(vec!["/proj".to_string()]));
         assert_eq!(paths(&[changed("/proj/.git/index")]), None);
+    }
+
+    #[test]
+    fn reading_the_project_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode};
+        let root = Path::new("/proj");
+        let opened = || {
+            Event::new(EventKind::Access(AccessKind::Open(AccessMode::Any)))
+                .add_path("/proj".into())
+        };
+        assert!(summarize(&[opened(), opened()], root).is_none());
+
+        let changed = Event::new(EventKind::Modify(ModifyKind::Any)).add_path("/proj/a.tex".into());
+        let told = summarize(&[changed, opened()], root).unwrap();
+        assert_eq!(told.paths, ["/proj/a.tex"]);
+        assert_eq!(told.kind, "modify");
+    }
+
+    /// The loop that `EventKindMask::CORE` prevents, on the systems that report
+    /// an open at all. Not on macOS, where an earlier change can be told late.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn listing_a_watched_folder_reports_nothing() {
+        let dir = std::env::temp_dir().join(format!("typeward-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.tex"), "text").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let config = Config::default().with_event_kinds(EventKindMask::CORE);
+        let mut watcher = RecommendedWatcher::new(tx, config).unwrap();
+        watcher.watch(&dir, RecursiveMode::Recursive).unwrap();
+        // What the system still reports about the file made above.
+        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::read(dir.join("main.tex")).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+
+        std::fs::write(dir.join("main.tex"), "other text").unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
