@@ -6,8 +6,8 @@
 
 name: Tests
 
-# The docs site is a separate npm project with its own CI (docs-ci.yml), so a
-# docs-only change has nothing for this suite to catch.
+# The docs site is a separate npm project with its own CI (docs-ci.yml), which
+# also runs the one test of this suite that reads its pages.
 on:
   push:
     branches: [main]

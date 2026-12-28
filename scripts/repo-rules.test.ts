@@ -1,0 +1,255 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import {
+  cssWithoutComments,
+  filesIn,
+  hashPieces,
+  type Piece,
+  plainPieces,
+  read,
+  rustPieces,
+  typeScriptPieces,
+  walkTypeScript,
+  withoutHtmlComments,
+} from "./visible-text";
+
+/** Rules about the whole repository that a person would only notice too late. */
+
+const APP_FILES = filesIn("src", [".ts", ".tsx"]).filter(
+  (f) => !/\.test\.tsx?$|^src\/test[/-]/.test(f),
+);
+
+const STRINGS: Piece[] = [
+  ...APP_FILES.flatMap((f) => typeScriptPieces(f, read(f))),
+  ...filesIn("src-tauri/src", [".rs"]).flatMap((f) => rustPieces(f, read(f))),
+  ...filesIn("src-tauri/gen/android/app/src/main", [".kt"]).flatMap((f) => rustPieces(f, read(f))),
+  ...typeScriptPieces("docs/astro.config.mjs", read("docs/astro.config.mjs")),
+];
+
+const TEMPLATES = filesIn("src-tauri/resources/templates", [".tex", ".typ", ".bib", ".json"]);
+
+const PAGES: Piece[] = [
+  ...["README.md", "SECURITY.md", "THIRD-PARTY-NOTICES.md", "package.json", ...TEMPLATES],
+  ...filesIn("docs/src/content", [".md", ".mdx"]),
+  ...filesIn("src-tauri", [".json"]).filter((f) => /^src-tauri\/tauri\.[\w.-]*conf\.json$/.test(f)),
+].flatMap((f) => plainPieces(f, read(f)));
+
+const REST: Piece[] = [
+  ...["src-tauri/Cargo.toml", "cliff.toml", ...filesIn(".github", [".yml"])].flatMap((f) =>
+    hashPieces(f, read(f)),
+  ),
+  ...["index.html", ...filesIn("src-tauri/gen/android/app/src/main/res", [".xml"])].flatMap((f) =>
+    plainPieces(f, cssWithoutComments(withoutHtmlComments(read(f)))),
+  ),
+  // The characters of the symbol palette are data; their names are text.
+  ...plainPieces(
+    "src/lib/symbols/symbols.json",
+    read("src/lib/symbols/symbols.json").replace(/"char": "."/gu, ""),
+  ),
+];
+
+const EVERYTHING = [...STRINGS, ...PAGES, ...REST];
+
+const at = (p: Piece): string => `${p.file}:${p.line}  ${p.text.trim().slice(0, 160)}`;
+
+const EM_DASH = /[\u2014\u2015]|\\u\{?2014|&(?:mdash|#8212|#x2014);/i;
+/** A string that is nothing but the character is a table of characters. */
+const emDashes = (pieces: Piece[]): string[] =>
+  pieces.filter((p) => EM_DASH.test(p.text) && (p.shown || p.text.length > 1)).map(at);
+
+const EMOJI = /[\p{Emoji_Presentation}\u{FE0F}\u{1F000}-\u{1FAFF}]/u;
+const emoji = (pieces: Piece[]): string[] => pieces.filter((p) => EMOJI.test(p.text)).map(at);
+
+const KEYS_ONLY = /^(?:[A-Za-z]+\+)+\S+$/;
+/** The names of keys in the code. A person reads Ctrl or the sign on a Mac key. */
+const rawShortcuts = (pieces: Piece[]): string[] =>
+  pieces.filter((p) => /\bMod\+/.test(p.text) && (p.shown || !KEYS_ONLY.test(p.text))).map(at);
+
+/**
+ * The license withholds the right to sell, so the app is not open source. The
+ * words may stand after a "not", in the name of the initiative, and for the
+ * libraries inside.
+ */
+function openSourceClaims(file: string, source: string): string[] {
+  return [...source.matchAll(/\bopen[-\s]+source\b|\bF?OSS\b/gi)]
+    .filter((m) => {
+      const before = source.slice(Math.max(0, m.index - 40), m.index);
+      const after = source.slice(m.index + m[0].length);
+      return !(
+        /\b(?:not|never|rather than)\b[^.]*$/i.test(before) ||
+        /^\s+(?:initiative|librar(?:y|ies)|components?)\b/i.test(after)
+      );
+    })
+    .map((m) => {
+      const line = source.slice(0, m.index).split("\n").length;
+      return `${file}:${line}  ${source.split("\n")[line - 1].trim().slice(0, 160)}`;
+    });
+}
+
+interface Variables {
+  /** Name to the files that give it a value. */
+  defined: Map<string, Set<string>>;
+  used: { name: string; at: string }[];
+}
+
+const LIBRARY_VARIABLES = /^--kb-/; // Kobalte sets them on its own elements.
+
+function variablesOfCss(file: string, css: string, into: Variables): void {
+  const source = cssWithoutComments(withoutHtmlComments(css));
+  source.split("\n").forEach((line, i) => {
+    for (const [, name] of line.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)) define(into, name, file);
+    for (const [, name] of line.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      into.used.push({ name, at: `${file}:${i + 1}  ${name}` });
+    }
+  });
+}
+
+function define(into: Variables, name: string, file: string): void {
+  const files = into.defined.get(name) ?? new Set();
+  into.defined.set(name, files.add(file));
+}
+
+function variablesOfScript(file: string, source: string, into: Variables): void {
+  walkTypeScript(file, source, (node, parent) => {
+    const text =
+      node.type === "TemplateElement"
+        ? (node.value as { cooked: string }).cooked
+        : node.type === "Literal" && typeof node.value === "string"
+          ? node.value
+          : "";
+    if (!text.includes("--")) return;
+    const use = (name: string) => {
+      const line = source.slice(0, node.start).split("\n").length;
+      into.used.push({ name, at: `${file}:${line}  ${name}` });
+    };
+    if (/^--[a-z][\w-]*$/.test(text)) {
+      const callee = parent?.callee as { property?: { name?: string } } | undefined;
+      const gives =
+        (parent?.type === "Property" && parent.key === node) ||
+        callee?.property?.name === "setProperty";
+      if (gives) define(into, text, file);
+      else use(text);
+      return;
+    }
+    for (const [, name] of text.matchAll(/var\(\s*(--[\w-]+)/g)) use(name);
+    // The short forms that Tailwind has for a variable, bg-(--x) and [--x:1px].
+    for (const [, name] of text.matchAll(/-\((--[\w-]+)\)/g)) use(name);
+    for (const [, name] of text.matchAll(/(?<![\w-])\[(--[\w-]+):/g)) define(into, name, file);
+  });
+}
+
+const noVariables = (): Variables => ({ defined: new Map(), used: [] });
+const undefinedVariables = ({ defined, used }: Variables): string[] =>
+  used.filter((u) => !defined.has(u.name) && !LIBRARY_VARIABLES.test(u.name)).map((u) => u.at);
+
+describe("text that a person can see", () => {
+  it("is read from the code without the comments", () => {
+    const tsx = `// one\nconst a = <p title="two" shortcut="three">four {"five"} {\`six \${b}\`}</p>;\nrun("seven");`;
+    expect(typeScriptPieces("a.tsx", tsx).map((p) => [p.line, p.text.trim(), p.shown])).toEqual([
+      [2, "two", true],
+      [2, "three", false],
+      [2, "four", true],
+      [2, "five", true],
+      [2, "", true],
+      [2, "six", false],
+      [2, "", false],
+      [3, "seven", false],
+    ]);
+    const rust = `// "one"\n/* "two" */ let q = '"';\n#[error("three \\"x\\"")]\nlet r = r#"four "y""#;\n#[cfg(test)]\nmod tests {\n    "five"\n}`;
+    expect(rustPieces("a.rs", rust).map((p) => [p.line, p.text])).toEqual([
+      [3, 'three \\"x\\"'],
+      [4, 'four "y"'],
+    ]);
+    expect(hashPieces("a.yml", 'a: "b" # c').map((p) => p.text.trim())).toEqual(['a: "b"']);
+    expect(STRINGS.length).toBeGreaterThan(10_000);
+    expect(PAGES.length).toBeGreaterThan(2_000);
+  });
+
+  it("has no em dash", () => {
+    const sample = `// a \u2014 b\nconst dashes = ["\u2014", "Saved \u2014 twice"];\nconst c = <p>\u2014</p>;`;
+    expect(emDashes(typeScriptPieces("a.tsx", sample))).toEqual([
+      "a.tsx:2  Saved \u2014 twice",
+      "a.tsx:3  \u2014",
+    ]);
+    expect(emDashes(EVERYTHING)).toEqual([]);
+  });
+
+  it("has no em dash in the documents that a template starts with", () => {
+    const typed = /(?<!-)---(?!-)/;
+    const pieces = TEMPLATES.flatMap((f) => plainPieces(f, read(f)));
+    expect(typed.test("one---two")).toBe(true);
+    expect(pieces.filter((p) => typed.test(p.text)).map(at)).toEqual([]);
+  });
+
+  it("has no emoji", () => {
+    const sample = plainPieces("a.md", "Done \u2705\nWarning \u26A0\uFE0F\n\u00A9 2026 \u2713 \u2192 \u2660");
+    expect(emoji(sample)).toEqual(["a.md:1  Done \u2705", "a.md:2  Warning \u26A0\uFE0F"]);
+    expect(emoji(EVERYTHING)).toEqual([]);
+  });
+
+  it("names keys the way they are on the keyboard", () => {
+    const sample = `const a = { shortcut: "Mod+K", hint: "Press Mod+K" };\nconst b = <Key shortcut="Mod+K" title="Mod+K">Mod+K</Key>;`;
+    expect(rawShortcuts(typeScriptPieces("a.tsx", sample))).toEqual([
+      "a.tsx:1  Press Mod+K",
+      "a.tsx:2  Mod+K",
+      "a.tsx:2  Mod+K",
+    ]);
+    expect(rawShortcuts(EVERYTHING)).toEqual([]);
+  });
+
+  it("does not call the app open source", () => {
+    const claims = (text: string) => openSourceClaims("a.md", text).length;
+    expect(claims("Typeward is an open-source editor.")).toBe(1);
+    expect(claims("Not only fast. It is free and\nopen source.")).toBe(1);
+    expect(claims("a FOSS editor")).toBe(1);
+    expect(claims("It is not open source. Harper is an open-source library.")).toBe(0);
+
+    const files = [...new Set([...PAGES, ...REST].map((p) => p.file))];
+    expect([
+      ...files.flatMap((f) => openSourceClaims(f, read(f))),
+      // A redirect from the address that the page had once.
+      ...STRINGS.filter((p) => p.text !== "/reference/open-source/").flatMap((p) =>
+        openSourceClaims(`${p.file}:${p.line}`, p.text),
+      ),
+    ]).toEqual([]);
+  });
+});
+
+describe("CSS variables", () => {
+  const variables = noVariables();
+  for (const f of ["index.html", ...filesIn("src", [".css"])]) {
+    variablesOfCss(f, read(f), variables);
+  }
+  for (const f of ["public/boot-theme.js", ...APP_FILES]) variablesOfScript(f, read(f), variables);
+
+  it("are defined somewhere when they are used", () => {
+    const sample = noVariables();
+    variablesOfCss("a.css", ":root {\n  --a: 1px; /* --b: 1 */\n  top: var(--b, var(--c));\n}", sample);
+    variablesOfScript(
+      "a.tsx",
+      `const a = <p class="bg-(--d) p-[var(--a)]" style={{ "--e": 1, top: "var(--e)" }} />;\nget("--f");`,
+      sample,
+    );
+    expect(undefinedVariables(sample)).toEqual([
+      "a.css:3  --b",
+      "a.css:3  --c",
+      "a.tsx:1  --d",
+      "a.tsx:2  --f",
+    ]);
+
+    expect(variables.used.length).toBeGreaterThan(500);
+    expect(undefinedVariables(variables)).toEqual([]);
+  });
+
+  it("have a value in every theme", () => {
+    const themes = filesIn("src/themes/themes", [".css"]);
+    expect(themes.length).toBe(5); // Aurora is what the others are laid over.
+    const missing = [...variables.defined]
+      .filter(([, files]) => [...files].every((f) => themes.includes(f)))
+      .flatMap(([name, files]) =>
+        themes.filter((f) => !files.has(f)).map((f) => `${f} does not set ${name}`),
+      );
+    expect(missing).toEqual([]);
+  });
+});

@@ -32,7 +32,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 - **No gating, ever.** There is no entitlement layer, tier check, sign-in, or billing surface. Do not add one, and do not write code that branches on "is this user allowed".
 - **No telemetry, crash reporting, error submission, or usage tracking of any kind.** All of it was removed deliberately, and the CSP has no external origins. Do not reintroduce any part of it. `recordError` is a local `console.error` wrapper, nothing more.
 - **No emojis** in code, files, or commit messages unless asked.
-- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Older private notes still carry them.
+- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Older private notes still carry them. `scripts/repo-rules.test.ts` checks this and the emoji rule, and that no CSS variable is used without a definition and no text shows a raw `Mod+` or calls the app open source.
 - **No `Co-Authored-By:` trailers** on commits. The local git identity is the user.
 - **No new docs or README files** unless requested.
 - **Comments explain why, not what**, and only when non-obvious. Do not reference tasks, PRs, or callers in comments.
