@@ -341,7 +341,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn stopping_a_build_reaches_a_compiler_that_lost_its_parent() {
-        let dir = std::env::temp_dir().join(format!("typeward-orphan-{}", std::process::id()));
+        let dir = crate::test_files::root().join(format!("typeward-orphan-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("step"), "latexmk").unwrap();
         let (stop, stopped) = tokio::sync::watch::channel(false);
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn a_running_compile_ends_with_the_app() {
-        let dir = std::env::temp_dir().join(format!("typeward-guard-{}", std::process::id()));
+        let dir = crate::test_files::root().join(format!("typeward-guard-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "child_guard::tests::app_with_a_running_compile"])

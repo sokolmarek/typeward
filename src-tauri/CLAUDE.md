@@ -68,6 +68,8 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 
 ## Test
 
+A test puts its files under `test_files::root()`, never straight into the temporary folder of the system. The next run deletes them there.
+
 ```
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings

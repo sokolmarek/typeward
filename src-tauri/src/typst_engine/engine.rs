@@ -452,8 +452,8 @@ mod tests {
 
     impl Project {
         fn new(name: &str, files: &[(&str, &str)]) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("typeward-typst-{name}-{}", std::process::id()));
+            let dir = crate::test_files::root()
+                .join(format!("typeward-typst-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("project")).unwrap();
             let project = Self {

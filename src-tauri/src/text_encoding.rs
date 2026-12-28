@@ -234,7 +234,7 @@ mod tests {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let root =
-            std::env::temp_dir().join(format!("typeward-encoding-{}-{n}", std::process::id()));
+            crate::test_files::root().join(format!("typeward-encoding-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for (name, content) in files {
             let path = root.join(name);

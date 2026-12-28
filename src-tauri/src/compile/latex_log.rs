@@ -685,7 +685,7 @@ mod tests {
 
     #[test]
     fn a_report_repeated_all_through_a_log_stays_cheap() {
-        let root = std::env::temp_dir();
+        let root = crate::test_files::root();
         for report in [
             "LaTeX Warning: Citation `a' undefined on input line 3.\n",
             "Warning:()\n",

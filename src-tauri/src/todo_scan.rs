@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_file_in_an_older_encoding_is_scanned_too() {
-        let root = std::env::temp_dir().join(format!("typeward-todo-{}", std::process::id()));
+        let root = crate::test_files::root().join(format!("typeward-todo-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("old.tex"), b"% TODO v\xe9rifier").unwrap();
         let found = scan(&root);

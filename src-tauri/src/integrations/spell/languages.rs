@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_preamble_in_another_file_is_followed() {
-        let root = std::env::temp_dir().join(format!("typeward-lang-{}", std::process::id()));
+        let root = crate::test_files::root().join(format!("typeward-lang-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("setup")).unwrap();
         std::fs::write(

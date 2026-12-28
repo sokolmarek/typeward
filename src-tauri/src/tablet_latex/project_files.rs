@@ -131,8 +131,8 @@ mod tests {
     use super::*;
 
     fn project(name: &str, files: &[(&str, &[u8])]) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("typeward-inputs-{name}-{}", std::process::id()));
+        let root = crate::test_files::root()
+            .join(format!("typeward-inputs-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for (rel, contents) in files {
             let path = root.join(rel);

@@ -79,8 +79,8 @@ mod tests {
     /// Each test uses its own file so the process-global table can't make the
     /// suite order-dependent.
     fn temp_file(tag: &str) -> PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("typeward-drop-allow-{}-{tag}", std::process::id()));
+        let path = crate::test_files::root()
+            .join(format!("typeward-drop-allow-{}-{tag}", std::process::id()));
         std::fs::write(&path, b"x").expect("temp file");
         path
     }

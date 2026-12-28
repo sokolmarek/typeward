@@ -884,7 +884,8 @@ mod tests {
 
     #[test]
     fn a_git_file_does_not_travel_with_the_project() {
-        let dir = std::env::temp_dir().join(format!("typeward-walk-git-{}", std::process::id()));
+        let dir =
+            crate::test_files::root().join(format!("typeward-walk-git-{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
         for name in ["main.tex", ".git", "sub/.GIT", "sub/part.tex"] {
             fs::write(dir.join(name), "gitdir: assets/g").unwrap();
@@ -915,7 +916,7 @@ mod tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_files::root().join(format!(
             "typeward-template-{tag}-{}-{}",
             std::process::id(),
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

@@ -387,7 +387,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn listing_a_watched_folder_reports_nothing() {
-        let dir = std::env::temp_dir().join(format!("typeward-watch-{}", std::process::id()));
+        let dir = crate::test_files::root().join(format!("typeward-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.tex"), "text").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();

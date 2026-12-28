@@ -390,7 +390,7 @@ Input:4:/project/./chapters/one.tex
 ";
 
     fn sample(name: &str, text: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::test_files::root().join(format!(
             "typeward-synctex-{name}-{}.synctex.gz",
             std::process::id()
         ));

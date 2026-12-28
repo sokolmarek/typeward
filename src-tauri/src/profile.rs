@@ -203,7 +203,7 @@ mod portable_tests {
 
     fn temp_dir() -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let mut dir = std::env::temp_dir();
+        let mut dir = crate::test_files::root();
         dir.push(format!(
             "typeward-profile-portable-{}-{}",
             std::process::id(),
@@ -282,7 +282,7 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let mut dir = std::env::temp_dir();
+        let mut dir = crate::test_files::root();
         dir.push(format!("typeward-profile-{}-{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();

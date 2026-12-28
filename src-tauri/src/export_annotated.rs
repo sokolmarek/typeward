@@ -906,7 +906,8 @@ mod tests {
     }
 
     fn typst_project() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("typeward-annotated-{}", std::process::id()));
+        let root =
+            crate::test_files::root().join(format!("typeward-annotated-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("main.typ"), "Hello").unwrap();
         one_page_doc().0.save(root.join("main.pdf")).unwrap();

@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn prune_removes_only_what_is_old() {
-        let dir = std::env::temp_dir().join(format!("typeward-prune-{}", std::process::id()));
+        let dir = crate::test_files::root().join(format!("typeward-prune-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("one")).unwrap();
         prune(&dir, std::time::Duration::from_secs(60));
         assert!(dir.join("one").exists());

@@ -642,7 +642,8 @@ pub(crate) mod tests {
         "14\nslovo\nvěta\nje\ndobrá\npráce\nčeská\ntext/A\nPraha\nli\nbude\nkniha\nčeský\nv\no\n";
 
     pub fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("typeward-dic-{name}-{}", std::process::id()));
+        let dir =
+            crate::test_files::root().join(format!("typeward-dic-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

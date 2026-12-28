@@ -45,6 +45,8 @@ mod synctex;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), allow(dead_code))]
 mod tablet_latex;
+#[cfg(test)]
+mod test_files;
 mod tex;
 mod text_encoding;
 mod themes;
@@ -925,12 +927,12 @@ mod scope_tests {
                 },
             )
             .unwrap();
-            let root = std::env::temp_dir().join("typeward-scope-test");
+            let root = crate::test_files::root().join("typeward-scope-test");
             let state = root.join(".remote-cache/webdav/p/.typeward/integrations");
             std::fs::create_dir_all(&state).unwrap();
             scope.allow_directory(&root, true).unwrap();
             assert!(scope.is_allowed(state.join("cursor")));
-            assert!(!scope.is_allowed(std::env::temp_dir().join("elsewhere")));
+            assert!(!scope.is_allowed(crate::test_files::root().join("elsewhere")));
             let _ = std::fs::remove_dir_all(&root);
         }
     }

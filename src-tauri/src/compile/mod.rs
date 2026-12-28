@@ -152,7 +152,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 #[cfg(test)]
 fn test_dir(tag: &str) -> std::path::PathBuf {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_files::root().join(format!(
         "typeward-compile-{tag}-{}-{}",
         std::process::id(),
         N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn the_connected_library_is_indexed_after_the_project_itself() {
-        let root = std::env::temp_dir().join(format!("typeward-index-{}", std::process::id()));
+        let root = crate::test_files::root().join(format!("typeward-index-{}", std::process::id()));
         let write = |rel: &str, text: &str| {
             let path = root.join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -480,7 +480,7 @@ mod tests {
             });
             assert!(holder.join().is_err());
         });
-        let root = std::env::temp_dir();
+        let root = crate::test_files::root();
         manager.put(&root, ProjectIndex::default());
         assert!(manager.get(&root).is_some());
         manager.evict(&root);

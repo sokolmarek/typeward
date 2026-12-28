@@ -284,7 +284,8 @@ mod tests {
 
     #[tokio::test]
     async fn latexmk_is_asked_for_its_version_without_reading_settings() {
-        let dir = std::env::temp_dir().join(format!("typeward-version-{}", std::process::id()));
+        let dir =
+            crate::test_files::root().join(format!("typeward-version-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Prints the options it was given.
         let (name, body) = if cfg!(windows) {
@@ -309,7 +310,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         use std::time::{Duration, Instant};
 
-        let dir = std::env::temp_dir().join(format!("typeward-shell-{}", std::process::id()));
+        let dir = crate::test_files::root().join(format!("typeward-shell-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = |name: &str, body: &str| {
             let path = dir.join(name);

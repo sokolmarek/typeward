@@ -210,7 +210,8 @@ mod tests {
     /// the way the chapter is spelled in the document.
     #[test]
     fn a_document_from_tectonic_is_searched_without_the_synctex_program() {
-        let root = std::env::temp_dir().join(format!("typeward sync ž-{}", std::process::id()));
+        let root =
+            crate::test_files::root().join(format!("typeward sync ž-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("chapters")).unwrap();
         for name in ["main.tex", "main.pdf", "main.toc", "chapters/One.tex"] {
@@ -259,7 +260,7 @@ mod tests {
 
     #[test]
     fn resolve_pdf_under_root_rejects_non_pdf_targets() {
-        let mut root = std::env::temp_dir();
+        let mut root = crate::test_files::root();
         root.push(format!("typeward-synctex-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();

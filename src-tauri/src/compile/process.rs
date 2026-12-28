@@ -419,7 +419,7 @@ mod tests {
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_secs(30),
             COMPILE_OUTPUT_CAP,
             None,
@@ -440,7 +440,7 @@ mod tests {
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_secs(30),
             8,
             None,
@@ -469,7 +469,7 @@ mod tests {
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_secs(30),
             32,
             None,
@@ -500,7 +500,7 @@ mod tests {
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_millis(400),
             COMPILE_OUTPUT_CAP,
             None,
@@ -521,15 +521,15 @@ mod tests {
     async fn run_bounded_timeout_kills_the_grandchild_too() {
         // Mirrors latexmk: the shell child spawns a long-running grandchild.
         // The group SIGKILL must take the grandchild down, not just the shell.
-        let pidfile =
-            std::env::temp_dir().join(format!("typeward-group-kill-{}.pid", std::process::id()));
+        let pidfile = crate::test_files::root()
+            .join(format!("typeward-group-kill-{}.pid", std::process::id()));
         let _ = std::fs::remove_file(&pidfile);
         let script = format!("sleep 30 & echo $! > '{}'; wait", pidfile.display());
         let (prog, args) = shell_cmd(&script);
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_millis(500),
             COMPILE_OUTPUT_CAP,
             None,
@@ -562,7 +562,7 @@ mod tests {
         let result = run_bounded(
             &missing,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_secs(5),
             COMPILE_OUTPUT_CAP,
             None,
@@ -580,7 +580,7 @@ mod tests {
         let (prog, args) = shell_cmd("sleep 30");
         let (tx, rx) = watch::channel(false);
         let started = std::time::Instant::now();
-        let cwd = std::env::temp_dir();
+        let cwd = crate::test_files::root();
         let task = tokio::spawn(async move {
             run_bounded(
                 &prog,
@@ -621,7 +621,7 @@ mod tests {
         let out = run_bounded(
             &prog,
             &args,
-            &std::env::temp_dir(),
+            &crate::test_files::root(),
             Duration::from_secs(30),
             COMPILE_OUTPUT_CAP,
             Some(rx),

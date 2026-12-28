@@ -589,7 +589,8 @@ mod tests {
     fn project(files: &[(&str, &[u8])]) -> PathBuf {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("typeward-rename-{}-{n}", std::process::id()));
+        let root =
+            crate::test_files::root().join(format!("typeward-rename-{}-{n}", std::process::id()));
         for (name, content) in files {
             let path = root.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

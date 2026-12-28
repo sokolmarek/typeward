@@ -168,7 +168,7 @@ mod tests {
     use super::*;
 
     fn temp_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_files::root().join(format!(
             "typeward-reviews-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
