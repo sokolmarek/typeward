@@ -40,7 +40,6 @@ export const DeadlineButton: Component<{ deadline?: string; onOpen: OpenDeadline
         const r = e.currentTarget.getBoundingClientRect();
         props.onOpen(r.right - POPOVER_WIDTH, r.bottom + 4);
       }}
-      onKeyDown={(e) => e.stopPropagation()}
       // A finger has no hover to reveal it with.
       class={`flex flex-shrink-0 items-center justify-center rounded transition-opacity hover:bg-[var(--color-control-fill)] ${
         touchAffordances()

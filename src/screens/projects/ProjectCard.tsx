@@ -26,6 +26,8 @@ const FORMAT_ACCENT: Record<ProjectFormat, string> = {
 
 
 const openOnKey = (onOpen: () => void) => (e: KeyboardEvent) => {
+  // The buttons on the card have their own use for these keys.
+  if (e.target !== e.currentTarget) return;
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     onOpen();

@@ -327,3 +327,28 @@ describe("the deadline of a project", () => {
     expect(h.projects).toEqual([]);
   });
 });
+
+describe("the buttons on a project", () => {
+  it.each(["cards", "list"] as const)("have their own keys in the %s view", async (view) => {
+    setDefaultView(view);
+    h.projects = [
+      { name: "Paper", rootPath: "/projects/Paper", rootFile: "main.tex", format: "latex" },
+    ];
+    const { opened } = showLibrary();
+    const reached: string[] = [];
+    const listen = (e: KeyboardEvent) => reached.push(e.key);
+    window.addEventListener("keydown", listen);
+    await vi.waitFor(() => expect(button("Project options")).toBeDefined());
+    for (const label of ["Project options", "Set a deadline"]) {
+      // Not prevented, so the browser presses the button.
+      expect(fireEvent.keyDown(button(label)!, { key: "Enter" }), label).toBe(true);
+      // The shortcuts of the app work from here as well.
+      fireEvent.keyDown(button(label)!, { key: "n", ctrlKey: true });
+      expect(reached.splice(0), label).toEqual(["Enter", "n"]);
+    }
+    window.removeEventListener("keydown", listen);
+
+    fireEvent.keyDown(button("Project options")!.closest('[role="button"]')!, { key: "Enter" });
+    await vi.waitFor(() => expect(opened()).toBe("/projects/Paper"));
+  });
+});
