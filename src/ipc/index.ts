@@ -1021,9 +1021,9 @@ export const snippetsLoad = (): Promise<SnippetsResult> => invoke("snippets_load
 export const snippetsSave = (snippets: Snippet[]): Promise<Snippet[]> =>
   invoke("snippets_save", { snippets });
 
-/** Check the text of a file to import. Its snippets have no ids of use. */
-export const snippetsParse = (json: string): Promise<SnippetsResult> =>
-  invoke("snippets_parse", { json });
+/** What is in a file that the user picked. Its snippets have no ids of use. */
+export const snippetsReadFile = (path: string): Promise<SnippetsResult> =>
+  invoke("snippets_read_file", { path });
 
 // ----- Custom themes -------------------------------------------------------
 

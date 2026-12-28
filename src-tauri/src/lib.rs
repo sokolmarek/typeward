@@ -412,7 +412,7 @@ pub fn run() {
         menu_shortcuts::set_menu_shortcuts,
         snippets::snippets_load,
         snippets::snippets_save,
-        snippets::snippets_parse,
+        snippets::snippets_read_file,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,

@@ -7,13 +7,18 @@ const disk = vi.hoisted(() => ({
   picked: "" as string | null,
   file: "",
   written: "",
+  exported: "",
+  android: false,
+}));
+vi.mock("~/lib/platform", async (original) => ({
+  ...(await original<typeof import("~/lib/platform")>()),
+  isTauriAndroid: () => disk.android,
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: async () => disk.picked,
   save: async () => disk.picked,
 }));
 vi.mock("@tauri-apps/plugin-fs", () => ({
-  readTextFile: async () => disk.file,
   writeFile: async (_path: string, bytes: Uint8Array) => {
     disk.written = new TextDecoder().decode(bytes);
   },
@@ -28,7 +33,11 @@ vi.mock("~/ipc", async () => {
       return { snippets: disk.snippets, problems: [] };
     },
     snippetsSave: async (snippets) => (disk.snippets = snippets),
-    snippetsParse: async (json) => ({ snippets: JSON.parse(json).snippets, problems: [] }),
+    snippetsReadFile: async () => ({ snippets: JSON.parse(disk.file).snippets, problems: [] }),
+    exportText: async (text) => {
+      disk.exported = text;
+      return true;
+    },
   });
 });
 
@@ -51,7 +60,9 @@ const snippet = (id: string, more: Partial<Snippet> = {}): Snippet => ({
 });
 
 beforeEach(async () => {
-  Object.assign(disk, { snippets: [], readable: true, picked: "/x.json", file: "", written: "" });
+  Object.assign(disk, {
+    snippets: [], readable: true, picked: "/x.json", file: "", written: "", android: false,
+  });
   await loadSnippets();
 });
 
@@ -95,6 +106,14 @@ describe("a file with snippets", () => {
     expect(disk.snippets.map((s) => s.name)).toEqual(["A", "B"]);
     expect(new Set(disk.snippets.map((s) => s.id)).size).toBe(2);
     expect(disk.snippets[1].id).toMatch(/^[a-z\d-]{36}$/);
+  });
+
+  it("is saved by the backend on Android, where a picked place is no path", async () => {
+    disk.android = true;
+    await changeSnippets(() => [snippet("a")]);
+    await exportSnippets();
+    expect(disk.written).toBe("");
+    expect(JSON.parse(disk.exported).snippets).toHaveLength(1);
   });
 
   it("changes nothing when no file is picked", async () => {

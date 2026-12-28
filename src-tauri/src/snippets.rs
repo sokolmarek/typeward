@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -241,12 +242,31 @@ pub async fn snippets_save(
     with_file(app, move |path| write(path, snippets)).await
 }
 
-/// Check the text of a file that the user wants to import. Stores nothing.
+/// What is in a file that the user picked to import. Stores nothing.
 #[tauri::command]
-pub async fn snippets_parse(json: String) -> Result<SnippetsResult, String> {
-    tokio::task::spawn_blocking(move || parse(&json))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn snippets_read_file(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<SnippetsResult, String> {
+    tokio::task::spawn_blocking(move || {
+        let path = Path::new(&path);
+        if !crate::commands::user_designated_source(&app, path) {
+            return Err("Choose the file with the import button.".into());
+        }
+        read_file(path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn read_file(path: &Path) -> Result<SnippetsResult, String> {
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let json = String::from_utf8(bytes).map_err(|_| "The file does not hold snippets.")?;
+    parse(&json)
 }
 
 #[cfg(test)]
@@ -344,7 +364,14 @@ mod tests {
         assert!(parsed.problems.is_empty());
         assert!(parse("[]").is_err());
         assert!(parse("{\"snippets\": [], \"extra\": 1}").is_err());
-        assert!(parse(&" ".repeat(MAX_FILE_BYTES + 1)).is_err());
+
+        let path = temp_dir("picked").join("any.json");
+        fs::write(&path, "{\"snippets\": []}").unwrap();
+        assert!(read_file(&path).unwrap().snippets.is_empty());
+        fs::write(&path, " ".repeat(MAX_FILE_BYTES + 1)).unwrap();
+        assert!(read_file(&path).unwrap_err().contains("too large"));
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(read_file(&path).is_err());
     }
 
     #[cfg(unix)]

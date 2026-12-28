@@ -2,6 +2,8 @@ import { createSignal } from "solid-js";
 import { activeFormattingLanguage, type FormattingLanguage } from "~/commands/format-actions";
 import * as ipc from "~/ipc";
 import { describeIpcError } from "~/lib/errors";
+import { pickFiles } from "~/lib/pick-files";
+import { isTauriAndroid } from "~/lib/platform";
 import { BUILTIN_SNIPPETS, type BuiltinSnippet } from "~/lib/snippets/builtin";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { activeFile } from "~/stores/editor-store";
@@ -67,6 +69,7 @@ export function snippetsFor(lang: FormattingLanguage): BuiltinSnippet[] {
 }
 
 const FILTER = { name: "Snippets", extensions: ["json"] };
+const FILE_NAME = "typeward-snippets.json";
 
 /** What two snippets have to share to be the same one. */
 const contentOf = ({ name, trigger, body, format }: ipc.Snippet): string =>
@@ -74,11 +77,9 @@ const contentOf = ({ name, trigger, body, format }: ipc.Snippet): string =>
 
 export async function importSnippets(): Promise<void> {
   try {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({ title: "Import snippets", filters: [FILTER] });
-    if (typeof picked !== "string") return;
-    const { readTextFile } = await import("@tauri-apps/plugin-fs");
-    const { snippets, problems } = await ipc.snippetsParse(await readTextFile(picked));
+    const [picked] = await pickFiles("any", { title: "Import snippets", filters: [FILTER] });
+    if (!picked) return;
+    const { snippets, problems } = await ipc.snippetsReadFile(picked);
     let added = 0;
     await changeSnippets((have) => {
       const known = new Set(have.map(contentOf));
@@ -102,14 +103,21 @@ export async function importSnippets(): Promise<void> {
   }
 }
 
+/** False when no place was picked. */
+async function saveAs(text: string): Promise<boolean> {
+  if (isTauriAndroid()) return ipc.exportText(text, FILE_NAME);
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const target = await save({ defaultPath: FILE_NAME, filters: [FILTER] });
+  if (!target) return false;
+  const { writeFile } = await import("@tauri-apps/plugin-fs");
+  await writeFile(target, new TextEncoder().encode(text));
+  return true;
+}
+
 export async function exportSnippets(): Promise<void> {
   try {
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const target = await save({ defaultPath: "typeward-snippets.json", filters: [FILTER] });
-    if (!target) return;
-    const { writeFile } = await import("@tauri-apps/plugin-fs");
     const snippets = userSnippets().map((s): unknown => JSON.parse(contentOf(s)));
-    await writeFile(target, new TextEncoder().encode(`${JSON.stringify({ snippets }, null, 2)}\n`));
+    if (!(await saveAs(`${JSON.stringify({ snippets }, null, 2)}\n`))) return;
     notifySuccess(`Exported ${snippets.length} ${snippets.length === 1 ? "snippet" : "snippets"}`);
   } catch (e) {
     notifyError("Couldn't export the snippets", describeIpcError(e));
