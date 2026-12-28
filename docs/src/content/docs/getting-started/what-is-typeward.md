@@ -50,10 +50,12 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 ### Editor
 
 - [Editor overview](/editor/overview/): syntax highlighting, one tab per open file, the **Files** tab and the **Outline** in the sidebar, and the command palette on `Ctrl+K` (`Cmd+K` on macOS).
-- [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): built-in completion for `\ref` and `\cite` that needs no extra tooling, plus the texlab and tinymist language servers when they are on your PATH.
+- [Search, replace, and navigation](/editor/search-and-navigation/): find and replace in one file or in the whole project, and jump by file name or heading.
+- [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/): built-in completion for `\ref` and `\cite` that needs no extra tooling, snippets of your own, and a symbol palette. The texlab and tinymist language servers add to it when they are on your PATH.
 - [Visual editing for LaTeX](/editor/visual-editing/): work through a rendered view of your source, per file, with the file on disk staying the verbatim source you wrote.
 - [Themes and appearance](/editor/themes/): six built-in themes, plus custom JSON themes.
 - [Focus mode and keybindings](/editor/focus-and-vim/): focus mode, plus Vim or Emacs keybindings for the source pane.
+- [Keyboard shortcuts](/reference/keyboard-shortcuts/): every shortcut of the app, and how to change one.
 
 ### Citations and cross-references
 
@@ -64,7 +66,7 @@ Typeward has no editions and no paid tier. Every build contains every feature, f
 
 - [Choosing a compile engine](/getting-started/compile-engines/): your TeX distribution, or the bundled Tectonic engine, which needs no TeX distribution on the machine.
 - [Chapter drafts](/compiling/chapter-drafts/): after a full compile, recompile only the chapter you are editing, with cross-references and page numbers intact.
-- [PDF preview](/preview/pdf-preview/): a live preview with SyncTeX jumping in both directions, from source to PDF and back. SyncTeX data comes from a TeX distribution, so a Tectonic-only setup compiles normally and never syncs.
+- [PDF preview](/preview/pdf-preview/): a live preview with text search, links, the outline, and SyncTeX jumping in both directions, from source to PDF and back. SyncTeX data comes from a TeX distribution, so a Tectonic-only setup compiles normally and never syncs.
 - [Markdown preview](/preview/markdown-preview/): a live rendered view of `.md` files inside a project, math included.
 
 ### Projects and history

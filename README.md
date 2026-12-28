@@ -77,8 +77,13 @@ roadmap.
       installed: the compiler is built in, and a `typst` CLI on your PATH is
       used instead when there is one.
 - [x] **PDF preview with source sync.** Forward search from the cursor, inverse
-      search by double-clicking the page, in LaTeX and Typst. Compile errors and warnings are
-      parsed into the editor gutter, with the raw log a click away.
+      search by double-clicking the page, in LaTeX and Typst, with text search,
+      links, and the outline of the document. Compile errors and warnings are
+      marked in the source, with the raw log a click away.
+- [x] **Search, snippets, and symbols.** Find and replace in the whole project
+      with a preview and a way back, your own snippets, a symbol palette for
+      LaTeX and Typst, and shortcuts you can change, Vim and Emacs bindings
+      included.
 - [x] **Chapter drafts for big documents.** After a full build, "Draft this
       chapter" recompiles only the chapter you are editing against the last
       build's cross-references (`\includeonly`), so one chapter of a
@@ -95,6 +100,8 @@ roadmap.
       in-process in Rust; no text leaves the machine. Off by default.
 - [x] **Markdown preview.** Open a `.md` file and the right pane renders it
       with KaTeX math, sandboxed and sanitized.
+- [x] **Review comments.** Comment threads and TODOs that stay with their text,
+      live in the project folder, and export as PDF annotations.
 - [x] **Version history and recovery.** Saves are snapshotted into a local,
       content-addressed store you can browse and restore per file, and an
       autosave layer recovers unsaved buffers after a crash.
