@@ -4,6 +4,11 @@ import { EditorSidebar, type LeftTab } from "~/components/editor/EditorSidebar";
 import { LogsDrawer } from "~/components/editor/LogsDrawer";
 import { logsSheetOpen, setLogsSheetOpen } from "~/stores/viewport-store";
 
+/** Opaque, unlike a menu: these are large, and lie over text and over the page
+ *  of the preview, which would show through behind small print. */
+const SHEET_BG =
+  "linear-gradient(var(--color-popover-bg), var(--color-popover-bg)), var(--color-bg-base)";
+
 // =================================================================
 // FilesDrawer — left overlay variant of the docked sidebar for the
 // two-pane tier (same modal shape as LogsSheet below)
@@ -73,8 +78,7 @@ export const FilesDrawer: Component<{
       <div
         ref={drawerRef}
         class="absolute inset-y-2 left-2 z-40 flex w-[300px] max-w-[75vw] flex-col overflow-hidden rounded-xl"
-        // The text behind it would show through the glass of the sidebar.
-        style={{ background: "var(--color-popover-bg)" }}
+        style={{ background: SHEET_BG }}
         role="dialog"
         aria-modal="true"
         aria-label="Project files"
@@ -150,7 +154,7 @@ export const LogsSheet: Component = () => {
       <div
         ref={sheetRef}
         class="absolute inset-x-2 bottom-2 z-40 h-[55vh] overflow-hidden rounded-xl"
-        style={{ background: "var(--color-popover-bg)" }}
+        style={{ background: SHEET_BG }}
         role="dialog"
         aria-modal="true"
         aria-label="Logs"
