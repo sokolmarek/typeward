@@ -10,7 +10,12 @@ import { BrandMark } from "~/components/primitives/BrandMark";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
 import { dismissBootSplash } from "~/lib/boot-splash";
-import { latexEngine, sampleFormat, shortToolVersion } from "~/lib/compile-readiness";
+import {
+  compilesTypst,
+  latexEngine,
+  sampleFormat,
+  shortToolVersion,
+} from "~/lib/compile-readiness";
 import { describeIpcError } from "~/lib/errors";
 import { openAppLink } from "~/lib/external-link";
 import { isTauriMobile } from "~/lib/platform";
@@ -27,7 +32,8 @@ const OnboardingScreen: Component = () => {
   const navigate = useNavigate();
   const [findings, setFindings] = createSignal<Findings>(null);
   const [chosen, setChosen] = createSignal<ProjectFormat | null>(null);
-  const [opening, setOpening] = createSignal(false);
+  /** The way out that was taken. It can have to wait for the check. */
+  const [leaving, setLeaving] = createSignal<"library" | "sample" | null>(null);
 
   const probe = () => {
     const f = findings();
@@ -66,18 +72,19 @@ const OnboardingScreen: Component = () => {
   });
 
   const toLibrary = async () => {
+    setLeaving("library");
     await checked;
     setOnboarded(true);
     navigate("/projects");
   };
   const toSample = async () => {
-    setOpening(true);
+    setLeaving("sample");
     await checked;
     const opened = await openSample(format()!, probe(), (route) => {
       setOnboarded(true);
       navigate(route);
     });
-    if (!opened) setOpening(false);
+    if (!opened) setLeaving(null);
   };
 
   return (
@@ -134,13 +141,20 @@ const OnboardingScreen: Component = () => {
               No account needed
             </span>
             <div class="ml-auto flex items-center gap-2">
-              <Button variant="secondary" size="lg" onClick={() => void toLibrary()}>
+              <Button
+                variant="secondary"
+                size="lg"
+                loading={leaving() === "library"}
+                disabled={leaving() !== null}
+                onClick={() => void toLibrary()}
+              >
                 Go to the library
               </Button>
               <Button
                 variant="primary"
                 size="lg"
-                loading={opening()}
+                loading={leaving() === "sample"}
+                disabled={leaving() !== null}
                 onClick={() => void toSample()}
                 trailingIcon={<ArrowRight size={14} stroke-width={2.2} />}
               >
@@ -191,24 +205,32 @@ const Verdict: Component<{ findings: Findings; onRetry: () => void }> = (props) 
         </Switch>
       </span>
       <div class="min-w-0 flex-1">
-        <h2 role="status" class="m-0 text-lg font-semibold tracking-tight text-fg-1">
-          <Switch fallback="Ready for Typst. LaTeX needs one more thing.">
-            <Match when={checking()}>Checking what this computer can compile…</Match>
-            <Match when={ready()}>Ready to compile LaTeX and Typst</Match>
-            <Match when={failure()}>Ready for Typst. LaTeX could not be checked.</Match>
-          </Switch>
-        </h2>
+        <div role="status">
+          <h2 class="m-0 text-lg font-semibold tracking-tight text-fg-1">
+            <Switch fallback="Ready for Typst. LaTeX needs one more thing.">
+              <Match when={checking()}>Checking what this computer can compile…</Match>
+              <Match when={ready()}>
+                {compilesTypst() ? "Ready to compile LaTeX and Typst" : "Ready to compile LaTeX"}
+              </Match>
+              <Match when={failure()}>Ready for Typst. LaTeX could not be checked.</Match>
+            </Switch>
+          </h2>
+        </div>
         <p class="m-0 mt-1 text-sm leading-relaxed text-fg-2">
           <Switch
             fallback={
               <>
                 This build comes without a LaTeX engine. Install{" "}
                 <TextLink url={TEX_LIVE}>TeX Live</TextLink> or{" "}
-                <TextLink url={TECTONIC}>Tectonic</TextLink>, then check again. Typst is built in.
+                <TextLink url={TECTONIC}>Tectonic</TextLink>, then check again. If it is not found,
+                restart Typeward. Typst is built in.
               </>
             }
           >
-            <Match when={isTauriMobile()}>Both come with the app. There is nothing to install.</Match>
+            <Match when={isTauriMobile()}>
+              {compilesTypst() ? "Both come" : "It comes"} with the app. There is nothing to
+              install.
+            </Match>
             <Match when={checking()}>This takes a few seconds at most.</Match>
             <Match when={failure()}>
               Typst is built in. The search for LaTeX failed:{" "}
@@ -331,7 +353,9 @@ const SampleChoice: Component<{
           note={latexNote()}
           disabled={props.checking || props.lacksLatex}
         />
-        <SampleOption id="typst" label="Typst" note="A newer language that compiles at once" />
+        <Show when={compilesTypst()}>
+          <SampleOption id="typst" label="Typst" note="A newer language that compiles at once" />
+        </Show>
       </div>
     </RadioGroup>
   );

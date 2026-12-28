@@ -5,7 +5,7 @@ import type { EngineProbe } from "~/ipc";
 
 const computer = vi.hoisted(() => ({
   detect: null as null | (() => Promise<unknown>),
-  mobile: false,
+  tablet: null as null | "android" | "ipad",
 }));
 vi.mock("~/ipc", async () => {
   const { ipcMock } = await import("~/test/ipc-mock");
@@ -13,15 +13,15 @@ vi.mock("~/ipc", async () => {
   return ipcMock({
     ...fakeLibraryIpc,
     detectTex: () => {
-      if (computer.mobile) throw new Error('"detect_tex" is a desktop-only feature');
+      if (computer.tablet) throw new Error('"detect_tex" is a desktop-only feature');
       return computer.detect!() as Promise<EngineProbe>;
     },
   });
 });
 vi.mock("~/lib/platform", async (original) => ({
   ...(await original<object>()),
-  isTauriMobile: () => computer.mobile,
-  isTauriAndroid: () => computer.mobile,
+  isTauriMobile: () => computer.tablet !== null,
+  isTauriAndroid: () => computer.tablet === "android",
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("~/lib/watcher/client", () => ({
@@ -76,7 +76,7 @@ beforeEach(async () => {
   setOnboarded(false);
   setCompileEngine("system-tex");
   fakeLibrary.reset();
-  computer.mobile = false;
+  computer.tablet = null;
 });
 afterEach(() => {
   computer.detect = null;
@@ -87,6 +87,8 @@ describe("the first run", () => {
     has(["pdflatex", "latexmk"]);
     const route = start();
     await vi.waitFor(() => expect(verdict()).toBe("Ready to compile LaTeX and Typst"));
+    // Announced when it changes, and still a heading to jump to.
+    screen.getByRole("heading", { name: "Ready to compile LaTeX and Typst" });
     expect(sample("LaTeX").checked).toBe(true);
     press("Open the sample");
 
@@ -124,6 +126,8 @@ describe("the first run", () => {
       expect(verdict()).toBe("Ready for Typst. LaTeX needs one more thing."),
     );
     expect(screen.getByRole("button", { name: "TeX Live" })).toBeDefined();
+    // A running program keeps the PATH it was started with.
+    expect(page()).toContain("If it is not found, restart Typeward.");
     expect(page()).not.toContain("comes with Typeward");
     expect(sample("LaTeX").disabled).toBe(true);
     expect(sample("Typst").checked).toBe(true);
@@ -148,6 +152,21 @@ describe("the first run", () => {
     expect(route()).toBe("/onboarding");
     answer(found);
     await vi.waitFor(() => expect(project()?.format).toBe("latex"));
+  });
+
+  it("goes one way only while it waits, and shows that it does", async () => {
+    let answer: (v: unknown) => void = () => {};
+    has(["pdflatex"]);
+    const found = await computer.detect!();
+    computer.detect = () => new Promise((resolve) => (answer = resolve));
+    const route = start();
+    press("Go to the library");
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+    expect(button("Go to the library").getAttribute("aria-busy")).toBe("true");
+    expect(button("Open the sample").disabled).toBe(true);
+    answer(found);
+    await vi.waitFor(() => expect(route()).toBe("/projects"));
+    expect(compileEngine()).toBe("system-tex");
   });
 
   it("keeps the list of engines behind Details, in plain words", async () => {
@@ -189,7 +208,7 @@ describe("the first run", () => {
   });
 
   it("does not look for engines on a tablet, nor touch its engine", async () => {
-    computer.mobile = true;
+    computer.tablet = "android";
     setCompileEngine("texlive-wasm");
     start();
     expect(verdict()).toBe("Ready to compile LaTeX and Typst");
@@ -199,5 +218,14 @@ describe("the first run", () => {
     press("Open the sample");
     await vi.waitFor(() => expect(project()?.format).toBe("typst"));
     expect(compileEngine()).toBe("texlive-wasm");
+  });
+
+  it("offers LaTeX only on an iPad, where Typst cannot be compiled", async () => {
+    computer.tablet = "ipad";
+    start();
+    expect(verdict()).toBe("Ready to compile LaTeX");
+    expect(screen.queryByRole("radio", { name: "Typst" })).toBeNull();
+    press("Open the sample");
+    await vi.waitFor(() => expect(project()?.format).toBe("latex"));
   });
 });

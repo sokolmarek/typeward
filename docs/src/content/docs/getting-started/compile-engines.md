@@ -36,7 +36,7 @@ The first-run screen runs the same probe and leads with one answer:
 | **Ready to compile LaTeX and Typst** | A TeX distribution or Tectonic was found. The line under the heading names which of them compiles LaTeX. |
 | **Ready for Typst. LaTeX needs one more thing.** | Your build has no Tectonic, and the probe found no LaTeX engine. The line under the heading links to TeX Live and Tectonic. |
 
-After an install, select **Check again**. Typeward repeats the probe, so you never need to restart it.
+After an install, select **Check again**, which repeats the probe. If Typeward still does not find the engine, restart it, because a running app keeps the `PATH` it started with. The first-run screen opens again and repeats the probe.
 
 **Details** lists every tool the probe looked for: **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, **latexmk**, **Tectonic**, and **Typst**. Each row shows the version the tool reports, **Not installed**, or **Does not run**. A missing tool in that list is no error, because one LaTeX engine is enough. **Does not run** is what `latexmk` shows on a MiKTeX install without Perl, and Typeward then builds the LaTeX sample with the **Engine + BibTeX** [recipe](/compiling/build-configuration/), which needs no `latexmk`.
 

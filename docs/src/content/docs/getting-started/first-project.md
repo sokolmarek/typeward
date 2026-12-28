@@ -23,7 +23,7 @@ You should now see the sample in the editor, with its finished page in the previ
 
 Typeward selects **LaTeX** when a TeX distribution is on your `PATH`. Otherwise it selects **Typst**, because Typst is built in and compiles offline. A LaTeX compile with the bundled **Tectonic** engine downloads about 40 MB of packages the first time, and the preview pane says so while that happens.
 
-If instead the heading reads **Ready for Typst. LaTeX needs one more thing.**, your build comes without a LaTeX engine. Install TeX Live or Tectonic, then select **Check again**. See [Choosing a compile engine](/getting-started/compile-engines/).
+If instead the heading reads **Ready for Typst. LaTeX needs one more thing.**, your build comes without a LaTeX engine. Install TeX Live or Tectonic, then select **Check again**, and restart Typeward if it does not find the engine. See [Choosing a compile engine](/getting-started/compile-engines/).
 
 If the first-run screen never appears, Typeward has run before. The projects library offers **Open the sample** as long as it is empty, and both samples are also in the [template gallery](/projects/templates/).
 
