@@ -20,6 +20,11 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// all the pictures in it has to go through that heap twice.
 const MAX_TOTAL_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_FILES: usize = 5_000;
+/// What a document is written in, as opposed to what it shows.
+const SOURCES: &[&str] = &[
+    "bbx", "bib", "bst", "cbx", "cfg", "clo", "cls", "def", "fd", "ist", "lbx", "ldf", "ltx",
+    "sty", "tex", "tikz",
+];
 
 #[derive(Debug, Serialize)]
 struct ProjectFile {
@@ -32,9 +37,12 @@ struct ProjectFile {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct LeftOut {
     path: String,
     size: u64,
+    /// It would fit, but there are too many files.
+    too_many: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,7 +67,14 @@ pub async fn latex_project_files(
         let root = PathBuf::from(&project_root);
         project::require_registered_root(&root).map_err(|e| e.to_string())?;
         project::resolve_existing_project_path(&root, &main_file).map_err(|e| e.to_string())?;
-        let (listing, body) = collect(&root, &main_file, &known, MAX_FILE_BYTES, MAX_TOTAL_BYTES)?;
+        let (listing, body) = collect(
+            &root,
+            &main_file,
+            &known,
+            MAX_FILE_BYTES,
+            MAX_TOTAL_BYTES,
+            MAX_FILES,
+        )?;
         let meta = serde_json::to_vec(&listing).map_err(|e| e.to_string())?;
         Ok(tauri::ipc::Response::new(frame_meta_body(&meta, &body)))
     })
@@ -72,6 +87,7 @@ fn collect(
     known: &HashMap<String, String>,
     max_file: u64,
     max_total: u64,
+    max_files: usize,
 ) -> Result<(Listing, Vec<u8>), String> {
     let mut candidates = Vec::new();
     for path in collect_export_files(root, main_file).map_err(|e| e.to_string())? {
@@ -88,8 +104,16 @@ fn collect(
         let stamp = format!("{}-{changed}", meta.len());
         candidates.push((path, rel, meta.len(), stamp));
     }
-    // The smallest first, so that a limit costs a video and not the chapters.
-    candidates.sort_by(|a, b| (a.2, &a.1).cmp(&(b.2, &b.1)));
+    // The text first and then the smallest, so that a limit costs a video or some
+    // data and not the chapters.
+    candidates.sort_by_cached_key(|(path, rel, size, _)| {
+        let is_source = path.extension().is_some_and(|ext| {
+            SOURCES
+                .iter()
+                .any(|source| ext.eq_ignore_ascii_case(source))
+        });
+        (rel != main_file, !is_source, *size, rel.clone())
+    });
 
     let mut listing = Listing {
         files: Vec::new(),
@@ -99,8 +123,13 @@ fn collect(
     let mut body = Vec::new();
     let (mut total, mut count) = (0, 0);
     for (path, rel, size, stamp) in candidates {
-        if size > max_file || total + size > max_total || count == MAX_FILES {
-            listing.left_out.push(LeftOut { path: rel, size });
+        let too_large = size > max_file || total + size > max_total;
+        if too_large || count == max_files {
+            listing.left_out.push(LeftOut {
+                path: rel,
+                size,
+                too_many: !too_large,
+            });
             continue;
         }
         total += size;
@@ -166,7 +195,7 @@ mod tests {
                 (".typeward/project.json", b"{}"),
             ],
         );
-        let (listing, body) = collect(&root, "main.tex", &HashMap::new(), 100, 1000).unwrap();
+        let (listing, body) = collect(&root, "main.tex", &HashMap::new(), 100, 1000, 10).unwrap();
         assert_eq!(
             paths(&listing),
             [
@@ -191,14 +220,14 @@ mod tests {
     #[test]
     fn sends_only_what_changed() {
         let root = project("changed", &[("main.tex", b"one"), ("a.sty", b"two")]);
-        let (first, _) = collect(&root, "main.tex", &HashMap::new(), 100, 1000).unwrap();
+        let (first, _) = collect(&root, "main.tex", &HashMap::new(), 100, 1000, 10).unwrap();
         let mut known: HashMap<String, String> = first
             .files
             .iter()
             .map(|f| (f.path.clone(), f.stamp.clone()))
             .collect();
         known.insert("a.sty".into(), "older".into());
-        let (second, body) = collect(&root, "main.tex", &known, 100, 1000).unwrap();
+        let (second, body) = collect(&root, "main.tex", &known, 100, 1000, 10).unwrap();
         assert_eq!(paths(&second), ["a.sty", "main.tex"]);
         assert_eq!(body, b"two");
     }
@@ -217,7 +246,7 @@ mod tests {
         let mut known = HashMap::new();
         let mut answers = Vec::new();
         loop {
-            let (listing, body) = collect(&root, "main.tex", &known, 100, 1000).unwrap();
+            let (listing, body) = collect(&root, "main.tex", &known, 100, 1000, 10).unwrap();
             assert!(body.len() <= 100);
             answers.push(body.len());
             known.extend(
@@ -249,10 +278,31 @@ mod tests {
                 ("c.png", &[0; 61]),
             ],
         );
-        let (listing, body) = collect(&root, "main.tex", &HashMap::new(), 100, 100).unwrap();
+        let (listing, body) = collect(&root, "main.tex", &HashMap::new(), 100, 100, 10).unwrap();
         assert_eq!(paths(&listing), ["b.png", "main.tex"]);
         let left_out: Vec<&str> = listing.left_out.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(left_out, ["c.png", "huge.mp4"]);
         assert_eq!(body.len(), 64);
+    }
+
+    #[test]
+    fn keeps_the_text_when_there_are_too_many_files() {
+        let root = project(
+            "many",
+            &[
+                ("main.tex", &[b'x'; 50]),
+                ("chapters/one.TEX", &[b'x'; 40]),
+                ("refs.bib", &[b'x'; 30]),
+                ("data/a.csv", b"1"),
+                ("data/b.csv", b"2"),
+            ],
+        );
+        let (listing, _) = collect(&root, "main.tex", &HashMap::new(), 200, 1000, 4).unwrap();
+        assert_eq!(
+            paths(&listing),
+            ["chapters/one.TEX", "data/a.csv", "main.tex", "refs.bib"]
+        );
+        assert_eq!(listing.left_out[0].path, "data/b.csv");
+        assert!(listing.left_out[0].too_many);
     }
 }

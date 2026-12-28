@@ -2751,6 +2751,7 @@
   "{file} ({size}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.": "Soubor {file} ({size}) se vynechal, protože soubory tohoto projektu potřebují víc paměti, než má tablet na překlad. Pomohou menší obrázky.",
   "{file} has no \\documentclass line. Add {code} where the document loads its packages.": "V souboru {file} není řádek s \\documentclass. Přidejte {code} tam, kde dokument načítá balíčky.",
   "{file} now loads {packages}": "{file} teď načítá {packages}",
+  "{file} was left out, because a tablet can compile with at most {most} files. Move files that the document does not need out of the project.": "Soubor {file} se vynechal, protože tablet umí přeložit projekt s nejvýš {most} soubory. Přesuňte z projektu soubory, které dokument nepotřebuje.",
   "{file}, unsaved changes": "{file}, neuložené změny",
   "{file}. Show the open files": "{file}. Zobrazit otevřené soubory",
   "{keys} to add": "{keys} přidá",
@@ -2925,11 +2926,11 @@
     "many": "Konflikt má i {n} dalšího souboru.",
     "other": "Konflikt má i {n} dalších souborů."
   },
-  "{n} more files were left out for the same reason.": {
-    "one": "Ze stejného důvodu se vynechal ještě {n} soubor.",
-    "few": "Ze stejného důvodu se vynechaly ještě {n} soubory.",
-    "many": "Ze stejného důvodu se vynechalo ještě {n} souboru.",
-    "other": "Ze stejného důvodu se vynechalo ještě {n} souborů."
+  "{n} more files were left out.": {
+    "one": "Vynechal se {n} další soubor.",
+    "few": "Vynechaly se {n} další soubory.",
+    "many": "Vynechalo se {n} dalšího souboru.",
+    "other": "Vynechalo se {n} dalších souborů."
   },
   "{n} more. Refine your search to see them.": {
     "one": "Ještě {n} další. Zobrazíte ho přesnějším hledáním.",

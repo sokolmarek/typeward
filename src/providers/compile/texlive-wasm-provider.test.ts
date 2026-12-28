@@ -95,10 +95,46 @@ describe("compileWithTexliveWasm", () => {
   it("names a file that is too large to compile with", async () => {
     mocks.latexProjectFiles.mockResolvedValue({
       files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
-      leftOut: [{ path: "scan.pdf", size: 80_000_000 }],
+      leftOut: [{ path: "scan.pdf", size: 80_000_000, tooMany: false }],
     });
     const { diagnostics } = await compileWithTexliveWasm(project());
     expect(diagnostics[0].message).toContain("scan.pdf (80 MB)");
+    expect(diagnostics[0].severity).toBe("warning");
+  });
+
+  it("says why instead of calling a file missing that it left out itself", async () => {
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+      leftOut: ["pics/huge.csv", "pics/huge.jpg"].map((path) => ({
+        path,
+        size: 70_000_000,
+        tooMany: false,
+      })),
+    });
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    mocks.parseLatexLog.mockResolvedValue([
+      {
+        severity: "error",
+        message: "Package pdftex.def Error: File `pics/huge' not found: using draft setting.",
+        file: "main.tex",
+        line: 3,
+      },
+    ]);
+    const { diagnostics } = await compileWithTexliveWasm(project());
+    expect(diagnostics.map((d) => d.severity)).toEqual(["error", "warning"]);
+    expect(diagnostics[0].line).toBe(3);
+    expect(diagnostics[0].message).toContain("pics/huge.jpg (70 MB) was left out");
+  });
+
+  it("gives too many files as the cause when TeX names none", async () => {
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+      leftOut: ["a.csv", "b.csv"].map((path) => ({ path, size: 1, tooMany: true })),
+    });
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    const { diagnostics } = await compileWithTexliveWasm(project());
+    expect(diagnostics.map((d) => d.severity)).toEqual(["error", "warning"]);
+    expect(diagnostics[0].message).toContain("a.csv was left out, because a tablet can compile with at most 5,000 files");
   });
 
   it("fetches a large project in several answers", async () => {

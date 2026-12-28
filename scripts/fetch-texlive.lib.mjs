@@ -116,7 +116,7 @@ export const FILES = {
   "texmf-core-pdflatex.tar.gz":
     "ca41384bd60bc2032b3c78b74ba47e86a0d4ff968a687696bbb8b14a53d1bd42",
   "texmf-extra.tar":
-    "56b925142ee10e30fc4e6ee0a7841fdfc2a235baede6a67002160719dd1fa213",
+    "0fc2024bebcc2c03a213e84a5c59a4cc9f3da9a93aa7b41672273753106aeddd",
   "texmf-tools.tar":
     "0f4315c81aacd0b16c8fb83c53ace36dfb39e744268d628936283b42c35cd2f8",
 };

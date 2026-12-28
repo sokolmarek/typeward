@@ -368,8 +368,8 @@ function* framedFiles<T extends { size: number }>(
 export interface LatexProjectFiles {
   /** `bytes` is absent for a file that still has the stamp in `known`. */
   files: { path: string; stamp: string; bytes?: Uint8Array }[];
-  /** Files that are too large to hand to the engine. */
-  leftOut: { path: string; size: number }[];
+  /** Files the engine does not get: they are too large, or there are too many. */
+  leftOut: { path: string; size: number; tooMany: boolean }[];
   /** Changed files did not fit into this answer. Ask again with the new stamps. */
   more: boolean;
 }

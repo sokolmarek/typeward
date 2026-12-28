@@ -24,6 +24,8 @@ const MAX_SEARCH_ROUNDS = 12;
 /** A file crosses to the app's own side as one piece of text, a third longer than
  *  it is, and one that does not fit the memory for that closes the app. */
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** What the backend hands over at most. */
+const MAX_PROJECT_FILES = 5000;
 /** Enough to see what is wrong with a project. */
 const MAX_LEFT_OUT_NOTES = 20;
 
@@ -61,12 +63,25 @@ function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+type LeftOut = ipc.LatexProjectFiles["leftOut"][number];
+
+const whyLeftOut = ({ path, size, tooMany }: LeftOut): string =>
+  tooMany
+    ? t(
+        "{file} was left out, because a tablet can compile with at most {most} files. Move files that the document does not need out of the project.",
+        { file: path, most: number(MAX_PROJECT_FILES) },
+      )
+    : t(
+        "{file} ({size}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.",
+        { file: path, size: megabytes(size) },
+      );
+
 /** Brings the session's files up to date and says which ones do not fit. */
 async function readSources(
   project: Project,
   current: Session,
   signal: AbortSignal,
-): Promise<Diagnostic[]> {
+): Promise<LeftOut[]> {
   let listing: ipc.LatexProjectFiles;
   do {
     const known = Object.fromEntries([...current.sources].map(([path, f]) => [path, f.stamp]));
@@ -81,25 +96,46 @@ async function readSources(
     current.sources = next;
   } while (listing.more);
 
-  const { leftOut } = listing;
-  const notes = leftOut
-    .slice(0, MAX_LEFT_OUT_NOTES)
-    .map(({ path, size }) =>
-      t(
-        "{file} ({size}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.",
-        { file: path, size: megabytes(size) },
-      ),
-    );
-  if (leftOut.length > notes.length) {
+  return listing.leftOut;
+}
+
+/**
+ * TeX reports a file that it did not get as missing, and looking for it would be
+ * in vain. So the reason goes to that place, and `others` have none yet.
+ */
+function blameLeftOut(
+  leftOut: LeftOut[],
+  diagnostics: Diagnostic[],
+): { diagnostics: Diagnostic[]; others: LeftOut[] } {
+  const byName = new Map<string, LeftOut>();
+  for (const file of leftOut) {
+    // \includegraphics is the one that is used without an extension.
+    byName.set(file.path.replace(/\.(pdf|png|jpe?g|eps|mps)$/i, ""), file);
+  }
+  for (const file of leftOut) byName.set(file.path, file);
+  const named = new Set<LeftOut>();
+  const explained = diagnostics.map((d) => {
+    const missing = d.severity === "error" && /File [`']([^`']+)' not found/.exec(d.message)?.[1];
+    const file = missing ? byName.get(missing) : undefined;
+    if (!file) return d;
+    named.add(file);
+    return { ...d, message: whyLeftOut(file) };
+  });
+  return { diagnostics: explained, others: leftOut.filter((file) => !named.has(file)) };
+}
+
+function leftOutNotes(project: Project, others: LeftOut[], cause: boolean): Diagnostic[] {
+  const notes = others.slice(0, MAX_LEFT_OUT_NOTES).map(whyLeftOut);
+  if (others.length > notes.length) {
     notes.push(
       tn(
-        leftOut.length - notes.length,
-        "{n} more file was left out for the same reason.",
-        "{n} more files were left out for the same reason.",
+        others.length - notes.length,
+        "{n} more file was left out.",
+        "{n} more files were left out.",
       ),
     );
   }
-  return notes.map((note) => problem(project, "warning", note));
+  return notes.map((note, i) => problem(project, cause && i === 0 ? "error" : "warning", note));
 }
 
 /** Whether a path means only itself inside TeX code. */
@@ -147,7 +183,8 @@ export async function compileWithTexliveWasm(
       session = { key, sources: new Map(), carry: emptyCarry(), asked: new Set(), offered: false };
     }
     const current = session;
-    const notes = await readSources(project, current, signal);
+    const leftOut = await readSources(project, current, signal);
+    const notes: Diagnostic[] = [];
     if (project.build?.engine === "xelatex" || project.build?.engine === "lualatex") {
       const engine = project.build.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX";
       notes.push(
@@ -279,7 +316,10 @@ export async function compileWithTexliveWasm(
     const fromTools = bibliographyErrors(outcome.toolLog).map(({ message, file, line }) =>
       problem(project, "error", message, sources.has(file) ? file : undefined, line),
     );
-    const { diagnostics, needsMore } = explain([...parsed, ...fromTools], installed);
+    const blamed = blameLeftOut(leftOut, [...parsed, ...fromTools]);
+    const { diagnostics, needsMore } = explain(blamed.diagnostics, installed);
+    // Without another error, the files that are not there are the likely cause.
+    const cause = !ok && !tooLarge && !diagnostics.some((d) => d.severity === "error");
     if (needsMore && !current.offered) {
       current.offered = true;
       inBackground(offerLatexPackages());
@@ -287,7 +327,7 @@ export async function compileWithTexliveWasm(
     return {
       ok,
       outputPath,
-      diagnostics: [...diagnostics, ...notes],
+      diagnostics: [...diagnostics, ...leftOutNotes(project, blamed.others, cause), ...notes],
       log: `${outcome.log}\n${outcome.toolLog}`,
       durationMs: Math.round(performance.now() - started),
       chapterOnly: draft || undefined,
