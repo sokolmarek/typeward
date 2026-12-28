@@ -53,9 +53,9 @@
   --syntax-bracket: var(--color-fg-3);
   --syntax-attr: #0e7490;
 
-  --color-ok: #1a7f37;
-  --color-warn: #9a6700;
-  --color-err: #cf222e;
+  --color-ok: #197934;
+  --color-warn: #8f6000;
+  --color-err: #be1f2a;
   --color-info: #0969da;
   --color-danger-fill: var(--color-err);
 

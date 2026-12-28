@@ -46,9 +46,9 @@
   --color-accent-2: #c2691e;
   --color-accent-fg: #16120d;
 
-  --color-ok: #63ab59;
+  --color-ok: #84bd7c;
   --color-warn: #e8a34d;
-  --color-err: #dc9988;
+  --color-err: #e3ac9f;
   --color-info: #7fa4d6; /* muted steel-blue on the warm dark bg */
   --color-danger-fill: #9d685b; /* deeper than the salmon err so white labels clear 4.6:1 */
 

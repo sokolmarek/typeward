@@ -54,7 +54,7 @@
 
   --color-ok: #3fb950;
   --color-warn: #d29922;
-  --color-err: #fa6a63;
+  --color-err: #fb7f79;
   --color-info: #58a6ff;
   /* --color-danger-fill stays Aurora's #d73753: err is tuned to read
    * as TEXT on the dark bg and is too light to carry a white button label (3.4:1). */

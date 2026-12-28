@@ -61,11 +61,11 @@
   --syntax-comment: #626b7a;
   --syntax-attr: #0f766e;
 
-  --color-warn: #b45309;
-  --color-err: #be123c;
-  --color-ok: #047857;
+  --color-warn: #a64c08;
+  --color-err: #ba123b;
+  --color-ok: #047454;
   --color-info: #2a5a8f; /* muted steel-blue, AA on paper */
-  --color-danger-fill: var(--color-err); /* #be123c crimson is dark enough for white labels */
+  --color-danger-fill: var(--color-err); /* the crimson is dark enough for white labels */
 
   /* Two-layer drop + crisp white inset highlight per design HTML. */
   --shadow-glass-inset: inset 0 1px 0 rgb(255 255 255 / 0.6);

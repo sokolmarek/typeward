@@ -262,7 +262,7 @@ const SAMPLE_THEME_JSON: &str = r##"{
     "--accent-text-2": "#5ec4c0",
     "--color-ok": "#5fae7d",
     "--color-warn": "#c9a85c",
-    "--color-err": "#d4766b",
+    "--color-err": "#da897f",
     "--syntax-cmd": "#7cb8e4",
     "--syntax-env": "#5fae7d",
     "--syntax-math": "#d97f74",

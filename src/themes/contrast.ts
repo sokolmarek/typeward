@@ -111,6 +111,7 @@ const SURFACES: Record<string, readonly string[]> = {
 const ALL = Object.keys(SURFACES);
 const PANELS = ["a panel", "a card", "a menu"];
 const EDITOR = ["a panel", "a button"];
+const MESSAGES = [...PANELS, "a group in a panel", "a button"];
 
 /** What is drawn, in which token, on which surfaces, and how clear it has to be. */
 const RULES: readonly {
@@ -126,9 +127,9 @@ const RULES: readonly {
   { what: "Links", token: "--color-accent-1", on: PANELS, needed: TEXT },
   { what: "Emphasis", token: "--accent-text-1", on: ["the page", "a panel"], needed: GRAPHIC },
   { what: "Emphasis", token: "--accent-text-2", on: ["the page", "a panel"], needed: GRAPHIC },
-  { what: "Success messages", token: "--color-ok", on: PANELS, needed: TEXT },
-  { what: "Warnings", token: "--color-warn", on: PANELS, needed: TEXT },
-  { what: "Errors", token: "--color-err", on: PANELS, needed: TEXT },
+  { what: "Success messages", token: "--color-ok", on: MESSAGES, needed: TEXT },
+  { what: "Warnings", token: "--color-warn", on: MESSAGES, needed: TEXT },
+  { what: "Errors", token: "--color-err", on: MESSAGES, needed: TEXT },
   { what: "Grammar marks", token: "--color-info", on: EDITOR, needed: GRAPHIC },
   { what: "The LaTeX label", token: "--format-latex", on: PANELS, needed: TEXT },
   { what: "The Typst label", token: "--format-typst", on: PANELS, needed: TEXT },
@@ -142,6 +143,13 @@ const RULES: readonly {
   { what: "A switch that is off", token: "--color-control-track-off", on: PANELS, needed: GRAPHIC },
   { what: "A switch that is on", token: "--color-accent-1", on: PANELS, needed: GRAPHIC },
   { what: "Scrollbars", token: "--color-scroll-thumb", on: PANELS, needed: GRAPHIC },
+];
+
+/** Badges and notices write a color on a tint of itself, at most this strong. */
+const TINTED: readonly { what: string; token: string; tint: number }[] = [
+  { what: "Success messages", token: "--color-ok", tint: 0.14 },
+  { what: "Warnings", token: "--color-warn", tint: 0.14 },
+  { what: "Errors", token: "--color-err", tint: 0.18 },
 ];
 
 /** Everything in a theme that is harder to see than it should be. */
@@ -178,9 +186,12 @@ export function lowContrast(color: ColorOf): LowContrast[] {
     GRAPHIC);
   check("The label of a delete button", "its red",
     contrast([1, 1, 1, 1], color("--color-danger-fill")), TEXT);
-  check("Errors", "their own tint",
-    Math.min(...panel.map((below) =>
-      contrast(color("--color-err"), over(fade(color("--color-err"), 0.1), below)))), TEXT);
+  const underTint = [...PANELS, "the top bar"].flatMap(surface);
+  for (const { what, token, tint } of TINTED) {
+    const ratios = underTint.map((below) =>
+      contrast(color(token), over(fade(color(token), tint), below)));
+    check(what, "their own tint", Math.min(...ratios), TEXT);
+  }
   check("Selected text", "the selection",
     Math.min(...panel.map((below) =>
       contrast(color("--color-fg-1"), over(color("--color-text-selection"), below)))), TEXT);

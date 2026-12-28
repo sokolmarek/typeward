@@ -142,7 +142,7 @@
   /* Status */
   --color-ok: #10b981;
   --color-warn: #f59e0b;
-  --color-err: #f76c84;
+  --color-err: #f88599;
   /* Informational status (grammar "misc"-family lints, blue underline). */
   --color-info: #3b82f6;
   /*

@@ -725,7 +725,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
                       background: active()
                         ? "color-mix(in srgb, var(--color-accent-1) 18%, transparent)"
                         : "var(--color-control-fill)",
-                      color: active() ? "var(--color-accent-1)" : "var(--color-fg-3)",
+                      color: active() ? "var(--color-fg-1)" : "var(--color-fg-3)",
                     }}
                   >
                     {t.count}
