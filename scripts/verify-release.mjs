@@ -184,7 +184,7 @@ const clickButton = (label) =>
 
 async function seedProject() {
   if (await waitFor(`location.pathname === "/onboarding"`, 5000)) {
-    if (!(await clickButton("Skip setup"))) throw new Error("no Skip setup button on the first-run screen");
+    if (!(await clickButton("Go to the library"))) throw new Error("no Go to the library button on the first-run screen");
     if (!(await waitFor(`location.pathname !== "/onboarding"`))) throw new Error("first-run screen did not close");
   }
   await evaluate(`location.assign("/projects")`);

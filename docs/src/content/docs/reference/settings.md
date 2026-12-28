@@ -60,7 +60,7 @@ The card subtitle reads "How your project compiles to PDF when you write."
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." First-run onboarding picks **Tectonic** when it finds no TeX installation. |
+| **Default engine** | **System TeX** | **System TeX** or **Tectonic**. The hint reads "Default for projects without their own build settings (set those in the editor's build menu). System TeX uses your local install; Tectonic is self-contained." The first-run screen picks **Tectonic** when it finds Tectonic and no TeX installation. |
 | **Auto-compile on save** | Off | Recompiles automatically after each save, including saves made by autosave. A LaTeX project with its own build settings overrides this, and Typst projects always follow the global setting. |
 | **Stop on first error** | On | "Halt latexmk/pdflatex at the first error. Off = push through and collect every diagnostic in one pass (Tectonic always halts)." On passes `-halt-on-error`. |
 | **Autosave** | On | "Write changes to disk automatically after an idle pause." |

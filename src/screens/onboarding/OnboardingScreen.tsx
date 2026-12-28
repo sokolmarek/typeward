@@ -1,104 +1,91 @@
-import { describeIpcError } from "~/lib/errors";
+import { Collapsible } from "@kobalte/core/collapsible";
+import { RadioGroup } from "@kobalte/core/radio-group";
 import { useNavigate } from "@solidjs/router";
-import {
-  AlertTriangle,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  Cpu,
-  Loader2,
-  Package,
-  RefreshCw,
-  Shield,
-  Sigma,
-} from "lucide-solid";
-import { openAppLink } from "~/lib/external-link";
+import { ArrowRight, Check, ChevronRight, Info, Loader2, RefreshCw, Shield } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
-import { For, Match, Show, Switch as SolidSwitch, createMemo, createSignal, onMount } from "solid-js";
+import { For, Match, Show, Switch, createSignal, onMount } from "solid-js";
+import type { ProjectFormat } from "~/adapters/types";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { BrandMark } from "~/components/primitives/BrandMark";
 import { Button } from "~/components/primitives/Button";
-import { dismissBootSplash } from "~/lib/boot-splash";
 import * as ipc from "~/ipc";
+import { dismissBootSplash } from "~/lib/boot-splash";
+import { latexEngine, sampleFormat, shortToolVersion } from "~/lib/compile-readiness";
+import { describeIpcError } from "~/lib/errors";
+import { openAppLink } from "~/lib/external-link";
 import { isTauriMobile } from "~/lib/platform";
-import { setCompileEngine, setOnboarded } from "~/stores/settings-store";
+import { openSample } from "~/lib/sample-project";
+import { compileEngine, setCompileEngine, setOnboarded } from "~/stores/settings-store";
 
-// The Rust detector also probes pandoc, which no supported project format
-// compiles through since Markdown-as-project was dropped. Everything else is
-// an engine a project can actually build with, typst included.
-const RELEVANT_ENGINES = (engines: ipc.EngineProbe["engines"]) =>
-  engines.filter((e) => e.name !== "pandoc");
+const TEX_LIVE = "https://tug.org/texlive/";
+const TECTONIC = "https://tectonic-typesetting.github.io/";
 
-type StepId = "welcome" | "engines";
-/** A tablet has nothing to look for: its engines come with the app. */
-export const STEP_ORDER: StepId[] = isTauriMobile()
-  ? ["welcome"]
-  : ["welcome", "engines"];
+/** What the look for engines found: nothing yet, the engines, or why it failed. */
+type Findings = { probe: ipc.EngineProbe } | { error: string } | null;
 
 const OnboardingScreen: Component = () => {
   const navigate = useNavigate();
-  const [step, setStep] = createSignal<StepId>("welcome");
-  const [probe, setProbe] = createSignal<ipc.EngineProbe | null>(null);
-  const [probing, setProbing] = createSignal(false);
-  const [probeError, setProbeError] = createSignal<string | null>(null);
+  const [findings, setFindings] = createSignal<Findings>(null);
+  const [chosen, setChosen] = createSignal<ProjectFormat | null>(null);
+  const [opening, setOpening] = createSignal(false);
 
-  const stepIndex = createMemo(() => STEP_ORDER.indexOf(step()));
-
-  onMount(() => dismissBootSplash());
-
-  const goNext = () => {
-    const i = stepIndex();
-    if (i < STEP_ORDER.length - 1) setStep(STEP_ORDER[i + 1]);
-    else finish();
+  const probe = () => {
+    const f = findings();
+    return f && "probe" in f ? f.probe : null;
   };
-
-  const goBack = () => {
-    const i = stepIndex();
-    if (i > 0) setStep(STEP_ORDER[i - 1]);
+  const checking = () => !isTauriMobile() && findings() === null;
+  /** Whether it is certain that LaTeX documents do not compile here. */
+  const lacksLatex = () => {
+    const p = probe();
+    return p !== null && latexEngine(p) === null;
   };
+  const format = (): ProjectFormat | null =>
+    checking() ? null : (chosen() ?? sampleFormat(probe(), compileEngine()));
 
-  const runProbe = async () => {
-    setProbing(true);
-    setProbeError(null);
+  const check = async () => {
+    setFindings(null);
     try {
-      const result = await ipc.detectTex();
-      setProbe(result);
+      const found = await ipc.detectTex();
+      // With neither a TeX nor Tectonic the setting waits for a TeX, which is
+      // what the advice on this screen says to install.
+      setCompileEngine(latexEngine(found) ?? "system-tex");
+      setFindings({ probe: found });
     } catch (e) {
-      setProbeError(describeIpcError(e));
-    } finally {
-      setProbing(false);
+      setFindings({ error: describeIpcError(e) });
     }
+    if (lacksLatex()) setChosen(null);
   };
+  // A tablet has nothing to look for: its engines come with the app.
+  let checked: Promise<void> = Promise.resolve();
+  const lookForEngines = () => {
+    checked = check();
+  };
+  onMount(() => {
+    dismissBootSplash();
+    if (!isTauriMobile()) lookForEngines();
+  });
 
-  const finish = (path = "/projects") => {
-    void (async () => {
-      // The engine probe normally runs on step 2 — but the welcome step's
-      // skip button calls finish() directly, and defaulting to Tectonic on a
-      // machine with a full TeX Live install would be wrong. Probe first.
-      let p = probe();
-      if (!p && !isTauriMobile()) {
-        try {
-          p = await ipc.detectTex();
-        } catch {
-          // Detection unavailable — fall back to the bundled engine.
-        }
-      }
-      // A tablet has one engine and loading the settings already chose it; the
-      // probe above only knows about desktop ones.
-      if (!isTauriMobile()) {
-        setCompileEngine(p?.anyLatexAvailable ? "system-tex" : "tectonic");
-      }
+  const toLibrary = async () => {
+    await checked;
+    setOnboarded(true);
+    navigate("/projects");
+  };
+  const toSample = async () => {
+    setOpening(true);
+    await checked;
+    const opened = await openSample(format()!, (route) => {
       setOnboarded(true);
-      navigate(path);
-    })();
+      navigate(route);
+    });
+    if (!opened) setOpening(false);
   };
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
       <AmbientBackdrop />
       <div class="safe-overlay relative z-10 flex h-full items-center justify-center p-8">
-        <div
-          class="flex w-[760px] max-w-full max-h-full flex-col overflow-hidden rounded-[18px]"
+        <main
+          class="flex max-h-full w-[640px] max-w-full flex-col overflow-hidden rounded-[18px]"
           style={{
             background: "var(--color-popover-bg)",
             border: "1px solid var(--color-glass-stroke)",
@@ -107,34 +94,61 @@ const OnboardingScreen: Component = () => {
             "box-shadow": "var(--shadow-glass-inset), var(--shadow-glass-drop)",
           }}
         >
-          <StepBar step={stepIndex()} />
-          <div class="relative min-h-0 flex-1 overflow-y-auto scroll">
-            <SolidSwitch>
-              <Match when={step() === "welcome"}>
-                <WelcomePane />
-              </Match>
-              <Match when={step() === "engines"}>
-                <EnginesPane
-                  probe={probe()}
-                  probing={probing()}
-                  error={probeError()}
-                  onProbe={() => void runProbe()}
-                  onMount={() => {
-                    if (!probe() && !probing()) void runProbe();
-                  }}
-                />
-              </Match>
-            </SolidSwitch>
+          <div class="scroll flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-7 pb-6 pt-7">
+            <div class="flex items-start gap-4">
+              <BrandMark size={44} class="mt-0.5 flex-shrink-0" />
+              <div class="min-w-0">
+                <h1 class="m-0 text-2xl font-semibold tracking-tight text-fg-1">
+                  Welcome to Typeward
+                </h1>
+                <p class="m-0 mt-1.5 text-base leading-relaxed text-fg-2">
+                  An editor for LaTeX and Typst. Your documents are written, compiled and kept
+                  on this {isTauriMobile() ? "tablet" : "computer"}.
+                </p>
+              </div>
+            </div>
+
+            <section
+              aria-label="What compiles here"
+              class="rounded-xl border border-glass-stroke bg-[var(--color-glass-soft-fill)] p-4"
+            >
+              <Verdict findings={findings()} onRetry={lookForEngines} />
+              <Show when={probe()}>{(found) => <Engines probe={found()} />}</Show>
+            </section>
+
+            <SampleChoice
+              format={format()}
+              onChange={setChosen}
+              checking={checking()}
+              lacksLatex={lacksLatex()}
+              downloads={!isTauriMobile() && compileEngine() === "tectonic"}
+            />
           </div>
-          <Footer
-            step={step()}
-            stepIndex={stepIndex()}
-            probe={probe()}
-            onBack={goBack}
-            onNext={goNext}
-            onFinish={() => finish()}
-          />
-        </div>
+
+          <div
+            class="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-3 border-t border-glass-stroke px-7 py-4"
+            style={{ background: "var(--color-overlay-dim)" }}
+          >
+            <span class="flex items-center gap-1.5 text-sm text-fg-2">
+              <Shield size={13} aria-hidden="true" />
+              No account needed
+            </span>
+            <div class="ml-auto flex items-center gap-2">
+              <Button variant="secondary" size="lg" onClick={() => void toLibrary()}>
+                Go to the library
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                loading={opening()}
+                onClick={() => void toSample()}
+                trailingIcon={<ArrowRight size={14} stroke-width={2.2} />}
+              >
+                Open the sample
+              </Button>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   );
@@ -142,458 +156,206 @@ const OnboardingScreen: Component = () => {
 
 export default OnboardingScreen;
 
-// =================================================================
-// Stepper bar (top of modal)
-// =================================================================
+const TextLink: Component<{ url: string; children: JSX.Element }> = (props) => (
+  <button
+    type="button"
+    onClick={() => openAppLink(props.url)}
+    class="rounded font-medium text-fg-1 underline underline-offset-2 hover:no-underline"
+  >
+    {props.children}
+  </button>
+);
 
-const StepBar: Component<{ step: number }> = (props) => (
-  <div class="flex h-[56px] flex-shrink-0 items-center border-b border-glass-stroke px-[22px]">
-    <BrandMark size={24} class="flex-shrink-0" />
-    <span class="ml-2.5 text-base font-semibold tracking-tight text-fg-1">
-      Typeward
-    </span>
-    <span class="mono ml-2.5 text-xs text-fg-3">· first run · v{__APP_VERSION__}</span>
-    <Show when={STEP_ORDER.length > 1}>
-      <div class="ml-auto flex items-center gap-1.5">
-        <For each={STEP_ORDER}>
-          {(_, i) => {
-            const done = () => i() < props.step;
-            const cur = () => i() === props.step;
-            return (
+/** Whether the user can start, in one line, and what to install when not. */
+const Verdict: Component<{ findings: Findings; onRetry: () => void }> = (props) => {
+  const probe = () => (props.findings && "probe" in props.findings ? props.findings.probe : null);
+  const failure = () =>
+    props.findings && "error" in props.findings ? props.findings.error : null;
+  const latex = () => {
+    const p = probe();
+    return p ? latexEngine(p) : null;
+  };
+  const checking = () => !isTauriMobile() && props.findings === null;
+  const ready = () => isTauriMobile() || latex() !== null;
+
+  return (
+    <div class="flex items-start gap-3">
+      <span class="mt-0.5 flex-shrink-0" aria-hidden="true">
+        <Switch fallback={<Info size={20} class="text-fg-2" />}>
+          <Match when={checking()}>
+            <Loader2 size={20} class="animate-spin text-fg-2" />
+          </Match>
+          <Match when={ready()}>
+            <Check size={20} stroke-width={2.4} style={{ color: "var(--color-ok)" }} />
+          </Match>
+        </Switch>
+      </span>
+      <div class="min-w-0 flex-1">
+        <h2 role="status" class="m-0 text-lg font-semibold tracking-tight text-fg-1">
+          <Switch fallback="Ready for Typst. LaTeX needs one more thing.">
+            <Match when={checking()}>Checking what this computer can compile…</Match>
+            <Match when={ready()}>Ready to compile LaTeX and Typst</Match>
+            <Match when={failure()}>Ready for Typst. LaTeX could not be checked.</Match>
+          </Switch>
+        </h2>
+        <p class="m-0 mt-1 text-sm leading-relaxed text-fg-2">
+          <Switch
+            fallback={
               <>
-                <div
-                  class="rounded transition-all"
-                  style={{
-                    width: cur() ? "20px" : "8px",
-                    height: "8px",
-                    background: cur()
-                      ? "linear-gradient(90deg, var(--color-accent-1), var(--color-accent-2))"
-                      : done()
-                        ? "var(--color-accent-2)"
-                        : "var(--color-control-stroke)",
-                  }}
-                />
-                <Show when={i() < STEP_ORDER.length - 1}>
-                  <div class="h-px w-[14px]" style={{ background: "var(--color-control-stroke)" }} />
-                </Show>
+                This build comes without a LaTeX engine. Install{" "}
+                <TextLink url={TEX_LIVE}>TeX Live</TextLink> or{" "}
+                <TextLink url={TECTONIC}>Tectonic</TextLink>, then check again. Typst is built in.
               </>
-            );
-          }}
-        </For>
-        <span class="mono ml-2 text-xs text-fg-3">
-          {props.step + 1}/{STEP_ORDER.length}
-        </span>
-      </div>
-    </Show>
-  </div>
-);
-
-// =================================================================
-// Footer (next/back/finish)
-// =================================================================
-
-const Footer: Component<{
-  step: StepId;
-  stepIndex: number;
-  probe: ipc.EngineProbe | null;
-  onBack: () => void;
-  onNext: () => void;
-  onFinish: () => void;
-}> = (props) => {
-  const leftText = createMemo<JSX.Element>(() => {
-    switch (props.step) {
-      case "welcome":
-        return (
-          <span class="flex items-center gap-1.5">
-            <Shield size={12} class="text-fg-2" />
-            Local-first · your files stay on this {isTauriMobile() ? "tablet" : "machine"}
-          </span>
-        );
-      case "engines": {
-        const probe = props.probe;
-        if (!probe) return <span>Scanning your PATH…</span>;
-        const engines = RELEVANT_ENGINES(probe.engines);
-        const ready = engines.filter((e) => e.installed).length;
-        return <span>{ready} ready · {engines.length - ready} not found</span>;
-      }
-    }
-  });
-
-  return (
-    <div
-      class="flex h-[64px] flex-shrink-0 items-center border-t border-glass-stroke px-[22px]"
-      style={{ background: "var(--color-overlay-dim)" }}
-    >
-      <div class="text-sm text-fg-2">{leftText()}</div>
-      <div class="ml-auto flex items-center gap-2">
-        <Show when={props.stepIndex > 0}>
-          <button
-            type="button"
-            onClick={props.onBack}
-            class="flex h-8 items-center gap-1.5 rounded-lg border border-glass-stroke px-3.5 text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
+            }
           >
-            <ArrowLeft size={12} />
-            Back
-          </button>
-        </Show>
-        <Show when={props.step === "welcome" && STEP_ORDER.length > 1}>
-          <button
-            type="button"
-            onClick={props.onFinish}
-            class="h-8 rounded-lg border border-glass-stroke px-3.5 text-sm text-fg-2 hover:bg-[var(--color-control-fill)]"
+            <Match when={isTauriMobile()}>Both come with the app. There is nothing to install.</Match>
+            <Match when={checking()}>This takes a few seconds at most.</Match>
+            <Match when={failure()}>
+              Typst is built in. The search for LaTeX failed:{" "}
+              <span class="select-text">{failure()}</span>
+            </Match>
+            <Match when={latex() === "system-tex"}>
+              LaTeX uses the TeX installation on this computer. Typst is built in.
+            </Match>
+            <Match when={latex() === "tectonic"}>
+              {probe()!.tectonicBundled
+                ? "LaTeX uses Tectonic, which comes with Typeward."
+                : "LaTeX uses the Tectonic on this computer."}{" "}
+              It downloads the packages of a document the first time, which needs the internet.
+              Typst is built in and works offline.
+            </Match>
+          </Switch>
+        </p>
+        <Show when={!checking() && !ready()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="mt-3"
+            onClick={() => props.onRetry()}
+            leadingIcon={<RefreshCw size={12} />}
           >
-            Skip setup
-          </button>
+            Check again
+          </Button>
         </Show>
-        <Button
-          variant="primary"
-          size="lg"
-          class="glow-accent font-semibold"
-          onClick={props.onNext}
-          trailingIcon={<ArrowRight size={12} stroke-width={2.2} />}
-        >
-          {props.stepIndex === STEP_ORDER.length - 1 ? "Get started" : "Continue"}
-        </Button>
       </div>
     </div>
   );
 };
 
-// =================================================================
-// Step 1 — Welcome
-// =================================================================
-
-const GLYPHS: Array<{ t: string; x: string; y: number; s: number; rot: number; op: number; weight?: number }> = [
-  { t: "τ", x: "18%", y: 6, s: 54, rot: -8, op: 0.85 },
-  { t: "∫", x: "31%", y: 30, s: 78, rot: 6, op: 0.9 },
-  { t: "∑", x: "46%", y: 0, s: 96, rot: 0, op: 1, weight: 600 },
-  { t: "∂", x: "62%", y: 32, s: 64, rot: -6, op: 0.85 },
-  { t: "¶", x: "76%", y: 14, s: 48, rot: 10, op: 0.8 },
-];
-
-const FORMAT_PILLS = [
-  { icon: Sigma, label: "LaTeX" },
-  { icon: Package, label: "Typst" },
-];
-
-const WelcomePane: Component = () => (
-  <div class="relative px-[22px] pb-9 pt-[42px] text-center" style={{ "min-height": "380px" }}>
-    {/* Glyph collage */}
-    <div
-      class="relative mx-auto flex items-center justify-center"
-      style={{ height: "140px", "margin-bottom": "24px", "font-family": "'Times New Roman', serif" }}
-    >
-      <For each={GLYPHS}>
-        {(g, i) => (
-          <span
-            class="absolute italic"
-            style={{
-              left: g.x,
-              top: `${g.y}px`,
-              "font-size": `${g.s}px`,
-              color:
-                i() === 0 || i() === 4
-                  ? "var(--color-accent-1)"
-                  : i() === 2
-                    ? "var(--color-fg-1)"
-                    : "var(--color-accent-2)",
-              opacity: g.op,
-              transform: `rotate(${g.rot}deg)`,
-              "font-weight": g.weight ?? 400,
-              "text-shadow":
-                i() === 2
-                  ? "0 0 30px color-mix(in srgb, var(--color-fg-1) 45%, transparent)"
-                  : "0 0 30px color-mix(in srgb, var(--color-accent-1) 45%, transparent)",
-            }}
-          >
-            {g.t}
-          </span>
-        )}
-      </For>
-    </div>
-
-    <h1
-      class="m-0 mb-2.5 text-[30px] font-semibold tracking-tight text-fg-1"
-      style={{ "text-wrap": "balance" }}
-    >
-      Welcome to <span class="accent-text">Typeward</span>
-    </h1>
-    <p
-      class="mx-auto m-0 max-w-[460px] text-base leading-[1.55] text-fg-2"
-      style={{ "text-wrap": "pretty" }}
-    >
-      {isTauriMobile()
-        ? "A calm, local-first editor for LaTeX and Typst. Your documents are written, compiled and kept on this tablet."
-        : "A calm, local-first LaTeX editor. We'll check your TeX setup and get you writing in under a minute."}
-    </p>
-
-    <div class="mt-7 flex justify-center gap-2.5">
-      <For each={FORMAT_PILLS}>
-        {(b) => (
-          <div
-            class="flex h-7 items-center gap-1.5 rounded-[14px] px-2.5 text-sm text-fg-2"
-            style={{
-              background: "var(--color-control-fill)",
-              border: "1px solid var(--color-control-stroke)",
-            }}
-          >
-            <b.icon size={12} style={{ color: "var(--color-accent-2)" }} />
-            {b.label}
-          </div>
-        )}
-      </For>
-    </div>
-  </div>
-);
-
-// =================================================================
-// Step 2 — Engine detection
-// =================================================================
-
-type EngineMeta = {
-  glyph: string;
-  color: string;
-  label: string;
-  sub: string;
-  /** Set for engines no LaTeX project needs: absence is reported in muted text
-   *  with a download link rather than as the red not-on-PATH state, since
-   *  nothing about onboarding or compiling LaTeX depends on it. */
-  optional?: { hint: string; url: string };
-  /** Shown instead of "not on PATH" for an engine that works without a tool. */
-  absent?: string;
+const ENGINES: Record<string, { label: string; use: string }> = {
+  pdflatex: { label: "pdfLaTeX", use: "Compiles LaTeX, the usual choice" },
+  xelatex: { label: "XeLaTeX", use: "Compiles LaTeX with the fonts of this computer" },
+  lualatex: { label: "LuaLaTeX", use: "Compiles LaTeX that contains Lua" },
+  latexmk: { label: "latexmk", use: "Runs a LaTeX engine as often as it takes" },
+  tectonic: { label: "Tectonic", use: "Compiles LaTeX without a TeX installation" },
+  typst: { label: "Typst", use: "Compiles Typst" },
 };
 
-const ENGINE_META: Record<string, EngineMeta> = {
-  pdflatex: { glyph: "τ", color: "var(--format-latex)", label: "pdfLaTeX", sub: "Used for LaTeX" },
-  xelatex: { glyph: "τ", color: "var(--format-latex)", label: "XeLaTeX", sub: "Unicode-aware LaTeX" },
-  lualatex: { glyph: "τ", color: "var(--format-latex)", label: "LuaLaTeX", sub: "LaTeX with Lua scripting" },
-  latexmk: { glyph: "λ", color: "var(--format-latex)", label: "latexmk", sub: "Build manager for LaTeX" },
-  tectonic: { glyph: "T", color: "var(--color-accent-2)", label: "Tectonic", sub: "Bundled with Typeward" },
-  typst: {
-    glyph: "t",
-    color: "var(--format-typst)",
-    label: "Typst",
-    sub: "Used for Typst",
-    absent: "Built in, nothing to install",
-    optional: { hint: "Optional, from typst.app", url: "https://typst.app/download" },
-  },
-};
-
-const EnginesPane: Component<{
-  probe: ipc.EngineProbe | null;
-  probing: boolean;
-  error: string | null;
-  onProbe: () => void;
-  onMount: () => void;
-}> = (props) => {
-  onMount(() => props.onMount());
+/** Everything that was looked for, for those who want to know. */
+const Engines: Component<{ probe: ipc.EngineProbe }> = (props) => {
+  // The probe also reports pandoc, which no project compiles with.
+  const engines = () => props.probe.engines.filter((e) => e.name in ENGINES);
+  const missing = (name: string) => (name === "typst" ? "Built in" : "Not installed");
   return (
-    <div class="px-[22px] py-6">
-      <div class="mb-[18px] flex items-start gap-3.5">
-        <div
-          class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[9px]"
-          style={{
-            background:
-              "linear-gradient(135deg, color-mix(in srgb, var(--color-accent-1) 20%, transparent), color-mix(in srgb, var(--color-accent-2) 13%, transparent))",
-            border: "1px solid color-mix(in srgb, var(--color-accent-1) 20%, transparent)",
-          }}
-        >
-          <Cpu size={16} style={{ color: "var(--color-accent-1)" }} />
-        </div>
-        <div class="flex-1">
-          <h2 class="m-0 mb-1 text-[18px] font-semibold tracking-tight text-fg-1">
-            Checking your typesetting setup
-          </h2>
-          <p class="m-0 text-sm text-fg-2">
-            {(props.probe?.tectonicBundled ?? true)
-              ? "Typeward compiles LaTeX with your system TeX when you have one, or its bundled Tectonic engine; zero install either way. Typst works out of the box."
-              : "Typeward compiles LaTeX with your system TeX. This build does not include the bundled Tectonic engine, so install a TeX distribution (or the tectonic CLI) if you don't have one yet. Typst works out of the box."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => props.onProbe()}
-          disabled={props.probing}
-          class="flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill-hover)]"
-          style={{
-            background: "var(--color-control-fill)",
-            border: "1px solid var(--color-control-stroke)",
-          }}
-        >
-          <RefreshCw size={10} class={props.probing ? "animate-spin" : ""} />
-          Re-scan
-        </button>
-      </div>
-
-      <Show when={props.probing && !props.probe}>
-        <div class="flex h-32 items-center justify-center gap-2 text-sm text-fg-2">
-          <Loader2 size={14} class="animate-spin" />
-          Scanning…
-        </div>
-      </Show>
-
-      <Show when={props.error}>
-        <div
-          class="select-text rounded-md p-3 text-sm"
-          style={{
-            background: "color-mix(in srgb, var(--color-err) 6%, transparent)",
-            border: "1px solid color-mix(in srgb, var(--color-err) 18%, transparent)",
-            color: "var(--color-err)",
-          }}
-        >
-          {props.error}
-        </div>
-      </Show>
-
-      <Show when={props.probe}>
-        <div class="flex flex-col gap-2">
-          <For each={RELEVANT_ENGINES(props.probe!.engines)}>
-            {(e) => {
-              const meta: EngineMeta = ENGINE_META[e.name] ?? {
-                glyph: e.name[0]?.toUpperCase() ?? "?",
-                color: "var(--color-fg-3)",
-                label: e.name,
-                sub: "",
-              };
-              // ARM64 Windows/Linux builds ship without the Tectonic sidecar;
-              // "Bundled with Typeward" would be a false promise there, and a
-              // missing tectonic is optional (system TeX works), not an error.
-              const tectonicUnbundled =
-                e.name === "tectonic" && !props.probe!.tectonicBundled;
-              const sub = tectonicUnbundled
-                ? "Optional, not included in this build"
-                : meta.sub;
-              const ok = e.installed;
-              const optional = tectonicUnbundled
-                ? {
-                    hint: "Get it from tectonic-typesetting.github.io",
-                    url: "https://tectonic-typesetting.github.io/",
-                  }
-                : meta.optional;
-              const missingTone = optional ? "var(--color-fg-3)" : "var(--color-err)";
-              return (
-                <div
-                  class="relative flex items-center gap-3 rounded-[11px] py-3 pl-[14px] pr-3.5"
-                  style={{
-                    background: "var(--color-glass-soft-fill)",
-                    border: "1px solid var(--color-glass-stroke)",
-                    "border-left": `2px solid ${
-                      ok
-                        ? "var(--color-ok)"
-                        : optional
-                          ? "var(--color-control-stroke)"
-                          : "var(--color-accent-1)"
-                    }`,
-                  }}
-                >
-                  <div
-                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg italic font-semibold"
-                    style={{
-                      background: `linear-gradient(135deg, color-mix(in srgb, ${meta.color} 20%, transparent), color-mix(in srgb, ${meta.color} 7%, transparent))`,
-                      border: `1px solid color-mix(in srgb, ${meta.color} 20%, transparent)`,
-                      "font-family": "'Times New Roman', serif",
-                      "font-size": "17px",
-                      color: meta.color,
-                    }}
-                  >
-                    {meta.glyph}
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2">
-                      <span class="text-base font-semibold text-fg-1">{meta.label}</span>
-                      <span class="text-xs text-fg-3">{sub}</span>
-                    </div>
-                    <div
-                      class="mono mt-0.5 truncate text-xs"
-                      style={{ color: ok ? "var(--color-fg-2)" : missingTone }}
-                    >
-                      {ok
-                        ? (e.version ?? e.path ?? "found")
-                        : (meta.absent ?? `${e.name} not on PATH`)}
-                    </div>
-                  </div>
-                  <Show
-                    when={ok}
-                    fallback={
-                      optional ? (
-                        <button
-                          type="button"
-                          onClick={() => openAppLink(optional.url)}
-                          class="flex-shrink-0 text-xs text-fg-3 underline underline-offset-2 hover:text-fg-2"
-                        >
-                          {optional.hint}
-                        </button>
-                      ) : (
-                        <span class="text-xs text-fg-3">
-                          Install it, then Re-scan
-                        </span>
-                      )
-                    }
-                  >
-                    <div
-                      class="flex items-center gap-1.5 rounded-[14px] px-2.5 py-1 text-xs font-medium"
-                      style={{
-                        background: "color-mix(in srgb, var(--color-ok) 12%, transparent)",
-                        color: "var(--color-ok)",
-                      }}
-                    >
-                      <Check size={12} stroke-width={2.5} />
-                      Ready
-                    </div>
-                  </Show>
-                </div>
-              );
-            }}
+    <Collapsible class="mt-3 border-t border-glass-stroke pt-2.5">
+      <Collapsible.Trigger class="group flex items-center gap-1.5 rounded text-sm font-medium text-fg-2 hover:text-fg-1">
+        <ChevronRight
+          size={14}
+          class="transition-transform group-data-[expanded]:rotate-90"
+          aria-hidden="true"
+        />
+        Details
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        <ul class="m-0 mt-2 list-none p-0">
+          <For each={engines()}>
+            {(e) => (
+              <li class="flex items-baseline gap-3 py-1.5 text-sm">
+                <span class="w-[76px] flex-shrink-0 font-medium text-fg-1">
+                  {ENGINES[e.name].label}
+                </span>
+                <span class="min-w-0 text-fg-2">{ENGINES[e.name].use}</span>
+                <span class="ml-auto flex-shrink-0 text-fg-1" title={e.version ?? undefined}>
+                  {e.installed ? (shortToolVersion(e.version) ?? "Installed") : missing(e.name)}
+                </span>
+              </li>
+            )}
           </For>
-        </div>
-
-        <Show when={!props.probe!.anyLatexAvailable}>
-          <div
-            class="mt-3 flex items-start gap-2.5 rounded-[9px] px-3 py-2.5"
-            style={{
-              background: "color-mix(in srgb, var(--color-warn) 8%, transparent)",
-              border: "1px solid color-mix(in srgb, var(--color-warn) 25%, transparent)",
-            }}
-          >
-            <AlertTriangle size={14} class="mt-0.5" style={{ color: "var(--color-warn)" }} />
-            <div class="text-sm text-fg-2">
-              <span class="font-semibold text-fg-1">No system TeX detected. </span>
-              <Show
-                when={props.probe!.tectonicBundled}
-                fallback={
-                  <>
-                    This build does not include the Tectonic engine, so LaTeX
-                    needs a TeX installation. Get TeX Live from{" "}
-                    <button
-                      type="button"
-                      onClick={() => openAppLink("https://tug.org/texlive/")}
-                      class="mono underline underline-offset-2"
-                      style={{ color: "var(--color-warn)" }}
-                    >
-                      tug.org
-                    </button>
-                    , or install the tectonic CLI yourself. The engine can be
-                    changed later in Settings → Editor.
-                  </>
-                }
-              >
-                That's fine: Typeward's bundled Tectonic engine compiles LaTeX
-                with nothing to install. Prefer a full TeX Live? Get it from{" "}
-                <button
-                  type="button"
-                  onClick={() => openAppLink("https://tug.org/texlive/")}
-                  class="mono underline underline-offset-2"
-                  style={{ color: "var(--color-warn)" }}
-                >
-                  tug.org
-                </button>
-                . Either choice can be changed later in Settings → Editor.
-              </Show>
-            </div>
-          </div>
-        </Show>
-      </Show>
-    </div>
+        </ul>
+        <p class="m-0 mt-2 text-sm leading-relaxed text-fg-2">
+          You can change the engine later in Settings → Editor.
+          <Show when={!props.probe.anyLatexAvailable}>
+            {" "}A full TeX installation is available from{" "}
+            <TextLink url={TEX_LIVE}>tug.org</TextLink>.
+          </Show>
+        </p>
+      </Collapsible.Content>
+    </Collapsible>
   );
 };
 
+const SampleChoice: Component<{
+  format: ProjectFormat | null;
+  onChange: (format: ProjectFormat) => void;
+  checking: boolean;
+  lacksLatex: boolean;
+  /** LaTeX packages come from the internet on the first compile. */
+  downloads: boolean;
+}> = (props) => {
+  const latexNote = () => {
+    if (props.checking) return "Checking…";
+    if (props.lacksLatex) return "Needs a LaTeX engine first";
+    return props.downloads
+      ? "Downloads about 40 MB the first time, which can take a minute or two"
+      : "The language of most scientific papers";
+  };
+  return (
+    <RadioGroup
+      value={props.format ?? ""}
+      onChange={(value) => props.onChange(value as ProjectFormat)}
+    >
+      <RadioGroup.Label class="text-base font-semibold text-fg-1">
+        Start with a sample
+      </RadioGroup.Label>
+      <RadioGroup.Description class="m-0 mt-0.5 text-sm text-fg-2">
+        One page with a figure, an equation, a citation and a cross-reference, ready to change.
+      </RadioGroup.Description>
+      <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <SampleOption
+          id="latex"
+          label="LaTeX"
+          note={latexNote()}
+          disabled={props.checking || props.lacksLatex}
+        />
+        <SampleOption id="typst" label="Typst" note="A newer language that compiles at once" />
+      </div>
+    </RadioGroup>
+  );
+};
+
+const SampleOption: Component<{
+  id: ProjectFormat;
+  label: string;
+  note: string;
+  disabled?: boolean;
+}> = (props) => (
+  <RadioGroup.Item
+    value={props.id}
+    disabled={props.disabled}
+    class="relative flex items-start gap-2.5 rounded-lg border border-glass-stroke p-3 hover:bg-[var(--color-control-fill)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-focus-ring)] data-[checked]:border-transparent data-[checked]:bg-[var(--color-selection-bg)] data-[checked]:shadow-[0_0_0_1.5px_var(--color-accent-1)] data-[disabled]:pointer-events-none"
+  >
+    <RadioGroup.ItemInput />
+    <RadioGroup.ItemControl class="mt-1 flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center rounded-full border border-[var(--color-fg-3)] data-[checked]:border-[var(--color-accent-1)] data-[disabled]:opacity-50">
+      <RadioGroup.ItemIndicator class="h-2 w-2 rounded-full bg-[var(--color-accent-1)]" />
+    </RadioGroup.ItemControl>
+    <div class="min-w-0 flex-1">
+      {/* The label covers the card, so that all of it can be clicked. */}
+      <RadioGroup.ItemLabel class="block cursor-pointer text-base font-medium text-fg-1 after:absolute after:inset-0">
+        {props.label}
+      </RadioGroup.ItemLabel>
+      <RadioGroup.ItemDescription class="mt-0.5 text-sm leading-snug text-fg-2">
+        {props.note}
+      </RadioGroup.ItemDescription>
+    </div>
+  </RadioGroup.Item>
+);

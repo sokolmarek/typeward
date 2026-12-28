@@ -78,7 +78,7 @@ If that dialog offers no **Open** button, use the **System Settings** route inst
 
 ## Check that it worked
 
-You should now see Typeward's first-run welcome screen, which checks your TeX setup before opening the projects library.
+You should now see Typeward's first-run welcome screen, which says what your machine can compile and offers a sample document.
 
 If Typeward does not start:
 
