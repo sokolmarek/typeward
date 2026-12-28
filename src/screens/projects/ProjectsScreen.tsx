@@ -1384,7 +1384,6 @@ const NameDialog: Component<{
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.isComposing && !busy()) void submit();
           }}
-          /* eslint-disable-next-line jsx-a11y/no-autofocus */
           autofocus
           error={err() ?? undefined}
         />

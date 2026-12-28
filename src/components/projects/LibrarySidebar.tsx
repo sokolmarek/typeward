@@ -335,7 +335,6 @@ const AddSpaceButton: Component = () => {
                 setOpen(false);
               }
             }}
-            /* eslint-disable-next-line jsx-a11y/no-autofocus */
             autofocus
           />
           <TintSwatches value={tint()} onChange={setTint} />
@@ -412,7 +411,8 @@ const SpaceRow: Component<{
             aria-label={`Space options for ${props.space.name}`}
             onClick={(e) => {
               e.stopPropagation();
-              menuOpen() ? setMenuOpen(false) : openMenu();
+              if (menuOpen()) setMenuOpen(false);
+              else openMenu();
             }}
             class="lift absolute right-0.5 -mt-0.5 flex h-6 w-6 items-center justify-center rounded text-fg-3 opacity-0 hover:bg-[var(--color-control-fill)] hover:text-fg-1 group-hover/row:opacity-100 focus-visible:opacity-100 group-focus-within/row:opacity-100"
           >

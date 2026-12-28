@@ -219,10 +219,8 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
           <div
             class="scroll max-h-40 overflow-auto rounded-md px-3 py-2"
             style={{ background: "var(--color-control-fill)" }}
-            // eslint-disable-next-line solid/no-innerhtml -- KaTeX output for
-            // a math-only string with trust:false; the .md preview pipes the
-            // same renderer through its sanitizer because there the INPUT is
-            // arbitrary HTML — here it is TeX that KaTeX fully controls.
+            // Safe without the sanitizer of the Markdown preview: this is what
+            // KaTeX made of TeX with trust:false, never HTML that was typed.
             innerHTML={html()}
           />
         )}
