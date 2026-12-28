@@ -1,7 +1,7 @@
 import { Check, Eraser, Settings2 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createResource } from "solid-js";
-import type { ProjectBuild } from "~/adapters/types";
+import type { Project, ProjectBuild } from "~/adapters/types";
 import type { BuildRecipe } from "~/adapters/latex/build-config";
 import { effectiveBuild } from "~/adapters/latex/build-config";
 import { ensureShellEscapeTrust } from "~/adapters/latex/LatexAdapter";
@@ -53,25 +53,31 @@ export const RECIPES: { id: BuildRecipe; label: string; hint: string }[] = [
 ];
 
 // A write replaces the whole build block, so the next change has to start from
-// what the one before it left. The menu and the dialog share the line.
-let writes: Promise<void> = Promise.resolve();
+// what the one before it left. The menu and the dialog share the line. It hands
+// that on, because the store no longer has it once another project is open.
+let writes: Promise<Project | null> = Promise.resolve(null);
 
-function writeBuild(
+async function writeBuild(
   next: (build: ProjectBuild) => ProjectBuild | null,
   failed: string,
 ): Promise<void> {
   const asked = project();
-  if (!asked) return Promise.resolve();
-  writes = writes.then(async () => {
-    const open = project();
-    const p = open?.rootPath === asked.rootPath ? open : asked;
+  if (!asked) return;
+  const write = writes.then(async (left) => {
+    const p = [project(), left].find((q) => q?.rootPath === asked.rootPath) ?? asked;
     try {
-      updateProject(await ipc.setProjectBuild(p.rootPath, next(p.build ?? {})));
+      const written = await ipc.setProjectBuild(p.rootPath, next(p.build ?? {}));
+      updateProject(written);
+      return written;
     } catch (e) {
       notifyError(failed, describeIpcError(e));
+      return left;
     }
   });
-  return writes;
+  writes = write;
+  await write;
+  // With nobody waiting, the next change starts from the store.
+  if (writes === write) writes = Promise.resolve(null);
 }
 
 /**
@@ -118,11 +124,13 @@ export function usePerProjectBuild(active: () => boolean) {
   const reset = () => writeBuild(() => null, "Couldn't reset build settings");
 
   const onToggleShellEscape = async (on: boolean) => {
+    const asked = project()?.rootPath;
     await patch({ shellEscape: on });
     const p = project();
     // Prompt for the machine-level grant the moment it's turned on, so the
-    // first compile isn't surprising. Toggling off just clears the flag.
-    if (on && p) {
+    // first compile isn't surprising. Toggling off just clears the flag. A
+    // project that was opened in the meantime is not the one to ask about.
+    if (on && p && p.rootPath === asked) {
       await ensureShellEscapeTrust(p);
       void refetchTrust();
     }

@@ -157,6 +157,30 @@ describe("the switches of the build menu", () => {
     expect(backend.build).toMatchObject({ engine: "pdflatex", ...both });
   });
 
+  it("keep both when another project opens before they are written", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "SyncTeX" }));
+    const stop = screen.getByRole<HTMLInputElement>("switch", { name: "Stop on first error" });
+    const stops = stop.checked;
+    fireEvent.click(stop);
+    await waitFor(() => expect(backend.writes).toHaveLength(1));
+    setProject({ ...latexProject(), rootPath: "/B", name: "B" });
+    await write();
+    await write();
+    await waitFor(() => expect(backend.build).toMatchObject({ stopOnFirstError: !stops }));
+    expect(backend.build).toMatchObject({ synctex: false });
+  });
+
+  it("ask about shell-escape only in the project they were pressed in", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("switch", { name: "Shell-escape" }));
+    setProject({ ...latexProject(), rootPath: "/B", name: "B" });
+    await write();
+    await waitFor(() => expect(backend.build).toMatchObject({ shellEscape: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.dialogs).toBe(0);
+  });
+
   it("write to the project they were pressed in", async () => {
     mount();
     fireEvent.click(screen.getByRole("switch", { name: "SyncTeX" }));
