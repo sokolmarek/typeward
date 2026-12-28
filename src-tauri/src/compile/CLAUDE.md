@@ -16,7 +16,7 @@ LaTeX and Typst through programs on the user's machine. A compiler runs what a d
 - **`include_only` is validated as TeX code, not just as a path.** Chapter drafts splice names into `\includeonly{...}`, so `validated_include_only` also rejects `\ { } $ % # ~ ^ &` `"` and ASCII controls. Keep the allowlist tight.
 - **Tectonic compiles `--untrusted`** unless the per-machine shell-escape grant applies.
 - **`run_bounded`** has a limit of 10 minutes and a capped capture (4 MiB from the start and the last 256 KiB, so the lines that say how the run ended survive). On the deadline it kills the whole process tree: a job object per child on Windows, `setsid` and SIGKILL to the group elsewhere, because following parent links misses a compiler started by a shell that has ended.
-- **The fallbacks are deliberate.** `system-tex` tries `latexmk`, then `pdflatex` when that cannot start or fails (MiKTeX sometimes ships latexmk without a usable Perl). `tectonic` tries the bundled sidecar, then `tectonic` on PATH. A timeout triggers neither, it would double the wait.
+- **The fallbacks are deliberate.** `system-tex` tries `latexmk`, then the engine when that cannot start or fails (MiKTeX sometimes ships latexmk without a usable Perl). `passes.rs` then does the work of latexmk: it runs the bibliography and index programs and repeats the engine until its files stop changing. The document names the sources of its bibliography, so they are only looked at inside the project. `tectonic` tries the bundled sidecar, then `tectonic` on PATH. A timeout triggers neither, it would double the wait.
 
 ## Reading the result
 

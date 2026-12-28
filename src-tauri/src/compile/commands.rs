@@ -6,8 +6,8 @@ use std::time::{Instant, SystemTime};
 use super::artifacts::{clean_op, last_build_output, latex_output_rel, pdf_signature, replace_ext};
 use super::cancel::{COMPILE_CANCELLED, register_compile};
 use super::latex::{
-    LatexBuild, RcIgnored, ignored_rc_diagnostic, refuse_planted_tools, run_engine_recipe,
-    run_system_tex, run_tectonic,
+    LatexBuild, RcIgnored, ignored_rc_diagnostic, refuse_planted_tools, run_system_tex,
+    run_tectonic,
 };
 use super::latex_log::parse_latex_log;
 use super::latex_output::{FinishedBuild, latex_diagnostics};
@@ -15,6 +15,7 @@ use super::options::{
     BuildOptions, BuildRecipe, LatexEngine, TypstEngine, strict_offline, typst_args,
     validated_include_only,
 };
+use super::passes::run_engine_recipe;
 use super::process::{LogSink, merge_io, run_bounded};
 use super::typst_log::parse_typst_log;
 use super::{COMPILE_OUTPUT_CAP, COMPILE_TIMEOUT, CompileResult, Diagnostic, err};

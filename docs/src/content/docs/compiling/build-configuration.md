@@ -30,7 +30,7 @@ The build menu picks a concrete engine for one project. The global **Default eng
 | **LuaLaTeX** | The Lua-extended engine, also `fontspec`-capable. Selectable here, never in **Settings**. |
 | **Tectonic** | The bundled, self-contained engine. It needs no TeX distribution and downloads packages on demand. |
 
-With the default recipe, the three **System TeX** engines run through `latexmk` from your TeX distribution, with `-pdf`, `-xelatex`, or `-lualatex`. If `latexmk` is missing or fails, Typeward calls the engine binary (`pdflatex`, `xelatex`, or `lualatex`) directly and marks the switch in the log.
+With the default recipe, the three **System TeX** engines run through `latexmk` from your TeX distribution, with `-pdf`, `-xelatex`, or `-lualatex`. If `latexmk` is missing or fails, Typeward calls the engine binary (`pdflatex`, `xelatex`, or `lualatex`) directly and marks the switch in the log. It repeats the engine and runs `bibtex`, `biber`, and `makeindex` as the document needs them.
 
 The engine also decides whether chapter drafts are available. **Draft this chapter** needs one of the **System TeX** engines. With **Tectonic** selected it refuses with `chapter drafts need a latexmk/pdflatex engine (Tectonic has no \includeonly fast path)`. See [Chapter drafts](/compiling/chapter-drafts/).
 
@@ -45,7 +45,7 @@ For the **System TeX** engines, the recipe decides which programs run, and in wh
 | **Engine + BibTeX** | Engine, `bibtex`, then two more engine passes, for classic `.bib` workflows. |
 | **Engine + Biber** | Engine, `biber`, then two more engine passes, for `biblatex` documents. |
 
-The three recipes whose names start with **Engine** bypass `latexmk` entirely, which helps on MiKTeX installs where the Perl dependency of `latexmk` is broken. If `bibtex` or `biber` is missing from `PATH`, the compile still finishes, and the log records that citations were left unresolved.
+The three recipes whose names start with **Engine** bypass `latexmk` entirely and always run the same passes. A computer without a working `latexmk` does not need them. If `bibtex` or `biber` is missing from `PATH`, the compile still finishes, and the log records that citations were left unresolved.
 
 **Tectonic** runs its own bibliography passes, so the menu replaces this section with a line saying the recipe is ignored.
 

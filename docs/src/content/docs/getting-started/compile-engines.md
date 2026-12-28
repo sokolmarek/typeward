@@ -38,7 +38,7 @@ The first-run screen runs the same probe and leads with one answer:
 
 After an install, select **Check again**, which repeats the probe. If Typeward still does not find the engine, restart it, because a running app keeps the `PATH` it started with. The first-run screen opens again and repeats the probe.
 
-**Details** lists every tool the probe looked for: **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, **latexmk**, **Tectonic**, and **Typst**. Each row shows the version the tool reports, **Not installed**, or **Does not run**. A missing tool in that list is no error, because one LaTeX engine is enough. **Does not run** is what `latexmk` shows on a MiKTeX install without Perl, and Typeward then builds the LaTeX sample with the **Engine + BibTeX** [recipe](/compiling/build-configuration/), which needs no `latexmk`.
+**Details** lists every tool the probe looked for: **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, **latexmk**, **Tectonic**, and **Typst**. Each row shows the version the tool reports, **Not installed**, or **Does not run**. A missing tool in that list is no error, because one LaTeX engine is enough. **Does not run** is what `latexmk` shows on a MiKTeX install without Perl. Typeward compiles LaTeX there all the same: see [System TeX](#system-tex).
 
 Typst is the exception. Typeward contains a Typst compiler, so without a `typst` command-line tool its row reads **Built in**.
 
@@ -49,7 +49,8 @@ The **Default engine** picker carries a live status line for the engine you have
 | Selected engine | Status line | What it means |
 | --- | --- | --- |
 | **System TeX** | latexmk 4.86 · pdflatex found | Everything is in place. The version is whatever your install reports, and the second half appears only when `pdflatex` is also present. |
-| **System TeX** | pdflatex only: latexmk is missing, so compiling calls pdflatex directly | Compiling works, but nothing manages reruns for you. If cross-references or citations need more than one pass, pick a recipe such as **Engine only (×2)** or **Engine + BibTeX** in the build menu. |
+| **System TeX** | latexmk is missing, so Typeward repeats the engine itself · pdflatex found | Compiling works in full. Typeward runs the engine and the bibliography and index programs itself. |
+| **System TeX** | latexmk does not run without Perl, so Typeward repeats the engine itself · pdflatex found | The same, on a MiKTeX install that has `latexmk` but no Perl. |
 | **System TeX** | latexmk found but no TeX engine. Install a TeX distribution or switch to Tectonic | `latexmk` is present, but no `pdflatex`, `xelatex`, or `lualatex` exists for it to drive. |
 | **System TeX** | No TeX installation detected; the Tectonic engine runs without one | The probe found nothing usable for **System TeX**. Switch the picker to **Tectonic**, or install a TeX distribution. |
 | **Tectonic** | tectonic 0.17.0 found | The bundled engine, or a `tectonic` on your `PATH`, is ready. |
@@ -65,7 +66,7 @@ The first Tectonic line is what a normal desktop build reports, because the prob
 - Your own `latexmkrc` in your home folder applies. One that comes with a project does not, until you allow it: see [Project latexmkrc](/compiling/build-configuration/#project-latexmkrc).
 - You get the full CTAN package ecosystem exactly as your distribution provides it, which suits complex documents, journal classes, and anything you previously compiled elsewhere.
 
-If `latexmk` cannot be started, or exits non-zero, Typeward re-runs the compile with the engine binary directly (`pdflatex`, `xelatex`, or `lualatex`). Some MiKTeX installs ship `latexmk` without a working Perl, which is the case this covers. The build log echoes every command it runs, as `$ latexmk ...` or `$ pdflatex ...`. It marks the fallback with a `--- falling back to pdflatex ---` line, so you can always see which binary produced the PDF.
+If `latexmk` cannot be started, or exits non-zero, Typeward runs the engine binary directly (`pdflatex`, `xelatex`, or `lualatex`). Some MiKTeX installs ship `latexmk` without a working Perl, which is the case this covers. Typeward then does what `latexmk` would do. It runs `bibtex`, `biber`, and `makeindex` when the document needs them, and repeats the engine until references settle, five passes at most. The build log echoes every command it runs, as `$ latexmk ...` or `$ pdflatex ...`. It marks the fallback with a `--- falling back to pdflatex ---` line, so you can always see which binary produced the PDF.
 
 The PDF lands in the project root, named after the main file: `thesis.tex` produces `thesis.pdf`. That holds even when the main file sits in a subfolder, so `chapters/thesis.tex` still writes `thesis.pdf` at the top of the project.
 

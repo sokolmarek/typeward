@@ -331,7 +331,7 @@ const ProjectsScreen: Component = () => {
   const toSample = async () => {
     setOpeningSample(true);
     const probe = isTauriMobile() ? null : await ipc.detectTex().catch(() => null);
-    await openSample(sampleFormat(probe, compileEngine()), probe, navigate);
+    await openSample(sampleFormat(probe, compileEngine()), navigate);
     setOpeningSample(false);
   };
 

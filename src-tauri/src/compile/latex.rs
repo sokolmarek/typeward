@@ -11,11 +11,9 @@ use tauri_plugin_shell::process::CommandEvent;
 use tokio::sync::watch;
 
 use super::cancel::{COMPILE_CANCELLED, wait_cancelled};
-use super::latex_output::{ABORTED, NO_ENGINE};
-use super::options::{
-    BibTool, BuildRecipe, LatexEngine, engine_binary, engine_input_args, engine_latexmk_flag,
-    system_tex_flags,
-};
+use super::latex_output::ABORTED;
+use super::options::{LatexEngine, engine_binary, engine_latexmk_flag, system_tex_flags};
+use super::passes::run_until_settled;
 use super::process::{
     BoundedOutput, COMPILE_TAIL_CAP, CappedBuffer, LogSink, kill_tree, merge_io, run_bounded,
 };
@@ -88,7 +86,11 @@ pub(super) struct LatexBuild {
 }
 
 impl LatexBuild {
-    async fn run(&self, program: &Path, args: &[String]) -> Result<BoundedOutput, String> {
+    pub(super) async fn run(
+        &self,
+        program: &Path,
+        args: &[String],
+    ) -> Result<BoundedOutput, String> {
         run_bounded(
             program,
             args,
@@ -102,7 +104,7 @@ impl LatexBuild {
     }
 
     /// The flags every pass of this build gets.
-    fn flags(&self) -> Vec<String> {
+    pub(super) fn flags(&self) -> Vec<String> {
         system_tex_flags(self.synctex, self.halt_on_error, self.shell_escape)
             .into_iter()
             .map(String::from)
@@ -169,7 +171,7 @@ pub(super) fn refuse_planted_tools(_root: &Path) -> Result<(), String> {
 /// Whether an engine pass did all of its work. XeTeX hands its pages to a second
 /// program that writes the PDF. When that one fails, MiKTeX's XeTeX still exits
 /// with success, and the PDF of the build before would pass for the new one.
-fn pass_succeeded(output: &BoundedOutput, printed: &str) -> bool {
+pub(super) fn pass_succeeded(output: &BoundedOutput, printed: &str) -> bool {
     let driver_failed = |line: &str| {
         line.starts_with("Error ") && line.trim_end().ends_with(") generating output;")
     };
@@ -191,8 +193,8 @@ pub(super) async fn run_system_tex(
     let mut accumulated_log = String::new();
 
     // Prefer latexmk (handles multiple passes, bibliography). If it isn't on
-    // PATH, or it spawns but exits non-zero, fall back to the engine's direct
-    // binary. MiKTeX on Windows sometimes ships latexmk without a usable Perl.
+    // PATH, or it spawns but exits non-zero, run the engine and its helpers from
+    // here. MiKTeX on Windows sometimes ships latexmk without a usable Perl.
     // Spawn the absolute path resolved against PATH, never the bare name:
     // `current_dir(root)` would otherwise let Windows' CreateProcess execute a
     // planted `latexmk`/engine binary in a malicious project directory.
@@ -234,178 +236,8 @@ pub(super) async fn run_system_tex(
         }
     }
 
-    let bin_name = engine_binary(build.engine);
-    let bin = match crate::detect::resolve_program(bin_name) {
-        Ok(path) => path,
-        Err(_) => {
-            accumulated_log.push_str(&format!(
-                "\n{NO_ENGINE} ({bin_name} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu."
-            ));
-            return Ok((accumulated_log, false));
-        }
-    };
-
-    // Direct binary: same flags minus latexmk's engine selector.
-    let mut bin_args = build.flags();
-    bin_args.push(build.root_file.clone());
-    accumulated_log.push_str(&format!("\n$ {bin_name} {}\n", bin_args.join(" ")));
-    let output = match build.run(&bin, &bin_args).await {
-        Ok(out) => out,
-        Err(e) => {
-            accumulated_log.push_str(&format!("[{bin_name} spawn failed: {}]\n", e));
-            return Err(format!("compile failed:\n{}", accumulated_log));
-        }
-    };
-    let printed = merge_io(&output.stdout, &output.stderr);
-    accumulated_log.push_str(&printed);
-    if output.cancelled {
-        return Err(COMPILE_CANCELLED.into());
-    }
-    if output.timed_out {
-        accumulated_log.push_str(&latex_timeout_line(bin_name));
-        return Ok((accumulated_log, false));
-    }
-    Ok((accumulated_log, pass_succeeded(&output, &printed)))
-}
-
-/// One subprocess pass in a recipe. `program` is the logical tool name (engine
-/// binary or `bibtex`/`biber`); the spawn resolves it to an absolute path via
-/// `which` and runs THAT with `current_dir(root)` — never the bare name — so a
-/// planted binary in a malicious project can't be reached (binary-planting RCE).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CompilePass {
-    program: String,
-    args: Vec<String>,
-    /// Engine passes gate `ok` and hard-fail on a missing binary; bib passes are
-    /// best-effort (a missing bibtex/biber logs and continues).
-    is_engine: bool,
-}
-
-/// The ordered pass list a recipe runs, as a pure function so the exact argument
-/// vectors are unit-testable without spawning. Every arg is a compile-time
-/// constant selected by a fixed match plus the validated positional file/stem —
-/// the argument-injection invariant. `<base>` is the entry file stem (its last
-/// component is already leading-dash-guarded by `validate_project_relative_path`).
-fn recipe_passes(recipe: BuildRecipe, build: &LatexBuild) -> Vec<CompilePass> {
-    let base = Path::new(&build.root_file)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| build.root_file.clone());
-    let engine_pass = || {
-        let mut args = build.flags();
-        // The positional file, or a chapter-draft `-jobname=<stem>` +
-        // `\includeonly{...}\input{stem}` code argument (fixed shape;
-        // names pre-validated in `validated_include_only`).
-        args.extend(engine_input_args(&build.root_file, &build.include_only));
-        CompilePass {
-            program: engine_binary(build.engine).to_string(),
-            args,
-            is_engine: true,
-        }
-    };
-    let bib_pass = |tool: BibTool| CompilePass {
-        program: tool.binary().to_string(),
-        args: vec![base.clone()],
-        is_engine: false,
-    };
-    match recipe {
-        // latexmk is handled by run_system_tex, never this path.
-        BuildRecipe::LatexmkAuto => vec![],
-        BuildRecipe::EngineOnly => vec![engine_pass(), engine_pass()],
-        BuildRecipe::EngineBibtex => vec![
-            engine_pass(),
-            bib_pass(BibTool::Bibtex),
-            engine_pass(),
-            engine_pass(),
-        ],
-        BuildRecipe::EngineBiber => vec![
-            engine_pass(),
-            bib_pass(BibTool::Biber),
-            engine_pass(),
-            engine_pass(),
-        ],
-    }
-}
-
-/// Run a curated recipe's fixed pass sequence directly against the raw engine
-/// (no latexmk). Engine passes hard-fail on a missing engine; the bib pass is
-/// best-effort — a missing/failing `bibtex`/`biber` logs a `[<tool> exit: …]`
-/// line and continues (citations unresolved but the PDF still builds). `ok`
-/// tracks the last engine pass's success (paired with the pdf-exists check in
-/// `compile_latex`). Resolves each program to its absolute path via `which`,
-/// mirroring `run_system_tex`, and spawns that with `current_dir(root)`.
-pub(super) async fn run_engine_recipe(
-    build: &LatexBuild,
-    recipe: BuildRecipe,
-) -> Result<(String, bool), String> {
-    let mut log = String::new();
-    let mut last_engine_ok = false;
-    for pass in recipe_passes(recipe, build) {
-        let resolved = match crate::detect::resolve_program(&pass.program) {
-            Ok(path) => path,
-            Err(_) => {
-                if pass.is_engine {
-                    log.push_str(&format!(
-                        "\n{NO_ENGINE} ({} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n",
-                        pass.program
-                    ));
-                    return Ok((log, false));
-                }
-                // Missing bib tool: unresolved citations, but keep building.
-                log.push_str(&format!(
-                    "\n[{} exit: not found on PATH; citations left unresolved]\n",
-                    pass.program
-                ));
-                continue;
-            }
-        };
-        log.push_str(&format!("\n$ {} {}\n", pass.program, pass.args.join(" ")));
-        match build.run(&resolved, &pass.args).await {
-            Ok(output) => {
-                let merged = merge_io(&output.stdout, &output.stderr);
-                log.push_str(&merged);
-                // A cancel aborts the whole recipe, not just the current pass.
-                if output.cancelled {
-                    return Err(COMPILE_CANCELLED.into());
-                }
-                // A timed-out pass aborts the whole recipe — the best-effort
-                // continue is for missing/failed bib tools, not runaway ones.
-                if output.timed_out {
-                    log.push_str(&latex_timeout_line(&pass.program));
-                    return Ok((log, false));
-                }
-                if pass.is_engine {
-                    last_engine_ok = pass_succeeded(&output, &merged);
-                    // An engine pass that aborted WITHOUT producing a PDF
-                    // poisons everything after it: bibtex reads a truncated
-                    // .aux, and each rerun re-reports the same errors into the
-                    // concatenated log (duplicate cards, broken line
-                    // attribution). Later passes exist only to settle
-                    // references — there is nothing to settle without a
-                    // document. Recoverable nonstopmode errors still emit a
-                    // PDF and keep the full sequence, so compile-with-errors
-                    // workflows are unaffected.
-                    if !last_engine_ok && merged.contains("no output PDF file produced") {
-                        return Ok((log, false));
-                    }
-                } else if !output.success() {
-                    log.push_str(&format!(
-                        "\n[{} exit: {}]\n",
-                        pass.program,
-                        output.exit_display()
-                    ));
-                }
-            }
-            Err(e) => {
-                if pass.is_engine {
-                    log.push_str(&format!("[{} spawn failed: {}]\n", pass.program, e));
-                    return Err(format!("compile failed:\n{}", log));
-                }
-                log.push_str(&format!("\n[{} exit: spawn failed: {}]\n", pass.program, e));
-            }
-        }
-    }
-    Ok((log, last_engine_ok))
+    let ok = run_until_settled(build, &mut accumulated_log).await?;
+    Ok((accumulated_log, ok))
 }
 
 /// Tectonic's argv for one compile. Pure so both spawn paths (bundled sidecar,
@@ -579,6 +411,8 @@ pub(super) async fn run_tectonic(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compile::options::BuildRecipe;
+    use crate::compile::passes::run_engine_recipe;
     use crate::compile::test_dir;
 
     fn build(root_file: &str) -> LatexBuild {
@@ -659,90 +493,6 @@ mod tests {
         let run = build("main.tex");
         let networked = tectonic_args(&run);
         assert!(!networked.contains(&"--only-cached"));
-    }
-
-    #[test]
-    fn recipe_passes_engine_only_runs_two_engine_passes() {
-        let passes = recipe_passes(
-            BuildRecipe::EngineOnly,
-            &LatexBuild {
-                synctex: true,
-                ..build("main.tex")
-            },
-        );
-        assert_eq!(passes.len(), 2);
-        assert!(
-            passes
-                .iter()
-                .all(|p| p.is_engine && p.program == "pdflatex")
-        );
-        for p in &passes {
-            assert_eq!(p.args.last().unwrap(), "main.tex");
-            assert!(p.args.contains(&"-synctex=1".to_string()));
-            assert!(p.args.contains(&"-halt-on-error".to_string()));
-            assert!(!p.args.iter().any(|a| a == "-shell-escape"));
-        }
-    }
-
-    #[test]
-    fn recipe_passes_bibtex_sequence_is_engine_bib_engine_engine() {
-        let passes = recipe_passes(
-            BuildRecipe::EngineBibtex,
-            &LatexBuild {
-                engine: LatexEngine::Lualatex,
-                synctex: true,
-                ..build("main.tex")
-            },
-        );
-        assert_eq!(passes.len(), 4);
-        assert_eq!(passes.iter().filter(|p| p.is_engine).count(), 3);
-        assert!(
-            passes
-                .iter()
-                .filter(|p| p.is_engine)
-                .all(|p| p.program == "lualatex")
-        );
-        // The single bib pass runs `bibtex <stem>` with no other args.
-        assert_eq!(passes[1].program, "bibtex");
-        assert!(!passes[1].is_engine);
-        assert_eq!(passes[1].args, vec!["main".to_string()]);
-    }
-
-    #[test]
-    fn recipe_passes_biber_uses_biber_and_file_stem_base() {
-        let passes = recipe_passes(
-            BuildRecipe::EngineBiber,
-            &LatexBuild {
-                engine: LatexEngine::Xelatex,
-                halt_on_error: false,
-                shell_escape: true,
-                ..build("sections/main.tex")
-            },
-        );
-        assert_eq!(passes.len(), 4);
-        assert_eq!(passes[1].program, "biber");
-        // <base> is the entry's file stem (jobname), not the full subdir path.
-        assert_eq!(passes[1].args, vec!["main".to_string()]);
-        // Engine passes carry the full relative entry as the positional arg, and
-        // shell-escape flows through from the (already trust-gated) bool.
-        assert_eq!(passes[0].args.last().unwrap(), "sections/main.tex");
-        assert!(passes[0].args.iter().any(|a| a == "-shell-escape"));
-        // synctex=false / halt=false omit their flags.
-        assert!(!passes[0].args.iter().any(|a| a == "-synctex=1"));
-        assert!(!passes[0].args.iter().any(|a| a == "-halt-on-error"));
-    }
-
-    #[test]
-    fn recipe_passes_latexmk_auto_has_no_direct_passes() {
-        // latexmk defers to run_system_tex; this path must not synthesize passes.
-        let passes = recipe_passes(
-            BuildRecipe::LatexmkAuto,
-            &LatexBuild {
-                synctex: true,
-                ..build("main.tex")
-            },
-        );
-        assert!(passes.is_empty());
     }
 
     const HELLO: &str = "\\documentclass{article}\\begin{document}Hi\\end{document}\n";

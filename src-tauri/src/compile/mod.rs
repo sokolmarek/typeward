@@ -1,7 +1,7 @@
 //! LaTeX and Typst compile pipeline.
 //!
 //! `commands` holds the handlers the webview calls, `latex` the engine runners
-//! with their fallbacks, `latex_log` and `typst_log` the parsers that turn
+//! with their fallbacks, `passes` the builds without latexmk, `latex_log` and `typst_log` the parsers that turn
 //! output into [`Diagnostic`]s, `latex_output` the choice of what to parse, `options` what a build was asked to do,
 //! `artifacts` the files it leaves behind, `cancel` the Stop button, and
 //! `process` the bounded runner every external tool goes through.
@@ -18,6 +18,7 @@ mod latex;
 mod latex_log;
 mod latex_output;
 mod options;
+mod passes;
 mod process;
 mod typst_log;
 

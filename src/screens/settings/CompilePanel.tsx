@@ -5,7 +5,7 @@ import { withShortcut } from "~/commands/registry";
 import { zoomLabel, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
 import * as ipc from "~/ipc";
-import { shortToolVersion } from "~/lib/compile-readiness";
+import { latexmkRuns, shortToolVersion } from "~/lib/compile-readiness";
 import { isTauriMobile } from "~/lib/platform";
 import {
   type CompileEngine,
@@ -68,18 +68,17 @@ const engineStatusFor = (
   }
   if (engine !== "system-tex") return null;
   const latexmk = installed("latexmk");
-  if (latexmk && probe.anyLatexAvailable) {
-    const v = shortToolVersion(latexmk.version);
-    return {
-      text: `latexmk${v ? ` ${v}` : ""}${installed("pdflatex") ? " · pdflatex found" : ""}`,
-      tone: "ok",
-    };
-  }
   if (probe.anyLatexAvailable) {
-    return {
-      text: "pdflatex only: latexmk is missing, so compiling calls pdflatex directly",
-      tone: "warn",
-    };
+    const found = installed("pdflatex") ? " · pdflatex found" : "";
+    const repeats = "so Typeward repeats the engine itself";
+    let builder = `latexmk is missing, ${repeats}`;
+    if (latexmkRuns(probe)) {
+      const v = shortToolVersion(latexmk?.version ?? null);
+      builder = `latexmk${v ? ` ${v}` : ""}`;
+    } else if (latexmk) {
+      builder = `latexmk does not run without Perl, ${repeats}`;
+    }
+    return { text: `${builder}${found}`, tone: "ok" };
   }
   // Only point at Tectonic when this machine can actually use it (bundled in
   // the build, or installed): ARM64 builds ship without the sidecar.

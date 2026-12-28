@@ -80,7 +80,7 @@ const OnboardingScreen: Component = () => {
   const toSample = async () => {
     setLeaving("sample");
     await checked;
-    const opened = await openSample(format()!, probe(), (route) => {
+    const opened = await openSample(format()!, (route) => {
       setOnboarded(true);
       navigate(route);
     });

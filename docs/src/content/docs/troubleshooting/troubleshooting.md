@@ -59,7 +59,7 @@ Both options are covered in [Choosing a compile engine](/getting-started/compile
 To confirm what Typeward itself can see, open **Settings → Compile & preview**. The status line under the engine picker reports what was found:
 
 - `No TeX installation detected; the Tectonic engine runs without one`
-- `pdflatex only: latexmk is missing, so compiling calls pdflatex directly`
+- `latexmk is missing, so Typeward repeats the engine itself`, which compiles documents in full
 - A line naming the engine versions it resolved
 
 The **Re-check** button probes again without restarting the app.
@@ -138,12 +138,9 @@ To clear it:
 
 ### `bibtex exit: not found on PATH`
 
-The build log contains `[bibtex exit: not found on PATH; citations left unresolved]`, or the same line for `biber`, and your citations come out as question marks. The recipe asked for a bibliography pass, and that tool is not installed.
+The build log contains `[bibtex exit: not found on PATH; citations left unresolved]`, or the same line for `biber`, and your citations come out as question marks. The document or the recipe asked for a bibliography pass, and that tool is not installed.
 
-Two fixes work, cheapest first:
-
-- In the build menu, switch the recipe to **Latexmk (auto)**.
-- Install `bibtex` or `biber` with your TeX distribution.
+Install `bibtex` or `biber` with your TeX distribution. If the document does not use the tool that the message names, switch the recipe in the build menu to **Latexmk (auto)**, which picks the right one.
 
 Tectonic runs its own bibliography passes and ignores the recipe entirely.
 
