@@ -128,7 +128,7 @@ export const AppearancePanel: Component = () => {
     <div class="space-y-3">
       <Card
         setting="theme"
-        subtitle="System matches your computer: Daylight when it is light, Lamplight when it is dark."
+        subtitle="System matches your device: Daylight when it is light, Lamplight when it is dark."
       >
         <Show when={customThemeActive()}>
           <CustomThemeOverrideNote />
