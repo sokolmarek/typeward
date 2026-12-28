@@ -183,6 +183,24 @@ const packageNameIn = (message: string): string | null => {
   return PACKAGE_FILE.test(name) || message.startsWith("Font") ? name : null;
 };
 
+/** Scripts that pdfTeX has no way to typeset, or no fonts that would fit an app. */
+const SCRIPT =
+  /[\p{scx=Han}\p{scx=Hangul}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Arabic}\p{scx=Hebrew}\uff00-\uffef]/u;
+const SCRIPT_PACKAGE =
+  /^(arab|bidi|bxjs|cjk|ctex|he8|hebrew|jlreq|jsarticle|jsbook|kotex|ltjs|luatexja|nhe8|uj(article|book|report)|xecjk|xepersian|xetexko)/i;
+const SCRIPT_LANGUAGE =
+  /babel Error: Unknown option [`'](arabic|chinese|farsi|hebrew|japanese|korean|persian|urdu)/;
+
+function needsAnotherScript(message: string, missing: string | null): boolean {
+  const code = /Unicode character .{0,20}\(U\+([0-9A-F]{4,6})\)/u.exec(message)?.[1];
+  const point = parseInt(code ?? "0", 16);
+  return (
+    (point <= 0x10ffff && SCRIPT.test(String.fromCodePoint(point))) ||
+    SCRIPT_PACKAGE.test(missing ?? "") ||
+    SCRIPT_LANGUAGE.test(message)
+  );
+}
+
 /**
  * Says in plain words what a tablet user can do about an error that comes from
  * the engine's limits, and leaves every other one as TeX wrote it. `needsMore`
@@ -195,6 +213,14 @@ export function explain(
   let needsMore = false;
   const explained = diagnostics.map((d) => {
     if (d.severity !== "error") return d;
+    const name = packageNameIn(d.message);
+    if (needsAnotherScript(d.message, name)) {
+      return {
+        ...d,
+        message:
+          "LaTeX on tablets cannot typeset Chinese, Japanese, Korean, Arabic or Hebrew. A Typst project can, and so can XeLaTeX or LuaLaTeX on a computer.",
+      };
+    }
     if (/fontspec|XeTeX or\b|LuaTeX is required|requires (?:XeTeX|LuaTeX)/i.test(d.message)) {
       return {
         ...d,
@@ -202,7 +228,6 @@ export function explain(
           "This document needs XeLaTeX or LuaLaTeX, for example because it uses fontspec. Tablets compile with pdfLaTeX only.",
       };
     }
-    const name = packageNameIn(d.message);
     if (!name) return d;
     if (packagesInstalled) {
       return {

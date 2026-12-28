@@ -120,14 +120,46 @@ travel with it.
     fonts under the GUST Font License, the SIL Open Font License and Knuth's
     own terms, and the `IEEEtran` class and bibliography style (LPPL 1.3) from
     CTAN.
+  - Hyphenation patterns of about 70 languages (`hyph-utf8`, `dehyph`,
+    `ruhyphen`, `ukrhyph`), built into the LaTeX format. Each pattern file keeps
+    its own terms. Those for Czech and Slovak are under the GNU GPL, version 2 or
+    later. All others are under the MIT License, the LPPL, the BSD license or
+    similar permissive terms. Irish and the languages of India are offered under
+    the MIT License or the GNU GPL (those of India also under the LGPL), and are
+    used here under the MIT License. Other patterns under a copyleft license, and
+    those that state no license, are left out: the format has empty patterns for
+    these languages.
+  - The `babel` files of its languages and packages for national typography and
+    bibliographies: `abntex2`, `babelbib`, `biblatex-abnt`, `biblatex-gost`,
+    `biblatex-iso690`, `francais-bst`, `gost`, `greek-fontenc` (also BSD),
+    `greek-inputenc`, `hyphenat`, `lettrine`, `mwcls`, `numprint`, `polski`,
+    `scalefnt` from `carlisle` and the encodings of `cyrillic`, all under the
+    LPPL; `dinat` (public domain); `vntex` (LPPL and terms of its own); `din1505`
+    and `germbib`, which may be copied unchanged, or changed under another name.
+  - Fonts: CM Unicode (SIL Open Font License) for Cyrillic and Vietnamese, and
+    the CB fonts (LPPL) for Greek, at one size.
+  - The packages `elsarticle`, `revtex` and `soul` (LPPL), `llncs` (CC BY 4.0,
+    Springer), `fontawesome5` (LPPL, its fonts under the SIL Open Font License),
+    `ulem` (free to use, copy and change while its copyright notice stays), and
+    `doublestroke` (free to use and distribute; changed fonts may not take the
+    names of the Computer Modern fonts).
   - Typeward's own additions to that tree, which are not part of TeX Live:
-    copies of the Latin Modern font metrics under the names of the EC fonts, a
-    font map for them, and a subset of the ICU collation data (Unicode License).
+    copies of the Latin Modern font metrics under the names of the EC fonts,
+    metrics for CM Unicode made from its AFM files, font definition files for
+    Cyrillic, Vietnamese and Greek, one font map for all of it, and a subset of
+    the ICU collation data (Unicode License).
+
+  The languages, fonts and packages come unmodified from the archives of TeX Live
+  2023 at
+  https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/.
+  `scripts/texlive-archives.json` names each one with its digest. Next to them,
+  the archives ending in `.source` and `.doc` hold sources and documentation. The
+  scripts that make the additions are in `scripts/`.
 
   The rest of the package set is not in the app. The user can download it in
   Settings, from the same release, under the same conditions. TeX Live has no
   single license: every part keeps its own, and its copying conditions ship with
-  the app as `LICENSE.TL`. The files come from release `v0.2.3-alpha` of
+  the app as `LICENSE.TL`. The other files come from release `v0.2.3-alpha` of
   https://github.com/sokolmarek/texlive-wasm, which holds the build scripts and
   names the exact sources; the corresponding sources of the programs are at
   https://github.com/TeX-Live/texlive-source and https://github.com/plk/biber,

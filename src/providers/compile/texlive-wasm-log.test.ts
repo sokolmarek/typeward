@@ -176,6 +176,32 @@ describe("explain", () => {
     expect(explain(own, false)).toEqual({ diagnostics: own, needsMore: false });
   });
 
+  it.each([
+    "LaTeX Error: Unicode character \u4e2d (U+4E2D)",
+    "LaTeX Error: Unicode character \uff0c (U+FF0C)",
+    "LaTeX Error: Unicode character \ud55c (U+D55C)",
+    "LaTeX Error: Unicode character \u3072 (U+3072)",
+    "LaTeX Error: Unicode character \u0627 (U+0627)",
+    "LaTeX Error: Unicode character \u05e2 (U+05E2)",
+    "LaTeX Error: File `ctexart.cls' not found.",
+    "LaTeX Error: File `CJKutf8.sty' not found.",
+    "LaTeX Error: File `nhe8enc.def' not found.",
+    "Package babel Error: Unknown option 'arabic'. Either you misspelled it",
+  ])("points to Typst for a script that pdfTeX cannot typeset: %s", (message) => {
+    const { diagnostics, needsMore } = explain([error(message)], false);
+    expect(diagnostics[0].message).toContain("A Typst project can");
+    expect(needsMore).toBe(false);
+  });
+
+  it("does not say so about other characters and languages", () => {
+    const own = [
+      error("LaTeX Error: Unicode character \u2713 (U+2713)"),
+      error("LaTeX Error: Unicode character \u0436 (U+0436)"),
+      error("Package babel Error: Unknown option 'klingon'."),
+    ];
+    expect(explain(own, false).diagnostics).toEqual(own);
+  });
+
   it("says that fontspec needs another engine", () => {
     const { diagnostics } = explain(
       [error("Fatal Package fontspec Error: The fontspec package requires either XeTeX or")],

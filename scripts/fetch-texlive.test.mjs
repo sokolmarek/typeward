@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { gzipSync } from "node:zlib";
 import {
+  ARCHIVES,
+  ARCHIVE_URLS,
   DOWNLOADS,
   FILES,
   icuSubset,
@@ -7,6 +10,7 @@ import {
   standInFonts,
   tarEntries,
   tarEntry,
+  unpackedDigest,
   verifyDownload,
 } from "./fetch-texlive.lib.mjs";
 
@@ -18,7 +22,9 @@ function entry(name, body, prefix = "") {
 
 describe("fetch-texlive", () => {
   it("pins a digest and a size for every download and every shipped file", () => {
-    for (const { sha256, size } of Object.values(DOWNLOADS)) {
+    const pins = [DOWNLOADS, ...Object.values(ARCHIVES)].flatMap(Object.values);
+    expect(pins.length).toBeGreaterThan(150);
+    for (const { sha256, size } of pins) {
       expect(sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(size).toBeGreaterThan(0);
     }
@@ -31,9 +37,26 @@ describe("fetch-texlive", () => {
   });
 
   it("refuses a download that is not the pinned file", () => {
-    expect(() => verifyDownload("texmf.tar.gz", Buffer.from("<html>"))).toThrow(/not the file pinned/);
-    const sameSize = Buffer.alloc(DOWNLOADS["makeindex-emscripten.tar.gz"].size);
-    expect(() => verifyDownload("makeindex-emscripten.tar.gz", sameSize)).toThrow(/not the file/);
+    const pin = DOWNLOADS["makeindex-emscripten.tar.gz"];
+    const refused = /makeindex is not the file that is pinned/;
+    expect(() => verifyDownload("makeindex", Buffer.from("<html>"), pin)).toThrow(refused);
+    expect(() => verifyDownload("makeindex", Buffer.alloc(pin.size), pin)).toThrow(refused);
+  });
+
+  it("asks only servers with an encrypted connection for the archives", () => {
+    for (const url of ARCHIVE_URLS) expect(url).toMatch(/^https:\/\/.+\/tlnet-final\/archive$/);
+  });
+
+  it("compares the content of a compressed file, whatever compressed it", () => {
+    const content = Buffer.from("content ".repeat(500));
+    const [fast, small] = [1, 9].map((level) => gzipSync(content, { level }));
+    expect(fast.equals(small)).toBe(false);
+    expect(unpackedDigest("a.tar.gz", fast)).toBe(unpackedDigest("a.tar.gz", small));
+    expect(unpackedDigest("a.tar", fast)).not.toBe(unpackedDigest("a.tar", small));
+  });
+
+  it("refuses a path that a tar header would cut off", () => {
+    expect(() => tarEntry("a".repeat(101), Buffer.alloc(0))).toThrow(/too long/);
   });
 
   it("reports every file that is not there", () => {

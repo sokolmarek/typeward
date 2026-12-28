@@ -114,7 +114,7 @@ describe("runPasses", () => {
       }),
     );
     expect(bibtex).toHaveBeenCalledTimes(1);
-    expect(bibtex).toHaveBeenCalledWith("main.aux", expect.anything());
+    expect(bibtex).toHaveBeenCalledWith("main.aux", expect.anything(), null);
   });
 
   it("uses Biber when biblatex asks for it, and makeindex for an index", async () => {
@@ -130,6 +130,28 @@ describe("runPasses", () => {
     expect(biber).toHaveBeenCalledTimes(1);
     expect(makeindex).toHaveBeenCalledTimes(1);
     expect(read(carry.files, "main.ind")).toBe("words");
+  });
+
+  it("sorts by the language of the document, and again when that changes", async () => {
+    const seen: (string | undefined)[] = [];
+    const bibtex = vi.fn(async () => result({ "main.bbl": "entries" }));
+    const makeindex = vi.fn(async (idx: string, files: Files) => {
+      seen.push(read(files, idx));
+      return result({ "main.ind": "words" });
+    });
+    const run = (language: string) => {
+      const aux = `\\babel@aux{${language}}{}\n\\citation{a}\n\\bibdata{refs}\n\\bibstyle{plain}`;
+      const idx = "\\indexentry{b}{1}\n\\indexentry{a}{1}";
+      const made = { "main.pdf": "%PDF", "main.aux": aux, "main.idx": idx };
+      return tools({ tex: tex(() => made), bibtex, makeindex });
+    };
+    const { carry } = await runPasses("main", SOURCES, "", emptyCarry(), run("english"));
+    expect(bibtex).toHaveBeenLastCalledWith("main.aux", expect.anything(), null);
+    expect(seen).toEqual(["\\indexentry{b}{1}\n\\indexentry{a}{1}"]);
+    await runPasses("main", SOURCES, "", carry, run("czech"));
+    expect(bibtex).toHaveBeenCalledTimes(2);
+    expect(bibtex).toHaveBeenLastCalledWith("main.aux", expect.anything(), "cs");
+    expect(seen[1]).toBe("\\indexentry{b000001@b}{1}\n\\indexentry{a000000@a}{1}");
   });
 
   it("does not run Biber again for a citation that is only listed twice", async () => {

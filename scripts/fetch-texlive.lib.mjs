@@ -5,17 +5,30 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+
+import archives from "./texlive-archives.json" with { type: "json" };
 
 export const RELEASE = "v0.2.3-alpha";
 export const RELEASE_URL = `https://github.com/sokolmarek/texlive-wasm/releases/download/${RELEASE}`;
 
 /** Outside `public/`, because everything in there ships with the desktop apps. */
-export const ASSET_DIR = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "mobile-assets",
-  "texlive-wasm",
-);
+const MOBILE_ASSETS = join(dirname(fileURLToPath(import.meta.url)), "..", "mobile-assets");
+export const ASSET_DIR = join(MOBILE_ASSETS, "texlive-wasm");
+/** Keeps what was downloaded, so that a change here does not load it again. */
+export const DOWNLOAD_DIR = join(MOBILE_ASSETS, "downloads");
+
+/**
+ * The last state of TeX Live 2023, which the engines and their files are from.
+ * It does not change any more. Every archive is pinned in texlive-archives.json:
+ * those the format is built from, those with files for a language, and packages.
+ */
+const TEX_LIVE = "historic/systems/texlive/2023/tlnet-final/archive";
+export const ARCHIVE_URLS = [
+  `https://ftp.math.utah.edu/pub/tex/${TEX_LIVE}`,
+  `https://ftp.tu-chemnitz.de/pub/tug/${TEX_LIVE}`,
+];
+export const ARCHIVES = archives;
 
 /**
  * What is downloaded. `bytes` asks for the start of a file only: the core
@@ -66,14 +79,14 @@ export const DOWNLOADS = {
   },
 };
 
-/** What the app serves, as SHA-256 of each file. */
+/** What the app serves, with the digest of each file (see `unpackedDigest`). */
 export const FILES = {
   "LICENSE.TL":
     "42da738c9dabfda74d3e8fa767cbea0170673f6e821985b994cda9d47be5572a",
   "biber/emscripten/NOTICE":
     "3e6e1dd5ba0f4ebfc274bc674314d114e548707928b72bcb8f52ced7052be79b",
   "biber/emscripten/biber-vfs.tar.gz":
-    "0686f3966fdac716e9e99570ea900f8cfb395b4fdd1cd741d308d3ee298ac026",
+    "32a56738957b77c059042cbb05fb3c46195a43ce02766887152989d253a6a88b",
   "biber/emscripten/biber.js":
     "f108bb5a21f6886b80cedc29529fc12faf1f2df3c329dce39a5891cb360a5b75",
   "biber/emscripten/biber.wasm":
@@ -85,9 +98,9 @@ export const FILES = {
   "bibtexu/emscripten/bibtexu.wasm":
     "db5503b156277e94a9ca8ad4aab48a9ac4246737c545d3ca2e6b71673476010d",
   "bibtexu/icu-collation.dat":
-    "17a46cfd4cd47ef7e92b9bb00ba0b559a5e8a24d1e41739c67a6f7753bd33b9c",
+    "83768d6e687a603c480bb9e201e868fd0ffd77ca74ae6fb0cde62f656bd76d5a",
   "core-files.txt":
-    "17689c9da0c5ab939602842afe171e3345f420c4baf26d3cbc396f5c7eddd286",
+    "68d9921248ca75cde9a614b3795cc1da4f23354bc0031cb62267a9560f1935a3",
   "makeindex/emscripten/NOTICE":
     "268656ddbfbd2780999fb904b9cb6994194b19876498d343712156703ddcd1ce",
   "makeindex/emscripten/makeindex.js":
@@ -101,20 +114,35 @@ export const FILES = {
   "pdflatex/emscripten/pdflatex.wasm":
     "2c368a879cef411da7bee9f428a6a6314a7209fc4e23f7e4d62d311f5e118b50",
   "texmf-core-pdflatex.tar.gz":
-    "b4f1236b97eee201ea1a60df4fb6213d188c6bfa8783465ccc84403b3cb54c64",
+    "ca41384bd60bc2032b3c78b74ba47e86a0d4ff968a687696bbb8b14a53d1bd42",
   "texmf-extra.tar":
-    "83cf9e7ac5d9dc7bd26093bf9a471a1fd92b2d98f16f711cf49c8b58b620c555",
+    "56b925142ee10e30fc4e6ee0a7841fdfc2a235baede6a67002160719dd1fa213",
   "texmf-tools.tar":
-    "8800d4071534216e0ff25f7f06bfeb1b9ebf49c136db6fb6af144a93978fc23d",
+    "0f4315c81aacd0b16c8fb83c53ace36dfb39e744268d628936283b42c35cd2f8",
 };
+
+/** The languages whose alphabet BibTeX can sort by. */
+const COLLATION_LANGUAGES =
+  "af az be bg bs ca cs cy da de el es et fi fil fr gl hr hu hy is it ka kk lt lv " +
+  "mk nl no pl pt ro ru sk sl sq sr sv tr uk vi";
+export const COLLATIONS = [
+  "coll/res_index.res",
+  "coll/root.res",
+  "coll/ucadata.icu",
+  ...COLLATION_LANGUAGES.split(" ").map((language) => `coll/${language}.res`),
+];
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-export function verifyDownload(name, bytes) {
-  const pin = DOWNLOADS[name];
+/** Digest of a shipped file. For a .gz file it is the digest of its content,
+ *  because one Node compresses the same bytes differently from the next. */
+export const unpackedDigest = (name, bytes) =>
+  sha256(name.endsWith(".gz") ? gunzipSync(bytes) : bytes);
+
+export function verifyDownload(name, bytes, pin) {
   if (bytes.length !== pin.size || sha256(bytes) !== pin.sha256) {
     throw new Error(
-      `${name} is not the file pinned in scripts/fetch-texlive.lib.mjs ` +
+      `${name} is not the file that is pinned in scripts/ ` +
         `(${bytes.length} bytes, SHA-256 ${sha256(bytes)}). Refusing to use it.`,
     );
   }
@@ -126,7 +154,7 @@ export function missingFiles(dir = ASSET_DIR) {
   return Object.entries(FILES)
     .filter(([name, digest]) => {
       try {
-        return sha256(readFileSync(join(dir, name))) !== digest;
+        return unpackedDigest(name, readFileSync(join(dir, name))) !== digest;
       } catch {
         return true;
       }
@@ -228,6 +256,7 @@ export function icuSubset(data, names) {
 
 /** One tar entry with a fixed date and owner, so the archive has one digest. */
 export function tarEntry(name, body) {
+  if (name.length > 100) throw new Error(`The path is too long for a tar header: ${name}`);
   const header = Buffer.alloc(512);
   const octal = (value, length) => value.toString(8).padStart(length - 1, "0") + "\0";
   header.write(name, 0, 100, "latin1");

@@ -1,4 +1,5 @@
 import type { RunResult } from "@typeward/texlive-wasm";
+import { documentLocale, withSortKeys } from "./texlive-wasm-language";
 
 export type Files = Map<string, Uint8Array>;
 
@@ -16,7 +17,8 @@ export interface Tools {
   /** A single TeX run and nothing else, for a quick look at one chapter. */
   once?: boolean;
   tex(files: Files, pass: number): Promise<RunResult>;
-  bibtex(aux: string, files: Files): Promise<RunResult>;
+  /** `locale` is the language of the document, when its order is not English. */
+  bibtex(aux: string, files: Files, locale: string | null): Promise<RunResult>;
   biber(job: string, files: Files): Promise<RunResult>;
   makeindex(idx: string, files: Files): Promise<RunResult>;
 }
@@ -167,6 +169,7 @@ export async function runPasses(
       changed = true;
     };
 
+    const locale = documentLocale(text(carry.files.get(`${job}.aux`)));
     const control = last.outputs.get(`${job}.bcf`);
     if (control) {
       await runTool(
@@ -186,8 +189,8 @@ export async function runPasses(
         }
         await runTool(
           `bibtex ${aux}`,
-          input + sourceStamp,
-          (files) => tools.bibtex(aux, files),
+          `${locale}\n${input}${sourceStamp}`,
+          (files) => tools.bibtex(aux, files, locale),
           aux.replace(/\.aux$/, ".bbl"),
         );
       }
@@ -196,8 +199,8 @@ export async function runPasses(
       if (!path.endsWith(".idx") || bytes.length === 0) continue;
       await runTool(
         `makeindex ${path}`,
-        text(bytes),
-        (files) => tools.makeindex(path, files),
+        `${locale}\n${text(bytes)}`,
+        (files) => tools.makeindex(path, files.set(path, withSortKeys(bytes, locale))),
         path.replace(/\.idx$/, ".ind"),
       );
     }

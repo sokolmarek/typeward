@@ -6,6 +6,7 @@ import { inBackground } from "~/lib/in-background";
 import { appendLiveLog } from "~/stores/editor-store";
 import { offerLatexPackages } from "~/stores/latex-packages-store";
 import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
+import { bibtexLocaleArgs } from "./texlive-wasm-language";
 import {
   bibliographyErrors,
   explain,
@@ -204,9 +205,10 @@ export async function compileWithTexliveWasm(
         }
       },
       once: draft,
-      async bibtex(aux, files) {
+      async bibtex(aux, files, locale) {
         appendLiveLog(`BibTeX ${aux}\n`);
-        return runTool("bibtexu", [aux], files, await packagesUnder("bibtex/"), signal);
+        const args = [...bibtexLocaleArgs(locale), aux];
+        return runTool("bibtexu", args, files, await packagesUnder("bibtex/"), signal);
       },
       async biber(name, files) {
         appendLiveLog(`Biber ${name}\n`);
