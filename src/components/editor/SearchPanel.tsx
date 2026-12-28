@@ -263,17 +263,15 @@ export const SearchPanel: Component<{
 
   return (
     <div class="flex h-full flex-col text-sm">
-      <form
+      <div
         role="search"
         aria-label="Search the project"
         class="flex flex-shrink-0 flex-col gap-1.5 p-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          clearTimeout(timer);
-          void runSearch();
-        }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.isComposing) {
+            e.preventDefault();
+            searchIn(0);
+          } else if (e.key === "Escape") {
             e.preventDefault();
             getActiveEditorView()?.focus();
           } else if (e.key === "ArrowDown" && e.target === field && total() > 0) {
@@ -373,7 +371,7 @@ export const SearchPanel: Component<{
             />
           </Field>
         </div>
-      </form>
+      </div>
 
       <div class="flex h-7 flex-shrink-0 items-center gap-1 pl-3 pr-2 text-xs text-fg-3">
         <span role="status" class="min-w-0 flex-1 truncate">

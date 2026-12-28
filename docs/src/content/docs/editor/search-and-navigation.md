@@ -40,7 +40,7 @@ The **Search** tab of the sidebar finds text in every file of the project.
 2. Type your text in the **Search in all files** field. The matches appear by file, with the line number and the text around each one.
 3. Select a match to open its file there.
 
-Text you have not saved yet is searched as it is on screen, and the list follows the files as they change. From the field, `Down` moves into the list. `Up`, `Down`, `Home`, and `End` move through it, `Left` and `Right` close and open a file, and `Enter` opens the match. `Esc` in the field returns to the source pane. To end a long search early, select **Stop searching**.
+Text you have not saved yet is searched as it is on screen, and the list follows the files as they change. From the field, `Down` moves into the list. `Up`, `Down`, `Home`, and `End` move through it, `Left` and `Right` close and open a file, and `Enter` opens the match. `Esc` in the field returns to the source pane. To end a long search early, select **Stop searching**. `Enter` in the field searches again.
 
 Three buttons in the field change what matches:
 

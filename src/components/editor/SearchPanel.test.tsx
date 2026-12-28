@@ -182,6 +182,10 @@ describe("searching the project", () => {
     vi.advanceTimersByTime(5_000);
     vi.useRealTimers();
     expect(h.searches).toHaveLength(1);
+    // Enter in the field does.
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await until(() => expect(h.searches).toHaveLength(2));
+    expect(status()).toContain("still searching…");
   });
 
   it("does not mix in the results of an earlier search", async () => {
