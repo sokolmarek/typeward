@@ -12,10 +12,11 @@ use crate::fs_ops;
 /// also live in localStorage on the frontend for instant boot, but this file
 /// is the durable copy that survives a webview cache clear.
 ///
-/// New sections (`ui`, `workspace`) carry `#[serde(default)]` so older
-/// settings.json files don't break on upgrade — missing fields fall back to
-/// their per-section defaults.
+/// Whatever is missing falls back to its default, so neither a file of an older
+/// version nor one with a line taken out by hand counts as unreadable, which
+/// would put every setting back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub theme: String,
     pub accent: String,
@@ -148,6 +149,7 @@ pub struct ProfileSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EditorSettings {
     #[serde(rename = "autoCompile")]
     pub auto_compile: bool,
@@ -904,6 +906,22 @@ pub use tauri::Manager;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_field_costs_only_itself() {
+        let loaded: Settings =
+            serde_json::from_str(r#"{"theme":"paper","editor":{"fontSize":17}}"#).unwrap();
+        let usual = Settings::default();
+        assert_eq!(loaded.theme, "paper");
+        assert_eq!(loaded.accent, usual.accent);
+        assert_eq!(loaded.projects_root, usual.projects_root);
+        assert_eq!(loaded.editor.font_size, 17);
+        assert_eq!(loaded.editor.line_wrap, usual.editor.line_wrap);
+        assert_eq!(
+            sanitize_loaded_settings(loaded).editor.keybindings,
+            usual.editor.keybindings
+        );
+    }
 
     #[test]
     fn legacy_vim_mode_migrates_to_the_keybindings_enum() {
