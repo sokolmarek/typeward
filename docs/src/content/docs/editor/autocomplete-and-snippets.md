@@ -210,7 +210,7 @@ The toolbar sits under the file tabs whenever the active file takes prose format
 
 - Text style: **Bold**, **Italic**, **Underline**, **Inline code**.
 - Structure: **Heading**, **Bulleted list**, **Numbered list**, **Block quote**.
-- Insert: **Insert Inline math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, **Insert Citation**, **Insert symbol**.
+- Insert: **Insert inline math**, **Insert equation**, **Insert figure**, **Insert table**, **Insert link**, **Insert citation**, **Insert symbol**.
 
 Typeward hides the buttons a dialect lacks rather than graying them out. For `.tex` files the toolbar also carries the **Source** and **Visual** switch. See [Visual editing for LaTeX](/editor/visual-editing/).
 

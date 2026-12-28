@@ -70,9 +70,9 @@ A `.md` file gets Markdown syntax highlighting, and **Outline** lists the headin
 | **Bold** (`Ctrl+B`), **Italic** (`Ctrl+I`) | `**bold**`, `*italic*` |
 | **Underline** (`Ctrl+U`) | Hidden from the toolbar and the command palette, because Markdown has no underline construct. The shortcut does nothing. |
 | **Bulleted list**, **Numbered list** | `- ` and `1. ` items. A multi-line selection converts line by line. |
-| **Insert Inline math**, **Insert Equation** | `$...$` and `$$...$$`, rendered live by the preview. |
-| **Insert Figure**, **Insert Table**, **Insert Link** | `![]()`, a table skeleton, `[text]()`. |
-| **Insert Citation** | Pandoc-style `[@key]`. The preview shows it literally, as any plain-Markdown tool would. |
+| **Insert inline math**, **Insert equation** | `$...$` and `$$...$$`, rendered live by the preview. |
+| **Insert figure**, **Insert table**, **Insert link** | `![]()`, a table skeleton, `[text]()`. |
+| **Insert citation** | Pandoc-style `[@key]`. The preview shows it literally, as any plain-Markdown tool would. |
 | **Toggle comment** (context menu) | Wraps the selection in `<!-- ... -->`. Because HTML never renders, the commented text still shows in the preview as literal text. |
 
 The **Refs** tab inserts the project's citation syntax, not the file's. In a LaTeX project it writes `\cite{key}` even into a `.md` file, and in a Typst project it writes `@key`. See [How references work](/references/how-references-work/).
