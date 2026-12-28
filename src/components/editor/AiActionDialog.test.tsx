@@ -66,7 +66,7 @@ describe("AiActionDialog", () => {
     const view = edit("Old text.\nNext line.\n", "Old text.\n");
     reply({ delta: "```latex\nNew " }, { delta: "text.\n```" });
     runAiAction("ai.rewrite");
-    await fireEvent.click(await button("Replace"));
+    fireEvent.click(await button("Replace"));
     expect(view.state.doc.toString()).toBe("New text.\nNext line.\n");
     expect(requestAiAction_()).toBeNull();
   });
@@ -75,7 +75,7 @@ describe("AiActionDialog", () => {
     const view = edit("One two three.\nNext line.\n", "two");
     reply({ delta: "2" });
     runAiAction("ai.rewrite");
-    await fireEvent.click(await button("Insert below"));
+    fireEvent.click(await button("Insert below"));
     expect(view.state.doc.toString()).toBe("One two three.\n2\nNext line.\n");
   });
 
@@ -88,7 +88,7 @@ describe("AiActionDialog", () => {
       changes: { from: 0, to: 0, insert: "New first line.\n" },
       selection: { anchor: 0, head: 9 },
     });
-    await fireEvent.click(insert);
+    fireEvent.click(insert);
     expect(view.state.doc.toString()).toBe(
       "New first line.\nFirst.\nThe results show that it works.\nLast.\n",
     );
@@ -98,7 +98,7 @@ describe("AiActionDialog", () => {
     const view = edit("First. Last.\n", "First. ", true);
     reply({ delta: "Second." });
     runAiAction("ai.continueWriting");
-    await fireEvent.click(await button("Insert at cursor"));
+    fireEvent.click(await button("Insert at cursor"));
     expect(view.state.doc.toString()).toBe("First. Second. Last.\n");
   });
 
@@ -106,7 +106,7 @@ describe("AiActionDialog", () => {
     const view = edit("It works.\n", "It works.");
     reply({ delta: "Mostly." });
     runAiAction("ai.continueWriting");
-    await fireEvent.click(await button("Insert at cursor"));
+    fireEvent.click(await button("Insert at cursor"));
     expect(view.state.doc.toString()).toBe("It works. Mostly.\n");
   });
 
@@ -114,11 +114,11 @@ describe("AiActionDialog", () => {
     const view = edit("Old text.\n", "Old text.");
     reply({ delta: "New text." });
     runAiAction("ai.rewrite");
-    await fireEvent.click(await button("Copy"));
+    fireEvent.click(await button("Copy"));
 
     view.dispatch({ changes: { from: 0, to: 3, insert: "Other" } });
-    await fireEvent.click(await button("Replace"));
-    await fireEvent.click(await button("Insert below"));
+    fireEvent.click(await button("Replace"));
+    fireEvent.click(await button("Insert below"));
     expect(view.state.doc.toString()).toBe("Other text.\n");
 
     const other = new EditorView({ doc: "Old text.\n" });
@@ -137,7 +137,7 @@ describe("AiActionDialog", () => {
     const replace = await button("Replace");
     expect(replace.disabled).toBe(true);
     expect(screen.getByText(/reached its length limit/)).toBeTruthy();
-    await fireEvent.click(replace);
+    fireEvent.click(replace);
     expect(view.state.doc.toString()).toBe("A long passage.\n");
   });
 
@@ -162,7 +162,7 @@ describe("AiActionDialog", () => {
     };
     runAiAction("ai.fixGrammar");
     await screen.findByText("A long");
-    await fireEvent.click(await button("Stop"));
+    fireEvent.click(await button("Stop"));
     expect((await button("Replace")).disabled).toBe(true);
     expect(screen.getByText(/You stopped this reply/)).toBeTruthy();
   });
@@ -171,7 +171,7 @@ describe("AiActionDialog", () => {
     edit("A long passage.\n", "A long passage.");
     ai.models = () => new Promise(() => undefined);
     runAiAction("ai.fixGrammar");
-    await fireEvent.click(await button("Stop"));
+    fireEvent.click(await button("Stop"));
     expect(await screen.findByText("Stopped before anything came back.")).toBeTruthy();
   });
 
@@ -185,11 +185,11 @@ describe("AiActionDialog", () => {
       presetResult: "A new sentence.",
       generation: -1,
     });
-    await fireEvent.click(await button("Insert at cursor"));
+    fireEvent.click(await button("Insert at cursor"));
     expect(requestAiAction_()).not.toBeNull();
 
     const view = edit("", "");
-    await fireEvent.click(await button("Insert at cursor"));
+    fireEvent.click(await button("Insert at cursor"));
     expect(view.state.doc.toString()).toBe("A new sentence.");
     expect(requestAiAction_()).toBeNull();
   });
