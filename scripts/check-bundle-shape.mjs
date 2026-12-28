@@ -80,12 +80,16 @@ if (bootBytes > BOOT_JS_CEILING_BYTES) {
 
 // @replit/codemirror-emacs fills its key and command tables in calls it marks
 // as free of side effects. A bundler that believes it drops them, and the mode
-// loads without an error and binds nothing.
+// loads without an error and binds nothing. Each table is filled in a call of
+// its own: the keys in a loop that calls `bindKey` for every entry.
 const assets = join(distDir, "assets");
 const bindsEmacsKeys = readdirSync(assets).some((f) => {
   if (!f.endsWith(".js")) return false;
   const code = readFileSync(join(assets, f), "utf8");
-  return /\.bindKey\(/.test(code) && /\bkillRingSave\s*:\s*\{/.test(code);
+  return (
+    /\bin ([\w$]+)\)\s*[\w$]+\.bindKey\(([\w$]+),\s*\1\[\2\]\)/.test(code) &&
+    /\bkillRingSave\s*:\s*\{/.test(code)
+  );
 });
 if (!bindsEmacsKeys) {
   problems.push(
