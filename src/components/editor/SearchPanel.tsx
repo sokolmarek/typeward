@@ -496,7 +496,7 @@ export const SearchPanel: Component<{
                                 .map((text) => `${m.before}${text}${m.after}`)
                                 .join("\n")}
                             >
-                              {replacing() ? shorter(m.before) : m.before}
+                              {shorter(m.before)}
                               <Show
                                 when={replacing()}
                                 fallback={<mark class={FOUND}>{oneLine(m.found)}</mark>}
@@ -592,7 +592,7 @@ const REMOVED =
 const ADDED =
   "rounded-sm bg-[color-mix(in_srgb,var(--color-ok)_26%,transparent)] text-fg-1 no-underline";
 
-/** A narrow sidebar has to show the old and the new text next to each other. */
+/** The match itself has to be in view in a narrow sidebar, and its replacement next to it. */
 const shorter = (before: string) => (before.length > 14 ? `…${before.slice(-12)}` : before);
 /** A match that spans lines is shown in one. */
 const oneLine = (text: string) => text.replaceAll("\n", "↵");
