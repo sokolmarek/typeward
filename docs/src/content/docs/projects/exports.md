@@ -29,7 +29,7 @@ Typeward disables the **Export PDF** and **PDF + annotations** rows when their r
 - Pandoc reads your source rather than the compiled document, so commands and packages with no Word or HTML equivalent are approximated or dropped.
 - The exported HTML is standalone but not self-contained. Images and other assets are referenced by relative path rather than embedded.
 - Typeward aborts a pandoc export after ten minutes, the same bound a compile runs under.
-- **Source bundle (.zip)** keeps PDFs. A compiled `document.pdf` sitting in the project folder ships inside the bundle.
+- **Source bundle (.zip)** leaves out the PDF next to the main file that has its name, because that is the compiled document. Every other PDF in the project folder is part of the bundle.
 
 ## Export the compiled PDF
 

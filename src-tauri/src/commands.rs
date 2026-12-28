@@ -1010,16 +1010,17 @@ pub async fn reset_settings(app: tauri::AppHandle) -> CmdResult<()> {
 /// chosen location through the dialog-scoped fs plugin.
 #[tauri::command]
 pub async fn export_project_zip(project: Project) -> CmdResult<String> {
-    let (root, _) = checked_project_root_and_file(&project)?;
+    let (root, root_file) = checked_project_root_and_file(&project)?;
     tokio::task::spawn_blocking(move || {
-        export_zip_op(&root).map(|dest| dest.to_string_lossy().into_owned())
+        export_zip_op(&root, &root_file).map(|dest| dest.to_string_lossy().into_owned())
     })
     .await
     .map_err(err)?
 }
 
-fn export_zip_op(root: &Path) -> CmdResult<PathBuf> {
-    let files = crate::integrations::templates::collect_export_files(root).map_err(err)?;
+fn export_zip_op(root: &Path, root_file: &str) -> CmdResult<PathBuf> {
+    let files =
+        crate::integrations::templates::collect_export_files(root, root_file).map_err(err)?;
     let dest = project::build_output_path(root, "source-bundle.zip").map_err(err)?;
     let file = std::fs::File::create(&dest).map_err(err)?;
     let mut zip = zip::ZipWriter::new(file);
@@ -1407,7 +1408,7 @@ mod tests {
             }
             crate::fs_ops::test_link_dir(&outside, &root.join(linked));
 
-            assert!(export_zip_op(&root).is_err(), "{linked}");
+            assert!(export_zip_op(&root, "main.tex").is_err(), "{linked}");
             for victim in ["source-bundle.zip", "build/source-bundle.zip"] {
                 assert_eq!(
                     std::fs::read_to_string(outside.join(victim)).unwrap(),
@@ -1448,7 +1449,7 @@ mod tests {
         ] {
             std::fs::write(root.join(name), content).unwrap();
         }
-        let zip = export_zip_op(&root).unwrap();
+        let zip = export_zip_op(&root, "main.tex").unwrap();
         assert_eq!(
             zip_names(&zip),
             [
@@ -1466,6 +1467,19 @@ mod tests {
         std::fs::create_dir_all(root.join(".typeward/citations")).unwrap();
         std::fs::write(root.join("main.tex"), "\\bibliography{refs}").unwrap();
         std::fs::write(root.join(".typeward/citations/library.bib"), "@book{k}").unwrap();
-        assert_eq!(zip_names(&export_zip_op(&root).unwrap()), ["main.tex"]);
+        let zip = export_zip_op(&root, "main.tex").unwrap();
+        assert_eq!(zip_names(&zip), ["main.tex"]);
+    }
+
+    #[test]
+    fn the_source_bundle_leaves_out_the_compiled_pdf_and_no_other() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join("paper/figures")).unwrap();
+        let kept = ["paper/figures/main.pdf", "paper/main.tex", "paper/plot.pdf"];
+        for name in kept.iter().chain(&["paper/main.pdf"]) {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let zip = export_zip_op(&root, "paper/main.tex").unwrap();
+        assert_eq!(zip_names(&zip), kept);
     }
 }

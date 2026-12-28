@@ -353,11 +353,17 @@ pub(crate) fn collect_project_files(root: &Path) -> Result<Vec<PathBuf>, Templat
 /// The files the source bundle holds: the project's own files, plus every
 /// `.bbl`, which a paper that ships without its `.bib` cannot do without, plus
 /// the reference library when a document cites from it. A library that nothing
-/// uses is left out, because it can be the user's whole personal collection.
-pub(crate) fn collect_export_files(root: &Path) -> Result<Vec<PathBuf>, TemplateError> {
+/// uses is left out, because it can be the user's whole personal collection. The
+/// PDF next to the main document is the compiled one, and other PDFs are figures.
+pub(crate) fn collect_export_files(
+    root: &Path,
+    root_file: &str,
+) -> Result<Vec<PathBuf>, TemplateError> {
     let mut files = walk_files(root, &|name| {
         !is_build_artifact(name) || name.to_ascii_lowercase().ends_with(".bbl")
     })?;
+    let compiled = root.join(root_file).with_extension("pdf");
+    files.retain(|file| *file != compiled);
     if files.iter().any(|f| cites_from_library(f)) {
         files.extend(project::citation_files(root));
     }
