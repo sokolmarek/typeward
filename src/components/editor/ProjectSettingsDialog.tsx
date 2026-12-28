@@ -1,12 +1,13 @@
 import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import { Check, FileText, RotateCcw } from "lucide-solid";
-import type { Component } from "solid-js";
+import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createResource, createSignal, onMount } from "solid-js";
 import { Dialog } from "~/components/primitives/Dialog";
 import { Switch } from "~/components/forms/Switch";
 import {
   ENGINES,
   RECIPES,
+  ShellEscapeHint,
   TabletEngineNote,
   latexmkrcHint,
   usePerProjectBuild,
@@ -110,6 +111,7 @@ export const ProjectSettingsDialog: Component = () => {
     trust,
     rcTrust,
     onToggleShellEscape,
+    reapproveShellEscape,
     onToggleLatexmkrc,
   } = usePerProjectBuild(open);
 
@@ -270,9 +272,7 @@ export const ProjectSettingsDialog: Component = () => {
                 <DialogToggle
                   label="Shell-escape"
                   hint={
-                    trust() === "denied"
-                      ? "Blocked on this machine"
-                      : "Lets the document run programs (needs approval)"
+                    <ShellEscapeHint trust={trust()} onReapprove={reapproveShellEscape} />
                   }
                   checked={eff()!.shellEscape}
                   onChange={(v) => inBackground(onToggleShellEscape(v))}
@@ -421,7 +421,7 @@ const Chip: Component<{
 
 const DialogToggle: Component<{
   label: string;
-  hint?: string;
+  hint?: JSX.Element;
   checked: boolean;
   onChange: (v: boolean) => void;
 }> = (props) => (

@@ -160,7 +160,10 @@ const SettingsScreen: Component = () => {
       }
       // Some fields save what was typed when they lose the focus.
       from.blur();
-      if (from.value) return;
+      if (from.value) {
+        e.preventDefault();
+        return;
+      }
     }
     e.preventDefault();
     if (isTabletViewport() && drilled()) backToList();

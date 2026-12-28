@@ -190,6 +190,26 @@ export const latexmkrcHint = (trust: string): string =>
         ? "Changed since you allowed it. Read it, then turn on again"
         : "Not used, because it can run programs (needs approval)";
 
+/** What the "Shell-escape" row says. Turning it on does not ask again once it
+ *  was declined, so the way back is here. */
+export const ShellEscapeHint: Component<{
+  trust: string | null | undefined;
+  onReapprove: () => Promise<void>;
+}> = (props) => (
+  <Show
+    when={props.trust === "denied"}
+    fallback={<>Lets the document run programs (needs approval)</>}
+  >
+    <button
+      type="button"
+      onClick={() => inBackground(props.onReapprove())}
+      class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
+    >
+      Blocked on this machine. Re-approve…
+    </button>
+  </Show>
+);
+
 /** What a tablet has in place of the engine and recipe lists: one engine, which
  *  makes the bibliography and the index by itself. */
 export const TabletEngineNote: Component = () => {
@@ -339,18 +359,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           <BuildToggle
             label="Shell-escape"
             hint={
-              <Show
-                when={trust() === "denied"}
-                fallback={<>Lets the document run programs (needs approval)</>}
-              >
-                <button
-                  type="button"
-                  onClick={() => inBackground(reapproveShellEscape())}
-                  class="text-left underline decoration-dotted underline-offset-2 hover:text-fg-1"
-                >
-                  Blocked on this machine. Re-approve…
-                </button>
-              </Show>
+              <ShellEscapeHint trust={trust()} onReapprove={reapproveShellEscape} />
             }
             checked={eff()!.shellEscape}
             onChange={(v) => inBackground(onToggleShellEscape(v))}

@@ -183,10 +183,10 @@ export const ProfileSection: Component = () => {
             />
           </div>
           <p class="text-xs leading-relaxed text-fg-3">
-            The name and email pre-fill the author of new projects, and the name
-            signs your review comments, so anyone you share a project folder
-            with sees it. It starts as your computer account name. Git commits
-            use the identity from your git config.
+            The name and affiliation fill in templates that ask for them. The
+            name also signs your review comments, so anyone you share a project
+            folder with sees it. It starts as your computer account name. Git
+            commits use the identity from your git config.
           </p>
         </div>
       </Card>

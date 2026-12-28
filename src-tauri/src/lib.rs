@@ -676,13 +676,8 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         &[&focus_mode, &PredefinedMenuItem::fullscreen(handle, None)?],
     )?;
-    // "editor.compile" / "editor.stopCompile" are the two bridge-resolved
-    // aliases rather than literal registry ids: compile registers per-format
-    // (latex.compile / typst.compile — only the open project's adapter is
-    // live) and stop-compile has no palette command at all, so menu-bridge.ts
-    // maps them. "latex.syncForward" IS the literal registry id; in a Typst
-    // project it's unregistered and the click is a silent no-op — the correct
-    // menu behavior for an inapplicable action. muda's return-key token is
+    // menu-bridge.ts maps Compile and Jump to PDF to the command of the open
+    // project's format, and does nothing while none is open. muda's return-key token is
     // "Enter", not "Return"; an unknown token would SILENTLY drop the
     // accelerator (MenuItem::with_id swallows accelerator parse errors).
     let compile = MenuItem::with_id(

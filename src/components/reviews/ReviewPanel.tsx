@@ -19,7 +19,7 @@ const howToStartReview = (): string => {
   const shortcut = shortcutOf("review.addComment");
   return shortcut
     ? `Select text and press ${formatShortcutForDisplay(shortcut)} to start a review thread.`
-    : "Select text and run Add Review Comment to start a review thread.";
+    : "Select text and run Add review comment to start a review thread.";
 };
 
 type ReviewScope = "file" | "all";

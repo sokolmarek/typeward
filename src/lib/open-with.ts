@@ -86,7 +86,7 @@ const handleOpenPath = async (rawPath: string): Promise<void> => {
 
 /**
  * Listen for OS file-open requests. Mounted once from AppShell; returns the
- * cleanup. Same deferred-import shape as the menu:close-tab listener so a
+ * cleanup. Same deferred-import shape as the menu bridge so a
  * non-Tauri context (tests, plain browser dev) stays a silent no-op.
  */
 export function installOpenWith(): () => void {

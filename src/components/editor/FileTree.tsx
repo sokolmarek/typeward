@@ -579,7 +579,7 @@ const FileEntry: Component<{
 
 function pickIcon(name: string): Component<{ size?: number; class?: string }> {
   const lower = name.toLowerCase();
-  if (lower.endsWith(".tex") || lower.endsWith(".typ") || lower.endsWith(".md")) {
+  if (lower.endsWith(".tex") || lower.endsWith(".typ") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
     return FileText;
   }
   return FileIcon;

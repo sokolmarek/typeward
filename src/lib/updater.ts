@@ -63,6 +63,8 @@ interface PendingUpdate {
 
 let pendingUpdate: PendingUpdate | null = null;
 let checkInFlight: Promise<void> | null = null;
+/** The user waits for the check that is running, also when the boot timer began it. */
+let userAsked = false;
 
 /** Release the Rust-side resource behind a handle we are about to drop. */
 function releasePending(): void {
@@ -129,8 +131,8 @@ async function explainUnavailable(message: string): Promise<void> {
 /**
  * Check for a newer release. On the `silent` (auto/boot) path every failure and
  * the unconfigured case are swallowed - the user is never interrupted. On the
- * manual path (Settings button) the outcome is always surfaced as a toast, and
- * an available update raises the non-modal dialog.
+ * manual path (Settings button) the outcome is always surfaced: the dialog for
+ * an available update, else a toast.
  *
  * Concurrent calls share one in-flight check: the Settings button and the boot
  * timer can otherwise race and leave two `Update` handles with one reference.
@@ -160,20 +162,22 @@ export async function checkForUpdates({
     return;
   }
 
+  if (!silent) userAsked = true;
   if (checkInFlight) return checkInFlight;
-  checkInFlight = runCheck(silent).finally(() => {
+  checkInFlight = runCheck(() => !userAsked).finally(() => {
     checkInFlight = null;
+    userAsked = false;
   });
   return checkInFlight;
 }
 
-async function runCheck(silent: boolean): Promise<void> {
+async function runCheck(silent: () => boolean): Promise<void> {
   try {
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = (await check()) as PendingUpdate | null;
     if (!update) {
       releasePending();
-      if (!silent) {
+      if (!silent()) {
         notifySuccess("You're up to date", "No newer version available.");
       }
       return;
@@ -184,13 +188,17 @@ async function runCheck(silent: boolean): Promise<void> {
     // `once` per version: the boot check runs on every launch, and an update
     // the user keeps postponing must not re-announce itself each time. A newer
     // release carries a new key and does announce.
-    pushNotification({
+    const isNews = pushNotification({
       kind: "info",
       title: `Typeward ${update.version} is available`,
       body: `You're on ${update.currentVersion}. Open Settings to install it.`,
       key: `update-available:${update.version}`,
       once: true,
     });
+    if (silent() && !isNews) {
+      releasePending();
+      return;
+    }
     setRequestUpdateDialog({
       version: update.version,
       currentVersion: update.currentVersion,
@@ -201,7 +209,7 @@ async function runCheck(silent: boolean): Promise<void> {
     const message = describeIpcError(e);
     // Network blips, an unreachable manifest, a signature mismatch - none of
     // these should ever nag on the auto path.
-    if (silent) {
+    if (silent()) {
       recordError("updater", "silent update check failed", e);
     } else if (isTargetMissing(message)) {
       await explainUnavailable(message);

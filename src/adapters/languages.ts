@@ -20,6 +20,7 @@ const EXT_TO_LANGUAGE: Record<string, EditorLanguage> = {
   bib: "latex",
   typ: "typst",
   md: "markdown",
+  markdown: "markdown",
 };
 
 function extensionOf(relPath: string): string {
@@ -55,6 +56,7 @@ const EXT_TO_PROSE: Record<string, GrammarSyntax> = {
   tex: "latex",
   typ: "typst",
   md: "markdown",
+  markdown: "markdown",
   txt: "plain",
 };
 

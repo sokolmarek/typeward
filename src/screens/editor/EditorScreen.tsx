@@ -95,7 +95,6 @@ import {
   focusMode,
   previewDetached,
   previewMode,
-  requestTabAction,
 } from "~/stores/ui-store";
 
 /** The project in a `/editor?path=` route. */
@@ -177,42 +176,6 @@ const EditorScreen: Component = () => {
     ),
   );
 
-  // macOS File > Close Tab (Cmd+W): the NSMenu accelerator swallows the
-  // keystroke before the webview ever sees it, so lib.rs emits an event
-  // instead. Route it like the Mod+W command — close the active tab when one
-  // exists, otherwise fall through to the window-close guard.
-  let unlistenCloseTab: (() => void) | undefined;
-  let closeTabDisposed = false;
-  inBackground(async () => {
-    try {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlistenCloseTab = await listen("menu:close-tab", () => {
-        if (activeFile()) {
-          requestTabAction("close");
-          return;
-        }
-        inBackground(async () => {
-          try {
-            const { getCurrentWindow } = await import("@tauri-apps/api/window");
-            // close(), not destroy() — onCloseRequested must get its prompt.
-            await getCurrentWindow().close();
-          } catch {
-            /* non-Tauri context */
-          }
-        });
-      });
-      if (closeTabDisposed) {
-        unlistenCloseTab();
-        unlistenCloseTab = undefined;
-      }
-    } catch {
-      /* non-Tauri context — no native menu to listen to */
-    }
-  });
-  onCleanup(() => {
-    closeTabDisposed = true;
-    unlistenCloseTab?.();
-  });
 
   // Taskbar / Alt-Tab / Dock legibility: a permanent "Typeward" title makes
   // every window indistinguishable. Purely cosmetic, so failures (non-Tauri

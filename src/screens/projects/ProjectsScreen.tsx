@@ -578,6 +578,7 @@ const ProjectsScreen: Component = () => {
             onTrash={fromMenu((at) => inBackground(trashProject(at.project)))}
             onRestore={fromMenu((at) => inBackground(restoreProject(at.project)))}
             onEditTags={fromMenu(setTagEditor)}
+            onDeadline={fromMenu(setDeadlineEditor)}
           />
         )}
       </Show>

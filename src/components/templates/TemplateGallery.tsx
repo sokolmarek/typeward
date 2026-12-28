@@ -19,13 +19,21 @@ import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import * as ipc from "~/ipc";
 import type { Project } from "~/adapters/types";
-import { profile, projectsRoot } from "~/stores/settings-store";
+import { SETTINGS_NOT_LOADED, profile, projectsRoot } from "~/stores/settings-store";
 
-/** A manifest that ships no default for its author field takes the local
- *  profile name, so the usual case needs no typing. The form stays editable. */
+/** What a manifest leaves open and the profile knows, so the usual case needs no
+ *  typing. The form stays editable. */
 const seededDefault = (variable: ipc.TemplateVariable): string => {
   if (variable.default) return variable.default;
-  return variable.key === "author" ? profile().displayName : "";
+  switch (variable.key) {
+    case "author":
+    case "authors":
+      return profile().displayName;
+    case "institute":
+      return profile().affiliation;
+    default:
+      return "";
+  }
 };
 
 interface TemplateGalleryProps {
@@ -86,7 +94,11 @@ export const TemplateGallery: Component<TemplateGalleryProps> = (props) => {
   const handleInstantiate = async () => {
     const template = selected();
     const dest = projectsRoot();
-    if (!template || !dest) return;
+    if (!template) return;
+    if (!dest) {
+      setError(SETTINGS_NOT_LOADED);
+      return;
+    }
     if (!name().trim()) {
       setError("Name is required.");
       return;

@@ -1,5 +1,5 @@
 import { undo } from "@codemirror/commands";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The languages the main file declares.
@@ -127,6 +127,17 @@ describe("in a narrow window", () => {
     window.dispatchEvent(new Event("resize"));
   };
   afterEach(() => resize(1024));
+
+  // Focus mode takes the top bar away, and a tablet has no key for it.
+  it.each([1200, 900, 700])("focus mode has a way out at a width of %i", (width) => {
+    resize(width);
+    show();
+    const exit = () => screen.queryByRole("button", { name: "Exit focus" });
+    expect(exit()).not.toBeNull();
+    exit()!.click();
+    expect(focusMode()).toBe(false);
+    expect(exit()).toBeNull();
+  });
 
   it("a search in the project opens the drawer with the cursor in its field", async () => {
     resize(900);

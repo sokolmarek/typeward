@@ -370,7 +370,7 @@ describe("the menu of a project", () => {
 });
 
 describe("the buttons on a project", () => {
-  it.each(["Edit tags…", "Rename…", "Duplicate"])("have the focus again after %s", async (item) => {
+  it.each(["Edit tags…", "Set a deadline…", "Rename…", "Duplicate"])("have the focus again after %s", async (item) => {
     setDefaultView("cards");
     h.projects = [
       { name: "Paper", rootPath: "/projects/Paper", rootFile: "main.tex", format: "latex" },

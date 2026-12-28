@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  CalendarClock,
   Check,
   ChevronRight,
   Copy,
@@ -42,6 +43,7 @@ interface ProjectMenuProps {
    *  from the trashed variant). */
   onDelete: () => void;
   onEditTags: () => void;
+  onDeadline: () => void;
   /** Soft-trash the project (normal variant). The owner closes it first when it
    *  is the open one. */
   onTrash: () => void;
@@ -123,6 +125,11 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
             </div>
 
             <ContextMenuItem icon={Tag} label="Edit tags…" onClick={props.onEditTags} />
+            <ContextMenuItem
+              icon={CalendarClock}
+              label={p().deadline ? "Change deadline…" : "Set a deadline…"}
+              onClick={props.onDeadline}
+            />
             <ContextMenuItem icon={Pencil} label="Rename…" onClick={props.onRename} />
             <ContextMenuItem icon={Copy} label="Duplicate" onClick={props.onDuplicate} />
             <ContextMenuItem

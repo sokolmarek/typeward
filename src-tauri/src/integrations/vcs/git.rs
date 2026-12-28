@@ -40,12 +40,15 @@ pub enum GitError {
          not use it."
     )]
     ForeignWorktree(String),
-    #[error("git error: {0}")]
+    #[error("{0}")]
     Git(String),
     #[error("io error: {0}")]
     Io(String),
     #[error("invalid path: {0}")]
     InvalidPath(String),
+    /// The whole message, for what the user asked and cannot have.
+    #[error("{0}")]
+    Refused(String),
     #[error("background task failed: {0}")]
     Join(String),
     #[error("no git identity configured; set user.name and user.email in your git config")]
@@ -444,14 +447,14 @@ fn validate_remote_url(remote_url: &str) -> Result<(), GitError> {
     // Static message on purpose: the URL may embed a token (the documented
     // credential fallback), and error strings reach toasts and the console.
     let parsed = Url::parse(remote_url).map_err(|_| {
-        GitError::InvalidPath(
+        GitError::Refused(
             "remote URL could not be parsed; use an https:// URL (scp-style user@host:path \
              remotes are not supported)"
                 .into(),
         )
     })?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
-        return Err(GitError::InvalidPath(
+        return Err(GitError::Refused(
             "only HTTPS git remotes are supported".into(),
         ));
     }
@@ -569,7 +572,7 @@ pub(super) fn has_linked_parent(workdir: &Path, rel: &Path) -> bool {
 pub(super) fn stage_paths(repo: &Repository, paths: &[String]) -> Result<(), GitError> {
     let workdir = repo
         .workdir()
-        .ok_or_else(|| GitError::InvalidPath("this repository has no working folder".into()))?;
+        .ok_or_else(|| GitError::Refused("this repository has no working folder".into()))?;
     let mut index = repo.index()?;
     for name in paths {
         if is_sidecar_path(name) {
@@ -1399,7 +1402,7 @@ pub async fn git_clone(
     tokio::task::spawn_blocking(move || -> Result<(), GitError> {
         let dest = validate_new_repo_path(&dest_path)?;
         if dest.exists() {
-            return Err(GitError::InvalidPath(format!(
+            return Err(GitError::Refused(format!(
                 "destination already exists: {}",
                 dest.to_string_lossy()
             )));

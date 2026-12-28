@@ -19,7 +19,7 @@ import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import * as ipc from "~/ipc";
 import { refresh as refreshProjects } from "~/stores/projects-store";
-import { projectsRoot } from "~/stores/settings-store";
+import { SETTINGS_NOT_LOADED, projectsRoot } from "~/stores/settings-store";
 
 interface CloneDialogProps {
   open: boolean;
@@ -51,13 +51,14 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
     setError(null);
     const u = url().trim();
     const projRoot = projectsRoot();
-    if (!u || !projRoot) {
-      setError("Paste a repository URL first.");
+    if (!u) return;
+    if (!projRoot) {
+      setError(SETTINGS_NOT_LOADED);
       return;
     }
     const destName = inferredName();
     if (!destName) {
-      setError("Could not derive a project name from the URL. Fill in Name.");
+      setError("Could not derive a project name from the URL. Fill in Project name.");
       return;
     }
     setBusy(true);

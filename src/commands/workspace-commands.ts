@@ -189,7 +189,8 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
   }),
   treeCommand("move", "Move file to folder", "moveFile", { when: fileChangeable }),
   treeCommand("delete", "Delete file", "deleteFile", {
-    subtitle: "Move the open file to the trash",
+    // A tablet has no trash.
+    subtitle: isTauriMobile() ? "Delete the open file for good" : "Move the open file to the trash",
     aliases: ["remove file", "trash"],
     when: fileChangeable,
   }),

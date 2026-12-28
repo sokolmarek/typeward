@@ -647,7 +647,7 @@ const FIELDS: FieldSpec[] = [
       out.workspace.sidebarPx = v;
     },
     validate: (raw) =>
-      raw == null ? null : Math.round(clampNumber(raw, 200, 400, 300)),
+      raw == null ? null : Math.round(clampNumber(raw, 200, 440, 300)),
   }),
   // Editor panel's fraction of the editor/preview split. The 0.3 floor
   // mirrors the panel's corvu minSize; the preview's 320px min re-clamps at
@@ -849,6 +849,10 @@ export function hydrateSettings(s: ipc.AppSettings): void {
   for (const f of FIELDS) f.hydrate(s);
 }
 
+/** Without the settings there is no projects folder to create or import into. */
+export const SETTINGS_NOT_LOADED =
+  "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.";
+
 /**
  * Move the projects folder. Goes to disk right away instead of through the
  * debounced save: Rust checks the path and may refuse it, and a refused value in
@@ -859,9 +863,7 @@ export function hydrateSettings(s: ipc.AppSettings): void {
  */
 export async function saveProjectsRoot(path: string): Promise<void> {
   if (!settingsLoaded() || settingsLoadFailed()) {
-    throw new Error(
-      "Your saved settings have not loaded yet. Select Retry in the notification, or restart Typeward, then try again.",
-    );
+    throw new Error(SETTINGS_NOT_LOADED);
   }
   await ipc.saveSettings({ ...buildSettings(), projectsRoot: path });
   setProjectsRoot(path);

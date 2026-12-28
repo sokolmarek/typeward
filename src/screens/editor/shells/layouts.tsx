@@ -28,6 +28,7 @@ import {
   filesDrawerOpen,
   logsSheetOpen,
   setFilesDrawerOpen,
+  softKeyboardOpen,
   touchAffordances,
 } from "~/stores/viewport-store";
 import { CenterPane } from "./CenterPane";
@@ -47,6 +48,24 @@ export interface ShellProps {
   mdBaseDir: string;
   mdTheme: "dark" | "light";
 }
+
+/** The way out of focus mode, which takes the top bar and its menus away. */
+const ExitFocus: Component = () => (
+  <Show when={focusMode() && !softKeyboardOpen()}>
+    <button
+      type="button"
+      onClick={() => toggleFocusMode()}
+      title={withShortcut("Exit focus mode", "core.toggleFocusMode")}
+      class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100 pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:opacity-80"
+      style={{
+        background: "var(--color-popover-bg)",
+        border: "1px solid var(--color-glass-stroke)",
+      }}
+    >
+      Exit focus
+    </button>
+  </Show>
+);
 
 // =================================================================
 // Desktop layout — three corvu Resizable panes (existing behavior)
@@ -151,18 +170,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
           <div class="min-h-0 flex-1">{previewPane()}</div>
         </Match>
       </Switch>
-      <button
-        type="button"
-        onClick={() => toggleFocusMode()}
-        title={withShortcut("Exit focus mode", "core.toggleFocusMode")}
-        class="lift absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-3 opacity-50 hover:opacity-100"
-        style={{
-          background: "var(--color-popover-bg)",
-          border: "1px solid var(--color-glass-stroke)",
-        }}
-      >
-        Exit focus
-      </button>
+      <ExitFocus />
     </div>
   );
 
@@ -318,6 +326,8 @@ export const TwoPaneLayout: Component<ShellProps> = (props) => {
 
       </div>
 
+      <ExitFocus />
+
       <FilesDrawer
         open={filesDrawerOpen()}
         onClose={() => setFilesDrawerOpen(false)}
@@ -353,7 +363,7 @@ export const TabletLayout: Component<ShellProps> = (props) => {
       data-editor-shell
     >
       <div
-        class="min-h-0 flex-1 px-2"
+        class="relative min-h-0 flex-1 px-2"
         aria-hidden={logsSheetOpen()}
         // The LogsSheet scrim only dims this pane visually; without inert its
         // editor and buttons would stay in the tab order behind the modal
@@ -383,6 +393,7 @@ export const TabletLayout: Component<ShellProps> = (props) => {
             />
           </Match>
         </Switch>
+        <ExitFocus />
       </div>
 
       {/* The sheet is aria-modal, so the switcher must leave the tab order

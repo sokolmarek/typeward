@@ -1,7 +1,7 @@
 import type { Project } from "~/adapters/types";
 import * as ipc from "~/ipc";
 import { pickFiles } from "~/lib/pick-files";
-import { projectsRoot } from "~/stores/settings-store";
+import { SETTINGS_NOT_LOADED, projectsRoot } from "~/stores/settings-store";
 
 /** Import the zip file the user picks; null when none was picked. */
 export async function pickZipProject(
@@ -15,7 +15,7 @@ export async function pickZipProject(
   });
   if (!picked) return null;
   const root = projectsRoot();
-  if (!root) throw new Error("Set a projects root in Settings first.");
+  if (!root) throw new Error(SETTINGS_NOT_LOADED);
   onPicked?.();
   return ipc.overleafImportZip(picked, root, inferNameFromPath(picked));
 }

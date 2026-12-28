@@ -81,6 +81,8 @@ const { pendingToasts } = await import("~/lib/toast");
 const { activeFile, project, updateFileContentByPath } = await import("~/stores/editor-store");
 const { setSettingsSectionIntent } = await import("~/stores/nav-store");
 const store = await import("~/stores/settings-store");
+const { goBack } = await import("~/lib/android-shell");
+const { setNavigator } = await import("~/commands/palette-store");
 
 const show = (section: string) => {
   setSettingsSectionIntent(section);
@@ -183,5 +185,20 @@ describe("a personal dictionary that cannot be read", () => {
         description: "dictionary.txt is not in UTF-8.",
       }),
     );
+  });
+});
+
+describe("the back gesture of Android in a field", () => {
+  it("leaves the field first when something is in it", async () => {
+    const gone = vi.fn();
+    setNavigator(gone);
+    show("profile");
+    const name = await vi.waitFor(() => screen.getByLabelText<HTMLInputElement>("Display name"));
+    fireEvent.input(name, { target: { value: "Ada" } });
+    name.focus();
+    goBack("/settings");
+    expect(document.activeElement).not.toBe(name);
+    expect(gone).not.toHaveBeenCalled();
+    expect(name.isConnected).toBe(true);
   });
 });

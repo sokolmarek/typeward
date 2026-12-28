@@ -19,8 +19,7 @@ import {
 } from "~/commands/palette-store";
 
 /**
- * "Update available" dialog. Non-modal by policy (privacy brand — prompt,
- * never silent-install): lazy-mounted once at the App root and driven by the
+ * "Update available" dialog. Nothing installs without it: lazy-mounted once at the App root and driven by the
  * `requestUpdateDialog` signal, same pattern as SaveTemplateDialog. Release
  * notes render as plain text — no markdown/HTML sink for release-authored
  * content.

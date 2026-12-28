@@ -133,9 +133,10 @@ export const unreadCount = (): number =>
  * for events the user may want to find again later; a toast that is purely
  * about the action they just took does not belong here.
  */
-export function pushNotification(input: NotificationInput): void {
+/** Returns false for a `once` key that was announced before. */
+export function pushNotification(input: NotificationInput): boolean {
   if (input.key && input.once) {
-    if (seenKeys.includes(input.key)) return;
+    if (seenKeys.includes(input.key)) return false;
     seenKeys = [input.key, ...seenKeys].slice(0, MAX_SEEN);
     writeJson(SEEN_KEY, seenKeys);
   }
@@ -156,6 +157,7 @@ export function pushNotification(input: NotificationInput): void {
     persist(next);
     return next;
   });
+  return true;
 }
 
 export function dismissNotification(id: string): void {

@@ -42,6 +42,12 @@ export const declaredCommands = (): EditorCommand[] => [...commandMap().values()
 /** Every id "Compile" can have. At most one is registered at a time. */
 export const COMPILE_COMMAND_IDS: readonly string[] = ["latex.compile", "typst.compile"];
 
+/** The same for "Jump to PDF". */
+export const SYNC_FORWARD_COMMAND_IDS: readonly string[] = [
+  "latex.syncForward",
+  "typst.syncForward",
+];
+
 /** The shortcut of the first of `ids` that is registered, to show in the UI. */
 export const shortcutOf = (...ids: readonly string[]): string | undefined => {
   for (const id of ids) {

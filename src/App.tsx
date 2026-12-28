@@ -34,7 +34,6 @@ import {
   requestUpdateDialog_,
   setNavigator,
 } from "~/commands/palette-store";
-import { editorOnScreen } from "~/lib/editor-screen";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
 import { installBackgroundSave } from "~/lib/background-save";
 import { inBackground } from "~/lib/in-background";
@@ -183,41 +182,6 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
 const AppShell: Component<{ children?: any }> = (props) => {
   const navigate = useNavigate();
   setNavigator((path: string) => navigate(path));
-
-  // macOS menu "Close Tab" (Cmd+W) fallback: EditorScreen owns the listener
-  // while it's mounted (close tab, else close window); on every other screen
-  // the emit would land with no consumer and Cmd+W would go dead — here it
-  // falls through to the window-close guard. The [data-editor-shell] probe is
-  // the same mount marker the keyboard router scopes on.
-  let unlistenMenuCloseTab: (() => void) | undefined;
-  let menuCloseTabDisposed = false;
-  inBackground(async () => {
-    try {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlistenMenuCloseTab = await listen("menu:close-tab", () => {
-        if (editorOnScreen()) return;
-        void (async () => {
-          try {
-            const { getCurrentWindow } = await import("@tauri-apps/api/window");
-            // close(), not destroy() — onCloseRequested must get its prompt.
-            await getCurrentWindow().close();
-          } catch {
-            /* non-Tauri context */
-          }
-        });
-      });
-      if (menuCloseTabDisposed) {
-        unlistenMenuCloseTab();
-        unlistenMenuCloseTab = undefined;
-      }
-    } catch {
-      /* non-Tauri context */
-    }
-  });
-  onCleanup(() => {
-    menuCloseTabDisposed = true;
-    unlistenMenuCloseTab?.();
-  });
 
   // Native-shell bridges. The menu bridge only ever receives events on macOS
   // (nothing emits "menu:command" elsewhere), so mounting it unconditionally

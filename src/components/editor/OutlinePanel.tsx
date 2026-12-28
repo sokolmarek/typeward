@@ -24,6 +24,8 @@ import { findSession, sessions } from "~/stores/lsp-store";
 import { touchAffordances } from "~/stores/viewport-store";
 
 function outlineLangFor(relPath: string): OutlineLanguage | null {
+  // Shares the language of LaTeX, but has no headings.
+  if (relPath.toLowerCase().endsWith(".bib")) return null;
   const lang = languageForFile(relPath);
   return lang === "latex" || lang === "typst" || lang === "markdown" ? lang : null;
 }

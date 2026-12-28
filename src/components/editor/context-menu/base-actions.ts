@@ -14,6 +14,7 @@ import {
   TextSelect,
 } from "lucide-solid";
 import { syncForwardFromCursor } from "~/commands/actions";
+import { setFocusMode } from "~/stores/ui-store";
 import { setRequestHistoryPanel } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
@@ -181,6 +182,8 @@ export function registerBaseEditorMenuActions(): void {
     group: "navigate",
     order: 0,
     run: () => {
+      // The list hangs from the top bar.
+      setFocusMode(false);
       setRequestHistoryPanel(true);
     },
   });

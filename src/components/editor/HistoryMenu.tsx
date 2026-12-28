@@ -26,10 +26,7 @@ export const HistoryMenu: Component = () => {
   const [comparing, setComparing] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
   let panelRef: HTMLDivElement | undefined;
-  // The same goes for the restore dialog of the panel.
-  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false), {
-    ignoreSelector: "[role='dialog']",
-  });
+  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false));
   usePopoverFocus(open, () => panelRef, (panel) => panel);
 
   createEffect(() => {
