@@ -152,7 +152,7 @@ function sanitize(name: string): string {
   return (
     name
       .split("")
-      .map((c) => (/[A-Za-z0-9_\-]/.test(c) ? c : "-"))
+      .map((c) => (/[A-Za-z0-9_-]/.test(c) ? c : "-"))
       .join("")
       .replace(/-+/g, "-")
       .replace(/^-+|-+$/g, "") || "project"

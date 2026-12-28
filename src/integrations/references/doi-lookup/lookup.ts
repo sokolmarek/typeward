@@ -17,7 +17,7 @@ import { httpRequest } from "~/integrations/http";
 import { extractFields, withKey } from "../bibtex";
 
 const DOI_URL_RE = /^(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,}\/[^\s]+)$/i;
-const ARXIV_URL_RE = /^(?:https?:\/\/arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+(?:[.\-][a-z]+)*\/\d{7}(?:v\d+)?)$/i;
+const ARXIV_URL_RE = /^(?:https?:\/\/arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+(?:[.-][a-z]+)*\/\d{7}(?:v\d+)?)$/i;
 
 export type LookupInputKind = "doi" | "arxiv" | "unknown";
 

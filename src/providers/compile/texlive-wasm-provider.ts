@@ -37,8 +37,8 @@ function joinPath(...segments: string[]): string {
   const sep = segments[0].includes("\\") ? "\\" : "/";
   return segments
     .map((s, i) => {
-      let r = s.replace(/[\/\\]+$/g, "");
-      if (i > 0) r = r.replace(/^[\/\\]+/g, "");
+      let r = s.replace(/[/\\]+$/g, "");
+      if (i > 0) r = r.replace(/^[/\\]+/g, "");
       return r;
     })
     .filter(Boolean)
