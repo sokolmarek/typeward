@@ -23,7 +23,9 @@ mod typst_log;
 
 pub use cancel::COMPILE_CANCELLED;
 pub(crate) use cancel::wait_cancelled;
-pub(crate) use process::{LogSink, run_bounded};
+pub(crate) use process::LogSink;
+#[cfg(desktop)]
+pub(crate) use process::run_bounded;
 
 /// Hard ceiling per compiler subprocess. Generous — real multi-pass LaTeX
 /// builds run minutes — but finite, so a malicious project (e.g. an infinite

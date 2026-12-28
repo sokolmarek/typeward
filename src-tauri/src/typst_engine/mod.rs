@@ -18,6 +18,7 @@ mod host;
 mod packages;
 mod worker;
 
+#[cfg(desktop)]
 pub(crate) use host::forward;
 pub use host::{CompileJob, compile};
 pub use worker::run as run_worker;
