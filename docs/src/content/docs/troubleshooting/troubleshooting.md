@@ -179,7 +179,7 @@ If you or a tool of yours changed those files at the same moment, ignore the car
 
 1. Delete each named file that is in a `hooks` folder.
 2. Open every other named file, such as `.git/config`, in a text editor, and remove each line that you do not recognize.
-3. If the list ends with `and 3 more` or another number, check the rest of the `hooks` folder too.
+3. If the card names `more in .git than could be read`, look through the `.git` folder yourself. If the list ends with `and 3 more` or another number, check the rest of the `hooks` folder too.
 4. Find out where the document comes from before you compile it again.
 
 ### The project folder contains a program named like a TeX tool
