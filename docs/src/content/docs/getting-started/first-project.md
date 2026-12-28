@@ -15,6 +15,8 @@ The first launch opens one screen. It says what your machine can compile, and it
 
 ![Screenshot of the first-run screen, which says what compiles on your machine and offers a sample.](../../../assets/screens/onboarding/welcome.png)
 
+The menu in the corner sets the language of the app, English or Czech. You can change it later in [Settings](/reference/settings/#language).
+
 1. Wait until the heading **Checking what this computer can compile…** changes to **Ready to compile LaTeX and Typst**.
 2. Under **Start with a sample**, keep the format that Typeward selected, or select the other one.
 3. Select **Open the sample**.
@@ -40,11 +42,14 @@ Typeward creates the project folder for you, under your projects root.
 1. In the projects library, select **New project**. From the sample, **Back to all projects** in the project pill leads there. The dialog reads "Pick a format. Typeward creates a folder under your projects root with a starter file."
 2. In **Name**, type a name for your project, and leave **Deadline (optional)** empty.
 3. Under **Format**, select **LaTeX**, described in the dialog as "main.tex + bib + figures".
-4. Select **Create**.
+4. In **Document language**, select the language you write in. It starts as the language of your system.
+5. Select **Create**.
 
 You should now see `main.tex` open in the source pane, with your project's files under the **Files** tab in the sidebar. See [Editor overview](/editor/overview/).
 
 Typeward created the folder under your projects root, `Documents/Typeward` by default, and named it after the project. If instead the folder name differs from the name you typed, Typeward replaced everything other than letters, digits, hyphens, and underscores with a hyphen.
+
+For every language other than English, the starter file loads the language, for example with `\usepackage[czech]{babel}`. LaTeX then hyphenates by the rules of that language and writes words such as "Contents" in it. Change that line to change the language later. Arabic, Chinese, Hebrew, Hindi, Japanese, Korean, Persian, and Thai need another LaTeX engine or other fonts, so the dialog offers them for [Typst projects](/getting-started/typst/) only.
 
 Your `.tex` files, `.bib` files, and figures stay ordinary files that other tools can open, sync, or track with git, and compile output lands beside them. Typeward keeps its own bookkeeping in the project's `.typeward` folder. See [Files and folders](/projects/files-and-folders/).
 

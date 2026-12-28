@@ -13,7 +13,17 @@ This page lists every section of Typeward's **Settings**, in the app's own order
 
 ### Appearance
 
-**Appearance** holds four cards: **Theme**, **Accent**, **Custom themes**, and **Density & motion**. See [Themes](/editor/themes/).
+**Appearance** holds five cards: **Language**, **Theme**, **Accent**, **Custom themes**, and **Density & motion**. See [Themes](/editor/themes/).
+
+#### Language
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Language** | **Language of the system** | **Language of the system**, **English**, or **Čeština (draft)**. It sets the language of the menus and messages. A system language that Typeward does not have gives English. |
+
+A translation marked as a draft has not been read by a native speaker, and some of its texts can still be in English. The output of LaTeX and Typst stays in English in every language, so an error message can be looked up on the web.
+
+This page and the rest of the documentation name every control by its English label. The language of a document is a different setting: see [Choose the languages of a project](/editor/grammar-checking/#choose-the-languages-of-a-project).
 
 #### Theme
 

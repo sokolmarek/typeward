@@ -132,6 +132,8 @@ export JAVA_HOME="/opt/android-studio/jbr"
    npm run fetch:texlive
    ```
 
+   The script downloads about 145 MB from an archive of TeX Live and builds the language support from it. On Linux it needs the `xz` program.
+
 2. Build an APK that you can install next to a released copy.
 
    ```sh

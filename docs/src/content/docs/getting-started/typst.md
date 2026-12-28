@@ -44,7 +44,7 @@ typst is not on PATH; install it from https://typst.app/download or `cargo insta
 
 ## New Typst projects
 
-A Typst project starts the same way as a LaTeX one, from `Ctrl+N` (`Cmd+N` on macOS) or **New project** in the projects library. The dialog asks for a format, and it describes the **Typst** card as "Modern alternative to LaTeX". Typeward creates a folder under your projects root holding a starter `main.typ`. That file is a level-one `=` heading with the project name and one line of body text.
+A Typst project starts the same way as a LaTeX one, from `Ctrl+N` (`Cmd+N` on macOS) or **New project** in the projects library. The dialog asks for a format, and it describes the **Typst** card as "Modern alternative to LaTeX". Typeward creates a folder under your projects root holding a starter `main.typ`. That file is a level-one `=` heading with the project name and one line of body text. **Document language** adds a line such as `#set text(lang: "cs")`, which sets the hyphenation and words such as "Contents".
 
 A template start is the other route, through **Template** in the dialog's "Or start from:" strip. Two built-in Typst templates ship. **Typst article** has **Title** and **Author** variables that substitute into `main.typ` at create time, and **Typst sample** is a finished page to change. Any Typst project can become a reusable template of your own through **Save project as template**. See [Project templates](/projects/templates/).
 

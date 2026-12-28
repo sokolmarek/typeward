@@ -118,6 +118,16 @@ A log line like `File 'xyz.sty' not found` or `Tectonic failed to download "xyz.
 
 If a Tectonic compile fails offline every time, check **Compile offline** in **Settings → Compile & preview**. While it is on, Tectonic compiles from its cache and downloads nothing. The built-in Typst compiler follows the same switch, and its error names the package that is not on your computer.
 
+### Letters are missing from the PDF
+
+The **Warnings** tab reads `The font does not have these characters, so they are missing from the PDF:` and lists them. For Typst it reads `No font has these characters, so the PDF shows empty boxes instead:`. The build itself succeeds, because neither compiler counts a missing letter as an error.
+
+| Document | What to do |
+| --- | --- |
+| LaTeX with **Tectonic**, **XeLaTeX**, or **LuaLaTeX**, and the package `fontenc` | Remove the line that loads `fontenc`. These engines read the letters of all languages without it. |
+| LaTeX with a font of your choice | Choose a font that has the characters, with `\setmainfont` from the package `fontspec`. |
+| Typst | Choose a font that has them, with `#set text(font: ...)`. |
+
 ### `latexmk timed out after 10 minutes`
 
 The log ends with `latexmk timed out after 10 minutes; build aborted.`, and a Typst build writes the equivalent `error:` line. Ten minutes is Typeward's hard ceiling on a single compiler run, and on the deadline Typeward kills the whole process tree.

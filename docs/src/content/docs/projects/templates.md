@@ -30,7 +30,8 @@ The two Typst templates need nothing else, because Typeward contains a Typst com
 2. In the **Or start from:** strip, select **Template**.
 3. In the **Pick a template** dialog, select a card. Cards are ordered by name, and each one carries the template's name, a format chip, a short description, and its tags.
 4. On the second step, fill in **Project name** and the template's variable fields.
-5. Select **Create**. The button reads **Creating…** while Typeward writes the project.
+5. In **Document language**, select the language you write in. The field is there for **Basic article**, **Beamer slides**, and **Typst article**.
+6. Select **Create**. The button reads **Creating…** while Typeward writes the project.
 
 ![Screenshot of the Pick a template dialog, where you choose which template a new project starts from.](../../../assets/screens/app/templates.png)
 
@@ -120,6 +121,7 @@ Edit `template.json` by hand to turn a captured project into a real template:
 
 - Each entry in `variables` becomes a field in the gallery's second step, labeled with its `label` and prefilled with its `default`. Set `"multiline": true` for a text area.
 - A file listed in `files` with `"template": true` gets `{{key}}` substitution at creation time. A placeholder whose key you never declared resolves to empty text.
+- `"language": true` adds the **Document language** field. The placeholder `{{languageSetup}}` in a file with `"template": true` then becomes the line that sets the language, or empty text for English.
 - Files you do not list are copied verbatim, so a `.cls` file, a figure, or a `.bib` file is never at risk of accidental expansion.
 - Typeward re-reads the folder every time the gallery opens, so a hand-edited manifest shows up the next time you open **Pick a template**.
 

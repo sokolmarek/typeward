@@ -89,7 +89,7 @@ The status bar shows the cursor position and the language of the active file. In
 
 - **Not saved** and a file name mean that Typeward could not save the file, or that another program changed or deleted it. Select it to try again or to decide what to keep. See [Autosave and crash recovery](/projects/autosave-recovery/).
 - **Restarting texlab** means that the language server crashed and is starting again. **texlab stopped, restart** starts it when you select it. For Typst, both name tinymist. See [Language servers](/editor/autocomplete-and-snippets/#language-servers).
-- The spelling indicator counts spelling and grammar problems, for example **3 problems**, or says why the file is not checked, for example **No Czech dictionary**. It appears only while the check is on, and selecting it opens the **Spelling** tab. See [Spelling and grammar](/editor/grammar-checking/).
+- The spelling indicator counts spelling and grammar problems, for example **3 problems**, and selecting it opens the **Spelling** tab. While the check is off, it reads **Spelling off** and turns the check on. For a language without a dictionary, it offers the download, for example **Get Czech dictionary, 3.8 MB**. See [Spelling and grammar](/editor/grammar-checking/).
 - The compile indicator says how the last compile went: how long it took and how many warnings it left, for example **1.5 s, 2 warnings**, or the number of errors. Select it to read them in the logs panel. It is absent until you compile for the first time after opening the project. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 ## Layout and what persists

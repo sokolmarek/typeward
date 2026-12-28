@@ -15,23 +15,31 @@ This guide shows you how to turn on the spelling and grammar check, get a dictio
 
 In **Settings → Spelling and grammar**, turn on **Check spelling and grammar**.
 
-While it is off, the check never runs and shows nothing in the editor, and the section hides its other settings.
+The status bar does the same in one step. While the check is off and a file with prose is open, it reads **Spelling off**, and selecting it turns the check on.
+
+While it is off, the check never runs and marks nothing in the editor, and the section hides its other settings.
 
 ## Get a dictionary
 
-When Typeward finds that your document is in a language without a dictionary, it does not mark every word as wrong. The status bar reads, for example, **No Czech dictionary**.
+When Typeward finds that your document is in a language without a dictionary, it does not mark every word as wrong. The status bar offers the dictionary with its size, for example **Get Czech dictionary, 3.8 MB**. Hover over the offer to read the license of the dictionary, then select it to download.
 
-1. In the status bar, select **No Czech dictionary** to open the **Spelling** tab of the logs panel.
-2. In the notice, check the size and the license of the dictionary next to the download button.
-3. Select **Download Czech**.
+Some languages leave you a choice, such as Serbian in Cyrillic or in Latin script. The status bar then reads **No Serbian dictionary**.
 
-Typeward checks the open files again as soon as the dictionary is there. Nothing is downloaded until you select the button, and the check itself never needs a connection.
+1. In the status bar, select **No Serbian dictionary** to open the **Spelling** tab of the logs panel.
+2. In the notice, compare the dictionaries, each with its size and license.
+3. Select the download button of the one you want.
 
-You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list. It holds British and American English, Czech, Danish, Dutch, French, German, Hungarian, Italian, Norwegian Bokmål, Polish, European and Brazilian Portuguese, Slovak, Spanish, Swedish, and Ukrainian. The cross next to an installed dictionary removes it.
+Typeward checks the open files again as soon as the dictionary is there. Nothing is downloaded until you select an offer, and the check itself never needs a connection.
+
+You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list. The cross next to an installed dictionary removes it. The list holds 47 dictionaries:
+
+- **Western and Northern Europe**: Catalan, Danish, Dutch, English (American, Australian, British, Canadian), French, Galician, German (Germany, Austria, Switzerland), Icelandic, Italian, Norwegian (Bokmål and Nynorsk), Occitan, Portuguese (European and Brazilian), Spanish, and Swedish.
+- **Central and Eastern Europe**: Albanian, Belarusian, Bosnian, Bulgarian, Croatian, Czech, Greek, Hungarian, Latvian, Lithuanian, Polish, Romanian, Russian, Serbian (Cyrillic and Latin script), Slovak, Slovenian, and Ukrainian.
+- **Other languages**: Afrikaans, Arabic, Esperanto, Hebrew, Hindi, Indonesian, Persian, and Vietnamese.
 
 ### Import a dictionary from disk
 
-For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`. The name is the language code, as in `hr_HR.aff` and `hr_HR.dic` for Croatian.
+For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`. The name is the language code, as in `eu.aff` and `eu.dic` for Basque.
 
 1. Put both files in one folder.
 2. In **Settings → Spelling and grammar**, select **Import from disk**.
@@ -41,7 +49,7 @@ Typeward copies the files, so you can delete the originals. A file that is not a
 
 ## Choose the languages of a project
 
-Typeward reads the language from the main file of the project. When that file names none, Typeward looks in the files that it loads.
+Typeward reads the language from the main file of the project. When that file names none, Typeward looks in the files that it loads. A project you create with a **Document language** names it from the start, as [Your first project](/getting-started/first-project/#create-a-project) shows.
 
 | Format | Where the language comes from |
 | --- | --- |
@@ -131,7 +139,8 @@ Each one works without the other.
 | What you see | What to do |
 | --- | --- |
 | No underlines at all | Turn on **Check spelling and grammar**, and make sure that the file is a `.tex`, `.typ`, `.md`, `.markdown`, or `.txt` file. |
-| **No Czech dictionary** in the status bar | Select it, then download the dictionary. |
+| **Get Czech dictionary** or **No Serbian dictionary** in the status bar | Select it, then download the dictionary. |
+| Some words are never marked | The check leaves out words with more than 40 letters. |
 | **Language not clear** in the status bar | Select it, then select **Choose the language**. |
 | Right words of a second language are marked | Add that language under **Languages** in **Project settings**. |
 | A known problem is no longer marked | Look for the word in your personal dictionary, or restore the ignored problems. |
