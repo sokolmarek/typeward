@@ -573,6 +573,39 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// The first document a new user sees can be one of these, on a machine
+    /// without the internet.
+    #[test]
+    fn every_built_in_template_compiles_without_a_remark_or_a_download() {
+        let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/templates/typst");
+        for template in std::fs::read_dir(templates).unwrap() {
+            let template = template.unwrap();
+            let name = template.file_name().into_string().unwrap();
+            let mut p = Project::new(&format!("template-{name}"), &[]);
+            for file in std::fs::read_dir(template.path()).unwrap() {
+                let file = file.unwrap();
+                std::fs::copy(file.path(), p.root().join(file.file_name())).unwrap();
+            }
+            let source = std::fs::read_to_string(p.root().join("main.typ")).unwrap();
+            let filled = source
+                .replace("{{title}}", "On tea")
+                .replace("{{author}}", "A. Author");
+            assert!(
+                !filled.contains("{{"),
+                "{name} has a field this test does not fill"
+            );
+            p.write("main.typ", &filled);
+            let reply = p.compile();
+            assert!(reply.ok && reply.missing.is_empty(), "{name}: {reply:?}");
+            assert!(
+                reply.diagnostics.is_empty(),
+                "{name}: {:?}",
+                reply.diagnostics
+            );
+            assert_eq!(reply.pages, 1, "{name}");
+        }
+    }
+
     #[test]
     fn a_document_cannot_read_outside_its_project() {
         let mut p = Project::new("escape", &[("main.typ", "")]);
