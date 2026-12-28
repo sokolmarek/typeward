@@ -43,6 +43,7 @@ import {
 import { InlineMathWidget, MathBlockWidget, mathEnvToKatex } from "./widgets/math";
 import { FigureWidget, isRenderableImage, parseFigure } from "./widgets/figure";
 import { TableWidget, parseTabular } from "./widgets/table";
+import { today } from "./today";
 
 export interface DecorationConfig {
   resolveAsset?: (relPath: string) => string | null;
@@ -353,15 +354,6 @@ const MAX_FIELD_ARG = 2000;
 const isLetterCode = (code: number): boolean =>
   (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
-/** `\today` renders as LaTeX prints it: "August 1, 2026". */
-function formatToday(): string {
-  return new Date().toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
-
 function isCommented(text: string, at: number): boolean {
   const lineStart = text.lastIndexOf("\n", at) + 1;
   for (let j = lineStart; j < at; j++) {
@@ -406,8 +398,6 @@ class Builder {
     if (this.meta !== null) return this.meta;
     const headLimit = Math.min(upTo, TITLE_SCAN_BYTES);
     const head = this.text.sliceString(0, headLimit);
-    const today = formatToday();
-
     // Preamble is one opaque block, so it is never scanned inline — read it
     // as raw text. The scan stops at \begin{document} so a `\title` written
     // inside a verbatim/listing body downstream can never win.
@@ -415,6 +405,7 @@ class Builder {
       this.doc.preambleEnd === null
         ? 0
         : Math.min(this.doc.preambleEnd, headLimit);
+    const date = today(head.slice(0, preambleLimit));
     const raw = (name: string): Span | null =>
       preambleLimit === 0 ? null : findFieldArg(head, name, preambleLimit);
 
@@ -426,13 +417,13 @@ class Builder {
     const field = (style: string, name: string): Span | null =>
       fromBody.get(style) ?? raw(name);
     const flatten = (s: Span | null): string =>
-      s === null ? "" : plainInlineText(head, s.from, s.to, today);
+      s === null ? "" : plainInlineText(head, s.from, s.to, date);
     const dateSpan = field("docDate", "date");
     this.meta = {
       title: flatten(field("docTitle", "title")) || t("Untitled"),
       author: flatten(field("docAuthor", "author")),
       // LaTeX defaults \date to today; an explicit `\date{}` means no date.
-      date: dateSpan === null ? today : flatten(dateSpan),
+      date: dateSpan === null ? date : flatten(dateSpan),
     };
     return this.meta;
   }
