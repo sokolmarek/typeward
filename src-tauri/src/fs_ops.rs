@@ -46,9 +46,33 @@ fn rename_replacing(tmp: &Path, path: &Path) -> io::Result<()> {
     fs::rename(tmp, path)
 }
 
+/// The path with the name the file already has where letter case makes no
+/// difference. `\input{appendix}` opens Appendix.tex there, and a rename onto
+/// "appendix.tex" would give it that name, so that the document no longer
+/// compiles on Linux.
+#[cfg(any(windows, target_os = "macos"))]
+fn as_named_on_disk(path: &Path) -> std::borrow::Cow<'_, Path> {
+    let is_file = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file());
+    if is_file
+        && let Ok(real) = path.canonicalize()
+        && let (Some(real), Some(asked)) = (real.file_name(), path.file_name())
+        && real != asked
+        && real.to_string_lossy().to_lowercase() == asked.to_string_lossy().to_lowercase()
+    {
+        return path.with_file_name(real).into();
+    }
+    path.into()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn as_named_on_disk(path: &Path) -> std::borrow::Cow<'_, Path> {
+    path.into()
+}
+
 /// Write bytes to `path` via a temp-file rename, so a process crash mid-write
 /// can never leave a half-written project.json on disk.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let path = &*as_named_on_disk(path);
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
@@ -220,6 +244,22 @@ mod portable_tests {
         atomic_write(&dest, b"first").unwrap();
         atomic_write(&dest, b"second-longer").unwrap();
         assert_eq!(fs::read_to_string(&dest).unwrap(), "second-longer");
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn atomic_write_keeps_the_name_the_file_has() {
+        let dir = temp_dir();
+        fs::write(dir.join("Übersicht.tex"), "old").unwrap();
+        atomic_write(&dir.join("übersicht.TEX"), b"new").unwrap();
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].chars().count(), "Übersicht.tex".chars().count());
+        assert!(names[0].ends_with("bersicht.tex"), "{names:?}");
+        assert_eq!(fs::read_to_string(dir.join(&names[0])).unwrap(), "new");
     }
 
     #[test]
