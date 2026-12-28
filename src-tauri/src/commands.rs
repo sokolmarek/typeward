@@ -984,7 +984,7 @@ pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> CmdResu
     .map_err(err)?
 }
 
-/// Settings → Security → "Reset local app data". Overwrites settings.json
+/// Settings → Reset app data → "Reset local app data". Overwrites settings.json
 /// with the defaults; the frontend clears localStorage and reloads. Project
 /// files on disk are untouched.
 #[tauri::command]
