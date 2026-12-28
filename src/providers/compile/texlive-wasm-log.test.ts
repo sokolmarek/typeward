@@ -32,6 +32,56 @@ describe("locateBibliographyErrors", () => {
     expect(d.message).toContain("bibliography entry bad");
   });
 
+  it("finds the entry behind labels, comments and other entries", () => {
+    const bbl = [
+      "\\begin{thebibliography}{9}",
+      "\\bibitem[{Foo[1]}(2020)]{one}",
+      "First",
+      "\\bibitem [Long label",
+      "  over lines(2021)]%",
+      "  {two}",
+      "Second & third",
+      "\\entry{three}{book}{}",
+    ].join("\n");
+    const bib = "@book{two-b, title = {x}}\n\n@Article ( two ,\n}\n@book{one,}\n@misc{three,}";
+    const at = (line: number) => {
+      const [moved] = locateBibliographyErrors(
+        [{ ...error("Misplaced"), line }],
+        "(./main.tex (./main.bbl\n! Misplaced",
+        files({ "main.bbl": bbl }),
+        files({ "refs.bib": bib }),
+      );
+      return [moved.message.split(" ").at(-1), moved.file, moved.line];
+    };
+    expect(at(3)).toEqual(["one.", "refs.bib", 5]);
+    // The key of the next one comes two lines later.
+    expect(at(4)).toEqual(["one.", "refs.bib", 5]);
+    expect(at(7)).toEqual(["two.", "refs.bib", 3]);
+    expect(at(8)).toEqual(["three.", "refs.bib", 6]);
+    expect(at(1)[1]).toBe("main.tex");
+  });
+
+  it("reads hostile files in a time that grows with their size only", () => {
+    const many = (s: string) => s.repeat(Math.ceil(2_000_000 / s.length));
+    const errors = Array.from({ length: 400 }, () => ({ ...error("Bad"), line: 1_000_000 }));
+    const log = `(./main.tex (./main.bbl\n${many("(./")}\n(./main.bbl\n${"! Bad\n".repeat(400)}`;
+    const started = performance.now();
+    for (const s of ["\\bibitem[", "\\bibitem{", "\\bibitem ", "\\entry{a}\n", "]{", "@a{", "@a{b,"]) {
+      const generated = files({ "main.bbl": `\\bibitem[${many(s)}` });
+      locateBibliographyErrors(errors, log, generated, files({ "refs.bib": many(s) }));
+    }
+    const lines = [
+      "File `", "(file ", "Font ", "! Font a=b", "=", "I can't find file `",
+      "Found BibTeX data source '", " ERROR - ", "BibTeX subsystem: ", "---line 1 of file ",
+    ];
+    for (const s of lines) {
+      missingNames(`! Font a=${many(s)}`);
+      missingNames(many(s));
+      bibliographyErrors(many(s));
+    }
+    expect(performance.now() - started).toBeLessThan(20_000);
+  });
+
   it("leaves an error after the bibliography where it is", () => {
     const log = "(./main.tex\n(./main.bbl)\n! Misplaced alignment tab character &.\nl.7 a &\n";
     const found = locateBibliographyErrors([misplaced], log, files({ "main.bbl": bbl }), sources);

@@ -1,16 +1,21 @@
 import type { Diagnostic } from "~/adapters/types";
 import type { Files } from "./texlive-wasm-passes";
 
+/*
+ * The document decides what is in a log, and this runs where the interface does.
+ * So no pattern may look for the end of something from every start of it.
+ */
+
 /**
  * How TeX and the packages say that they did not find something. Every pattern
  * ends in the name, or part of it.
  */
 const MISSING: [RegExp, (name: string) => string[]][] = [
-  [/File [`'"]([^'"\n]+)['"] not found/g, (name) => [name]],
+  [/File [`'"]([^`'"\n]+)['"] not found/g, (name) => [name]],
   [/I can't find file [`']([^'\n]+)'/g, (name) => [name]],
-  [/^! Font [^=\n]+=(\S+)[^\n]* not loadable/gm, (name) => [name]],
+  [/^! Font [^=\n]+=(\S+)(?!\S)[^\n]* not loadable/gm, (name) => [name]],
   [/Font (\S+) at \d+ not found/g, (name) => [name]],
-  [/\(file ([^)\n]+)\): cannot open/g, (name) => [name]],
+  [/\(file ([^()\n]+)\): cannot open/g, (name) => [name]],
   [/^No file (\S+\.fd)\./gm, (name) => [name]],
   [/couldn't open style file (\S+\.bst)/g, (name) => [name]],
   [/find the tikz library '([^'\n]+)'/g, (name) => [`tikzlibrary${name}`]],
@@ -45,8 +50,10 @@ export function bibliographyErrors(
     });
   }
   let source = "";
+  const found = "Found BibTeX data source '";
   for (const line of log.split("\n")) {
-    source = /Found BibTeX data source '(.+)'/.exec(line)?.[1] ?? source;
+    const start = line.indexOf(found);
+    if (start >= 0) source = line.slice(start + found.length, line.lastIndexOf("'"));
     const message = /\bERROR - (.+)$/.exec(line)?.[1];
     if (!message) continue;
     // It reads a copy under a name of its own.
@@ -61,7 +68,65 @@ export function bibliographyErrors(
 }
 
 const text = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
-const lineAt = (content: string, index: number): number => content.slice(0, index).split("\n").length;
+
+/** Counts how often `what` comes before an index. Asked for growing indexes, it
+ *  goes through the content once. */
+function countBefore(content: string, what: string): (index: number) => number {
+  let next = content.indexOf(what);
+  let count = 0;
+  return (index) => {
+    while (next >= 0 && next < index) {
+      count++;
+      next = content.indexOf(what, next + 1);
+    }
+    return count;
+  };
+}
+
+interface Entry {
+  key: string;
+  line: number;
+}
+
+/** The entries of a .bbl file with the line where each one's key ends. */
+function bblEntries(content: string): Entry[] {
+  const breaks = countBefore(content, "\n");
+  let end = 0;
+  // One command per piece, so that an unclosed label is looked for in it only.
+  return content.split(/(?=\\(?:bibitem|entry))/).flatMap((piece) => {
+    const start = end;
+    end += piece.length;
+    const match = /^\\(?:entry|bibitem(?:\s*\[[^]*?\])?[\s%]*)\{([^{}]+)\}/.exec(piece);
+    return match ? [{ key: match[1], line: breaks(start + match[0].length) + 1 }] : [];
+  });
+}
+
+/** A key longer than this is none that anybody cites. */
+const MAX_KEY = 200;
+
+/** The entries of a .bib file with the line where each one starts. */
+function bibEntries(content: string): Entry[] {
+  const breaks = countBefore(content, "\n");
+  return [...content.matchAll(/@\w+\s*[{(]\s*/g)].flatMap((head) => {
+    const from = head.index + head[0].length;
+    const key = /^([^,\s]+)\s*,/.exec(content.slice(from, from + MAX_KEY))?.[1];
+    return key ? [{ key, line: breaks(head.index) + 1 }] : [];
+  });
+}
+
+type Place = Pick<Diagnostic, "file" | "line">;
+
+/** Where each entry of the project's .bib files is. */
+function bibPlaces(sources: Files): Map<string, Place> {
+  const places = new Map<string, Place>();
+  for (const [file, bytes] of sources) {
+    if (!file.endsWith(".bib")) continue;
+    for (const { key, line } of bibEntries(text(bytes))) {
+      if (!places.has(key)) places.set(key, { file, line });
+    }
+  }
+  return places;
+}
 
 /**
  * LaTeX reads the bibliography from a file that is not in the project folder, so
@@ -75,29 +140,36 @@ export function locateBibliographyErrors(
   sources: Files,
 ): Diagnostic[] {
   let from = 0;
+  // The .bbl files in the order in which TeX opened them.
+  const openings = [...log.matchAll(/\(\.\/([^()\n]*?\.bbl)/g)];
+  let openedCount = 0;
+  const opens = countBefore(log, "(");
+  const closes = countBefore(log, ")");
+  const depths = openings.map((o) => opens(o.index) - closes(o.index));
+  const opensAt = countBefore(log, "(");
+  const closesAt = countBefore(log, ")");
+  const entries = new Map<string, Entry[]>();
+  let places: Map<string, Place> | undefined;
   return diagnostics.map((d) => {
     const at = d.severity === "error" ? log.indexOf(`! ${d.message}`, from) : -1;
     if (at < 0) return d;
     from = at + 1;
-    const opened = [...log.slice(0, at).matchAll(/\(\.\/([^()\n]*?\.bbl)/g)].at(-1);
+    while (openedCount < openings.length && openings[openedCount].index < at) openedCount++;
+    const opened = openings[openedCount - 1];
     if (!opened || sources.has(opened[1])) return d;
-    const since = log.slice(opened.index, at);
-    if (since.split("(").length <= since.split(")").length) return d;
+    // Closed again before the error.
+    if (opensAt(at) - closesAt(at) <= depths[openedCount - 1]) return d;
 
-    const read = text(generated.get(opened[1])).split("\n").slice(0, d.line).join("\n");
-    const items = /\\(?:entry|bibitem\s*(?:\[[^]*?\])?[\s%]*)\{([^}]+)\}/g;
-    const key = [...read.matchAll(items)].at(-1)?.[1];
-    if (!key) return d;
+    const read = entries.get(opened[1]) ?? bblEntries(text(generated.get(opened[1])));
+    entries.set(opened[1], read);
+    let last = read.length - 1;
+    while (last >= 0 && read[last].line > d.line) last--;
+    if (last < 0) return d;
+    const { key } = read[last];
     const message = `${d.message} This comes from the bibliography entry ${key}.`;
-    for (const [file, bytes] of sources) {
-      if (!file.endsWith(".bib")) continue;
-      const content = text(bytes);
-      const entry = [...content.matchAll(/@\w+\s*[{(]\s*([^,\s]+)\s*,/g)].find((m) => m[1] === key);
-      if (entry) {
-        return { ...d, message, file, line: lineAt(content, entry.index), scope: "project" };
-      }
-    }
-    return { ...d, message, line: 1 };
+    places ??= bibPlaces(sources);
+    const place = places.get(key);
+    return place ? { ...d, message, ...place, scope: "project" } : { ...d, message, line: 1 };
   });
 }
 

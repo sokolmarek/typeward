@@ -27,6 +27,8 @@ export interface Outcome {
   log: string;
   /** What the bibliography and index programs wrote. */
   toolLog: string;
+  /** What this compile left for TeX to read. */
+  generated: Files;
   carry: Carry;
 }
 
@@ -37,6 +39,14 @@ const MAX_PASSES = 5;
 /** Written for other programs or for people. TeX does not read them back. */
 const NOT_READ_BACK = /\.(log|pdf|synctex\.gz|blg|ilg|bcf|run\.xml|idx)$|^missfont\.log$/;
 
+/** What the next compile may start with. More than that would fill the memory of
+ *  a tablet one compile after the other, and no document needs it. */
+const MAX_CARRY_BYTES = 32 * 1024 * 1024;
+
+/*
+ * The document decides what is in these files, and this runs where the interface
+ * does. So no pattern may look for the end of something from every start of it.
+ */
 const text = (bytes: Uint8Array | undefined): string =>
   bytes ? new TextDecoder().decode(bytes) : "";
 
@@ -49,7 +59,7 @@ function bibliographyJobs(carry: Carry): { aux: string; input: string }[] {
   const all = [...carry.files].filter(([path]) => path.endsWith(".aux"));
   const lines = new Map(all.map(([path, bytes]) => [path, (text(bytes).match(BIB_LINES) ?? []).join("\n")]));
   const included = new Set(
-    [...lines.values()].flatMap((l) => [...l.matchAll(/@input\{([^}]+)\}/g)].map((m) => m[1])),
+    [...lines.values()].flatMap((l) => [...l.matchAll(/@input\{([^{}]+)\}/g)].map((m) => m[1])),
   );
   return [...lines.keys()]
     .filter((path) => !included.has(path))
@@ -60,6 +70,16 @@ function bibliographyJobs(carry: Carry): { aux: string; input: string }[] {
     .filter(({ input }) => input.includes("\\bibdata{"));
 }
 
+const KEY_START = "<bcf:citekey ";
+const KEY_END = "</bcf:citekey>";
+
+function citedKey(line: string): string | null {
+  const start = line.indexOf(KEY_START);
+  const from = start < 0 ? -1 : line.indexOf(">", start);
+  const to = from < 0 ? -1 : line.lastIndexOf(KEY_END);
+  return to > from ? line.slice(from + 1, to) : null;
+}
+
 /** A control file as far as Biber is concerned. Once biblatex knows the entries
  *  it lists some citations a second time, which gives the same bibliography. */
 function biberInput(control: string): string {
@@ -68,8 +88,8 @@ function biberInput(control: string): string {
     .split("\n")
     .map((line) => {
       if (line.includes("<bcf:section ")) cited.clear();
-      const key = /<bcf:citekey [^>]*>(.*)<\/bcf:citekey>/.exec(line)?.[1];
-      if (key === undefined) return line;
+      const key = citedKey(line);
+      if (key === null) return line;
       if (cited.has(key)) return "";
       cited.add(key);
       return `cites ${key}`;
@@ -182,12 +202,16 @@ export async function runPasses(
     if (!changed) break;
   }
 
+  let size = 0;
+  for (const bytes of carry.files.values()) size += bytes.length;
+  for (const input of carry.toolInputs.values()) size += input.length;
   return {
     exitCode: last.exitCode,
     pdf: last.outputs.get(`${job}.pdf`),
     synctex: last.outputs.get(`${job}.synctex.gz`),
     log: last.log,
     toolLog,
-    carry,
+    generated: carry.files,
+    carry: size > MAX_CARRY_BYTES ? emptyCarry() : carry,
   };
 }

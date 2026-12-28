@@ -17,6 +17,9 @@ import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-pa
 const TIME_LIMIT_MINUTES = 10;
 /** Each round costs a new engine, and most documents need none. */
 const MAX_SEARCH_ROUNDS = 12;
+/** A file crosses to the app's own side as one piece of text, a third longer than
+ *  it is, and one that does not fit the memory for that closes the app. */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 /** Enough to see what is wrong with a project. */
 const MAX_LEFT_OUT_NOTES = 20;
 
@@ -43,6 +46,17 @@ const problem = (
   line = 1,
 ): Diagnostic => ({ severity, message, file, line, source: "compile" });
 
+/** Waits for the backend only as long as the compile is wanted. What was asked
+ *  for goes on there and is ignored. */
+function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /** Brings the session's files up to date and says which ones do not fit. */
 async function readSources(
   project: Project,
@@ -52,8 +66,10 @@ async function readSources(
   let listing: ipc.LatexProjectFiles;
   do {
     const known = Object.fromEntries([...current.sources].map(([path, f]) => [path, f.stamp]));
-    listing = await ipc.latexProjectFiles(project.rootPath, project.rootFile, known);
-    signal.throwIfAborted();
+    listing = await unlessStopped(
+      ipc.latexProjectFiles(project.rootPath, project.rootFile, known),
+      signal,
+    );
     const next: Session["sources"] = new Map();
     for (const { path, stamp, bytes } of listing.files) {
       next.set(path, { stamp, bytes: bytes ?? current.sources.get(path)!.bytes });
@@ -121,11 +137,14 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
       );
     }
 
-    const { installed } = await ipc.latexPackagesStatus();
-    const packagePaths = () =>
+    const { installed } = await unlessStopped(ipc.latexPackagesStatus(), signal);
+    const packagePaths = async (): Promise<string[]> =>
       installed
-        ? ipc.latexPackagesNeeded(project.rootPath, project.rootFile, [...current.asked])
-        : Promise.resolve([]);
+        ? unlessStopped(
+            ipc.latexPackagesNeeded(project.rootPath, project.rootFile, [...current.asked]),
+            signal,
+          )
+        : [];
     let paths = await packagePaths();
     const packagesUnder = (folder: string): Promise<Files> => {
       const wanted = paths.filter((path) => path.startsWith(folder));
@@ -186,13 +205,23 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
     });
     signal.throwIfAborted();
 
-    const ok = outcome.exitCode === 0 && outcome.pdf !== undefined;
+    const tooLarge = (outcome.pdf?.length ?? 0) > MAX_OUTPUT_BYTES;
+    if (tooLarge) {
+      notes.push(
+        problem(
+          project,
+          "error",
+          `The PDF has ${megabytes(outcome.pdf!.length)}, which is more than a tablet can show. Smaller pictures help.`,
+        ),
+      );
+    }
+    const ok = outcome.exitCode === 0 && outcome.pdf !== undefined && !tooLarge;
     // An unfinished run writes unfinished files, so the last good ones stay.
     if (outcome.pdf) current.carry = outcome.carry;
     let outputPath: string | undefined;
     if (ok && outcome.pdf) {
       await ipc.writeProjectBinaryFile(project.rootPath, `${job}.pdf`, outcome.pdf);
-      if (outcome.synctex) {
+      if (outcome.synctex && outcome.synctex.length <= MAX_OUTPUT_BYTES) {
         await ipc.writeProjectBinaryFile(project.rootPath, `${job}.synctex.gz`, outcome.synctex);
       }
       outputPath = `${project.rootPath}/${job}.pdf`;
@@ -201,7 +230,7 @@ export async function compileWithTexliveWasm(project: Project): Promise<CompileR
     const parsed = locateBibliographyErrors(
       await ipc.parseLatexLog(outcome.log, project.rootFile, project.rootPath),
       outcome.log,
-      outcome.carry.files,
+      outcome.generated,
       sources,
     );
     const fromTools = bibliographyErrors(outcome.toolLog).map(({ message, file, line }) =>

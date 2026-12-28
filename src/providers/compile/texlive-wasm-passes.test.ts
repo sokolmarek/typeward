@@ -42,6 +42,27 @@ const SOURCES: Files = new Map([["main.tex", bytes("text")]]);
 const plain = () => tex(() => ({ "main.pdf": "%PDF", "main.aux": "\\relax" }));
 
 describe("runPasses", () => {
+  it("reads what a document wrote in a time that grows with its size only", async () => {
+    const many = (s: string) => s.repeat(Math.ceil(3_000_000 / s.length));
+    const started = performance.now();
+    for (const s of ["<bcf:citekey ", "<bcf:citekey a>", "<bcf:citekey a></bcf:citekey>"]) {
+      const run = tools({ tex: tex(() => ({ "main.pdf": "%PDF", "main.bcf": many(s) })) });
+      await runPasses("main", SOURCES, "", emptyCarry(), run);
+    }
+    const aux = `\\bibdata{a}\n\\@input{${many("@input{")}`;
+    const run = tools({ tex: tex(() => ({ "main.pdf": "%PDF", "main.aux": aux })) });
+    await runPasses("main", SOURCES, "", emptyCarry(), run);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it("does not keep more for the next compile than a tablet has room for", async () => {
+    const huge = "x".repeat(33 * 1024 * 1024);
+    const run = tools({ tex: tex(() => ({ "main.pdf": "%PDF", "main.toc": huge })) });
+    const outcome = await runPasses("main", SOURCES, "", emptyCarry(), run);
+    expect(outcome.generated.has("main.toc")).toBe(true);
+    expect(outcome.carry.files.size).toBe(0);
+  });
+
   it("runs TeX until its files settle, and once when they have", async () => {
     const first = tools({ tex: plain() });
     const cold = await runPasses("main", SOURCES, "", emptyCarry(), first);

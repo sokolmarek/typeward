@@ -51,6 +51,7 @@ const project = (build?: Project["build"]): Project =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  beginCompileAttempt();
   mocks.latexProjectFiles.mockResolvedValue({
     files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
     leftOut: [],
@@ -70,6 +71,25 @@ describe("compileWithTexliveWasm", () => {
       "main.pdf",
       "main.synctex.gz",
     ]);
+  });
+
+  it("does not pass on a PDF that would close the app", async () => {
+    const done = run({ "main.pdf": "" });
+    done.outputs.set("main.pdf", new Uint8Array(65 * 1024 * 1024));
+    mocks.runTex.mockResolvedValue(done);
+    const result = await compileWithTexliveWasm(project());
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.at(-1)?.message).toContain("The PDF has 68 MB");
+    expect(mocks.writeProjectBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it("ends when it is stopped while the backend still looks for packages", async () => {
+    mocks.latexPackagesStatus.mockResolvedValue({ installed: true });
+    mocks.latexPackagesNeeded.mockReturnValue(new Promise(() => {}));
+    const compiling = compileWithTexliveWasm(project());
+    await vi.waitFor(() => expect(mocks.latexPackagesNeeded).toHaveBeenCalled());
+    void cancelCompile();
+    await expect(compiling).rejects.toBeDefined();
   });
 
   it("names a file that is too large to compile with", async () => {
