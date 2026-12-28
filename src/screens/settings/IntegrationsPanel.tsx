@@ -295,7 +295,7 @@ const ZoteroWebRow: Component = () => {
             </a>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
             Disconnect
           </Button>
         </Show>
@@ -324,7 +324,13 @@ const ZoteroWebRow: Component = () => {
                 onInput={(e) => setApiKeyInput(e.currentTarget.value)}
               />
             </div>
-            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} disabled={busy()}>
+            <Button
+              variant="primary"
+              size="sm"
+              class="h-8"
+              onClick={() => inBackground(handleConnect())}
+              disabled={busy()}
+            >
               {busy() ? "Testing…" : "Connect"}
             </Button>
           </div>
@@ -437,7 +443,7 @@ const MendeleyRow: Component = () => {
                 variant="primary"
                 size="sm"
                 class="h-8"
-                onClick={handleConnect}
+                onClick={() => inBackground(handleConnect())}
                 disabled={busy()}
               >
                 {busy() ? "Connecting…" : "Sign in"}
@@ -445,7 +451,7 @@ const MendeleyRow: Component = () => {
             </Show>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
             Disconnect
           </Button>
         </Show>
@@ -513,7 +519,7 @@ const MendeleyRow: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={handleSaveSecret}
+              onClick={() => inBackground(handleSaveSecret())}
               disabled={!secretInput().trim()}
             >
               {secretSaved() ? "Update" : "Save secret"}
@@ -700,7 +706,13 @@ const WebdavRow: Component = () => {
                 cloud-metadata addresses stay blocked.
               </label>
               <div>
-                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} disabled={busy()}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  class="h-8"
+                  onClick={() => inBackground(handleAdd())}
+                  disabled={busy()}
+                >
                   {busy() ? "Connecting…" : "Connect"}
                 </Button>
               </div>
@@ -993,7 +1005,13 @@ const AiProviderRow: Component<{
               onInput={(e) => setApiKeyInput(e.currentTarget.value)}
             />
           </div>
-          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} disabled={busy()}>
+          <Button
+            variant="primary"
+            size="sm"
+            class="h-8"
+            onClick={() => inBackground(saveKey())}
+            disabled={busy()}
+          >
             {busy() ? "Testing…" : "Save"}
           </Button>
         </div>
@@ -1003,7 +1021,7 @@ const AiProviderRow: Component<{
           Key stored in keyring as <span class="mono">{props.provider.keyringService}</span>.
           <button
             type="button"
-            onClick={removeKey}
+            onClick={() => inBackground(removeKey())}
             class="ml-2 text-[var(--color-err)] hover:underline"
           >
             Remove
