@@ -33,6 +33,10 @@ svg {
 .safe-page {
   padding-bottom: max(0.5rem, var(--safe-bottom));
 }
+/* The page while focus mode hides the bar. */
+.safe-page-top {
+  padding-top: max(0.5rem, var(--safe-top));
+}
 .safe-overlay {
   padding-top: max(1.5rem, var(--safe-top));
   padding-bottom: max(1.5rem, var(--safe-bottom));
