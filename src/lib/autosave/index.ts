@@ -16,6 +16,7 @@ import {
   type OpenFile,
 } from "~/stores/editor-store";
 import { editorSettings } from "~/stores/settings-store";
+import { touchAffordances } from "~/stores/viewport-store";
 import { autosaveHeld, queueOnFile } from "./save-queue";
 
 /**
@@ -107,9 +108,11 @@ export function setupAutosave(): void {
         // that the file is not saved in between.
         if (file.saveError) return;
         const shortcut = shortcutOf("core.save");
-        const save = shortcut
-          ? `press ${formatShortcutForDisplay(shortcut)}`
-          : "run Save and compile";
+        const save = touchAffordances()
+          ? 'select "Not saved" at the bottom of the screen'
+          : shortcut
+            ? `press ${formatShortcutForDisplay(shortcut)}`
+            : "run Save and compile";
         notifyError(
           `Couldn't save "${file.relPath}"`,
           kept

@@ -386,11 +386,11 @@ async function screenshots() {
   await page.waitForTimeout(300);
 
   // 7. Focus mode
-  await chord(page, 'F', { shift: true });
+  await chord(page, 'D', { shift: true });
   await page.waitForSelector('button:has-text("Exit focus")');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(OUT, 'focus.png') });
-  await chord(page, 'F', { shift: true });
+  await chord(page, 'D', { shift: true });
   await page.waitForTimeout(300);
 
   // 8. Project history popover. Reloaded first: leaving focus mode does not
@@ -584,13 +584,13 @@ async function videos() {
     await cursorAt(page, 560, 430);
     mark('start');
     await clipSay(page, 'Focus mode hides the chrome around your writing', 400);
-    await clipChord(page, ['Ctrl', 'Shift', 'F'], 'F', { shift: true });
+    await clipChord(page, ['Ctrl', 'Shift', 'D'], 'D', { shift: true });
     await page.waitForSelector('button:has-text("Exit focus")');
     await page.waitForTimeout(900);
     mark('poster');
     await page.waitForTimeout(1000);
     await clipSay(page, 'The same shortcut brings the chrome back', 350);
-    await clipChord(page, ['Ctrl', 'Shift', 'F'], 'F', { shift: true });
+    await clipChord(page, ['Ctrl', 'Shift', 'D'], 'D', { shift: true });
     await page.waitForTimeout(1300);
     await cursorFade(page);
     await page.waitForTimeout(400);

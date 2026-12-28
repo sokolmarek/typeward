@@ -46,6 +46,7 @@ import {
   setProject,
   updateFileContentByPath,
 } from "~/stores/editor-store";
+import { __setCoarsePointerForTest } from "~/stores/viewport-store";
 
 const projectA: Project = { rootPath: "/A", rootFile: "main.tex", format: "latex", name: "A" };
 
@@ -122,6 +123,21 @@ describe("an autosave that fails", () => {
     await settle();
     expect(errors()).toHaveLength(2);
     expect(errors()[1].description).not.toBe(withCopy);
+  });
+
+  it("names a key only where there is a keyboard", async () => {
+    const hint = async () => {
+      fakeDisk.locked.add("main.tex");
+      type("main.tex", `v${errors().length + 1}`);
+      await settle();
+      fakeDisk.locked.clear();
+      await saveActiveFile();
+      return errors().at(-1)!.description;
+    };
+    expect(await hint()).toContain("Save and compile");
+    __setCoarsePointerForTest(true);
+    expect(await hint()).toContain('select "Not saved"');
+    __setCoarsePointerForTest(false);
   });
 });
 

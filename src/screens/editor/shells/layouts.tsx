@@ -182,7 +182,7 @@ export const DesktopLayout: Component<ShellProps> = (props) => {
       {/* min-w-0 zeroes the panel's flex auto-minimum so wide tab content
           (long reference titles, search results) can't grow the pane past its
           corvu-controlled size; overflow-hidden clips the rest. */}
-      <Resizable.Panel minSize="200px" maxSize="400px" class="min-w-0 overflow-hidden">
+      <Resizable.Panel minSize="200px" maxSize="440px" class="min-w-0 overflow-hidden">
         <EditorSidebar
           tab={props.leftTab}
           setTab={props.setLeftTab}
