@@ -68,8 +68,12 @@ export const OutlinePanel: Component<{
     if (timer !== undefined) clearTimeout(timer);
   });
 
+  // Every keystroke makes a new file object. Read in the source itself, it would
+  // parse the file each time, whatever the pause above says.
+  const activePath = createMemo(() => activeFile()?.path);
+  const sessionCount = createMemo(() => sessions().length);
   const [outlineRes] = createResource(
-    () => [activeFile()?.path, debounced(), sessions().length] as const,
+    () => [activePath(), debounced(), sessionCount()] as const,
     async (): Promise<OutlineItem[]> => {
       const f = activeFile();
       if (!f) return [];
