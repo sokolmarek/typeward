@@ -7,7 +7,7 @@ import {
   type EditorMenuContext,
 } from "~/components/editor/context-menu/registry";
 import { EditorContextMenu } from "~/components/editor/context-menu/EditorContextMenu";
-import { adoptPageSelection } from "~/components/editor/context-menu/touch-selection";
+import { selectForTouchMenu } from "~/components/editor/context-menu/touch-selection";
 import { FormatToolbar } from "~/components/editor/FormatToolbar";
 import { KeyRow } from "~/components/editor/KeyRow";
 import { VisualPopover } from "~/components/editor/visual/VisualPopover";
@@ -45,7 +45,9 @@ export const CenterPane: Component<{
     const view = getActiveEditorView();
     const f = activeFile();
     if (!view || !f) return;
-    if ((e as PointerEvent).pointerType === "touch") adoptPageSelection(view);
+    if ((e as PointerEvent).pointerType === "touch") {
+      selectForTouchMenu(view, view.posAtCoords({ x: e.clientX, y: e.clientY }));
+    }
     // The menu has what the tooltip over a problem offers. Closing covers only the
     // open ones: one that is about to open stops when the pointer leaves.
     view.dispatch({ effects: closeHoverTooltips });
