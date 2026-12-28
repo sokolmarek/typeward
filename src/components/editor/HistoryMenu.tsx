@@ -5,7 +5,9 @@ import {
   requestHistoryPanel_,
   setRequestHistoryPanel,
 } from "~/commands/palette-store";
+import { shortcutOf } from "~/commands/registry";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
+import { IconButton } from "~/components/primitives/IconButton";
 import { installDismiss } from "~/lib/dismiss";
 
 /**
@@ -30,16 +32,16 @@ export const HistoryMenu: Component = () => {
 
   return (
     <div ref={rootRef} class="relative">
-      <button
-        type="button"
-        title="Project history"
-        aria-label="Project history"
+      <IconButton
+        label="Project history"
+        shortcut={shortcutOf("core.fileHistory")}
+        size="lg"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
-        class="lift flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+        style={{ color: "var(--color-fg-2)" }}
       >
         <History class="ui-icon-chrome" style={{ opacity: 0.85 }} />
-      </button>
+      </IconButton>
       <Show when={open()}>
         <div
           tabindex={-1}

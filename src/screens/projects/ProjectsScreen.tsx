@@ -73,7 +73,6 @@ import { installDismiss } from "~/lib/dismiss";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { absoluteStamp, relativeTime } from "~/lib/time";
 import { ProjectWords } from "~/lib/word-count";
-import { openPalette } from "~/commands/actions";
 import {
   requestNewProject_,
   setRequestNewProject,
@@ -398,7 +397,6 @@ const ProjectsScreen: Component = () => {
         <TopBar
           notifications={unreadCount()}
           search={{ value: search(), onInput: setSearch }}
-          onOpenPalette={() => openPalette()}
           onToggleNotifications={toggleNotifications}
           onOpenSettings={() => {
             setPreviousRoute("/projects");

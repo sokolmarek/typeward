@@ -35,6 +35,7 @@ import {
   requestUpdateDialog_,
   setNavigator,
 } from "~/commands/palette-store";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
 import { installBackgroundSave } from "~/lib/background-save";
 import { installMenuBridge } from "~/lib/menu-bridge";
@@ -212,7 +213,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenMenuCloseTab = await listen("menu:close-tab", () => {
-        if (document.querySelector("[data-editor-shell]") !== null) return;
+        if (editorOnScreen()) return;
         void (async () => {
           try {
             const { getCurrentWindow } = await import("@tauri-apps/api/window");

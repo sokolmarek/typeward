@@ -16,6 +16,7 @@ import {
 import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
 import { gitAvailable } from "~/ipc";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { syncProjectNow } from "~/integrations/cloud/commands";
@@ -158,7 +159,7 @@ const CORE_COMMANDS: EditorCommand[] = [
     // The project stays open behind Settings and the library, where there is
     // no sidebar to show the search in.
     when: () =>
-      project() !== null && document.querySelector("[data-editor-shell]") !== null,
+      project() !== null && editorOnScreen(),
     run: () => {
       const { state } = getActiveEditorView() ?? {};
       const picked = state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";

@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 
 import type { ChatMessage } from "~/integrations/types";
 import { registerCommand } from "./registry";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { project } from "~/stores/editor-store";
 
 /**
@@ -206,8 +207,7 @@ registerCommand({
   // gate on the editor actually being mounted — a goto intent raised from the
   // Projects/Settings screens has no consumer and would apply on a later
   // mount as a stale surprise. Same marker the keyboard router scopes on.
-  when: () =>
-    project() !== null && document.querySelector("[data-editor-shell]") !== null,
+  when: () => project() !== null && editorOnScreen(),
   run: () => {
     openPaletteWithQuery("file:");
   },

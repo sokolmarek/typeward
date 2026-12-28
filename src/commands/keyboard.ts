@@ -1,5 +1,6 @@
 import { commands } from "./registry";
 import { dispatchCommand } from "./run";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { matches } from "~/lib/shortcuts";
 import type { EditorCommand } from "~/adapters/types";
 
@@ -20,7 +21,7 @@ const editorHasFocus = (target: EventTarget | null): boolean => {
   const active = document.activeElement;
   // A click on a page of the PDF, or whatever had the focus is gone.
   if (!active || active === document.body) {
-    return document.querySelector("[data-editor-shell]") !== null;
+    return editorOnScreen();
   }
   return !!active.closest(".cm-content, [data-editor-shell]");
 };

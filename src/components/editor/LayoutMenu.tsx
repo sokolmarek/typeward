@@ -8,6 +8,7 @@ import {
 } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
+import { IconButton } from "~/components/primitives/IconButton";
 import { isDesktop } from "~/ipc";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
@@ -44,16 +45,15 @@ export const LayoutMenu: Component = () => {
 
   return (
     <div ref={rootRef} class="relative">
-      <button
-        type="button"
-        title="Layout"
-        aria-label="Layout"
+      <IconButton
+        label="Layout"
+        size="lg"
         onClick={onTrigger}
         aria-expanded={open()}
-        class="lift flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+        style={{ color: "var(--color-fg-2)" }}
       >
         <LayoutIcon class="ui-icon-chrome" style={{ opacity: 0.85 }} />
-      </button>
+      </IconButton>
       <Show when={open()}>
         <div
           tabindex={-1}

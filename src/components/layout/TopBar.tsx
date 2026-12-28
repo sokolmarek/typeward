@@ -1,5 +1,6 @@
 import {
   Bell,
+  Command,
   Search,
   Settings as SettingsIcon,
   X,
@@ -7,15 +8,15 @@ import {
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
 import { openPalette } from "~/commands/actions";
-import { shortcutOf } from "~/commands/registry";
+import { shortcutOf, withShortcut } from "~/commands/registry";
+import { PaletteButton } from "~/components/layout/PaletteButton";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import { GitStatusBar } from "~/components/vcs/GitStatusBar";
+import { touchAffordances } from "~/stores/viewport-store";
 
 interface TopBarProps {
-  /** Triggered when the user clicks the centered search button or presses Cmd+K. */
-  onOpenPalette?: () => void;
   /** Triggered when the user clicks the gear. */
   onOpenSettings?: () => void;
   /** Triggered when the user clicks the bell. The Projects screen wires
@@ -24,8 +25,7 @@ interface TopBarProps {
   /** Optional unread notification count badge. */
   notifications?: number;
   /** When present, the center slot becomes a real library-search input (Projects
-   *  screen) instead of the palette button. The palette stays one click away via
-   *  the Mod+K chip. */
+   *  screen) instead of the palette button, which then sits at its right end. */
   search?: { value: string; onInput: (v: string) => void };
 }
 
@@ -51,20 +51,10 @@ export const TopBar: Component<TopBarProps> = (props) => {
         <Show
           when={props.search}
           fallback={
-            <button
-              type="button"
-              // Falls back to the registry action so the button can never be
-              // a silent no-op on screens that don't wire the prop (Settings
-              // shipped exactly that dead control).
-              onClick={() => (props.onOpenPalette ?? openPalette)()}
-              class="lift glass-soft flex h-9 w-full max-w-[640px] items-center gap-2.5 rounded-lg px-3 text-sm text-fg-3 hover:text-fg-2"
-            >
-              <Search class="ui-icon-chrome" style={{ opacity: 0.6 }} />
-              <span>Search commands and projects…</span>
-              <span class="ml-auto">
-                <KbdHint shortcut={shortcutOf("core.togglePalette")} />
-              </span>
-            </button>
+            <PaletteButton
+              label="Search commands and projects…"
+              class="h-9 w-full max-w-[640px] rounded-lg"
+            />
           }
         >
           {(search) => (
@@ -100,10 +90,14 @@ export const TopBar: Component<TopBarProps> = (props) => {
               </Show>
               <button
                 type="button"
-                onClick={() => props.onOpenPalette?.()}
+                onClick={() => openPalette()}
                 aria-label="Open command palette"
-                class="lift flex-shrink-0 rounded"
+                title={withShortcut("Command palette", "core.togglePalette")}
+                class={`lift -mr-1.5 flex flex-shrink-0 items-center justify-center gap-1.5 rounded px-1.5 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
+                  touchAffordances() ? "h-9 min-w-11" : "h-6 min-w-6"
+                }`}
               >
+                <Command class="ui-icon-menu" style={{ opacity: 0.8 }} />
                 <KbdHint shortcut={shortcutOf("core.togglePalette")} />
               </button>
             </div>
