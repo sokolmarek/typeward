@@ -182,8 +182,9 @@ fn throttled(entries: &[VersionEntry], now_ms: i64) -> bool {
 /// Stateless record gate: skip when the content matches the newest recorded
 /// version (hash dedupe), otherwise skip when the newest version is younger
 /// than the throttle window. Comparing against the index's newest entry (not
-/// in-memory clock bookkeeping) keeps this a pure function. `forced` — used
-/// exactly once, by restore — bypasses both.
+/// in-memory clock bookkeeping) keeps this a pure function. `forced` bypasses
+/// both, for a change that must be possible to take back: a restore, or a
+/// replacement in the whole project.
 fn should_record(entries: &[VersionEntry], hash: &str, now_ms: i64, forced: bool) -> bool {
     if forced {
         return true;
