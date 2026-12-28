@@ -329,6 +329,24 @@ describe("the deadline of a project", () => {
 });
 
 describe("the buttons on a project", () => {
+  it.each(["Edit tags…", "Rename…", "Duplicate"])("have the focus again after %s", async (item) => {
+    setDefaultView("cards");
+    h.projects = [
+      { name: "Paper", rootPath: "/projects/Paper", rootFile: "main.tex", format: "latex" },
+    ];
+    showLibrary();
+    await vi.waitFor(() => expect(button("Project options")).toBeDefined());
+    const options = button("Project options")!;
+    options.focus();
+    fireEvent.click(options);
+    await vi.waitFor(() => expect(button("Open")).toBe(document.activeElement));
+    button(item)!.focus();
+    fireEvent.click(button(item)!);
+    await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("INPUT"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(options));
+  });
+
   it.each(["cards", "list"] as const)("have their own keys in the %s view", async (view) => {
     setDefaultView(view);
     h.projects = [

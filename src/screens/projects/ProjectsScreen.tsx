@@ -56,6 +56,8 @@ import { ProjectGrid, ProjectList } from "./ProjectCollection";
 
 const isCloud = (p: Project | null): boolean => p !== null && readCloudOrigin(p) !== null;
 
+/** A project, and where in the window its menu or popover opens. */
+type Anchored = { project: Project; x: number; y: number };
 
 const ProjectsScreen: Component = () => {
   const navigate = useNavigate();
@@ -132,12 +134,9 @@ const ProjectsScreen: Component = () => {
 
   // Context menu, tag and deadline popovers, and the rename/duplicate/delete
   // dialogs are all driven from screen-level signals so a single instance serves every card.
-  const [menu, setMenu] =
-    createSignal<{ project: Project; x: number; y: number } | null>(null);
-  const [tagEditor, setTagEditor] =
-    createSignal<{ project: Project; x: number; y: number } | null>(null);
-  const [deadlineEditor, setDeadlineEditor] =
-    createSignal<{ project: Project; x: number; y: number } | null>(null);
+  const [menu, setMenu] = createSignal<Anchored | null>(null);
+  const [tagEditor, setTagEditor] = createSignal<Anchored | null>(null);
+  const [deadlineEditor, setDeadlineEditor] = createSignal<Anchored | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<Project | null>(null);
   const [duplicateTarget, setDuplicateTarget] = createSignal<Project | null>(null);
   const [deleteTarget, setDeleteTarget] = createSignal<Project | null>(null);
@@ -315,6 +314,15 @@ const ProjectsScreen: Component = () => {
 
   const openMenu = (project: Project, x: number, y: number) =>
     setMenu({ project, x, y });
+  /**
+   * What an item of the menu does. The menu closes first, which gives the focus
+   * back to the card, and a dialog returns it to where it was found.
+   */
+  const fromMenu = (act: (at: Anchored) => void) => () => {
+    const at = menu();
+    setMenu(null);
+    if (at) act(at);
+  };
   /** The same button again closes it. */
   const toggleDeadline = (project: Project, x: number, y: number) =>
     setDeadlineEditor((open) =>
@@ -538,36 +546,13 @@ const ProjectsScreen: Component = () => {
             y={m().y}
             spaces={spaces()}
             onClose={() => setMenu(null)}
-            onOpen={() => {
-              openProject(m().project);
-              setMenu(null);
-            }}
-            onRename={() => {
-              setRenameTarget(m().project);
-              setMenu(null);
-            }}
-            onDuplicate={() => {
-              setDuplicateTarget(m().project);
-              setMenu(null);
-            }}
-            onDelete={() => {
-              setDeleteTarget(m().project);
-              setMenu(null);
-            }}
-            onTrash={() => {
-              const p = m().project;
-              setMenu(null);
-              void trashProject(p);
-            }}
-            onRestore={() => {
-              const p = m().project;
-              setMenu(null);
-              void restoreProject(p);
-            }}
-            onEditTags={() => {
-              setTagEditor({ project: m().project, x: m().x, y: m().y });
-              setMenu(null);
-            }}
+            onOpen={fromMenu((at) => openProject(at.project))}
+            onRename={fromMenu((at) => setRenameTarget(at.project))}
+            onDuplicate={fromMenu((at) => setDuplicateTarget(at.project))}
+            onDelete={fromMenu((at) => setDeleteTarget(at.project))}
+            onTrash={fromMenu((at) => void trashProject(at.project))}
+            onRestore={fromMenu((at) => void restoreProject(at.project))}
+            onEditTags={fromMenu(setTagEditor)}
           />
         )}
       </Show>
