@@ -32,7 +32,7 @@ const withUnit = (values: number[], unit = "") =>
 
 export const EditorPanel: Component = () => (
   <div class="space-y-3">
-    <Card title="Editing" subtitle="Behaviour of the source pane.">
+    <Card title="Editing" subtitle="How the source pane works.">
       <SelectRow
         setting="font-size"
         value={editorSettings().fontSize}

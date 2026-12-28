@@ -254,7 +254,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
       aria-label="Build configuration"
       tabindex={-1}
       onKeyDown={(e) => handleListboxKeydown(e, panelRef, props.onClose)}
-      class={`glass absolute z-50 rounded-lg py-1.5 ${
+      class={`glass absolute z-50 rounded-lg py-1.5 font-sans ${
         props.matchTriggerWidth ? "left-0 right-0" : "left-0 w-[248px]"
       } ${props.direction === "up" ? "bottom-full mb-1" : "top-full mt-1"}`}
       style={{ background: "var(--color-popover-bg)" }}
@@ -374,7 +374,7 @@ export const BuildConfigMenu: Component<BuildConfigMenuProps> = (props) => {
           onChange={(v) => void patch({ autoCompile: v })}
         />
 
-        <div class="mt-1 flex items-center justify-between border-t border-glass-stroke px-3 pt-1.5">
+        <div class="mt-1 flex flex-wrap items-center justify-between whitespace-nowrap border-t border-glass-stroke px-3 pt-1.5">
           <button
             type="button"
             onClick={() => void doClean()}

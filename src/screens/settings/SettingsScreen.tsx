@@ -170,12 +170,11 @@ const SettingsScreen: Component = () => {
   onCleanup(() => window.removeEventListener("keydown", onEscapeKeydown));
 
   const Panel = () => (
-    <div
-      ref={panelEl}
-      data-settings-panel
-      class="scroll mx-auto flex w-full max-w-[820px] flex-1 flex-col gap-3 overflow-auto px-2 pb-4"
-    >
-      <Dynamic component={PANELS[active()]} />
+    // As wide as the window, so the wheel also works beside the column.
+    <div ref={panelEl} data-settings-panel class="scroll min-h-0 flex-1 overflow-auto pb-4 [scrollbar-gutter:stable_both-edges]">
+      <div class="mx-auto flex w-full max-w-[820px] flex-col gap-3 px-2">
+        <Dynamic component={PANELS[active()]} />
+      </div>
     </div>
   );
 

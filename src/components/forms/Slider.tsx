@@ -19,6 +19,7 @@ export const Slider: Component<SliderProps> = (props) => {
       minValue={props.min ?? 0}
       maxValue={props.max ?? 100}
       step={props.step ?? 1}
+      getValueLabel={({ values }) => `${values[0]}${props.unit ?? ""}`}
       class="flex flex-col gap-1.5"
     >
       <div class="flex items-center justify-between">
@@ -29,10 +30,7 @@ export const Slider: Component<SliderProps> = (props) => {
         ) : (
           <span />
         )}
-        <KSlider.ValueLabel class="text-xs text-fg-2 mono">
-          {props.value}
-          {props.unit ?? ""}
-        </KSlider.ValueLabel>
+        <KSlider.ValueLabel class="text-xs text-fg-2 mono" />
       </div>
       <KSlider.Track class="relative h-[6px] rounded-full bg-control-track-off">
         <KSlider.Fill class="absolute inset-y-0 left-0 rounded-full accent-grad" />

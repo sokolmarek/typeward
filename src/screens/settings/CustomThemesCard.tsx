@@ -140,7 +140,12 @@ export const CustomThemesCard: Component = () => {
             </div>
           </Show>
           <Show when={hardToRead().length > 0}>
-            <div role="status" class="mt-3 select-text text-xs leading-relaxed text-fg-2">
+            {/* In the colors of the system: those of the theme may be the ones
+                that cannot be read. */}
+            <div
+              role="status"
+              class="mt-3 select-text rounded-md bg-[Canvas] [color-scheme:light_dark] px-3 py-2 text-xs leading-relaxed text-[CanvasText]"
+            >
               Some of this theme is hard to see. Text needs a contrast of 4.5:1, and
               marks and switches 3:1. Too low: {hardToRead().join(", ")}.
             </div>

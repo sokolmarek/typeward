@@ -57,7 +57,8 @@ export const ThemeChoice: Component<{
     tabindex={props.tabindex ?? (props.active ? 0 : -1)}
     disabled={props.disabled}
     onClick={props.onClick}
-    class="lift flex flex-col overflow-hidden rounded-xl bg-[var(--color-control-fill)] text-left"
+    // No .lift: it brightens what is in it, and the pictures would look wrong.
+    class="flex flex-col overflow-hidden rounded-xl bg-[var(--color-control-fill)] text-left enabled:hover:bg-[var(--color-control-fill-hover)]"
     style={{
       height: "104px",
       // Outside the box, so choosing a theme moves nothing.
