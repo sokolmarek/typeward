@@ -227,6 +227,7 @@ fn default_pdf_zoom() -> PdfZoom {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UiSettings {
     pub density: String,
     /// Interface scale in percent (100 = 1.0). The frontend owns the 90–150
@@ -394,6 +395,7 @@ pub struct TemplatesSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WorkspaceSettings {
     #[serde(rename = "enableSpaces")]
     pub enable_spaces: bool,
@@ -909,18 +911,38 @@ mod tests {
 
     #[test]
     fn a_missing_field_costs_only_itself() {
-        let loaded: Settings =
-            serde_json::from_str(r#"{"theme":"paper","editor":{"fontSize":17}}"#).unwrap();
-        let usual = Settings::default();
-        assert_eq!(loaded.theme, "paper");
-        assert_eq!(loaded.accent, usual.accent);
-        assert_eq!(loaded.projects_root, usual.projects_root);
-        assert_eq!(loaded.editor.font_size, 17);
-        assert_eq!(loaded.editor.line_wrap, usual.editor.line_wrap);
-        assert_eq!(
-            sanitize_loaded_settings(loaded).editor.keybindings,
-            usual.editor.keybindings
-        );
+        fn fields(value: &serde_json::Value, at: &str, found: &mut Vec<(String, String)>) {
+            for (key, inner) in value.as_object().into_iter().flatten() {
+                found.push((at.to_string(), key.clone()));
+                fields(inner, &format!("{at}/{key}"), found);
+            }
+        }
+        let changed = Settings {
+            theme: "paper".into(),
+            editor: EditorSettings {
+                font_size: 17,
+                ..EditorSettings::default()
+            },
+            ..Settings::default()
+        };
+        let whole = serde_json::to_value(&changed).unwrap();
+        let mut all = Vec::new();
+        fields(&whole, "", &mut all);
+        assert!(all.len() > 40, "{}", all.len());
+
+        for (at, key) in all {
+            let mut file = whole.clone();
+            let section = file.pointer_mut(&at).unwrap().as_object_mut().unwrap();
+            section.remove(&key);
+            let loaded: Settings =
+                serde_json::from_value(file).unwrap_or_else(|e| panic!("{at}/{key}: {e}"));
+            if key != "theme" {
+                assert_eq!(loaded.theme, "paper", "{at}/{key}");
+            }
+            if key != "fontSize" && key != "editor" {
+                assert_eq!(loaded.editor.font_size, 17, "{at}/{key}");
+            }
+        }
     }
 
     #[test]
