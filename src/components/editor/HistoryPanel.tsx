@@ -33,6 +33,8 @@ import { DiffView, isSameText } from "./DiffView";
 export const HistoryPanel: Component<{
   /** Whether the comparison window is open. */
   onComparing?: (open: boolean) => void;
+  /** A version is in place of the current text now. */
+  onRestored?: () => void;
 }> = (props) => {
   // Bumped after restore/clear so the resource refetches without a remount.
   const [historyGen, setHistoryGen] = createSignal(0);
@@ -167,6 +169,7 @@ export const HistoryPanel: Component<{
         "Version restored",
         `"${version.relPath}" now holds the version from ${formatWhen(version.ts)}. The replaced state was kept in history.`,
       );
+      props.onRestored?.();
     } catch (e) {
       notifyError("Couldn't restore version", describeIpcError(e));
       recordError("history-restore", `history_restore failed for ${version.relPath}`, e);
