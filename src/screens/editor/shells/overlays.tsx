@@ -55,8 +55,9 @@ export const FilesDrawer: Component<{
     }
     wasOpen = true;
     requestAnimationFrame(() => {
-      // A search in the project has put it in the search field already.
-      if (drawerRef?.contains(document.activeElement)) return;
+      // A search in the project has put it in the search field already, and a
+      // command that asks for a file name has it in a dialog above the drawer.
+      if (document.activeElement?.closest('[role="dialog"]')) return;
       drawerRef?.querySelector<HTMLElement>('[role="tab"]')?.focus();
     });
   });

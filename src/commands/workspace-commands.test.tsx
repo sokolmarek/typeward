@@ -193,6 +193,15 @@ describe.each([1440, 900, 700])("the commands on files in a window %i wide", (wi
   });
 });
 
+it("asks for the name of a new file in a field that is ready to type in", async () => {
+  await show(900);
+  run("files.new");
+  const field = await screen.findByPlaceholderText("name.tex");
+  // The drawer that opened for it takes the focus a frame later.
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 20)));
+  expect(document.activeElement).toBe(field);
+});
+
 describe("the commands on tabs", () => {
   it("close the others, and those that are saved", async () => {
     await show(1440);
