@@ -109,7 +109,7 @@ The setting is off by default, because Tectonic downloads packages on first use.
 
 ## XeLaTeX and LuaLaTeX
 
-**XeLaTeX** and **LuaLaTeX** are per-project choices rather than global ones. The global setting offers only **System TeX**, which compiles with pdfLaTeX, and **Tectonic**. A document that needs one of the other two takes its engine from the build menu, opened from the **Engine** pill in the sidebar footer or from the engine name in the status bar. That menu's **Engine** section lists **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, and **Tectonic**.
+**XeLaTeX** and **LuaLaTeX** are per-project choices rather than global ones. The global setting offers only **System TeX**, which compiles with pdfLaTeX, and **Tectonic**. A document that needs one of the other two takes its engine from the build menu, opened from the engine name in the status bar. That menu's **Engine** section lists **pdfLaTeX**, **XeLaTeX**, **LuaLaTeX**, and **Tectonic**.
 
 Both run through your TeX distribution, as `latexmk` with `-xelatex` or `-lualatex` and the same direct-binary fallback, so they need a TeX installation. Typeward stores the choice per project, where it overrides the global default. The same menu holds the compile recipe and the other per-project build options. See [Per-project build configuration](/compiling/build-configuration/).
 

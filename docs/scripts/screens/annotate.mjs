@@ -1,6 +1,6 @@
 // Produces the cropped/annotated variants of the raw captures:
 //  - history-button.png : top-bar strip with the Project history button ringed
-//  - build-pill.png     : bottom-left corner with the sidebar Engine pill ringed
+//  - build-pill.png     : bottom-left corner with the engine name in the status bar ringed
 //  - pdf-pane.png       : the PDF preview pane cropped out of the editor shot
 //
 // Regions are derived from boxes.json (real element rects in CSS px, written by

@@ -37,9 +37,9 @@ The button reads **Compile** until a PDF exists and **Recompile** afterwards. Wh
 
 ## Compile options
 
-The caret opens a popover with **Compile on save** and **Stop on first error** switches, which edit the global settings. The popover also carries a read-only line naming the global engine, reading **Engine: System TeX** or **Engine: Tectonic**. That line can also read **TeX Live (WASM)**, the engine only mobile builds use, and Typeward ships no mobile build.
+The caret opens a popover with **Compile on save** and **Stop on first error** switches, which edit the global settings.
 
-The engine a project actually compiles with is the one named in the status bar, where a per-project override wins. See [Per-project build configuration](/compiling/build-configuration/).
+The status bar names the engine that a project compiles with, and selecting the name changes it for that project. See [Per-project build configuration](/compiling/build-configuration/).
 
 ## Page navigation
 

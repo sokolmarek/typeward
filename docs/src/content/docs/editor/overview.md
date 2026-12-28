@@ -9,11 +9,11 @@ The editor shows one project: the sidebar lists its files, the source pane holds
 
 ## Top bar
 
-The project pill carries the project name, and selecting it opens the **Recent** list of your other projects and **Back to all projects**. The breadcrumb names the project, the folders, and the file, next to a pulse dot reading **Saved** or **Unsaved** for the active file. Typeward saves that file for you while **Autosave** is on. See [Autosave and crash recovery](/projects/autosave-recovery/).
+The project pill carries the project name, and selecting it opens the **Recent** list of your other projects and **Back to all projects**. The **Search files and commands…** field in the middle opens the command palette, which finds the files of the project and everything that Typeward can do. See [Search from the command palette](/editor/search-and-navigation/#search-from-the-command-palette). The dot beside it reads **Saved** or **Unsaved** for the active file. Typeward saves that file for you while **Autosave** is on. See [Autosave and crash recovery](/projects/autosave-recovery/).
 
 The rest of the top bar holds these controls:
 
-- The compile pill shows a status word (**Idle**, **Compiling…**, **Compiled**, or **Error**) and the last compile's duration in seconds. Select it to compile again, or to open the errors after a failure.
+- **Compile** is here while the preview pane and its own compile button are not on screen, for example in the **Editor only** layout.
 - The sync badge shows the sync state in projects backed by a WebDAV server, and is absent in every other project. Select it for the details and for **Sync now**. See [Cloud sync with WebDAV](/projects/cloud-sync/).
 - **Project history** opens the local version history popover. See [Version history](/projects/version-history/).
 - **Layout** sets the pane arrangement and the position of the logs panel.
@@ -30,7 +30,7 @@ The sidebar is tabbed. **Files**, **Search**, **Review**, and **TODO** are alway
 - **SCM** appears when the project folder is a git repository, and holds your changes, the commits so far, and the branches. See [Git in Typeward](/projects/git/).
 - **Review** and **TODO** carry live counters: open comment threads on **Review**, and scanned markers plus open TODO threads on **TODO**. See [Review comments and TODOs](/editor/review-comments/).
 
-The sidebar footer holds a **Project settings** gear and live word counts. **Words in file** covers the active file and becomes **Words selected** while text is selected. **In project** adds up the main file and every file it includes. The counts take in text, headings, captions, and footnotes, and leave out commands, math, comments, code, tables, and the bibliography. In LaTeX projects it also carries an **Engine** pill naming the effective engine, for example **pdfLaTeX**. Selecting the pill opens the build menu. See [Per-project build configuration](/compiling/build-configuration/).
+The sidebar footer holds a **Project settings** gear and live word counts. **Words in file** covers the active file and becomes **Words selected** while text is selected. **In project** adds up the main file and every file it includes. The counts take in text, headings, captions, and footnotes, and leave out commands, math, comments, code, tables, and the bibliography.
 
 ## Outline
 
@@ -41,6 +41,8 @@ The **Outline** section of the sidebar shows the active file's heading tree, and
 Each open file gets a tab showing its project-relative path, a colored dot while the file has unsaved changes, and a close button. Right-clicking a tab offers **Close**, **Close others**, and **Close saved**.
 
 Opening a project brings back the tabs you had open in it, the active tab, and the cursor position in each file. Files that no longer exist are skipped. Typeward keeps this list on your computer, not in the project.
+
+With more tabs than fit, the strip scrolls sideways, also with the mouse wheel, and the active tab stays in view.
 
 `Ctrl+W` (`Cmd+W` on macOS) closes the active tab. `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through the open tabs, using the literal `Ctrl` key on every platform, including macOS. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
 
@@ -80,14 +82,16 @@ Either position carries five tabs, most of them badged with a count: **All logs*
 
 ## Status bar
 
-The status bar shows the cursor position, the active file's language, and its encoding. In LaTeX projects it also carries a pill naming the effective engine, for example **pdfLaTeX**, which opens the same build menu as the sidebar footer's **Engine** pill. Two indicators sit at its end:
+The status bar shows the cursor position and the language of the active file. In LaTeX projects it also names the effective engine, for example **pdfLaTeX**. Select the name to open the build menu. See [Per-project build configuration](/compiling/build-configuration/). Two indicators sit at its end:
 
 - The spelling indicator counts spelling and grammar problems, for example **3 problems**, or says why the file is not checked, for example **No Czech dictionary**. It appears only while the check is on, and selecting it opens the **Spelling** tab. See [Spelling and grammar](/editor/grammar-checking/).
-- The compile indicator shows the last compile's duration in milliseconds. Select it to compile again, or to open the errors after a failure. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
+- The compile indicator says how the last compile went: how long it took and how many warnings it left, for example **1.5 s, 2 warnings**, or the number of errors. Select it to read them in the logs panel. It is absent until you compile for the first time after opening the project. See [Compiling LaTeX and reading errors](/compiling/compiling-latex/).
 
 ## Layout and what persists
 
-The **Layout** button in the top bar sets the pane arrangement: **Split view** (the default), **Editor only**, **PDF only**, or **Detached preview**. **Detached preview** moves the PDF into its own window. See [PDF preview](/preview/pdf-preview/).
+The **Layout** button in the top bar sets the pane arrangement: **Split view** (the default), **Editor only**, **PDF only**, or **Detached preview**. **Detached preview** moves the PDF into its own window. See [PDF preview](/preview/pdf-preview/). In a window narrower than 1024 pixels, the panes have an arrangement of their own, and the menu offers only the position of the logs.
+
+`F6` moves the keyboard focus to the next pane, in the order sidebar, source, preview, and logs, and `Shift+F6` moves it to the previous one.
 
 Typeward keeps the layout you set, with one exception:
 
@@ -95,8 +99,8 @@ Typeward keeps the layout you set, with one exception:
 | --- | --- | --- |
 | Pane arrangement | **Layout → Pane layout** | Kept |
 | Logs position | **Layout → Logs** | Kept |
-| Sidebar width | Drag the sidebar's edge, between 200 and 400 px | Kept |
-| Source and preview split | Drag the divider between the panes | Kept |
+| Sidebar width | Drag the sidebar's edge, between 200 and 400 px. Double-click it to reset | Kept |
+| Source and preview split | Drag the divider between the panes. Double-click it to reset | Kept |
 | **Detached preview** | **Layout → Pane layout** | The PDF returns to the preview pane |
 
 Focus mode uses the same split between the source pane and the preview pane, so leaving focus mode puts them back exactly where they were.

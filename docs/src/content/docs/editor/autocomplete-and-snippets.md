@@ -214,7 +214,7 @@ The toolbar sits under the file tabs whenever the active file takes prose format
 
 Typeward hides the buttons a dialect lacks rather than graying them out. For `.tex` files the toolbar also carries the **Source** and **Visual** switch. See [Visual editing for LaTeX](/editor/visual-editing/).
 
-Every toolbar action is also a command in the command palette. **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline Code**, **Heading**, **Bulleted List**, **Numbered List**, **Block Quote**, **Insert Inline Math**, **Insert Equation**, **Insert Figure**, **Insert Table**, **Insert Link**, and **Insert Citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
+Every toolbar action is also a command in the command palette. **Insert symbol** is under the **Editor** group and the others are under **Format**. The palette titles those **Inline code**, **Heading**, **Bulleted list**, **Numbered list**, **Block quote**, **Insert inline math**, **Insert equation**, **Insert figure**, **Insert table**, **Insert link**, and **Insert citation**. None of them carry a keyboard shortcut, because bold, italic, and underline are the only formatting commands that have one. Open the palette with `Ctrl+K` (`Cmd+K` on macOS).
 
 Focus mode hides the toolbar with the rest of the editor chrome, and `Ctrl+B`, `Ctrl+I`, and `Ctrl+U` keep working. See [Focus mode and keybindings](/editor/focus-and-vim/).
 

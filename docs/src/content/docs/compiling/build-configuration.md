@@ -15,9 +15,9 @@ This page lists every setting in the build menu, which holds one LaTeX project's
 | **Stop on first error** | The global setting, which ships on | Halts the compile at the first error. |
 | **Auto-compile on save** | The global setting, which ships off | Recompiles the project after every save. |
 
-The **Engine** pill in the sidebar opens the build menu, and so does the engine name in the status bar.
+The engine name in the status bar, for example **pdfLaTeX**, opens the build menu.
 
-![Screenshot of the sidebar Engine pill and the matching status bar engine name, the two controls that open the build menu.](../../../assets/screens/app/build-pill.png)
+![Screenshot of the status bar with the engine name pdfLaTeX, the control that opens the build menu.](../../../assets/screens/app/build-pill.png)
 
 ## Engine
 
@@ -102,7 +102,7 @@ The **Compile options** popover in the PDF toolbar edits the global **Auto-compi
 
 **Clean auxiliary files** in the menu's footer deletes the regenerable artifacts and keeps the PDF. It removes the main file's whole set at both locations a PDF can land in, plus every `.aux` in the project tree. A multi-file document leaves one `.aux` per included chapter. A `.bbl` file stays unless the project has a `.bib` file and a bibliography program has run, because it can be the only copy of your bibliography. The report is either **Nothing to remove. The build directory was already clean.** or the number of files removed.
 
-The classic case is a build wedged by a stale `.aux` file, usually after a change to the bibliography setup. Every compile then fails at `\begin{document}` no matter what you edit. The log parser recognizes that state and raises a warning that reads **Use Engine → Clean auxiliary files, then compile again.**
+The classic case is a build wedged by a stale `.aux` file, usually after a change to the bibliography setup. Every compile then fails at `\begin{document}` no matter what you edit. The log parser recognizes that state and raises a warning that reads **Use Clean auxiliary files in the build menu, then compile again.** The command palette has **Clean auxiliary files** too.
 
 ## Main file
 

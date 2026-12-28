@@ -62,7 +62,7 @@ Any of these runs a full compile:
 - Press `Ctrl+Enter`.
 - Press `Ctrl+S` (`Cmd+S` on macOS) to save and compile.
 - Select **Recompile** in the preview toolbar.
-- Run **Compile LaTeX** from the command palette.
+- Run **Compile** from the command palette.
 
 Add a citation, change a label, or move a section, and the numbers in a draft are only as fresh as your last full build. Run a full compile before you read the document as a whole, before you export, and before any deadline. See [Exporting your work](/projects/exports/).
 

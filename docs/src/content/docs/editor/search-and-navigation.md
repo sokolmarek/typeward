@@ -170,10 +170,12 @@ Opening a file that already has a tab, from the file tree, **Go to file**, or th
 
 ## Search from the command palette
 
-From anywhere in the app, `Ctrl+K` opens the command palette, whose field reads **Search commands, files, and projects…**.
+From anywhere in the app, `Ctrl+K` opens the command palette, whose field reads **Search commands, files, and projects…**. The search field in the top bar opens it too, which is the way on a tablet without a keyboard.
 
 - With an empty query, the palette lists your recently used commands, then up to five projects under **Recent projects**, then every available command under its own group.
 - With a query, the palette fuzzy-matches commands, projects, and the current project's text files into one ranked **Results** list.
+
+What you can do with the mouse in the editor is a command too: the layouts, the tabs of the sidebar and of the logs panel, the exports, and creating, renaming, or moving a file. You do not need the exact name. The words may come in any order, and a command also answers to other words for it, so **WYSIWYG** finds **Toggle visual editing**.
 
 Selecting a project switches to it. Selecting a file opens or activates its tab, exactly as **Go to file** does. `Escape` closes the palette.
 

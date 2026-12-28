@@ -3,7 +3,7 @@ title: Settings reference
 description: Every section of Typeward's Settings, with exact labels, defaults, and where each value is stored on your machine.
 ---
 
-This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open Settings** in the command palette. It opens on **Appearance** unless a deep link sends you elsewhere, as the sync badge does for **Cloud storage**. The section list has a filter box, placeholder **Search settings**, that matches section names and a per-section keyword list. Typing `vim` finds **Editor**, typing `webdav` finds **Cloud storage**, and `Escape` clears the box.
+This page lists every section of Typeward's **Settings**, in the app's own order, with each control's exact label and default. Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS), the gear in the top bar, or **Open settings** in the command palette. It opens on **Appearance** unless a deep link sends you elsewhere, as the sync badge does for **Cloud storage**. The section list has a filter box, placeholder **Search settings**, that matches section names and a per-section keyword list. Typing `vim` finds **Editor**, typing `webdav` finds **Cloud storage**, and `Escape` clears the box.
 
 ## Application
 

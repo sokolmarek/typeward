@@ -38,7 +38,7 @@ Open threads also paint on the PDF as soft highlight bands, accent-tinted for co
 
 ## Reply to and resolve a thread
 
-Open the **Review** tab in the sidebar, or run **Open Review Panel** from the command palette. The tab badge counts open comment threads. TODO threads are listed in the **TODO** tab instead.
+Open the **Review** tab in the sidebar, or run **Open review panel** from the command palette. The tab badge counts open comment threads. TODO threads are listed in the **TODO** tab instead.
 
 Two controls narrow the list: a **This file** and **All files** scope toggle, and a **Resolved** checkbox, off by default, that adds resolved threads to the view. With nothing to show, the tab reads **No review threads**.
 
