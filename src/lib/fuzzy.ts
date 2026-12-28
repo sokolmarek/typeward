@@ -1,10 +1,11 @@
 /**
- * Small scored matcher for the command palette. Three match tiers, best
+ * Small scored matcher for the command palette. Four match tiers, best
  * field wins:
  *
  *   word-prefix (query starts the text or any word in it)
  *     > substring (query appears anywhere)
- *       > subsequence (query chars appear in order, e.g. "svfl" -> "Save file")
+ *       > words (each word of the query starts one of the text, in any order)
+ *         > subsequence (query chars appear in order, e.g. "svfl" -> "Save file")
  *
  * Fields carry weights so a title hit outranks the same hit on a subtitle or
  * id. A small length penalty breaks ties toward shorter texts; it is capped
@@ -19,6 +20,7 @@ export interface FuzzyField {
 
 const TIER_WORD_PREFIX = 100;
 const TIER_SUBSTRING = 60;
+const TIER_WORDS = 45;
 const TIER_SUBSEQUENCE = 30;
 
 const isWordChar = (ch: string): boolean => /[a-z0-9]/i.test(ch);
@@ -44,6 +46,11 @@ export function matchTier(query: string, text: string): number | null {
   if (idx > 0) {
     return isWordChar(t[idx - 1]) ? TIER_SUBSTRING : TIER_WORD_PREFIX;
   }
+  const asked = q.split(/\s+/).filter(Boolean);
+  if (asked.length > 1) {
+    const words = t.split(/[^\p{L}\p{N}]+/u);
+    if (asked.every((a) => words.some((w) => w.startsWith(a)))) return TIER_WORDS;
+  }
   return isSubsequence(q, t) ? TIER_SUBSEQUENCE : null;
 }
 
@@ -61,8 +68,8 @@ export function scoreFields(
     if (!f.text) continue;
     const tier = matchTier(query, f.text);
     if (tier === null) continue;
-    // Length penalty caps at 5; the smallest weighted tier gap is 12
-    // (30-point gap x 0.4 weight), so ties break on length within a tier
+    // Length penalty caps at 5; the smallest weighted tier gap is 6
+    // (15-point gap x 0.4 weight), so ties break on length within a tier
     // without ever reordering across tiers.
     const score = tier * f.weight - Math.min(f.text.length, 100) * 0.05;
     if (best === null || score > best) best = score;

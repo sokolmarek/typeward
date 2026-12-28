@@ -63,6 +63,7 @@ interface PaletteRow {
 
 // Per-field fuzzy weights: title hits outrank subtitle hits outrank id/group.
 const W_TITLE = 1;
+const W_ALIAS = 0.9;
 const W_SUBTITLE = 0.7;
 const W_META = 0.4;
 
@@ -216,7 +217,7 @@ export const CommandPalette: Component = () => {
       kind: "project",
       id: `project:${p.rootPath}`,
       title: p.name,
-      subtitle: `${p.format} · ${p.rootFile}`,
+      subtitle: `${p.format === "latex" ? "LaTeX" : "Typst"} · ${p.rootFile}`,
       group,
       run: () => {
         closePalette();
@@ -284,10 +285,15 @@ export const CommandPalette: Component = () => {
       const projectRows = openProjects
         .slice(0, 5)
         .map((p) => toProjectRow(p, "Recent projects"));
-      const cmdRows = visibleCommands.map((c) =>
-        toCommandRow(c, c.group ?? "Commands"),
-      );
-      return [...recentRows, ...projectRows, ...cmdRows];
+      const groups = new Map<string, PaletteRow[]>();
+      for (const c of visibleCommands) {
+        const group = c.group ?? "Commands";
+        groups.set(group, [...(groups.get(group) ?? []), toCommandRow(c, group)]);
+      }
+      // As many as somebody has, and found by their names.
+      const snippets = groups.get("Snippets") ?? [];
+      groups.delete("Snippets");
+      return [...recentRows, ...projectRows, ...[...groups.values()].flat(), ...snippets];
     }
 
     // Ranked mode: one flat list across commands, projects, and files,
@@ -296,6 +302,7 @@ export const CommandPalette: Component = () => {
     for (const c of visibleCommands) {
       const score = scoreFields(q, [
         { text: c.title, weight: W_TITLE },
+        ...(c.aliases ?? []).map((text) => ({ text, weight: W_ALIAS })),
         { text: c.subtitle, weight: W_SUBTITLE },
         { text: c.id, weight: W_META },
         { text: c.group, weight: W_META },
@@ -323,9 +330,9 @@ export const CommandPalette: Component = () => {
       .map((s) => s.row);
   });
 
-  // Group rows by their `group` field while preserving order — render
-  // sections with the group label as a header. The absolute index rides
-  // along so rows don't need an O(n) indexOf per render.
+  // Render sections with the group label as a header. `rows` has the rows of a
+  // group next to each other. The absolute index rides along so rows don't need
+  // an O(n) indexOf per render.
   const groupedRows = createMemo(() => {
     const list = rows();
     const groups: Array<{

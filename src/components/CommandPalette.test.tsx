@@ -59,6 +59,36 @@ describe("the selected row", () => {
   });
 });
 
+describe("the list of commands", () => {
+  const titles = () => screen.queryAllByRole("option").map((o) => o.textContent);
+
+  it("finds one by what else it is called, and by its words in any order", () => {
+    add("test.third", "Toggle visual editing", { aliases: ["WYSIWYG"] });
+    add("test.fourth", "Zoom in on PDF");
+    render(() => <CommandPalette />);
+    setPaletteOpen(true);
+    type("wysiwyg");
+    expect(titles()).toEqual(["Toggle visual editing"]);
+    type("pdf zoom");
+    expect(titles()).toEqual(["Zoom in on PDF"]);
+    // The name of a command counts for more than another word for one.
+    add("test.fifth", "Go to PDF", { aliases: ["compile result"] });
+    type("compile");
+    expect(titles()).toEqual(["Compile", "Go to PDF"]);
+  });
+
+  it("has every group once, wherever its commands were registered", () => {
+    _resetForTests();
+    add("test.a", "Save", { group: "File" });
+    add("test.b", "Compile", { group: "Build" });
+    add("test.c", "Close tab", { group: "File" });
+    render(() => <CommandPalette />);
+    setPaletteOpen(true);
+    expect(screen.getAllByText("File")).toHaveLength(1);
+    expect(titles()).toEqual(["Save", "Close tab", "Compile"]);
+  });
+});
+
 describe("the way into it", () => {
   it("is on the library's bar, with nothing but a finger too", () => {
     __setCoarsePointerForTest(true);
