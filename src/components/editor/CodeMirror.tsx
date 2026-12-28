@@ -13,7 +13,7 @@ import {
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { markdown } from "@codemirror/lang-markdown";
-import { search, searchKeymap } from "@codemirror/search";
+import { searchKeymap, searchPanelOpen } from "@codemirror/search";
 import {
   Compartment,
   EditorState,
@@ -45,6 +45,7 @@ import { appKeys } from "~/lib/editing/app-keys";
 import { snippetSupport } from "~/lib/snippets/completion";
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
+import { findInText } from "~/lib/editing/find";
 import { folding, unfoldAll } from "~/lib/editing/folding";
 import { keepState, keptState, setLiveView } from "~/lib/editing/kept-states";
 import { mathPreview } from "~/lib/editing/math-preview";
@@ -56,6 +57,7 @@ import { toLF } from "~/lib/reviews/lines";
 import {
   getActiveEditorView,
   pushCursor,
+  pushFind,
   rememberCursor,
   rememberedOffset,
   setActiveEditorView,
@@ -291,6 +293,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
     focusLeftBehind = false;
     setActiveEditorView(view);
     pushCursor(view.state);
+    pushFind(searchPanelOpen(view.state));
   };
 
   const langCompartment = new Compartment();
@@ -445,7 +448,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         completionCompartment.of(
           completionExtension(props.lspActive ?? false, props.autocomplete ?? true),
         ),
-        search(),
+        findInText(),
         androidModifierKeys,
         // The app's own shortcuts are not bound here: they go through the
         // keyboard router (src/commands/keyboard.ts), which reads the command
@@ -477,6 +480,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
             const { line, col } = pushCursor(update.state);
             if (props.stashKey) rememberCursor(props.stashKey, line, col);
           }
+          if (selfActive) pushFind(searchPanelOpen(update.state));
         }),
         lineEndingsOf(() => props.value),
         definitionOnClick,

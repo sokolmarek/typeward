@@ -52,6 +52,7 @@ export const setActiveEditorView = (v: EditorView | null): void => {
     setCursorLineSignal(null);
     setCursorColSignal(null);
     setSelectedRanges([]);
+    setFindIsOpen(false);
     return;
   }
   const waiting = _waiting;
@@ -81,6 +82,18 @@ export const pushCursor = (state: EditorState): { line: number; col: number } =>
   setCursorColSignal(at.col);
   setSelectedRanges(ranges.filter((r) => !r.empty).map(({ from, to }) => ({ from, to })));
   return at;
+};
+
+const [findIsOpen, setFindIsOpen] = createSignal(false);
+const [findChanged, setFindChanged] = createSignal(undefined, { equals: false });
+/** Whether the active editor is being searched, and a signal for everything that
+ *  can change its matches or the one it is on. */
+export { findChanged, findIsOpen };
+
+/** Called on every update of the active editor. */
+export const pushFind = (open: boolean): void => {
+  setFindIsOpen(open);
+  if (open) setFindChanged();
 };
 
 /**
