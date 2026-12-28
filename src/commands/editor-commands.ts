@@ -75,6 +75,22 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     aliases: ["comment out", "uncomment"],
   },
   command(
+    "undo",
+    "Undo",
+    "Take back the last change to the open file",
+    undefined,
+    async () => (await cursors()).undo,
+    () => getActiveEditorView() !== null && activeFile() !== null,
+  ),
+  command(
+    "redo",
+    "Redo",
+    "Make the change again that was taken back last",
+    undefined,
+    async () => (await cursors()).redo,
+    () => getActiveEditorView() !== null && activeFile() !== null,
+  ),
+  command(
     "selectAll",
     "Select all",
     "Select the whole file",
