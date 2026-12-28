@@ -131,7 +131,6 @@ export const ConvertEncodingDialog: Component<{
         <select
           autofocus
           value={encoding()}
-          disabled={!shown() && !error()}
           onChange={(e) => {
             setEncoding(e.currentTarget.value);
             if (props.relPath) void preview(props.relPath, e.currentTarget.value);

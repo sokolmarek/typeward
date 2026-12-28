@@ -44,6 +44,16 @@ describe("where a dialog starts", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
+  it("passes over a field that cannot be used yet", async () => {
+    open(() => (
+      <select aria-label="Encoding" autofocus disabled>
+        <option>UTF-8</option>
+      </select>
+    ));
+    const close = await screen.findByLabelText("Close dialog");
+    await waitFor(() => expect(document.activeElement).toBe(close));
+  });
+
   it("leaves a dialog without a text field on its first control", async () => {
     open(() => <p>Are you sure?</p>);
     const close = await screen.findByLabelText("Close dialog");

@@ -53,6 +53,14 @@ describe("the dialog for a file that is not UTF-8", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("starts on the choice of the encoding, before the file is read", async () => {
+    render(() => <ConvertEncodingDialog projectRoot="/A" relPath="old.tex" onClose={() => {}} />);
+    const select = screen.getByLabelText("Encoding of the original");
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    await screen.findByText("p\u00f8\u00edklad");
+    expect(document.activeElement).toBe(select);
+  });
+
   it("does not convert with an encoding that cannot be right", async () => {
     render(() => <ConvertEncodingDialog projectRoot="/A" relPath="old.tex" onClose={() => {}} />);
     const select = await screen.findByLabelText("Encoding of the original");

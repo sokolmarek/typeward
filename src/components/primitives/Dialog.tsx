@@ -30,7 +30,7 @@ const TEXT_FIELD =
 const focusFirstField = (e: Event) => {
   const content = e.currentTarget as HTMLElement | null;
   const field =
-    content?.querySelector<HTMLInputElement>("[autofocus]") ??
+    content?.querySelector<HTMLInputElement>("[autofocus]:not(:disabled)") ??
     content?.querySelector<HTMLInputElement | HTMLTextAreaElement>(TEXT_FIELD);
   if (!field) return;
   e.preventDefault();
