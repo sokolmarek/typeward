@@ -54,6 +54,7 @@ December 2026
 - Find did not find some commands, such as `\textbf`, `\newpage`, and `\ref`.
 - A main file in a subfolder, chosen on Windows, was not found on macOS and Linux.
 - On a Mac with Apple silicon, macOS called a downloaded copy damaged and offered no way to open it.
+- On Linux, an open project could keep the processor busy while nobody typed.
 - On Fedora 45, the `.rpm` package did not install OpenSSL 3, without which Typeward does not start.
 
 ### Differences you will notice
@@ -62,6 +63,7 @@ December 2026
 - A `latexmkrc` that comes with a project no longer runs until you allow it. See [Project latexmkrc](/compiling/build-configuration/#project-latexmkrc).
 - The text in the source pane can change its size, because the **Font size** you once chose now applies.
 - The PDF opens at **Fit width** unless you chose another zoom.
+- On macOS, the title bar goes with the theme: it is dark with a dark theme.
 
 ### Before you update to 0.2.0
 
