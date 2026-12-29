@@ -116,6 +116,11 @@ describe("capability scopes stay narrow", () => {
       expect(/^https:\/\/\*/.test(url!), `wildcard host in opener url: ${url}`).toBe(false);
       const host = url!.slice("https://".length).split("/")[0];
       expect(host.includes("*"), `wildcard host in opener url: ${url}`).toBe(false);
+      // The plugin compares the address as it is, and there a `*` also stands for
+      // `/../`: behind a path it opens the whole host.
+      const wildcard = url!.indexOf("*");
+      const harmless = [`https://${host}/`.length, url!.indexOf("[?]*") + 3];
+      expect(wildcard === -1 || harmless.includes(wildcard), `wildcard behind a path: ${url}`).toBe(true);
     }
   });
 

@@ -65,7 +65,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 ## Config
 
 - **Platform overlays merge with RFC 7386, where arrays REPLACE rather than append.** An overlay that states `bundle.resources` restates the full list; dropping `templates` from it silently un-bundles the built-in templates. `tauri.no-tectonic.conf.json` uses the same mechanism to empty `bundle.externalBin` for ARM builds.
-- **In `opener:allow-open-url`, `*` after a path is no limit.** It also matches `/../../`, so `github.com/us/repo/*` opens all of GitHub. Name exact addresses, and use `*` only for a whole host.
+- **In `opener:allow-open-url`, `*` after a path is no limit.** It also matches `/../../`, so `github.com/us/repo/*` opens all of GitHub. Name exact addresses, and use `*` only for a whole host or after `[?]`, for a query.
 - **CSP `connect-src` carries exact origins, never wildcards**, and today has no external origins at all.
 - **`dangerousDisableAssetCspModification: ["style-src"]` is load-bearing.** Tauri stamps a nonce onto every `<style>` tag it serves and adds it to `style-src`. A nonce makes `'unsafe-inline'` ignored, so every runtime `<style>` element is blocked, and CodeMirror mounts its whole theme that way: the editor renders unstyled, without wrapping or scrolling. The inline `<style>` in `index.html` (the boot splash) triggers it. This happens **only in release**, because `tauri dev` loads the page from Vite. `style-src-elem` and `style-src-attr` are no fix, WebKit does not have them.
 

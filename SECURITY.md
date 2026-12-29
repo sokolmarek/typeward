@@ -15,8 +15,9 @@ out. You are credited unless you ask not to be.
 
 ## Supported versions
 
-Only the latest release gets security fixes. Installed copies are offered it
-automatically unless you turned the update check off.
+Only the latest release gets security fixes. Installed copies from 0.1.1 on are
+offered it automatically unless you turned the update check off. Install it by
+hand once over 0.1.0.
 
 ## What counts
 

@@ -1,6 +1,6 @@
 # Pin the Rust toolchain so a release rebuilt from the same tag uses the same
 # compiler (CI previously floated on the moving `stable` channel). Keep this in
-# lockstep with the `toolchain:` pins in .github/workflows/{build,tests,release}.yml:
+# lockstep with the `toolchain:` pins in .github/workflows/{build,tests,release,verify-release}.yml:
 # this file overrides the CI action's toolchain for every `cargo` invocation.
 # It lives at the repo root, not next to the crate in src-tauri/, because rustup
 # only searches the working directory and its parents. Parked in src-tauri/ it
