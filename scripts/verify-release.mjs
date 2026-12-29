@@ -15,6 +15,11 @@
 //   node scripts/verify-release.mjs --port 9340 --project "Test"
 //   node scripts/verify-release.mjs --attach          # already-running app
 //   node scripts/verify-release.mjs --seed            # fresh machine (CI)
+//   node scripts/verify-release.mjs --project "Test" --compile --shots <folder>
+//
+// --compile also builds the project and looks for ink on the first page of its
+// PDF. With --without-latex the machine has no LaTeX engine, and what has to
+// come is the message that says so. --shots keeps pictures of the window.
 //
 // --seed finishes the first-run screen and creates its own project through the
 // UI. It refuses to run against a library that already has projects in it, so it
@@ -22,14 +27,16 @@
 //
 // The debugger is exposed through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, which
 // the WebView2 loader reads on its own. It does NOT need the `devtools` Cargo
-// feature, so this works against exactly the binary you ship.
+// feature, so this works against exactly the binary you ship. A process with
+// administrator rights, as on GitHub's machines, does not listen to the variable;
+// scripts/check-installers/windows.mjs sets a policy instead.
 //
 // NOTE: the typing check edits the open buffer and then undoes it. Autosave may
 // still write once before the undo lands, so the script re-checks the buffer
 // against its baseline and fails loudly if it could not restore it.
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,6 +55,9 @@ const ATTACH = flag("attach");
 const SEED = flag("seed");
 const SEED_NAME = "Release check";
 const PROJECT = arg("project", SEED ? SEED_NAME : null);
+const COMPILE = flag("compile");
+const WITHOUT_LATEX = flag("without-latex");
+const SHOTS = arg("shots", null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (process.platform !== "win32") {
@@ -182,12 +192,70 @@ const clickButton = (label) =>
     return Boolean(hit);
   })()`);
 
+let shots = 0;
+async function shoot(what) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const { data } = await send("Page.captureScreenshot", { format: "png" });
+  const name = `verify-${PROJECT ?? "any"}-${++shots}-${what}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+}
+
+/** What the status bar says about the last build, or null while there is none. */
+const buildResult = `(() => {
+  if (document.body.innerText.includes("Compiling\u2026")) return null;
+  return [...document.querySelectorAll("button[aria-label]")]
+    .map((e) => e.getAttribute("aria-label"))
+    .find((l) => l.endsWith("Show the build log")) ?? null;
+})()`;
+
+/** Pixels on the first page of the preview that are not white. An empty page has none. */
+const inkOnPage = `(() => {
+  const canvas = document.querySelector("[data-page='1'] canvas");
+  if (!canvas?.width) return 0;
+  const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  let ink = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && data[i] < 200) ink++;
+  return ink;
+})()`;
+
+async function checkCompile() {
+  // The first name is for a project that has a PDF already.
+  if (!(await clickButton("Recompile")) && !(await clickButton("Compile"))) {
+    return check("the project compiles", false, "no Compile button");
+  }
+  // The result of an earlier build stays until the new one has started.
+  await waitFor(`document.body.innerText.includes("Compiling\u2026")`, 3000);
+  // The first LaTeX build downloads its packages.
+  await waitFor(`${buildResult} !== null`, 240_000);
+  const said = await evaluate(buildResult);
+  if (WITHOUT_LATEX) {
+    await waitFor(`document.body.innerText.includes("No LaTeX engine")`, 5000);
+    const text = await evaluate(`document.body.innerText`);
+    const told = /No LaTeX engine[^\n]*/.exec(text)?.[0];
+    check("a missing LaTeX is explained", /^Compile failed/.test(said ?? "") && told, told ?? `the status bar says ${said}`);
+    await shoot("without LaTeX");
+    return;
+  }
+  check("the project compiles", /^Compiled in/.test(said ?? ""), said ?? "no result");
+  // One short line of text has more than this at the smallest zoom.
+  await waitFor(`${inkOnPage} > 60`, 20_000);
+  const ink = await evaluate(inkOnPage);
+  check("the preview shows the page", ink > 60, `${ink} pixels with ink on page 1`);
+  await shoot("compiled");
+}
+
 async function seedProject() {
+  // On a first start the webview is still at its empty page for a moment.
+  if (!(await waitFor(`document.readyState === "complete" && !!document.querySelector("#root > *")`))) {
+    throw new Error("the app did not come up");
+  }
   // The buttons are found by their names in English.
   await evaluate(`localStorage.setItem("typeward.language", "en")`);
   await evaluate(`location.reload()`);
   await sleep(2000);
   if (await waitFor(`location.pathname === "/onboarding"`, 5000)) {
+    await shoot("first run");
     if (!(await clickButton("Go to the library"))) throw new Error("no Go to the library button on the first-run screen");
     if (!(await waitFor(`location.pathname !== "/onboarding"`))) throw new Error("first-run screen did not close");
   }
@@ -300,10 +368,14 @@ try {
     restored === baseline ? "" : `buffer still differs from baseline; check the open file for a stray "${MARK}"`,
   );
 
+  await shoot("editor");
+  if (COMPILE) await checkCompile();
+
   check("no CSP violations", cspViolations.length === 0, `${cspViolations.length} violation(s)`);
   check("no uncaught exceptions", exceptions.length === 0, `${exceptions.length} exception(s)`);
 } catch (e) {
   check("run completed", false, e.message);
+  await shoot("stopped").catch(() => {});
 } finally {
   const failed = results.filter((r) => !r.pass);
   const width = Math.max(...results.map((r) => r.name.length), 10);
