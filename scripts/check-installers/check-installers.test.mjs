@@ -1,4 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { platformKeysFor } from "../build-latest-json.mjs";
@@ -102,6 +106,53 @@ describe("the check of the update feed", () => {
   it("wants notes that somebody wrote, on the release page as well", () => {
     expect(troublesOf({ notes: "" })).toContain("there is no text in .github/release-notes/v9.8.7.md");
     expect(troublesOf({ body: "## Changelog" })).toContain("the release page starts with the same notes: it does not");
+  });
+});
+
+describe("the step that sorts the installers", () => {
+  const lines = readFileSync(".github/workflows/check-installers.yml", "utf8").split(/\r?\n/);
+  const step = lines.slice(lines.findIndex((line) => line.endsWith("- name: Sort them by platform")));
+  const from = step.findIndex((line) => line.endsWith("run: |")) + 1;
+  const to = step.findIndex((line, i) => i > from && line.trim() && !line.startsWith("          "));
+  const script = step.slice(from, to).join("\n");
+  // The one that PowerShell finds first is the one of WSL.
+  const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+
+  /** Runs the step on a folder with these files, as the runner does. */
+  function sorted(names, tag) {
+    const dir = mkdtempSync(join(tmpdir(), "sort-"));
+    try {
+      for (const age of ["new", "old"]) {
+        mkdirSync(join(dir, age));
+        for (const name of names) writeFileSync(join(dir, age, name), name);
+      }
+      const { status, stdout, stderr } = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, TAG: tag, GITHUB_OUTPUT: "output" },
+      });
+      const output = existsSync(join(dir, "output")) ? readFileSync(join(dir, "output"), "utf8") : "";
+      return { status, said: stdout + stderr, output, deb: existsSync(join(dir, "sorted/linux-x64/new", PACKAGES[4])) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("hands on the files of the tag, and those of a build without one", () => {
+    expect(sorted(PACKAGES, TAG)).toMatchObject({ status: 0, output: "version=9.8.7\n", deb: true });
+    expect(sorted(PACKAGES, "")).toMatchObject({ status: 0, output: "version=9.8.7\n", deb: true });
+  });
+
+  it("stops when the files are not of the version of the tag", () => {
+    const { status, said, output } = sorted(PACKAGES, "v9.8.8");
+    expect(said).toContain("::error::The release v9.8.8 has the files of version 9.8.7.");
+    expect({ status, output }).toEqual({ status: 1, output: "" });
+  });
+
+  it.each(["Typeward-9.8.6-1.x86_64.rpm", "Typeward_9.8.6_arm64.deb"])("stops when one file is of another version: %s", (name) => {
+    const { status, said } = sorted([...PACKAGES, name], TAG);
+    expect(said).toContain("should have one version");
+    expect(status).toBe(1);
   });
 });
 
