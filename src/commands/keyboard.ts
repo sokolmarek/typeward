@@ -1,7 +1,7 @@
 import { commands } from "./registry";
 import { dispatchCommand } from "./run";
 import { editorOnScreen } from "~/lib/editor-screen";
-import { matches } from "~/lib/shortcuts";
+import { isMac, matches } from "~/lib/shortcuts";
 import type { EditorCommand } from "~/adapters/types";
 
 /**
@@ -62,6 +62,7 @@ export const claimedBy = (
   for (const cmd of cmds) {
     if (!cmd.shortcut) continue;
     if (!matches(event, cmd.shortcut)) continue;
+    if (isMac && cmd.elseMenuBar && cmd.when && !cmd.when()) continue;
 
     const gated =
       (cmd.when && !cmd.when()) ||

@@ -142,6 +142,8 @@ export const WORKSPACE_COMMANDS: EditorCommand[] = [
     group: msg("File"),
     scope: "editor",
     when: () => fileOpen() && tabsShown(),
+    // Closes the window, see closeTabOrWindow.
+    elseMenuBar: true,
     run: () => requestTabAction("close"),
   },
   {

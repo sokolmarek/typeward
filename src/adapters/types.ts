@@ -172,6 +172,11 @@ export interface EditorCommand {
    * false. Reads stores directly — no args.
    */
   when?: () => boolean;
+  /**
+   * The macOS menu bar has another use for the shortcut while `when` is false. It
+   * gets a key only if the page leaves it alone.
+   */
+  elseMenuBar?: boolean;
   run(): void | Promise<void>;
 }
 

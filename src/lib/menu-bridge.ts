@@ -92,8 +92,8 @@ export function dispatchMenuCommand(id: string): void {
 }
 
 /**
- * File > Close Tab. The menu bar takes Cmd+W before the webview sees it. With no
- * tab to close it closes the window, on every screen.
+ * File > Close Tab. With no tab to close it closes the window, on every screen.
+ * Cmd+W comes here only from there: the webview sees it first, and closes the tab.
  */
 export async function closeTabOrWindow(): Promise<void> {
   if (editorOnScreen() && activeFile()) {

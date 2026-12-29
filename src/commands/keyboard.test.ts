@@ -11,6 +11,14 @@ vi.mock("~/lib/toast", () => ({
   notifyInfo: vi.fn(),
 }));
 
+const platform = vi.hoisted(() => ({ isMac: false }));
+vi.mock("~/lib/shortcuts", async (original) => ({
+  ...(await original<typeof import("~/lib/shortcuts")>()),
+  get isMac() {
+    return platform.isMac;
+  },
+}));
+
 import { handleKeydown } from "./keyboard";
 
 // jsdom reports a non-Mac platform (Win32), so shortcuts.isMac === false and
@@ -344,5 +352,25 @@ describe("handleKeydown — no-match and first-match-wins", () => {
 
     expect(gatedFirst).not.toHaveBeenCalled();
     expect(laterGlobal).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["macOS leaves it to the menu bar, which closes the window", true, false],
+    ["elsewhere it does nothing", false, true],
+  ])("Mod+W with no file open: %s", (_name, isMac, held) => {
+    platform.isMac = isMac;
+    const run = vi.fn();
+    const closeTab = makeCmd({ shortcut: "Mod+W", elseMenuBar: true, when: () => false, run });
+    const save = makeCmd({ shortcut: "Mod+S", when: () => false, run });
+    const press = (key: string, cmd: EditorCommand) => {
+      const event = keyEvent({ key, ctrlKey: true }, document.body);
+      handleKeydown(event, [cmd]);
+      return event.defaultPrevented;
+    };
+    expect(press("w", closeTab)).toBe(held);
+    // The menu bar does the same with this one as the command would.
+    expect(press("s", save)).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    platform.isMac = false;
   });
 });
