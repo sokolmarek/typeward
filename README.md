@@ -19,9 +19,13 @@ no account to create, nothing to subscribe to, and no server holding your work.
 Projects are ordinary folders on your disk that you can back up, version, and
 open with any other tool.
 
-Everything Typeward can do is available to everyone. Third-party services
-(Zotero, Mendeley, WebDAV storage, git remotes, AI providers) are optional and
-use your own credentials.
+Everything Typeward can do is available to everyone. Connections to other
+services (Zotero, Mendeley, WebDAV storage, git remotes, a local AI model) are
+optional and use your own accounts and programs.
+
+**Documentation: [typeward.com](https://typeward.com)**, with
+[your first project](https://typeward.com/getting-started/first-project/) and
+[help when something does not work](https://typeward.com/troubleshooting/troubleshooting/).
 
 <div align="center">
   <picture>
@@ -36,9 +40,9 @@ use your own credentials.
 Version 0.1.1 is the current public beta. Grab the installer for your system, or
 browse [all releases](https://github.com/sokolmarek/typeward/releases).
 
-Already on 0.1.0? Install 0.1.1 by hand once. 0.1.0 looks for updates at the
-project's former GitHub address, so it cannot see newer releases; from 0.1.1 on,
-in-app updates work again.
+Still on 0.1.0? Install the newest version by hand once. 0.1.0 looks for updates
+at the project's former GitHub address, so it cannot see newer releases. Later
+versions offer you each update inside the app.
 
 | System | Architecture | Installer |
 | --- | --- | --- |
@@ -49,13 +53,15 @@ in-app updates work again.
 | Linux, glibc 2.35+ | x86_64 | [`.deb`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward_0.1.1_amd64.deb), [`.rpm`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward-0.1.1-1.x86_64.rpm), [`AppImage`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward_0.1.1_amd64.AppImage) |
 | Linux, glibc 2.35+ | ARM64 | [`.deb`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward_0.1.1_arm64.deb), [`.rpm`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward-0.1.1-1.aarch64.rpm), [`AppImage`](https://github.com/sokolmarek/typeward/releases/download/v0.1.1/Typeward_0.1.1_aarch64.AppImage) |
 
-See [Supported systems](#supported-systems) for which distributions each Linux
-package covers and for the two platform caveats (WebView2 on Windows, and no
-bundled Tectonic on the ARM64 Windows and Linux builds).
+Step by step: [Windows](https://typeward.com/getting-started/install-windows/),
+[macOS](https://typeward.com/getting-started/install-macos/),
+[Linux](https://typeward.com/getting-started/install-linux/). See
+[Supported systems](#supported-systems) for which distributions each Linux
+package covers.
 
-These installers are **not code-signed yet**, so SmartScreen and Gatekeeper will
-warn on first run. Verify what you downloaded instead, against the `SHA256SUMS`
-published with the release:
+These installers are **not signed by Microsoft or Apple yet**, so SmartScreen and
+Gatekeeper will warn on first run. Verify what you downloaded instead, against
+the `SHA256SUMS` published with the release:
 
 ```
 sha256sum -c SHA256SUMS --ignore-missing
@@ -65,72 +71,43 @@ gh attestation verify <file> --repo sokolmarek/typeward
 The second command checks GitHub's build provenance, proving the file was built
 by this repository's release workflow from the tag it claims.
 
-## Progress
+## What it does
 
-Typeward is pre-1.0 and under active development. Everything checked below
-ships today, in every build, for every user; unchecked items are on the
-roadmap.
+- **LaTeX and Typst projects.** LaTeX compiles with your TeX installation or with
+  the bundled Tectonic, which needs none. The Typst compiler is built in.
+- **PDF preview.** Jump from source to page and back, search the PDF, and follow
+  its links. Errors are explained and marked in the source.
+- **Visual editing for LaTeX.** Edit the document without the markup in view. The
+  file on disk stays the source you wrote.
+- **Writing tools.** Find and replace in the whole project, snippets, a symbol
+  palette, completion of citations and labels, Vim and Emacs bindings, and
+  language servers (texlab, tinymist) if you have them.
+- **Spelling and grammar on your machine.** Spelling in the language of your
+  document, grammar in English. Off until you turn it on.
+- **Long documents.** Draft one chapter of a book in seconds, with the references
+  and page numbers of the last full build.
+- **References.** Zotero, Mendeley, DOI, and arXiv lookups end up in one
+  `library.bib` inside the project.
+- **Safety nets.** Version history for every file, crash recovery, and review
+  comments that can go into the PDF.
+- **Git, WebDAV, and Overleaf.** Commit, compare, branch, push, and pull; sync with
+  Nextcloud, ownCloud, or any WebDAV server; import an Overleaf project.
+- **Languages.** The interface is in English and Czech (a draft), and a new
+  project is set up for the language you write in.
+- **An optional AI assistant.** It talks to a local Ollama model. While it is off,
+  no AI request is made.
 
-- [x] **LaTeX and Typst projects.** LaTeX compiles through your system TeX
-      (`latexmk`, falling back to `pdflatex`) or through the bundled Tectonic
-      sidecar, which needs no TeX installation. Typst compiles with nothing
-      installed: the compiler is built in, and a `typst` CLI on your PATH is
-      used instead when there is one.
-- [x] **PDF preview with source sync.** Forward search from the cursor, inverse
-      search by double-clicking the page, in LaTeX and with the built-in Typst
-      compiler, with text search, links, and the outline of the document.
-      Compile errors and warnings are marked in the source, with the raw log a
-      click away.
-- [x] **Search, snippets, and symbols.** Find and replace in the whole project
-      with a preview and a way back, your own snippets, a symbol palette for
-      LaTeX and Typst, and shortcuts you can change, Vim and Emacs bindings
-      included.
-- [x] **Chapter drafts for big documents.** After a full build, "Draft this
-      chapter" recompiles only the chapter you are editing against the last
-      build's cross-references (`\includeonly`), so one chapter of a
-      book-length project redraws in seconds with its references and page
-      numbers intact.
-- [x] **A visual editor for `.tex`.** A hidden-source WYSIWYG mode that you turn
-      on for all `.tex` files: the document on disk stays the verbatim source,
-      and markup is edited through a popover rather than rendered inline. Source
-      mode is always one click away.
-- [x] **Language servers.** texlab for LaTeX and tinymist for Typst, if they
-      are on your PATH: completion, diagnostics, hover, go-to-definition.
-- [x] **Spelling and grammar on device.** Spelling in the language of your
-      document with Hunspell dictionaries, grammar in English with Harper. Runs
-      in-process in Rust; no text leaves the machine. Off by default.
-- [x] **Markdown preview.** Open a `.md` file and the right pane renders it
-      with KaTeX math, sandboxed and sanitized.
-- [x] **Review comments.** Comment threads and TODOs that stay with their text,
-      live in the project folder, and export as PDF annotations.
-- [x] **Version history and recovery.** Saves are snapshotted into a local,
-      content-addressed store you can browse and restore per file, and an
-      autosave layer recovers unsaved buffers after a crash.
-- [x] **Templates.** Built-in LaTeX and Typst starters with variable
-      substitution, plus saving any open project back out as your own
-      template.
-- [x] **Local git.** Stage, commit, compare, restore, switch branches, clone,
-      push, and pull over HTTPS via libgit2, riding your own git setup
-      (gitconfig identity, credential helper).
-- [x] **Overleaf import.** Import a project `.zip`, or clone the premium git
-      bridge at `git.overleaf.com` with the same clone dialog.
-- [x] **References.** Zotero (local or Web) and Mendeley are aggregated into a
-      single `library.bib` inside the project, alongside DOI and arXiv
-      lookups, and `\cite{}` completes the keys in it.
-- [x] **WebDAV sync.** Bidirectional sync against Nextcloud, ownCloud, or any
-      WebDAV host, with conflict detection that preserves both sides. No
-      registered app needed.
-- [x] **An optional AI assistant.** Chat and editor actions through a local
-      Ollama model. Off by default; with it off, no AI code path runs and no
-      AI request is made.
-- [ ] **Stable 1.0 release.** Usable for real writing today, but rough edges
-      are expected.
-- [ ] **Merge-conflict UI for git.** Pulls are fast-forward only for now.
-- [ ] **Android tablets.** The app runs on a tablet and compiles LaTeX and
-      Typst there without a connection. It is not published yet:
-      [build it from source](https://typeward.com/getting-started/build-from-source/#build-for-an-android-tablet)
-      to try it. iPadOS shares the code and has not been built.
-- [ ] **Real-time collaboration.** Typeward is a single-user editor today.
+Templates, Markdown preview, exports, and themes are there too. The
+[documentation](https://typeward.com) has a page on each.
+
+**Not there yet:**
+
+- A stable 1.0. Typeward is usable for real writing today, but expect rough edges.
+- Merging in git. A pull works only when it can fast-forward.
+- Android tablets. The app runs there but is not published;
+  [build it from source](https://typeward.com/getting-started/build-from-source/#build-for-an-android-tablet)
+  to try it. iPadOS shares the code and has not been built.
+- Real-time collaboration. Typeward is a single-user editor.
 
 ## Supported systems
 
@@ -149,10 +126,9 @@ from compiling on the oldest base Tauri 2 supports, which is what lets one
 binary reach the widest range of distributions.
 
 Two caveats. Windows needs the WebView2 runtime, which is preinstalled on
-Windows 11 and installed on demand elsewhere. ARM64 builds for Windows and
-Linux do not include the bundled Tectonic engine, so LaTeX there needs a TeX
-distribution or a `tectonic` you install yourself; see
-[Build from source](#build-from-source).
+Windows 11; the installer downloads it where it is missing. ARM64 builds for
+Windows and Linux do not include the bundled Tectonic engine, so LaTeX there
+needs a TeX distribution or a `tectonic` you install yourself.
 
 ## Performance on large documents
 
@@ -160,9 +136,9 @@ Typeward is built to stay responsive on book-length projects, not only short
 papers. The [`bench/`](bench/) directory holds a reproducible harness: it
 generates a deterministic 143-chapter LaTeX book and drives Typeward,
 TeXstudio 4.9.6, and LaTeX Workshop 10.17.1 (on VS Code) through the same
-operations. The figures below are a representative run on one Windows 11
-machine; [bench/README.md](bench/README.md) explains what each row measures,
-the caveats, and how to reproduce them yourself.
+operations. These figures were measured in August 2026, before version 0.1.0, on
+one Windows 11 machine; [bench/README.md](bench/README.md) explains what each
+row measures, the caveats, and how to reproduce them yourself.
 
 |                                   | Typeward                  | TeXstudio 4.9.6 | LaTeX Workshop 10.17.1 |
 | --------------------------------- | ------------------------- | --------------- | ---------------------- |
@@ -210,6 +186,7 @@ ln -sf tectonic-x86_64-unknown-linux-musl tectonic-x86_64-unknown-linux-gnu
 To produce installers instead of a dev window:
 
 ```sh
+npm run licenses         # the license texts that go into them
 npm run tauri build
 ```
 
@@ -269,6 +246,7 @@ open source, so package repositories that accept only OSI-approved licenses
 [releases here](#install) instead.
 
 Typeward bundles and links third-party components under their own licenses;
-`THIRD-PARTY-NOTICES.md` lists them. Apart from the build files of the Android
-project, nothing third-party is redistributed in this repository: every
-dependency resolves from its registry at build time.
+`THIRD-PARTY-NOTICES.md` lists them, and every installer carries the full license
+texts. Apart from the build files of the Android project and the license texts in
+`scripts/licenses/`, nothing third-party is redistributed in this repository:
+every dependency resolves from its registry at build time.

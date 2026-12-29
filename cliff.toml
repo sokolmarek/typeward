@@ -1,8 +1,10 @@
-# git-cliff configuration — changelog from conventional commits.
-# Conventional commits are already the house style, so this needs no runtime
-# deps and just groups the log for a release body. No emojis by decision.
-# Used by .github/workflows/release.yml (git-cliff-action) to fill the release
-# notes; also runnable locally: `git cliff --latest`.
+# git-cliff configuration: a list of commits to write release notes from.
+#
+#   npx git-cliff --unreleased
+#
+# The notes themselves are written by hand, in .github/release-notes/. The release
+# workflow uses only those: hundreds of commit titles tell a user nothing, and the
+# app shows the notes before it updates.
 
 [changelog]
 header = ""
@@ -14,9 +16,9 @@ body = """
 ## Unreleased
 {% endif %}\
 {% for group, commits in commits | group_by(attribute="group") %}
-### {{ group | upper_first }}
+### {{ group | split(pat=". ") | last }}
 {% for commit in commits %}
-- {{ commit.message | upper_first }}\
+- {% if commit.scope %}{{ commit.scope }}: {% endif %}{{ commit.message | upper_first }}\
 {% endfor %}
 {% endfor %}\n
 """
@@ -27,18 +29,19 @@ footer = ""
 conventional_commits = true
 filter_unconventional = true
 split_commits = false
-# Map commit types to changelog sections. Ordering here drives display order.
+# Map commit types to changelog sections. Sections come in the order of their
+# names, so each has a number that the template leaves out.
 commit_parsers = [
-  { message = "^feat", group = "Features" },
-  { message = "^fix", group = "Bug Fixes" },
-  { message = "^perf", group = "Performance" },
-  { message = "^refactor", group = "Refactor" },
-  { message = "^docs", group = "Documentation" },
-  { message = "^ci", group = "CI" },
-  # Drop release-bump chores from the notes; keep other chores.
+  { message = "^feat", group = "1. Features" },
+  { message = "^fix", group = "2. Bug Fixes" },
+  { message = "^perf", group = "3. Performance" },
+  { message = "^refactor", group = "4. Refactor" },
+  { message = "^docs", group = "5. Documentation" },
+  { message = "^ci", group = "6. CI" },
+  # Drop release-bump chores; keep other chores.
   { message = "^chore\\(release\\)", skip = true },
-  { message = "^chore", group = "Chores" },
-  # Everything else (build, test, style, deps bumps) is noise in release notes.
+  { message = "^chore", group = "7. Chores" },
+  # Everything else (build, test, style) does not reach a user.
   { message = ".*", skip = true },
 ]
 protect_breaking_commits = false

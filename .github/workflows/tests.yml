@@ -19,16 +19,13 @@ on:
     paths-ignore:
       - 'docs/**'
       - '.github/workflows/docs-*.yml'
-  # release.yml calls this on the tag it is about to build.
+  # release.yml calls this. The suite then runs on the tag of that run. It takes no
+  # other ref, because a run on main that tests a named commit would let that
+  # commit write the caches of main.
   workflow_call:
-    inputs:
-      ref:
-        description: 'Commit, branch or tag to test'
-        required: true
-        type: string
 
 concurrency:
-  group: tests-${{ inputs.ref || github.ref }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 # Every job only reads this repo. Nothing here writes to the repo, publishes,
@@ -49,8 +46,6 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty for pushes and pull requests, which keeps checkout's default.
-          ref: ${{ inputs.ref }}
           path: app
 
       - name: Set up Node
@@ -115,8 +110,6 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty for pushes and pull requests, which keeps checkout's default.
-          ref: ${{ inputs.ref }}
           path: app
 
       # SHA of the `stable` branch head. That branch's action.yml defaults the
@@ -208,8 +201,6 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty for pushes and pull requests, which keeps checkout's default.
-          ref: ${{ inputs.ref }}
           path: app
 
       - name: Set up Rust
@@ -270,3 +261,13 @@ jobs:
 
       - name: Cargo test
         run: cargo test --manifest-path app/src-tauri/Cargo.toml --locked
+
+      # The build of an installer stops when the text of a license is missing. A
+      # new or renamed crate should show that here, and not on the day of a release.
+      # One leg looks at the crates of every system.
+      - name: License texts of everything that ships
+        if: matrix.os == 'linux'
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run licenses -- --check

@@ -4,14 +4,24 @@
 # PUBLIC for either to work: GitHub does not serve release assets of a private
 # repo anonymously, and the updater sends no credentials.
 #
-# Flow: `npm run release -- x.y.z` bumps + tags -> push the tag -> this runs ->
-# a human smoke-tests one installer per OS on the draft -> Publish. Publishing
-# the draft materializes the tag, so `releases/latest/download/latest.json`
-# (the updater feed, whose name IS stable) starts resolving at that moment.
-# Installers are published under their versioned bundler names only, so a
-# download link has to name a tag; there is no `latest` alias for them.
-# A draft is invisible to `latest`, which is what keeps half-published releases
-# from ever reaching an installed app.
+# Flow: write .github/release-notes/vX.Y.Z.md -> `npm run release -- x.y.z` on
+# the release branch bumps + tags -> push the tag -> this runs -> a human tests
+# the draft, the update from the last version included -> Publish -> merge the
+# branch into main, which also deploys the docs. A draft is invisible to
+# `releases/latest`, so no installed copy sees a release before it is published:
+# only then does `releases/latest/download/latest.json` (the updater feed, whose
+# name IS stable) resolve to it. Installers are published under their versioned
+# bundler names only, so a download link has to name a tag; there is no `latest`
+# alias for them.
+#
+# To run it again for a tag that exists:
+#
+#   gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z
+#
+# `--ref` has to be the tag as well: the environment `release`, which holds the
+# signing key, lets in no branch. The run uses the workflow file of the tag, so a
+# repair of this file or of the app needs the tag moved to the new commit. Do that
+# only while the release is a draft, and delete the draft first.
 #
 # SIGNING IS ENFORCED, in two separate gates, because the two failures cost very
 # different things.
@@ -73,13 +83,55 @@ env:
   ALLOW_UNSIGNED: ${{ (github.event.inputs.allow_unsigned == 'true' || vars.ALLOW_UNSIGNED_RELEASE == 'true') && 'true' || '' }}
 
 jobs:
+  # First and alone, because it takes seconds: a tag that does not fit its tree
+  # would otherwise fail only after the tests, in six builds.
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the run is on the tag
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::This run is on $GITHUB_REF. Start it on the tag: gh workflow run release.yml --ref $TAG -f tag=$TAG"
+            exit 1
+          fi
+
+      - name: Checkout (at the release tag)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify tag matches every version source
+        run: |
+          set -euo pipefail
+          tag_version="${TAG#v}"
+          pkg_version="$(node -p "require('./package.json').version")"
+          conf_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          # First top-level `version = "..."` is [package] (deps are name = { version = ... }).
+          cargo_version="$(grep -m1 '^version = "' src-tauri/Cargo.toml | sed -E 's/^version = "(.*)"/\1/')"
+          fail=0
+          for src in "package.json:${pkg_version}" "tauri.conf.json:${conf_version}" "Cargo.toml:${cargo_version}"; do
+            name="${src%%:*}"; ver="${src#*:}"
+            if [ "$ver" != "$tag_version" ]; then
+              echo "::error::Tag ${TAG} does not match ${name} version ${ver}. Run 'npm run release -- ${tag_version}' to bump every source in lockstep, then push the matching tag."
+              fail=1
+            fi
+          done
+          [ "$fail" = 0 ] || exit 1
+          echo "Tag ${TAG} matches package.json, tauri.conf.json, and Cargo.toml (${tag_version})."
+
+      - name: Require release notes
+        run: |
+          if ! grep -q '[^[:space:]]' ".github/release-notes/${TAG}.md"; then
+            echo "::error::.github/release-notes/${TAG}.md is missing or empty. Every installed copy shows that text before it updates, so write it, commit it, and move the tag."
+            exit 1
+          fi
+
   # A tag can point at any commit, so the suite runs on the tagged tree rather
   # than trusting that main was green.
   tests:
     name: Tests
+    needs: tag
     uses: ./.github/workflows/tests.yml
-    with:
-      ref: ${{ github.event.inputs.tag || github.ref_name }}
 
   build:
     name: Build (${{ matrix.label }})
@@ -97,8 +149,10 @@ jobs:
     # is configured: GitHub creates it unprotected on first use.
     environment: release
     # A wedged signing/notarization or bundling step would otherwise hold a
-    # runner for GitHub's 6h default on every leg of a release.
-    timeout-minutes: 60
+    # runner for GitHub's 6h default on every leg of a release. The Intel Mac
+    # needs about 46 minutes without caches, before it signs anything, and a leg
+    # that is cut off stops the whole release.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -202,27 +256,6 @@ jobs:
       - name: Install npm deps
         working-directory: app
         run: npm ci
-
-      - name: Verify tag matches every version source
-        shell: bash
-        working-directory: app
-        run: |
-          set -euo pipefail
-          tag_version="${TAG#v}"
-          pkg_version="$(node -p "require('./package.json').version")"
-          conf_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          # First top-level `version = "..."` is [package] (deps are name = { version = ... }).
-          cargo_version="$(grep -m1 '^version = "' src-tauri/Cargo.toml | sed -E 's/^version = "(.*)"/\1/')"
-          fail=0
-          for src in "package.json:${pkg_version}" "tauri.conf.json:${conf_version}" "Cargo.toml:${cargo_version}"; do
-            name="${src%%:*}"; ver="${src#*:}"
-            if [ "$ver" != "$tag_version" ]; then
-              echo "::error::Tag ${TAG} does not match ${name} version ${ver}. Run 'npm run release -- ${tag_version}' to bump every source in lockstep, then push the matching tag."
-              fail=1
-            fi
-          done
-          [ "$fail" = 0 ] || exit 1
-          echo "Tag ${TAG} matches package.json, tauri.conf.json, and Cargo.toml (${tag_version})."
 
       - name: Fetch Tectonic sidecar
         if: matrix.tectonic == true
@@ -349,6 +382,12 @@ jobs:
         shell: bash
         run: cargo metadata --locked --format-version 1 > /dev/null
 
+      - name: Collect the license texts
+        working-directory: app
+        env:
+          TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+        run: npm run licenses
+
       - name: Build the app
         uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
         env:
@@ -442,11 +481,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Checkout (full history for the changelog)
+      - name: Checkout (at the release tag)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
-          fetch-depth: 0
 
       - name: Resolve version
         id: ver
@@ -459,15 +497,11 @@ jobs:
           pattern: release-bundle-*
           path: collected
 
-      - name: Changelog (git-cliff)
-        id: cliff
-        continue-on-error: true
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        with:
-          config: cliff.toml
-          args: --latest --strip header
-        env:
-          OUTPUT: RELEASE_NOTES.md
+      # latest.json takes this text as it is, and the installed app shows it before
+      # it updates. What is appended for the release page comes after that, since
+      # it speaks of downloads.
+      - name: Release notes
+        run: cp ".github/release-notes/${TAG}.md" RELEASE_NOTES.md
 
       # One copy per installer, under the bundler's own versioned name. A second
       # stable-named copy of each used to be published so a download page could
@@ -596,7 +630,6 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
           set -euo pipefail
-          touch RELEASE_NOTES.md
           # Same inputs the per-OS signing gate checks. Name only the platforms
           # that are really unsigned, so the notes never warn about a signature
           # the installer has.
@@ -641,10 +674,10 @@ jobs:
             fi
           } >> RELEASE_NOTES.md
 
-      # Draft on purpose: a draft carries no tag and is excluded from
-      # `releases/latest`, so the updater cannot see a release until a human has
-      # smoke-tested one installer per OS and pressed Publish. Publishing is the
-      # single moment the feed and the download links both go live.
+      # Draft on purpose: a draft is excluded from `releases/latest` and shows its
+      # files to nobody else, so the updater cannot see a release until a human has
+      # tested it and pressed Publish. Publishing is the single moment the feed and
+      # the download links both go live.
       - name: Publish draft release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
