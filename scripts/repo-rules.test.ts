@@ -320,6 +320,13 @@ describe("a page that rests", () => {
       ":root .animate-spin", // A spinner that fades, with motion reduced.
       ':root[data-motion="reduced"] .animate-spin',
     ]);
+    const inCode = APP_FILES.filter((f) => /\banimate-(pulse|ping|bounce)\b|\binfinite\b/.test(read(f)));
+    expect(inCode).toEqual(["src/components/pdf/PdfToolbar.tsx"]); // An answer that is being written.
+  });
+
+  it("has the caret that costs little on Linux in every editor", () => {
+    const own = APP_FILES.filter((f) => /\bdrawSelection\b/.test(read(f)));
+    expect(own).toEqual(["src/lib/editing/caret.ts"]);
   });
 });
 
@@ -327,6 +334,7 @@ describe("a page that rests", () => {
  * On macOS and Linux there is no blur behind glass that floats, so only its
  * background keeps the text below from showing through.
  */
+const IN_FLOATING_PARENT = ["src/components/editor/DropImport.tsx", "src/components/primitives/Dialog.tsx"];
 it("glass that floats has an opaque background", () => {
   const floats = /(?<![\w-])(absolute|fixed|z-\S+)(?![\w-])/;
   let seen = 0;
@@ -338,7 +346,8 @@ it("glass that floats has an opaque background", () => {
       const element = source.slice(node.start, node.end as number);
       const classes = /\sclass=("[^"]*"|\{`[^`]*`\})/.exec(element)?.[1] ?? "";
       if (!/(?<![\w-])glass(?![\w-])/.test(classes)) return;
-      if (!floats.test(classes) || /(?<![\w-])relative(?![\w-])/.test(classes)) return;
+      const floating = floats.test(classes) && !/(?<![\w-])relative(?![\w-])/.test(classes);
+      if (!floating && !IN_FLOATING_PARENT.includes(f)) return;
       seen++;
       if (!element.includes("--color-popover-bg")) {
         found.push(`${f}:${source.slice(0, node.start).split("\n").length}`);
