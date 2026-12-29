@@ -1,5 +1,5 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Copy, Loader2, Square } from "lucide-solid";
+import { Check, Copy, Flag, Loader2, Square } from "lucide-solid";
 import type { Component } from "solid-js";
 import {
   Show,
@@ -29,6 +29,7 @@ import {
 import { activeProvider } from "~/integrations/ai/registry";
 import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
 import { toLF } from "~/lib/reviews/lines";
 import { notifyError, notifySuccess } from "~/lib/toast";
@@ -342,6 +343,23 @@ export const AiActionDialog: Component = () => {
             class="select-text rounded-md border border-[var(--color-err)]/40 bg-[var(--color-err)]/10 px-3 py-2 text-sm text-[var(--color-err)]"
           >
             {error()}
+          </div>
+        </Show>
+
+        <Show when={!streaming() && result()}>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-fg-3">
+            <span>{t("Answers are made by a model and can be wrong.")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              title={t(
+                "Report this answer. A new issue on GitHub opens in the browser; Typeward itself sends nothing.",
+              )}
+              leadingIcon={<Flag size={12} />}
+              onClick={() => openAppLink(APP_LINKS.newIssue)}
+            >
+              {t("Report this answer")}
+            </Button>
           </div>
         </Show>
       </div>

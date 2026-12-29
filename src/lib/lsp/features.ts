@@ -116,8 +116,8 @@ async function hoverHtml(contents: HoverContents): Promise<string> {
   if (!text) return "";
   // Documentation of a package is text from outside, so it goes through the
   // same renderer as an AI answer: sanitized, and without links or images.
-  const { renderAssistantMarkdown } = await import("~/components/editor/ai-markdown");
-  return renderAssistantMarkdown(text);
+  const { renderInertMarkdown } = await import("~/lib/inert-markdown");
+  return renderInertMarkdown(text);
 }
 
 const markdownOf = (contents: HoverContents): string =>

@@ -30,7 +30,7 @@ import { type Msg, msg, t, tr } from "~/i18n";
 import { aiAssistantEnabled } from "~/integrations/ai/actions";
 import { type ExportKind, exportProject, exporting, openThreads } from "~/lib/export-project";
 import { inBackground } from "~/lib/in-background";
-import { PAGE_SIZES, nearestPageSize, scalesPage, stepInterfaceSize } from "~/lib/interface-size";
+import { scalesPage } from "~/lib/interface-size";
 import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { activeFile, project } from "~/stores/editor-store";
 import { cursorCol, cursorLine } from "~/stores/editor-view-store";
@@ -41,11 +41,10 @@ import {
   editorSettings,
   EDITOR_FONT_SIZES,
   setEditorSettings,
-  setUiScale,
-  uiScale,
 } from "~/stores/settings-store";
 import { editorLayout } from "~/stores/ui-store";
 import { BarButton } from "./BarButton";
+import { InterfaceSizeStepper } from "./InterfaceSizeStepper";
 import { Sheet } from "./Sheet";
 import { SheetRow } from "./SheetRow";
 import { Stepper } from "./Stepper";
@@ -81,7 +80,6 @@ export const MoreSheet: Component = () => {
     const larger = EDITOR_FONT_SIZES.filter((s) => (direction > 0 ? s > now : s < now));
     return (direction > 0 ? larger[0] : larger.at(-1)) ?? now;
   };
-  const size = () => nearestPageSize(uiScale());
   const chooseLayout = (layout: Layout) => () => {
     showPanel(null);
     setLayoutChoice(layout);
@@ -129,15 +127,7 @@ export const MoreSheet: Component = () => {
         <Show when={scalesPage()}>
           <SheetRow
             label={t("Interface size")}
-            value={
-              <Stepper
-                label={t("Interface size")}
-                value={`${size()}\u00a0%`}
-                atMin={size() === PAGE_SIZES[0]}
-                atMax={size() === PAGE_SIZES.at(-1)}
-                onStep={(d) => setUiScale(stepInterfaceSize(uiScale(), d))}
-              />
-            }
+            value={<InterfaceSizeStepper label={t("Interface size")} />}
           />
         </Show>
         <SheetRow

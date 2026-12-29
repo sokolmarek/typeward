@@ -1,12 +1,38 @@
+import { ExternalLink } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import { Button } from "~/components/primitives/Button";
-import { t } from "~/i18n";
+import { type Msg, msg, t, tr } from "~/i18n";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
-import { isTauriMobile } from "~/lib/platform";
+import { updatesItself } from "~/lib/install-kind";
 import { checkForUpdates } from "~/lib/updater";
 import { setUpdatesCheckAutomatically, updatesCheckAutomatically } from "~/stores/settings-store";
 import { Card, Row, ToggleRow } from "./panel-parts";
+import { SETTINGS, type SettingId } from "./settings-index";
+
+const PAGES: { setting: SettingId; hint: Msg; url: string }[] = [
+  {
+    setting: "documentation",
+    hint: msg("Guides and reference on typeward.com."),
+    url: APP_LINKS.documentation,
+  },
+  {
+    setting: "whats-new",
+    hint: msg("What changed in each version."),
+    url: APP_LINKS.whatsNew,
+  },
+  {
+    setting: "privacy-policy",
+    hint: msg("What Typeward stores and what it sends over the network."),
+    url: APP_LINKS.privacyPolicy,
+  },
+  {
+    setting: "licenses",
+    hint: msg("The license of Typeward and of the components it uses."),
+    url: APP_LINKS.licenses,
+  },
+];
 
 export const AboutPanel: Component = () => {
   const [checking, setChecking] = createSignal(false);
@@ -32,7 +58,7 @@ export const AboutPanel: Component = () => {
             {__APP_VERSION__}
           </span>
         </Row>
-        <Show when={!isTauriMobile()}>
+        <Show when={updatesItself()}>
           <Row
             setting="check-updates"
             hint={t("Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent.")}
@@ -54,6 +80,22 @@ export const AboutPanel: Component = () => {
             onChange={setUpdatesCheckAutomatically}
           />
         </Show>
+        <For each={PAGES}>
+          {(page) => (
+            <Row setting={page.setting} hint={tr(page.hint)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                class="h-8"
+                aria-label={t("{label}: open", { label: SETTINGS[page.setting].label })}
+                trailingIcon={<ExternalLink class="ui-icon-sm" />}
+                onClick={() => openAppLink(page.url)}
+              >
+                {t("Open")}
+              </Button>
+            </Row>
+          )}
+        </For>
       </Card>
     </div>
   );

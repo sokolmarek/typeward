@@ -902,7 +902,8 @@ export const importFileAsProject = (sourcePath: string): Promise<Project> =>
 
 /**
  * How this build was installed, in the updater plugin's own vocabulary:
- * `deb` | `rpm` | `appimage` | `nsis` | `msi` | `app` | `unknown`.
+ * `deb` | `rpm` | `appimage` | `nsis` | `msi` | `app` | `unknown`. One is not from
+ * there: `msix` is a copy that the Microsoft Store installs and updates.
  *
  * The value comes from a string the bundler patches into each binary, and it is
  * what the updater uses to pick a manifest entry (`{os}-{arch}-{installer}`

@@ -19,6 +19,10 @@ describe("finding a setting in Czech", () => {
     ["zalamovat", "line-wrap"],
     ["kompilace", "compile"],
     ["cloud", "int-cloud"],
+    ["napoveda", "documentation"],
+    ["novinky", "whats-new"],
+    ["ochrana osobnich udaju", "privacy-policy"],
+    ["licence", "licenses"],
   ])("%s", (query, id) => {
     expect(searchSettings(query)[0]?.id).toBe(id);
   });

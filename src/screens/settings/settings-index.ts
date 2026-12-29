@@ -1,5 +1,6 @@
 import { TIER_SUBSTRING, TIER_WORD_PREFIX, folded, matchTier } from "~/lib/fuzzy";
 import { type Msg, language, msg, tr } from "~/i18n";
+import { updatesItself } from "~/lib/install-kind";
 import { isTauriMobile } from "~/lib/platform";
 
 /**
@@ -9,13 +10,14 @@ import { isTauriMobile } from "~/lib/platform";
  * has one name everywhere.
  */
 
-type Device = "desktop" | "mobile";
+/** "self-updating" is a copy on a computer that no store keeps up to date. */
+type Copy = "desktop" | "mobile" | "self-updating";
 
 interface Section {
   label: Msg;
   /** What else people call it. A translation has the words of its own language. */
   words: Msg;
-  only?: Device;
+  only?: Copy;
 }
 
 type Named<T> = Omit<T, "label"> & {
@@ -82,7 +84,7 @@ interface Setting {
   label: Msg;
   /** What else people call it. */
   words?: Msg;
-  only?: Device;
+  only?: Copy;
   /** The row that brings this one up, for while it is not on screen. */
   under?: string;
 }
@@ -350,19 +352,43 @@ export const SETTINGS = defineSettings({
     section: "about",
     label: msg("Check for updates"),
     words: msg("new release upgrade"),
-    only: "desktop",
+    only: "self-updating",
   },
   "auto-updates": {
     section: "about",
     label: msg("Check automatically"),
     words: msg("updates new release upgrade"),
-    only: "desktop",
+    only: "self-updating",
+  },
+  documentation: {
+    section: "about",
+    label: msg("Documentation"),
+    words: msg("help manual guide docs tutorial website"),
+  },
+  "whats-new": {
+    section: "about",
+    label: msg("What is new"),
+    words: msg("changelog release notes changes history news"),
+  },
+  "privacy-policy": {
+    section: "about",
+    label: msg("Privacy policy"),
+    words: msg("data protection telemetry tracking"),
+  },
+  licenses: {
+    section: "about",
+    label: msg("Licenses"),
+    words: msg("license copyright third party notices"),
   },
 });
 export type SettingId = keyof typeof SETTINGS;
 
-const isHere = ({ only }: { only?: Device }): boolean =>
-  !only || (only === "mobile") === isTauriMobile();
+const HERE: Record<Copy, () => boolean> = {
+  desktop: () => !isTauriMobile(),
+  mobile: isTauriMobile,
+  "self-updating": updatesItself,
+};
+const isHere = ({ only }: { only?: Copy }): boolean => !only || HERE[only]();
 
 export const isSection = (id: string | null): id is SectionId => id !== null && id in SECTIONS;
 

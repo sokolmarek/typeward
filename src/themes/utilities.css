@@ -807,9 +807,9 @@ input[type="search"]::-webkit-search-cancel-button {
   margin: 1em 0;
   overflow-x: auto;
 }
-/* AI chat bubbles reuse the .md-preview prose scale; .ai-md tightens it for
- * bubble density (font follows the bubble's own size) and hosts the per-fence
- * copy affordance added post-sanitization by ai-markdown.ts. */
+/* AI answers and the notes of a release reuse the .md-preview prose scale;
+ * .ai-md tightens it (font follows the element around it) and hosts the
+ * per-fence copy affordance that ai-markdown.ts adds after sanitizing. */
 .ai-md {
   font-size: inherit;
   line-height: 1.6;

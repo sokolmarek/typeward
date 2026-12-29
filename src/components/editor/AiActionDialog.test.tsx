@@ -9,6 +9,9 @@ import { setActiveEditorView } from "~/stores/editor-view-store";
 import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
 import { AiActionDialog } from "./AiActionDialog";
 
+const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+
 const ai = vi.hoisted(() => ({
   models: async () => [{ id: "m", displayName: "m", supportsStreaming: true }],
   chat: null as null | ((opts: ChatOptions) => AsyncIterable<ChatChunk>),
@@ -165,6 +168,18 @@ describe("AiActionDialog", () => {
     fireEvent.click(await button("Stop"));
     expect((await button("Replace")).disabled).toBe(true);
     expect(screen.getByText(/You stopped this reply/)).toBeTruthy();
+  });
+
+  it("says that a reply can be wrong, and reports it without a word of it in the address", async () => {
+    edit("Old text.\n", "Old text.");
+    reply({ delta: "New text." });
+    runAiAction("ai.rewrite");
+    const report = await button("Report this answer");
+    expect(screen.getByText("Answers are made by a model and can be wrong.")).toBeTruthy();
+    expect(openUrl).not.toHaveBeenCalled();
+    fireEvent.click(report);
+    expect(openUrl.mock.calls).toEqual([["https://github.com/sokolmarek/typeward/issues/new"]]);
+    expect(requestAiAction_()).not.toBeNull();
   });
 
   it("stops while the provider has not even named its models", async () => {

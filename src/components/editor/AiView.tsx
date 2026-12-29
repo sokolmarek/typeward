@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Flag,
   History,
   ImagePlus,
   MessageSquarePlus,
@@ -41,17 +42,15 @@ import { continueAfter } from "~/integrations/ai/apply";
 import { extractInsertText } from "~/integrations/ai/chat-text";
 import type { ChatAttachment } from "~/integrations/types";
 import { describeIpcError } from "~/lib/errors";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
 import { installDismiss } from "~/lib/dismiss";
 import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { handleMenuKeydown, useMenuOpenFocus } from "~/lib/menu-nav";
-import { recordError } from "~/lib/telemetry";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { project } from "~/stores/editor-store";
-import {
-  decorateCodeBlocks,
-  renderAssistantMarkdown,
-} from "~/components/editor/ai-markdown";
+import { decorateCodeBlocks } from "~/components/editor/ai-markdown";
+import { InertMarkdown } from "~/components/preview/InertMarkdown";
 import {
   type ChatTurn,
   type Conversation,
@@ -467,6 +466,11 @@ export const AiView: Component = () => {
             </button>
           </Show>
         </div>
+        <Show when={activeProviderId()}>
+          <p class="mt-1.5 text-center text-xs text-fg-3">
+            {t("Answers are made by a model and can be wrong.")}
+          </p>
+        </Show>
       </div>
     </div>
   );
@@ -700,26 +704,6 @@ function labelForProvider(id: string | null): string {
   }
 }
 
-/** Sanitized-markdown body for a completed assistant turn. */
-const AssistantMarkdown: Component<{ content: string }> = (props) => {
-  let host: HTMLDivElement | undefined;
-  createEffect(() => {
-    const content = props.content;
-    void renderAssistantMarkdown(content)
-      .then((html) => {
-        if (!host) return;
-        host.innerHTML = html;
-        decorateCodeBlocks(host);
-      })
-      .catch((e: unknown) => {
-        // The answer without its formatting is better than an empty bubble.
-        if (host) host.textContent = content;
-        recordError("ai-markdown", "formatting an answer failed", e);
-      });
-  });
-  return <div ref={host} class="md-preview ai-md select-text" />;
-};
-
 const MessageBubble: Component<{
   turn: ChatTurn;
   isLastAssistant: boolean;
@@ -756,7 +740,7 @@ const MessageBubble: Component<{
           style={isUser() ? { "white-space": "pre-wrap" } : undefined}
         >
           <Show when={!isUser()} fallback={props.turn.content}>
-            <AssistantMarkdown content={props.turn.content} />
+            <InertMarkdown content={props.turn.content} onRendered={decorateCodeBlocks} />
           </Show>
         </div>
 
@@ -836,6 +820,14 @@ const MessageBubble: Component<{
                   onClick={() => inBackground(regenerateLastTurn())}
                 />
               </Show>
+              <BubbleAction
+                label={t("Report this answer")}
+                tooltip={t(
+                  "Report this answer. A new issue on GitHub opens in the browser; Typeward itself sends nothing.",
+                )}
+                icon={<Flag size={12} />}
+                onClick={() => openAppLink(APP_LINKS.newIssue)}
+              />
             </div>
           </div>
         </Show>
@@ -846,13 +838,15 @@ const MessageBubble: Component<{
 
 const BubbleAction: Component<{
   label: string;
+  /** Where the label alone does not say what happens. */
+  tooltip?: string;
   icon: any;
   disabled?: boolean;
   onClick: () => void;
 }> = (props) => (
   <button
     type="button"
-    title={props.label}
+    title={props.tooltip ?? props.label}
     aria-label={props.label}
     disabled={props.disabled}
     onClick={props.onClick}

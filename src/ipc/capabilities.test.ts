@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { APP_LINKS } from "~/lib/external-link";
 
 /**
  * Capability-scope regression guard.
@@ -120,13 +121,14 @@ describe("capability scopes stay narrow", () => {
 
   // Anything missing from the list fails at click time only, and only on the
   // builds that show the link (the Tectonic one appears on ARM alone).
-  it("covers every address the onboarding screen opens", () => {
+  it("covers every address the app opens", () => {
     const screen = readFileSync(
       join(here, "..", "screens", "onboarding", "OnboardingScreen.tsx"),
       "utf8",
     );
-    const opened = [...screen.matchAll(/"(https:\/\/[^"]+)"/g)].map((m) => m[1]!);
-    expect(opened.length).toBeGreaterThan(1);
+    const onScreen = [...screen.matchAll(/"(https:\/\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(onScreen.length).toBeGreaterThan(1);
+    const opened = [...onScreen, ...Object.values(APP_LINKS)];
     const opener = def.permissions.find(
       (p) => typeof p !== "string" && p.identifier === "opener:allow-open-url",
     ) as { allow: { url: string }[] };

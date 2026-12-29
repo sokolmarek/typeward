@@ -16,6 +16,19 @@ export function openDocumentLink(url: string): void {
 }
 
 /**
+ * Where the app itself leads. The addresses are fixed: nothing of a document or
+ * of the settings goes into one.
+ */
+export const APP_LINKS = {
+  documentation: "https://typeward.com/",
+  whatsNew: "https://typeward.com/reference/whats-new/",
+  privacyPolicy: "https://typeward.com/privacy/",
+  licenses: "https://typeward.com/reference/license/",
+  newIssue: "https://github.com/sokolmarek/typeward/issues/new",
+  latestRelease: "https://github.com/sokolmarek/typeward/releases/latest",
+} as const;
+
+/**
  * Open one of the app's own fixed addresses. Each has to be on the
  * `opener:allow-open-url` list in `src-tauri/capabilities/default.json`.
  */

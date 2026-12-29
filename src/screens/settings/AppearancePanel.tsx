@@ -40,8 +40,10 @@ import {
   theme,
   themeSetting,
 } from "~/themes/theme-store";
+import { InterfaceSizeStepper } from "../editor/tablet/InterfaceSizeStepper";
 import { CustomThemesCard } from "./CustomThemesCard";
 import { Card, Row, SelectRow, SliderRow, ToggleRow } from "./panel-parts";
+import { SETTINGS } from "./settings-index";
 import { SystemArtwork, THEME_META, ThemeArtwork, ThemeChoice } from "./theme-tiles";
 
 // OS-level Reduce Motion forces data-motion="reduced" via motion.css
@@ -133,6 +135,13 @@ const DENSITY_NAMES: Record<Density, Msg> = {
   cozy: msg("Cozy"),
   comfortable: msg("Comfortable"),
 };
+
+const scaleHint = () =>
+  t("Scales text and controls together. From anywhere: {zoomIn}, {zoomOut}, and {reset}.", {
+    zoomIn: withShortcut(t("Zoom in"), "core.zoomIn"),
+    zoomOut: withShortcut(t("Zoom out"), "core.zoomOut"),
+    reset: withShortcut(t("Reset zoom"), "core.zoomReset"),
+  });
 
 export const AppearancePanel: Component = () => {
   return (
@@ -338,22 +347,25 @@ export const AppearancePanel: Component = () => {
             </For>
           </div>
         </Row>
-        <SliderRow
-          setting="ui-scale"
-          value={uiScale()}
-          onChange={setUiScale}
-          min={scalesPage() ? 100 : 90}
-          max={150}
-          step={5}
-          unit={"\u00a0%"}
-          hint={
-            t("Scales text and controls together. From anywhere: {zoomIn}, {zoomOut}, and {reset}.", {
-              zoomIn: withShortcut(t("Zoom in"), "core.zoomIn"),
-              zoomOut: withShortcut(t("Zoom out"), "core.zoomOut"),
-              reset: withShortcut(t("Reset zoom"), "core.zoomReset"),
-            })
+        <Show
+          when={scalesPage()}
+          fallback={
+            <SliderRow
+              setting="ui-scale"
+              value={uiScale()}
+              onChange={setUiScale}
+              min={90}
+              max={150}
+              step={5}
+              unit={"\u00a0%"}
+              hint={scaleHint()}
+            />
           }
-        />
+        >
+          <Row setting="ui-scale" hint={scaleHint()}>
+            <InterfaceSizeStepper label={SETTINGS["ui-scale"].label} />
+          </Row>
+        </Show>
         <ToggleRow
           setting="animations"
           hint={

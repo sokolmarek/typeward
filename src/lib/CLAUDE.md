@@ -26,6 +26,10 @@ Loads when you work under `src/lib/`. `src/CLAUDE.md` has the rules for the whol
 - texlab reports the LaTeX log a second time under the source `latex`. `lsp/cm6.ts` drops those, so nothing is marked twice.
 - **CodeMirror does not check an unchanged document again**, not even through `forceLinting`. Whatever changes what the spelling check knows ends with `recheckGrammar()` (`grammar/issues.ts`), or with `languagesChanged()` when it is about languages or dictionaries.
 
+## Updates
+
+- **A copy that a store updates never calls the updater plugin**, which is not loaded there. Whatever offers an update asks `updatesItself()` (`install-kind.ts`), after `loadInstallKind()`. `isTauriMobile()` alone misses a copy from the Microsoft Store.
+
 ## Open with Typeward
 
 It is a handshake, not an event (`open-with.ts`). A cold start hands Rust the path before the webview exists, and on macOS the Apple Event is the only way in. Rust keeps the path, and the frontend fetches it with `take_pending_open` once it listens. An event sent at once would reach nobody. Do not bring back a delay.

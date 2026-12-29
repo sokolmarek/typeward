@@ -1,17 +1,21 @@
-import { Download } from "lucide-solid";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { Download, ExternalLink } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createSignal } from "solid-js";
+import { For, Match, Show, Switch, createSignal } from "solid-js";
 
+import { InertMarkdown } from "~/components/preview/InertMarkdown";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { t } from "~/i18n";
 import { number } from "~/i18n/format";
 import { describeIpcError } from "~/lib/errors";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
-import { notifyError } from "~/lib/toast";
+import { notifyError, notifySuccess } from "~/lib/toast";
 import {
   discardPendingUpdate,
   installPendingUpdate,
+  RpmNotInstalledError,
   UnsavedBeforeUpdateError,
   type InstallProgress,
 } from "~/lib/updater";
@@ -23,8 +27,8 @@ import {
 /**
  * "Update available" dialog. Nothing installs without it: lazy-mounted once at the App root and driven by the
  * `requestUpdateDialog` signal, same pattern as SaveTemplateDialog. Release
- * notes render as plain text — no markdown/HTML sink for release-authored
- * content.
+ * notes come with the feed, which nobody signs, so they render without links
+ * and images like any other text from elsewhere.
  */
 export const UpdateDialog: Component = () => {
   const info = requestUpdateDialog_;
@@ -32,6 +36,8 @@ export const UpdateDialog: Component = () => {
   const [progress, setProgress] = createSignal<InstallProgress | null>(null);
   // Set while the dialog asks whether to install over files it could not save.
   const [unsaved, setUnsaved] = createSignal<UnsavedBeforeUpdateError | null>(null);
+  // Set when the user has to install the package by hand.
+  const [refused, setRefused] = createSignal<RpmNotInstalledError | null>(null);
 
   const close = () => {
     // Don't let a click dismiss it mid-install; the relaunch will take over.
@@ -40,6 +46,7 @@ export const UpdateDialog: Component = () => {
     // holds lives until the app exits.
     discardPendingUpdate();
     setUnsaved(null);
+    setRefused(null);
     setRequestUpdateDialog(null);
   };
 
@@ -55,8 +62,18 @@ export const UpdateDialog: Component = () => {
       // here; if it somehow does, the dialog just stays until restart.
     } catch (e) {
       if (e instanceof UnsavedBeforeUpdateError) setUnsaved(e);
+      else if (e instanceof RpmNotInstalledError) setRefused(e);
       else notifyError(t("Update failed to install"), describeIpcError(e));
       setInstalling(false);
+    }
+  };
+
+  const copyCommand = async (command: string) => {
+    try {
+      await writeText(command);
+      notifySuccess(t("Copied"));
+    } catch (e) {
+      notifyError(t("Couldn't copy"), describeIpcError(e));
     }
   };
 
@@ -89,8 +106,7 @@ export const UpdateDialog: Component = () => {
             </div>
           }
         >
-          <Show
-            when={unsaved()}
+          <Switch
             fallback={
               <>
                 <Button variant="ghost" onClick={close}>
@@ -106,13 +122,34 @@ export const UpdateDialog: Component = () => {
               </>
             }
           >
-            <Button variant="ghost" onClick={() => setUnsaved(null)}>
-              {t("Cancel")}
-            </Button>
-            <Button variant="danger" onClick={() => inBackground(install())}>
-              {t("Install anyway")}
-            </Button>
-          </Show>
+            <Match when={unsaved()}>
+              <Button variant="ghost" onClick={() => setUnsaved(null)}>
+                {t("Cancel")}
+              </Button>
+              <Button variant="danger" onClick={() => inBackground(install())}>
+                {t("Install anyway")}
+              </Button>
+            </Match>
+            <Match when={refused()}>
+              {(r) => (
+                <>
+                  <Button variant="ghost" onClick={close}>
+                    {t("Close")}
+                  </Button>
+                  <Button onClick={() => inBackground(copyCommand(r().command))}>
+                    {t("Copy command")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    trailingIcon={<ExternalLink class="ui-icon-sm" />}
+                    onClick={() => openAppLink(APP_LINKS.latestRelease)}
+                  >
+                    {t("Open the releases page")}
+                  </Button>
+                </>
+              )}
+            </Match>
+          </Switch>
         </Show>
       }
     >
@@ -131,7 +168,19 @@ export const UpdateDialog: Component = () => {
           </div>
         )}
       </Show>
-      <Show when={!unsaved() && info()}>
+      <Show when={refused()}>
+        {(r) => (
+          <div role="alert" class="flex flex-col gap-2 text-sm text-fg-2">
+            <div>
+              {t("The update was not installed. On Fedora, download the new .rpm from the releases page and run this command in the folder you saved it to:")}
+            </div>
+            <code class="mono glass-inset select-text break-all rounded-md px-3 py-2 text-xs text-fg-1">
+              {r().command}
+            </code>
+          </div>
+        )}
+      </Show>
+      <Show when={!unsaved() && !refused() && info()}>
         {(i) => (
           <div class="flex flex-col gap-3">
             <Show
@@ -144,9 +193,10 @@ export const UpdateDialog: Component = () => {
             >
               <div>
                 <div class="label-xs mb-1.5 text-fg-3">{t("What's new")}</div>
-                <pre class="mono scroll max-h-64 select-text overflow-auto whitespace-pre-wrap break-words rounded-md p-3 text-xs leading-relaxed text-fg-2 glass-inset">
-                  {i().notes}
-                </pre>
+                <div class="scroll max-h-64 select-text overflow-auto break-words rounded-md p-3 text-sm text-fg-2 glass-inset">
+                  {/* The releases page keeps the line breaks as well. */}
+                  <InertMarkdown content={i().notes} breaks />
+                </div>
               </div>
             </Show>
             <div class="text-xs text-fg-3">

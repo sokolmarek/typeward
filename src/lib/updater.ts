@@ -24,14 +24,20 @@
  */
 
 import { t } from "~/i18n";
+import { inBackground } from "~/lib/in-background";
+import { loadInstallKind, updatesItself } from "~/lib/install-kind";
 import { isTauriMobile } from "~/lib/platform";
 import { recordError } from "~/lib/telemetry";
-import { describeIpcError, ipcErrorText } from "~/lib/errors";
+import { ipcErrorText } from "~/lib/errors";
 import { notifyError, notifyInfo, notifySuccess } from "~/lib/toast";
 import { openFiles, project } from "~/stores/editor-store";
-import { pushNotification } from "~/stores/notifications-store";
+import {
+  dismissNotification,
+  notifications,
+  pushNotification,
+} from "~/stores/notifications-store";
 import { setRequestUpdateDialog } from "~/commands/palette-store";
-import { updaterInstallKind, writeSnapshot } from "~/ipc";
+import { writeSnapshot } from "~/ipc";
 
 // `typeof` guard keeps this safe in any context where the define didn't run.
 const CONFIGURED =
@@ -92,11 +98,32 @@ export interface InstallProgress {
 /** Package types whose updates the OS package manager owns, not us. */
 const PACKAGE_MANAGED = new Set(["deb", "rpm"]);
 
-async function installKind(): Promise<string> {
-  try {
-    return await updaterInstallKind();
-  } catch {
-    return "unknown";
+/**
+ * How long a check may take. The plugin waits forever by default, and Settings
+ * would show a check that never ends. It does not apply to the download.
+ */
+const CHECK_TIMEOUT_MS = 20_000;
+
+const NOTIFICATION_KEY = "update-available:";
+
+/** Whether version `a` came out after `b`. A pre-release is older than its release. */
+function isNewer(a: string, b: string): boolean {
+  const [left, right] = [a, b].map((version) => {
+    const [numbers, preRelease] = version.split("+")[0].split(/-(.*)/);
+    return { numbers, preRelease };
+  });
+  const byNumber = left.numbers.localeCompare(right.numbers, "en", { numeric: true });
+  if (byNumber !== 0) return byNumber > 0;
+  if (!left.preRelease || !right.preRelease) return !left.preRelease && !!right.preRelease;
+  return left.preRelease.localeCompare(right.preRelease, "en", { numeric: true }) > 0;
+}
+
+/** The announcement of a version is kept until the user removes it, and would
+ *  go on offering the version that runs by now. */
+function forgetInstalledUpdates(): void {
+  for (const { id, key } of notifications()) {
+    if (!key?.startsWith(NOTIFICATION_KEY)) continue;
+    if (!isNewer(key.slice(NOTIFICATION_KEY.length), __APP_VERSION__)) dismissNotification(id);
   }
 }
 
@@ -114,7 +141,7 @@ function isTargetMissing(message: string): boolean {
 }
 
 async function explainUnavailable(message: string): Promise<void> {
-  const kind = await installKind();
+  const kind = await loadInstallKind();
   if (PACKAGE_MANAGED.has(kind)) {
     notifyInfo(
       t("Updates come from your package manager"),
@@ -148,7 +175,8 @@ export async function checkForUpdates({
 }: {
   silent: boolean;
 }): Promise<void> {
-  if (isTauriMobile()) {
+  await loadInstallKind();
+  if (!updatesItself()) {
     if (!silent) {
       notifyInfo(
         t("Updates are managed by your app store"),
@@ -182,7 +210,7 @@ export async function checkForUpdates({
 async function runCheck(silent: () => boolean): Promise<void> {
   try {
     const { check } = await import("@tauri-apps/plugin-updater");
-    const update = (await check()) as PendingUpdate | null;
+    const update = (await check({ timeout: CHECK_TIMEOUT_MS })) as PendingUpdate | null;
     if (!update) {
       releasePending();
       if (!silent()) {
@@ -202,7 +230,7 @@ async function runCheck(silent: () => boolean): Promise<void> {
       body: t("You're on {version}. Open Settings to install it.", {
         version: update.currentVersion,
       }),
-      key: `update-available:${update.version}`,
+      key: NOTIFICATION_KEY + update.version,
       once: true,
     });
     if (silent() && !isNews) {
@@ -224,7 +252,15 @@ async function runCheck(silent: () => boolean): Promise<void> {
     } else if (isTargetMissing(message)) {
       await explainUnavailable(message);
     } else {
-      notifyError(t("Couldn't check for updates"), describeIpcError(e));
+      // Being offline, a server that does not answer and a feed that cannot be
+      // read each have several wordings, none of which helps the user.
+      recordError("updater", "update check failed", e);
+      notifyError(
+        t("Couldn't check for updates"),
+        t(
+          "Typeward could not get the update information from GitHub. Check your internet connection, or try again later.",
+        ),
+      );
     }
   }
 }
@@ -281,6 +317,32 @@ export class UnsavedBeforeUpdateError extends Error {
   }
 }
 
+/**
+ * Thrown when the system did not take the new .rpm. Fedora refuses packages
+ * without a signature from version 45 on, and dnf still installs them from a
+ * file. A cancelled password question ends the same way, so the cause is open.
+ */
+export class RpmNotInstalledError extends Error {
+  /** For the folder the user saved the package to. The shell fills in the processor. */
+  readonly command: string;
+
+  constructor(version: string) {
+    super(`the .rpm of ${version} was not installed`);
+    this.name = "RpmNotInstalledError";
+    this.command = `sudo dnf install ./Typeward-${version}-1.*.rpm`;
+  }
+}
+
+async function installFailure(e: unknown, version: string): Promise<unknown> {
+  // The wording of `PackageInstallFailed` and `DebInstallFailed` in the plugin.
+  if (!/Failed to install (?:\.deb )?package/.test(ipcErrorText(e))) return e;
+  const kind = await loadInstallKind();
+  if (kind !== "rpm" && kind !== "deb") return e;
+  recordError("updater", `the system did not install the .${kind}`, e);
+  if (kind === "rpm") return new RpmNotInstalledError(version);
+  return new Error(t("Try again, or download the new .deb from the releases page and install it."));
+}
+
 /** Keep a recovery copy of every buffer that could not be saved. */
 async function snapshotUnsaved(): Promise<UnsavedBeforeUpdateError | null> {
   const root = project()?.rootPath;
@@ -308,6 +370,7 @@ async function snapshotUnsaved(): Promise<UnsavedBeforeUpdateError | null> {
  *
  * Throws `UnsavedBeforeUpdateError`, and installs nothing, when files stay
  * unsaved. `acceptUnsaved` lists the ones the user agreed to leave behind.
+ * Throws `RpmNotInstalledError` when the user has to install a package by hand.
  */
 export async function installPendingUpdate(
   onProgress?: (p: InstallProgress) => void,
@@ -324,18 +387,22 @@ export async function installPendingUpdate(
 
   let downloaded = 0;
   let total = 0;
-  await update.downloadAndInstall((e) => {
-    if (e.event === "Started") {
-      total = e.data?.contentLength ?? 0;
-    } else if (e.event === "Progress") {
-      downloaded += e.data?.chunkLength ?? 0;
-    }
-    onProgress?.({
-      fraction: total > 0 ? Math.min(1, downloaded / total) : undefined,
-      downloadedBytes: downloaded,
-      totalBytes: total,
+  try {
+    await update.downloadAndInstall((e) => {
+      if (e.event === "Started") {
+        total = e.data?.contentLength ?? 0;
+      } else if (e.event === "Progress") {
+        downloaded += e.data?.chunkLength ?? 0;
+      }
+      onProgress?.({
+        fraction: total > 0 ? Math.min(1, downloaded / total) : undefined,
+        downloadedBytes: downloaded,
+        totalBytes: total,
+      });
     });
-  });
+  } catch (e) {
+    throw await installFailure(e, update.version);
+  }
 
   // Reached on macOS and Linux only. On Windows the NSIS installer has already
   // taken over and restarts the app itself.
@@ -345,13 +412,18 @@ export async function installPendingUpdate(
 }
 
 /**
- * Fire the delayed post-paint boot check. No-op unless auto-checking is on AND
- * the updater is configured (dormant otherwise). Never blocks startup; the
- * timer is cleared on teardown so it can't fire into a torn-down app.
+ * What the start of the app has to do for updates: learn how this copy was
+ * installed, before anybody opens Settings, forget the announcement of the
+ * version that runs now, and fire the delayed post-paint boot check. The check
+ * is a no-op unless auto-checking is on AND the updater is configured (dormant
+ * otherwise). Never blocks startup; the timer is cleared on teardown so it
+ * can't fire into a torn-down app.
  */
 export function scheduleBootUpdateCheck(
   checkAutomatically: () => boolean,
 ): () => void {
+  inBackground(loadInstallKind());
+  forgetInstalledUpdates();
   if (!isUpdaterConfigured()) return () => {};
   const timer = setTimeout(() => {
     if (checkAutomatically()) void checkForUpdates({ silent: true }).catch((e: unknown) =>

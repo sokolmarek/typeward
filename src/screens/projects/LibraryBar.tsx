@@ -16,17 +16,16 @@ import { Show, onCleanup } from "solid-js";
 import { togglePalette } from "~/commands/palette-store";
 import type { LibrarySelection } from "~/components/projects/library-selection";
 import { t, tn } from "~/i18n";
-import { PAGE_SIZES, nearestPageSize, scalesPage, stepInterfaceSize } from "~/lib/interface-size";
+import { scalesPage } from "~/lib/interface-size";
 import { layoutIsOffered, setLayoutChoice } from "~/stores/layout-mode";
 import { openNotifications, unreadCount } from "~/stores/notifications-store";
-import { setUiScale, uiScale } from "~/stores/settings-store";
 import { softKeyboardOpen, viewportWidth } from "~/stores/viewport-store";
 import { spaces } from "~/stores/workspace-store";
 import { BarButton } from "../editor/tablet/BarButton";
 import { BarFrame } from "../editor/tablet/BarFrame";
+import { InterfaceSizeStepper } from "../editor/tablet/InterfaceSizeStepper";
 import { Sheet } from "../editor/tablet/Sheet";
 import { SheetRow } from "../editor/tablet/SheetRow";
-import { Stepper } from "../editor/tablet/Stepper";
 import { showPanel } from "../editor/tablet/state";
 
 /** Below this, what is used least moves into the More sheet. */
@@ -161,7 +160,6 @@ export const LibraryMoreSheet: Component<{ onImport: () => void; onTemplates: ()
     showPanel(null);
     what();
   };
-  const size = () => nearestPageSize(uiScale());
   return (
     <Sheet panel="more" label={t("More")} dim class="bottom-2 right-2 w-[372px] p-2">
       <SheetRow
@@ -188,15 +186,7 @@ export const LibraryMoreSheet: Component<{ onImport: () => void; onTemplates: ()
       <Show when={scalesPage()}>
         <SheetRow
           label={t("Interface size")}
-          value={
-            <Stepper
-              label={t("Interface size")}
-              value={`${size()}\u00a0%`}
-              atMin={size() === PAGE_SIZES[0]}
-              atMax={size() === PAGE_SIZES.at(-1)}
-              onStep={(d) => setUiScale(stepInterfaceSize(uiScale(), d))}
-            />
-          }
+          value={<InterfaceSizeStepper label={t("Interface size")} />}
         />
       </Show>
       <Show when={layoutIsOffered()}>

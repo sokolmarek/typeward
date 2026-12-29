@@ -227,6 +227,10 @@ describe("finding a setting", () => {
     ["font", "font-size"],
     ["pdf zoom", "pdf-zoom"],
     ["reset", "reset"],
+    ["help", "documentation"],
+    ["changelog", "whats-new"],
+    ["privacy", "privacy-policy"],
+    ["license", "licenses"],
   ])("%s", (query, id) => {
     expect(searchSettings(query)[0]?.id).toBe(id);
   });

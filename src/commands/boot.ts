@@ -18,6 +18,7 @@ import { registerCommand, unregisterCommand } from "./registry";
 import { type Msg, msg, t, tn } from "~/i18n";
 import { gitAvailable } from "~/ipc";
 import { editorOnScreen } from "~/lib/editor-screen";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
 import { inBackground } from "~/lib/in-background";
 import { stepInterfaceSize } from "~/lib/interface-size";
 import { hasProblems, stepToProblem } from "~/lib/problem-nav";
@@ -140,6 +141,15 @@ const CORE_COMMANDS: EditorCommand[] = [
     run: () => {
       openSettings();
     },
+  },
+  {
+    id: "core.openDocumentation",
+    title: msg("Open documentation"),
+    subtitle: msg("Help and guides on typeward.com, in the browser"),
+    aliases: ["help", "manual", "docs", "tutorial"],
+    group: msg("Navigation"),
+    scope: "global",
+    run: () => openAppLink(APP_LINKS.documentation),
   },
   {
     id: "core.save",

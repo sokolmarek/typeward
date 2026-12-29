@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bootCoreCommands, registerAdapterCommands, unregisterAdapterCommands } from "./boot";
 import { _resetForTests, commands, getCommand } from "./registry";
 import type { EditorAdapter, Project } from "~/adapters/types";
 import { msg } from "~/i18n";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
+
+const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
 // bootCoreCommands is idempotent across the entire app lifetime — calling
 // it many times must register each command exactly once. We can't reset its
@@ -63,6 +66,15 @@ describe("bootCoreCommands", () => {
 
     resetTabs();
     setProject(null);
+  });
+
+  it("opens the documentation in the browser, on every screen", () => {
+    bootCoreCommands();
+    const docs = getCommand("core.openDocumentation")!;
+    expect([docs.scope, docs.when, docs.shortcut]).toEqual(["global", undefined, undefined]);
+    expect(openUrl).not.toHaveBeenCalled();
+    void docs.run();
+    expect(openUrl.mock.calls).toEqual([["https://typeward.com/"]]);
   });
 
   it("offers the way to the library everywhere but there", () => {
