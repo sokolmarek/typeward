@@ -96,7 +96,15 @@ taskbar and Alt-Tab pull from. In .NET: `<ApplicationIcon>app.ico</ApplicationIc
 
 `msix/` holds Store and tile assets, transparent with the mark inset to ~66% so
 the tile background colour from `Package.appxmanifest` shows through.
-`Square44x44Logo.targetsize-*` are the unplated taskbar variants.
+Every logo also comes as `scale-200` and `scale-400`.
+
+`Square44x44Logo.targetsize-*` is the icon of the taskbar, Start and search. A
+file without a suffix gets a **plate** from Windows. `_altform-unplated` (dark
+theme) and `_altform-lightunplated` (light theme) are the ones shown without it,
+so all three exist for each size although the picture in them is the same.
+
+`store-tile-300.png` is the picture for the listing in the Microsoft Store. It is
+not part of a package.
 
 ## linux/
 
@@ -155,4 +163,10 @@ monochrome layer.
 
 `build_kit2.py` produces the entire tree, both themes, from the source paths in
 `gen2.py`. Change a colour or a curve in one place and rebuild rather than
-editing 140 PNGs.
+editing over 200 PNGs. It needs CairoSVG and Pillow, and writes into a new folder:
+
+```sh
+python build_kit2.py <new folder>
+```
+
+Copy the files whose picture changed from there.
