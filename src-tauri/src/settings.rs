@@ -710,8 +710,9 @@ fn settings_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, SettingsError
 /// loser had just changed is silently dropped: a typed display name, or the
 /// avatar path whose picture then orphans in app data.
 ///
-/// Blocking is correct here: every caller is already off the event loop, and the
-/// critical section is one small file read plus one atomic write.
+/// Blocking is correct here: the critical section is one small file read plus one
+/// atomic write. Nothing in it may wait for the main thread, which takes the lock
+/// itself when macOS changes between light and dark.
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 /// A poisoned lock only means another writer panicked mid-sequence; settings.json
