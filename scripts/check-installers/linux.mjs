@@ -124,6 +124,20 @@ function processorTime() {
 }
 const appRuns = () => Object.keys(processorTime()).some((name) => name.startsWith("typeward "));
 
+/**
+ * What draws the page. An animation costs next to nothing with one renderer and
+ * a whole processor with another, so no measurement counts for both.
+ */
+function renderer() {
+  const webview = Object.keys(processorTime()).find((name) => name.startsWith("WebKitWebProces "));
+  const environment = readFileSync(`/proc/${webview.split(" ")[1]}/environ`, "utf8").split("\0");
+  const off = environment.find((line) => line.startsWith("WEBKIT_DISABLE_DMABUF_RENDERER="))?.split("=")[1] ?? "0";
+  if (off !== "0") return "the software renderer that the app chooses in a virtual machine, not that of ordinary computers";
+  // A virtual machine has a card0 for its screen, but nothing that can draw.
+  const card = existsSync("/dev/dri/renderD128");
+  return `the accelerated renderer, that of ordinary computers, here with${card ? "" : "out"} a graphics card`;
+}
+
 /** A home folder of its own per account, so that a first start is one. */
 class Account {
   home = mkdtempSync(join(tmpdir(), "home-"));
@@ -160,6 +174,7 @@ class Account {
  */
 async function shoot(name, areas) {
   await sleep(1200);
+  let file;
   // Without a graphics card the window can lag seconds behind its page.
   await until(() => {
     file = shootWindow(name);
@@ -178,7 +193,6 @@ async function update() {
   // Started as from the menu, without a driver.
   const child = spawn(APP, [], { env: account.env, stdio: "inherit" });
   checks.check("it writes its settings at the first start", await until(() => existsSync(account.settings), 60_000));
-  let file;
   await sleep(6000);
   // It is published and stays as it is, so a fault of its window is no failure here.
   const { ok, detail } = describeShot(readFileSync(shootScreen(`${KIND}-01-last-version`)));
@@ -299,6 +313,16 @@ async function firstUse() {
     await shoot(`${KIND}-14-${format}-again`, await areasOf(page, { pdf }));
     await goToLibrary(page);
   }
+  const accelerated = renderer().startsWith("the accelerated");
+  await page.close();
+  await account.stopDriver();
+  if (accelerated) return;
+
+  console.log("\n--- With the renderer of ordinary computers");
+  account.env.WEBKIT_DISABLE_DMABUF_RENDERER = "0";
+  page = await account.open();
+  await openProject(page, made[0].name);
+  await idle(page);
   await page.close();
   await account.stopDriver();
 }
@@ -314,7 +338,7 @@ async function idle(page) {
   const used = Object.entries(end).map(([name, seconds]) => [name.split(" ")[0], seconds - (start[name] ?? 0)]);
   const share = (used.reduce((sum, [, seconds]) => sum + seconds, 0) / 60) * 100;
   checks.check(
-    `an open project with nobody typing uses less than ${IDLE_LIMIT}% of a processor`,
+    `an open project with nobody typing uses less than ${IDLE_LIMIT}% of a processor, with ${renderer()}`,
     used.length > 1 && share < IDLE_LIMIT,
     `${share.toFixed(1)}% over 60 s: ${used.map(([name, seconds]) => `${name} ${seconds.toFixed(2)} s`).join(", ")}; moving in the page: ${(await page.evaluate(MOVING)) || "nothing"}`,
   );
