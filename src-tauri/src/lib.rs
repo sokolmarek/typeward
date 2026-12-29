@@ -85,11 +85,15 @@ pub fn run() {
 
     // WebKitGTK's DMA-BUF renderer produces black/corrupted frames, flickering
     // hover states, and stuck highlights under virtualized GPUs (VirtualBox,
-    // VMware, QEMU without 3D passthrough). Opt out before the first webview
-    // initializes — but only in a VM, and never overriding an explicit user
-    // setting, since disabling it costs hardware acceleration on real GPUs.
+    // VMware, QEMU without 3D passthrough). Without any graphics card the
+    // processor does its work, and every blink of the caret redraws the window.
+    // Opt out before the first webview initializes, but never overriding an
+    // explicit user setting, since disabling it costs hardware acceleration on
+    // real GPUs.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && running_in_vm() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && (running_in_vm() || !can_draw(std::path::Path::new("/dev/dri")))
+    {
         // SAFETY: called at the very top of run(), before Tauri spawns any
         // thread that could read the environment concurrently.
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
@@ -559,6 +563,18 @@ fn running_in_vm() -> bool {
     })
 }
 
+/// Whether a graphics card can draw: then it has a `renderD` device. One that
+/// only shows a picture, as in many virtual machines, has just a `card`. On ARM
+/// this is the only sign, because the processors there have no `hypervisor` flag.
+#[cfg(any(target_os = "linux", test))]
+fn can_draw(devices: &std::path::Path) -> bool {
+    std::fs::read_dir(devices).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
+    })
+}
+
 /// macOS: swap the stock menu's Quit for one that respects the dirty guard.
 ///
 /// The default menu's Quit item sends `NSApplication terminate:` directly
@@ -961,5 +977,28 @@ mod scope_tests {
             assert!(!scope.is_allowed(crate::test_files::root().join("elsewhere")));
             let _ = std::fs::remove_dir_all(&root);
         }
+    }
+}
+
+#[cfg(test)]
+mod graphics_tests {
+    use super::can_draw;
+
+    #[test]
+    fn a_card_draws_only_with_a_render_device() {
+        let root = crate::test_files::root().join("dri");
+        for (name, devices, draws) in [
+            ("card", &["card0", "renderD128"][..], true),
+            ("second-card", &["card1", "renderD129"], true),
+            ("screen-only", &["by-path", "card0"], false),
+        ] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for device in devices {
+                std::fs::write(dir.join(device), "").unwrap();
+            }
+            assert_eq!(can_draw(&dir), draws, "{name}");
+        }
+        assert!(!can_draw(&root.join("missing")));
     }
 }
