@@ -8,7 +8,7 @@ This guide installs Typeward on Linux from the AppImage, the `.deb`, or the `.rp
 ## Requirements
 
 - **glibc 2.35 or newer.** The Linux packages are built on Ubuntu 22.04, which sets that floor. It matters most for the AppImage, which carries no dependency metadata and fails to start on an older system.
-- **WebKitGTK 4.1.** The `.deb` declares `libwebkit2gtk-4.1-0`, `libgtk-3-0`, and `libdbus-1-3`, so your distribution has to package WebKitGTK 4.1 for the install to resolve.
+- **WebKitGTK 4.1 and OpenSSL 3.** The `.deb` and the `.rpm` declare both, so your distribution has to package them for the install to resolve. `apt` and `dnf` fetch what is missing.
 - **An X11 or a Wayland session.** Both work.
 - **No TeX distribution on x86_64.** Those packages bundle the Tectonic engine, so LaTeX compiles without one. Typeward uses a TeX distribution instead when you have one installed.
 - **A TeX distribution on ARM64.** The ARM64 packages ship without the Tectonic engine that the x86_64 packages carry, because upstream Tectonic has no build for every ARM target. A `tectonic` command you install yourself works too. See [Choosing a compile engine](/getting-started/compile-engines/).

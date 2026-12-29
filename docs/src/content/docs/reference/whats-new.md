@@ -53,6 +53,8 @@ December 2026
 - **Font size** in **Settings** had no effect.
 - Find did not find some commands, such as `\textbf`, `\newpage`, and `\ref`.
 - A main file in a subfolder, chosen on Windows, was not found on macOS and Linux.
+- On a Mac with Apple silicon, macOS called a downloaded copy damaged and offered no way to open it.
+- On Fedora 45, the `.rpm` package did not install OpenSSL 3, without which Typeward does not start.
 
 ### Differences you will notice
 
