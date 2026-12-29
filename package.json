@@ -16,6 +16,7 @@
     "i18n": "vitest run --mode i18n scripts/i18n.test.ts",
     "check:bundle": "node scripts/check-bundle-shape.mjs",
     "verify:release": "node scripts/verify-release.mjs",
+    "build:msix": "node scripts/build-msix.mjs",
     "fetch:tectonic": "node scripts/fetch-tectonic.mjs",
     "fetch:texlive": "node scripts/fetch-texlive.mjs",
     "licenses": "node scripts/licenses.mjs",

@@ -46,6 +46,7 @@ const REST: Piece[] = [
   ...[
     "index.html",
     "docs/public/site.webmanifest",
+    "src-tauri/msix/AppxManifest.xml",
     ...filesIn("docs/src/components", [".astro"]),
     ...filesIn("src-tauri/gen/android/app/src/main/res", [".xml"]),
   ].flatMap((f) => plainPieces(f, cssWithoutComments(withoutHtmlComments(read(f))))),
