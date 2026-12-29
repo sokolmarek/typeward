@@ -563,9 +563,10 @@ fn running_in_vm() -> bool {
     })
 }
 
-/// Whether a graphics card can draw: then it has a `renderD` device. One that
-/// only shows a picture, as in many virtual machines, has just a `card`. On ARM
-/// this is the only sign, because the processors there have no `hypervisor` flag.
+/// Whether there is a graphics card that can draw: it has a `renderD` device, and
+/// one that only shows a picture has just a `card`. This finds virtual machines on
+/// ARM, whose processors have no `hypervisor` flag, but not all of them: the cards
+/// of QEMU and VMware have a `renderD` device even when they cannot draw.
 #[cfg(any(target_os = "linux", test))]
 fn can_draw(devices: &std::path::Path) -> bool {
     std::fs::read_dir(devices).is_ok_and(|entries| {

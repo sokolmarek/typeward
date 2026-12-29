@@ -124,7 +124,7 @@ function processorTime() {
 }
 const appRuns = () => Object.keys(processorTime()).some((name) => name.startsWith("typeward "));
 
-/** A virtual machine has a card0 for its screen, but nothing that can draw. */
+/** The rule of the app, see can_draw in lib.rs. GitHub's machines have at most a card0. */
 const GRAPHICS_CARD = existsSync("/dev/dri") && readdirSync("/dev/dri").some((name) => name.startsWith("renderD"));
 
 /**
