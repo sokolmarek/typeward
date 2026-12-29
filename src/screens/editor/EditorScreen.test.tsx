@@ -154,6 +154,14 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("EditorScreen", () => {
+  // The styles leave out the blur behind these panels where it is costly.
+  it("has only the ambient light behind its panels", async () => {
+    go(route("/A"));
+    await showsEditorOf("/A");
+    expect(document.querySelector(".still-backdrop > .ambient")).toBeTruthy();
+    expect(document.querySelector(".still-backdrop .glass")).toBeTruthy();
+  });
+
   it("is as the user left it after a visit to Settings", async () => {
     go(route("/A"));
     await showsEditorOf("/A");

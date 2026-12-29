@@ -14,9 +14,13 @@
 (function () {
   // Platform stamp for platform-scoped CSS (tokens.css keys macOS font
   // smoothing off it). Done here so it also covers the boot splash text.
+  // Android calls itself Linux too, but Chromium draws the page there.
   try {
-    if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "")) {
+    var platform = navigator.platform || navigator.userAgent || "";
+    if (/Mac|iPhone|iPad|iPod/i.test(platform)) {
       document.documentElement.setAttribute("data-platform", "macos");
+    } else if (/Linux/i.test(platform) && !/Android/i.test(navigator.userAgent)) {
+      document.documentElement.setAttribute("data-platform", "linux");
     }
   } catch {
     // Leave the attribute off — the default rendering applies.

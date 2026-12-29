@@ -249,7 +249,7 @@ const EditorScreen: Component = () => {
   );
 
   return (
-    <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
+    <div class="still-backdrop no-emoji relative h-full w-full overflow-hidden bg-bg-base">
       {/* Always-mounted compile live region: the status bar (the visible
           status) unmounts in focus mode, which would silence compile
           announcements for assistive tech — this one never unmounts. */}

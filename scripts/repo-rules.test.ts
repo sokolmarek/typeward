@@ -306,3 +306,30 @@ describe("CSS variables", () => {
     expect(missing).toEqual([]);
   });
 });
+
+/**
+ * On macOS and Linux there is no blur behind glass that floats, so only its
+ * background keeps the text below from showing through.
+ */
+it("glass that floats has an opaque background", () => {
+  const floats = /(?<![\w-])(absolute|fixed|z-\S+)(?![\w-])/;
+  let seen = 0;
+  const bare = APP_FILES.flatMap((f) => {
+    const source = read(f);
+    const found: string[] = [];
+    walkTypeScript(f, source, (node) => {
+      if (node.type !== "JSXOpeningElement") return;
+      const element = source.slice(node.start, node.end as number);
+      const classes = /\sclass=("[^"]*"|\{`[^`]*`\})/.exec(element)?.[1] ?? "";
+      if (!/(?<![\w-])glass(?![\w-])/.test(classes)) return;
+      if (!floats.test(classes) || /(?<![\w-])relative(?![\w-])/.test(classes)) return;
+      seen++;
+      if (!element.includes("--color-popover-bg")) {
+        found.push(`${f}:${source.slice(0, node.start).split("\n").length}`);
+      }
+    });
+    return found;
+  });
+  expect(seen).toBeGreaterThan(20);
+  expect(bare).toEqual([]);
+});
