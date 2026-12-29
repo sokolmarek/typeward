@@ -20,6 +20,7 @@ cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its 
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)
 npm run fetch:texlive        # tablet builds only: LaTeX engines into mobile-assets/ (gitignored)
+npm run build:msix           # Microsoft Store package from a finished build, Windows only. Publishes nothing
 npm run licenses             # license texts for the installers into src-tauri/resources/licenses/ (gitignored)
 npm run release -- <x.y.z>   # needs .github/release-notes/v<x.y.z>.md. Bumps every version source, commits, tags. --dry-run previews
 
