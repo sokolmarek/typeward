@@ -1,0 +1,152 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { platformKeysFor } from "../build-latest-json.mjs";
+import { feedTroubles, readPublicKey } from "./feed.mjs";
+import { describeShot } from "./png.mjs";
+import { lostSettings, merge } from "./seed.mjs";
+
+const TAG = "v9.8.7";
+const PACKAGES = [
+  "Typeward-9.8.7-1.aarch64.rpm",
+  "Typeward-9.8.7-1.x86_64.rpm",
+  "Typeward_9.8.7_aarch64.AppImage",
+  "Typeward_9.8.7_amd64.AppImage",
+  "Typeward_9.8.7_amd64.deb",
+  "Typeward_9.8.7_arm64.deb",
+  "Typeward_9.8.7_arm64-setup.exe",
+  "Typeward_9.8.7_x64-setup.exe",
+  "Typeward_aarch64-apple-darwin.app.tar.gz",
+  "Typeward_x86_64-apple-darwin.app.tar.gz",
+];
+const NOTES = "What is new\n\n- Everything.\n";
+
+const base64 = (...parts) => Buffer.concat(parts.map((p) => Buffer.from(p))).toString("base64");
+
+/** A key pair in the format of minisign, as `tauri signer generate` makes it. */
+function newKey() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const id = createHash("sha256").update(publicKey.export({ format: "der", type: "spki" })).digest().subarray(0, 8);
+  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(12);
+  return {
+    encoded: base64(`untrusted comment: test\n${base64("Ed", id, raw)}\n`),
+    sign(bytes, name) {
+      const signature = sign(null, createHash("blake2b512").update(bytes).digest(), privateKey);
+      const comment = `timestamp:1\tfile:${name}`;
+      const both = sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
+      return base64(`untrusted comment: test\n${base64("ED", id, signature)}\ntrusted comment: ${comment}\n${base64(both)}\n`);
+    },
+  };
+}
+const key = newKey();
+
+/** A complete release, with a way to break it before the checksums are made or after. */
+function troublesOf({ breakFeed, breakFiles, ...rest } = {}) {
+  const files = new Map(PACKAGES.map((name) => [name, Buffer.from(`the bytes of ${name}`)]));
+  const feed = { version: "9.8.7", notes: NOTES, pub_date: "2026-12-29T00:00:00Z", platforms: {} };
+  for (const name of PACKAGES) {
+    const signed = name.endsWith(".app.tar.gz") ? "Typeward.app.tar.gz" : name;
+    for (const platform of platformKeysFor(name)) {
+      feed.platforms[platform] = {
+        signature: key.sign(files.get(name), signed),
+        url: `https://github.com/sokolmarek/typeward/releases/download/${TAG}/${name}`,
+      };
+    }
+  }
+  breakFeed?.(feed, files);
+  files.set("latest.json", Buffer.from(JSON.stringify(feed)));
+  const sum = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  files.set("SHA256SUMS", Buffer.from([...files].map(([name, bytes]) => `${sum(bytes)}  ${name}\n`).join("")));
+  breakFiles?.(files);
+  return feedTroubles({ files, tag: TAG, publicKey: readPublicKey(key.encoded), notes: NOTES, body: `${NOTES}\n### Verify`, ...rest })
+    .filter((rule) => rule.trouble)
+    .map((rule) => `${rule.name}: ${rule.trouble}`)
+    .join("\n");
+}
+
+describe("the check of the update feed", () => {
+  const EXE = "windows-x86_64-nsis";
+
+  it("finds nothing wrong with a complete release", () => {
+    expect(troublesOf()).toBe("");
+  });
+
+  it.each([
+    ["a missing platform", (f) => delete f.platforms["linux-x86_64-rpm"], "linux-x86_64-rpm is missing"],
+    ["an unexpected platform", (f) => (f.platforms["linux-x86_64"] = f.platforms["linux-x86_64-deb"]), "linux-x86_64 is not expected"],
+    ["the version of another release", (f) => (f.version = "9.8.6"), "9.8.6 instead of v9.8.7"],
+    ["an address of another release", (f) => (f.platforms[EXE].url = f.platforms[EXE].url.replace(TAG, "v9.8.6")), `${EXE}: https`],
+    ["a file that is not there", (f) => (f.platforms[EXE].url += ".zip"), "there is no Typeward_9.8.7_x64-setup.exe.zip"],
+    ["the package of another processor", (f) => (f.platforms[EXE] = f.platforms["windows-aarch64-nsis"]), `${EXE} gets Typeward_9.8.7_arm64-setup.exe`],
+    ["a signature by another key", (f, files) => (f.platforms[EXE].signature = newKey().sign(files.get(PACKAGES[7]), PACKAGES[7])), "it was made with another key"],
+    ["the signature of another file", (f) => (f.platforms[EXE].signature = f.platforms["linux-x86_64-deb"].signature), "it does not fit the file"],
+    ["no signature", (f) => (f.platforms[EXE].signature = ""), "it is not a minisign signature"],
+    ["empty notes", (f) => (f.notes = " \n"), "the feed has no notes"],
+    ["notes that a tool wrote", (f) => (f.notes = "## 9.8.7\n- fix"), "the feed has another text"],
+  ])("finds %s", (_, breakFeed, expected) => {
+    expect(troublesOf({ breakFeed })).toContain(expected);
+  });
+
+  it("finds a file that changed after it was signed", () => {
+    const found = troublesOf({ breakFiles: (files) => files.set(PACKAGES[4], Buffer.from("something else")) });
+    expect(found).toContain("linux-x86_64-deb: it does not fit the file");
+    expect(found).toContain("Typeward_9.8.7_amd64.deb has another sum");
+  });
+
+  it("finds a file without a checksum and a checksum without a file", () => {
+    expect(troublesOf({ breakFiles: (files) => files.set("Extra.dmg", Buffer.from("x")) })).toContain("Extra.dmg has no line");
+    expect(troublesOf({ breakFiles: (files) => files.delete(PACKAGES[0]) })).toContain(`${PACKAGES[0]} is not in the release`);
+  });
+
+  it("wants notes that somebody wrote, on the release page as well", () => {
+    expect(troublesOf({ notes: "" })).toContain("there is no text in .github/release-notes/v9.8.7.md");
+    expect(troublesOf({ body: "## Changelog" })).toContain("the release page starts with the same notes: it does not");
+  });
+});
+
+describe("the check of a picture", () => {
+  const png = (width, height, colorAt) => {
+    const chunk = (type, body) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(body.length);
+      return Buffer.concat([length, Buffer.from(type), body, Buffer.alloc(4)]);
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0);
+    header.writeUInt32BE(height, 4);
+    header.set([8, 2, 0, 0, 0], 8);
+    const rows = Buffer.alloc((width * 3 + 1) * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) rows.fill(colorAt(x, y), y * (width * 3 + 1) + 1 + x * 3, y * (width * 3 + 1) + 4 + x * 3);
+    }
+    return Buffer.concat([
+      Buffer.from("89504e470d0a1a0a", "hex"),
+      chunk("IHDR", header),
+      chunk("IDAT", deflateSync(rows)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]);
+  };
+
+  it("calls one color, a gradient, and an empty window with its frame blank", () => {
+    expect(describeShot(png(480, 320, () => 240)).blank).toBe(true);
+    expect(describeShot(png(480, 320, (x) => x / 2)).blank).toBe(true);
+    const emptyWindow = (x, y) => {
+      if (x < 30 || x >= 450) return 0;
+      return y < 18 && x < 200 && x % 7 < 3 ? 20 : 240;
+    };
+    expect(describeShot(png(480, 320, emptyWindow)).blank).toBe(true);
+  });
+
+  it("does not call a page with text blank", () => {
+    expect(describeShot(png(480, 320, (x, y) => (x % 7 < 3 && y % 30 < 12 ? 20 : 240))).blank).toBe(false);
+  });
+});
+
+describe("the check of the settings", () => {
+  it("finds what an update lost or changed, however deep", () => {
+    const before = { theme: "lamplight", editor: { fontSize: 19, tabSize: 8 }, spaces: [{ id: "a" }] };
+    expect(lostSettings(before, merge(before, { editor: { extra: true }, language: "en" }))).toEqual([]);
+    expect(lostSettings(before, merge(before, { editor: { fontSize: 14 } }))).toEqual(["editor.fontSize"]);
+    expect(lostSettings(before, { theme: "daylight" })).toEqual(["theme", "editor", "spaces"]);
+  });
+});
