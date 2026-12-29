@@ -41,7 +41,7 @@ export function readPublicKey(encoded) {
 }
 
 /** What is wrong with a signature of the feed for these bytes, or "". */
-export function signatureTrouble(encoded, bytes, fileName, publicKey) {
+export function signatureTrouble(encoded, bytes, fileName, version, publicKey) {
   const [, line, comment, line2] = fromBase64(encoded).toString("utf8").split(/\r?\n/);
   const signature = fromBase64(line ?? "");
   const trusted = /^trusted comment: (.*)$/.exec(comment ?? "")?.[1];
@@ -54,10 +54,13 @@ export function signatureTrouble(encoded, bytes, fileName, publicKey) {
   if (!verify(null, Buffer.concat([raw, Buffer.from(trusted)]), publicKey.key, fromBase64(line2))) {
     return "its trusted comment was changed";
   }
-  const named = /file:(\S.*)$/.exec(trusted)?.[1];
+  const field = (name) => trusted.split("\t").find((part) => part.startsWith(`${name}:`))?.slice(name.length + 1);
+  const named = field("file");
   // Both Macs sign a file of the same name, which release.yml renames later.
   const sameName = named === fileName || (named === "Typeward.app.tar.gz" && fileName.endsWith(".app.tar.gz"));
-  return sameName ? "" : `it was made for ${named}`;
+  if (!sameName) return `it was made for ${named}`;
+  // The app refuses an update whose signed version is not the one that the feed names.
+  return field("version") === version ? "" : `it was made for version ${field("version")}`;
 }
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -97,7 +100,7 @@ export function feedTroubles({ files, tag, publicKey, notes, body }) {
     entries.length ? "" : "there is none",
     ...entries.map(([key, entry]) => {
       const bytes = files.get(nameOf(entry));
-      const trouble = bytes ? signatureTrouble(entry.signature ?? "", bytes, nameOf(entry), publicKey) : "its file is missing";
+      const trouble = bytes ? signatureTrouble(entry.signature ?? "", bytes, nameOf(entry), feed.version, publicKey) : "its file is missing";
       return trouble && `${key}: ${trouble}`;
     }),
   ]);

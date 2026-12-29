@@ -30,9 +30,9 @@ function newKey() {
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(12);
   return {
     encoded: base64(`untrusted comment: test\n${base64("Ed", id, raw)}\n`),
-    sign(bytes, name) {
+    sign(bytes, name, version = "9.8.7") {
       const signature = sign(null, createHash("blake2b512").update(bytes).digest(), privateKey);
-      const comment = `timestamp:1\tfile:${name}`;
+      const comment = `timestamp:1\tfile:${name}\tversion:${version}`;
       const both = sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
       return base64(`untrusted comment: test\n${base64("ED", id, signature)}\ntrusted comment: ${comment}\n${base64(both)}\n`);
     },
@@ -80,6 +80,7 @@ describe("the check of the update feed", () => {
     ["the package of another processor", (f) => (f.platforms[EXE] = f.platforms["windows-aarch64-nsis"]), `${EXE} gets Typeward_9.8.7_arm64-setup.exe`],
     ["a signature by another key", (f, files) => (f.platforms[EXE].signature = newKey().sign(files.get(PACKAGES[7]), PACKAGES[7])), "it was made with another key"],
     ["the signature of another file", (f) => (f.platforms[EXE].signature = f.platforms["linux-x86_64-deb"].signature), "it does not fit the file"],
+    ["the signature of another version", (f, files) => (f.platforms[EXE].signature = key.sign(files.get(PACKAGES[7]), PACKAGES[7], "9.8.6")), "it was made for version 9.8.6"],
     ["no signature", (f) => (f.platforms[EXE].signature = ""), "it is not a minisign signature"],
     ["empty notes", (f) => (f.notes = " \n"), "the feed has no notes"],
     ["notes that a tool wrote", (f) => (f.notes = "## 9.8.7\n- fix"), "the feed has another text"],
