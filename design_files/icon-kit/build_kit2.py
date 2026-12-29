@@ -1,7 +1,6 @@
 import os, io, json, shutil, sys, tempfile
 import cairosvg
 from PIL import Image
-import gen2 as G
 
 # Never the kit itself: a PNG from another version of the libraries has other
 # bytes for the same pixels, so only what really changed is copied over.
@@ -9,6 +8,9 @@ if len(sys.argv) != 2 or os.path.exists(sys.argv[1]):
     sys.exit('usage: python build_kit2.py <new folder for the output>')
 ROOT = os.path.abspath(sys.argv[1])
 TMP = tempfile.mkdtemp()
+# gen2 writes two drafts into the current folder as soon as it is imported.
+os.chdir(TMP)
+import gen2 as G
 K = 512 / 480.0
 
 LEFT, STEM, RIGHT = G.A_left.d(), G.A_stem.d(), G.A_right.d()
@@ -333,5 +335,6 @@ adaptive = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width
             f'<g class="dk">{strip(dark_svg, "D")}</g>\n</svg>\n')
 open(os.path.join(ROOT, 'web', 'favicon-adaptive.svg'), 'w').write(adaptive)
 print('bbox', [round(v, 1) for v in BOX])
+os.chdir(ROOT)
 shutil.rmtree(TMP)
 print('done')
