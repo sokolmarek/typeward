@@ -1,8 +1,9 @@
 import type { Component } from "solid-js";
-import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { ErrorBoundary, Show, Suspense, createEffect, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Router, Route, useNavigate } from "@solidjs/router";
+import { t } from "~/i18n";
 import {
-  onboarded,
+  settingsLoadFailed,
   settingsLoaded,
   updatesCheckAutomatically,
 } from "~/stores/settings-store";
@@ -13,10 +14,12 @@ import { describeIpcError } from "~/lib/errors";
 import "~/stores/settings-store";
 import { setupAutosave } from "~/lib/autosave";
 import { recordError } from "~/lib/telemetry";
+import { reconcileOpenFilesWithDisk } from "~/commands/actions";
 import { bootCoreCommands } from "~/commands/boot";
 import { registerAiEditorActions } from "~/integrations/ai/editor-actions";
 import { initAiProviders } from "~/integrations/ai/init";
-import { initCloudSync } from "~/integrations/cloud/init";
+import { syncDialog } from "~/integrations/cloud/core";
+import { initCloudSync, setCloudPullListener } from "~/integrations/cloud/init";
 import { initReferenceProviders } from "~/integrations/references/init";
 import { initCustomThemes } from "~/themes/custom-themes";
 import {
@@ -25,6 +28,7 @@ import {
 } from "~/commands/keyboard";
 import {
   requestAiAction_,
+  requestDoiLookup_,
   requestFindReferences_,
   requestRenameLabel_,
   requestSaveTemplate_,
@@ -32,12 +36,18 @@ import {
   setNavigator,
 } from "~/commands/palette-store";
 import { installDeadlineWatch } from "~/lib/deadline-watch";
+import { installBackgroundSave } from "~/lib/background-save";
+import { inBackground } from "~/lib/in-background";
 import { installMenuBridge } from "~/lib/menu-bridge";
+import { unsavedPrompt } from "~/lib/open-project";
 import { installOpenWith } from "~/lib/open-with";
+import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
 import { scheduleBootUpdateCheck } from "~/lib/updater";
+import { installWindowCloseGuard } from "~/lib/window-close-guard";
 import { CommandPalette } from "~/components/CommandPalette";
 import { NotificationsPanel } from "~/components/projects/NotificationsPanel";
 import { Toaster } from "~/components/feedback/Toaster";
+import { RootRoute } from "~/screens/RootRoute";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/inter/wght-italic.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
@@ -54,6 +64,11 @@ const SaveTemplateDialog = lazy(() =>
     default: m.SaveTemplateDialog,
   })),
 );
+const DoiLookupDialog = lazy(() =>
+  import("~/components/references/DoiLookupDialog").then((m) => ({
+    default: m.DoiLookupDialog,
+  })),
+);
 const RenameLabelDialog = lazy(() =>
   import("~/components/editor/RenameLabelDialog").then((m) => ({
     default: m.RenameLabelDialog,
@@ -62,6 +77,16 @@ const RenameLabelDialog = lazy(() =>
 const FindReferencesDialog = lazy(() =>
   import("~/components/editor/FindReferencesDialog").then((m) => ({
     default: m.FindReferencesDialog,
+  })),
+);
+const UnsavedChangesDialog = lazy(() =>
+  import("~/components/editor/UnsavedChangesDialog").then((m) => ({
+    default: m.UnsavedChangesDialog,
+  })),
+);
+const SyncDialogs = lazy(() =>
+  import("~/components/sync/SyncDialogs").then((m) => ({
+    default: m.SyncDialogs,
   })),
 );
 // Lazy like the others — the updater plugin JS and this dialog's chunk stay
@@ -83,15 +108,24 @@ const AiActionDialog = lazy(() =>
 // Overlap the boot waterfall: fetch/parse the ProjectsScreen chunk while the
 // load_settings IPC is still in flight (the RootRoute render gate only needs
 // to hold RENDERING, not the chunk fetch).
-void ProjectsScreen.preload();
+ProjectsScreen.preload().catch(() => {
+  /* the screen asks for it again and shows the failure */
+});
 
 setupAutosave();
 bootCoreCommands();
 initReferenceProviders();
 initCloudSync();
+setCloudPullListener((rootPath, relPath) => {
+  void reconcileOpenFilesWithDisk(rootPath, [relPath]).catch((e: unknown) =>
+    recordError("reconcile", "comparing the open tabs with the disk failed", e),
+  );
+});
 initAiProviders();
 registerAiEditorActions();
 initCustomThemes();
+// Off the boot path: nothing on the first screen has a use for them.
+inBackground(import("~/commands/snippet-commands").then((m) => m.installSnippetCommands()));
 
 /**
  * Recoverable fallback for a render/effect throw anywhere under the app shell.
@@ -110,7 +144,7 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
         "align-items": "center",
         "justify-content": "center",
         gap: "14px",
-        height: "100vh",
+        height: "100dvh",
         padding: "24px",
         "text-align": "center",
       }}
@@ -124,7 +158,7 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
           "max-width": "480px",
         }}
       >
-        <div class="text-base font-medium text-fg-1">Something went wrong</div>
+        <div class="text-base font-medium text-fg-1">{t("Something went wrong")}</div>
         <p class="mt-2 select-text break-words text-sm text-fg-3">
           {describeIpcError(props.err)}
         </p>
@@ -133,31 +167,10 @@ const AppCrash: Component<{ err: unknown; reset: () => void }> = (props) => {
           class="lift accent-grad mt-4 rounded-lg px-4 py-2 text-sm font-medium text-accent-fg"
           onClick={props.reset}
         >
-          Try again
+          {t("Try again")}
         </button>
       </div>
     </div>
-  );
-};
-
-/**
- * Default `/` route. After settings load, if the user hasn't completed
- * onboarding yet, redirect them. Otherwise render Projects.
- *
- * We wait for `settingsLoaded()` before rendering Projects — otherwise a
- * fresh install briefly flashes Projects then jumps to Onboarding.
- */
-const RootRoute: Component = () => {
-  const navigate = useNavigate();
-  createEffect(() => {
-    if (settingsLoaded() && !onboarded()) {
-      navigate("/onboarding", { replace: true });
-    }
-  });
-  return (
-    <Show when={settingsLoaded()} fallback={null}>
-      <ProjectsScreen />
-    </Show>
   );
 };
 
@@ -171,50 +184,21 @@ const AppShell: Component<{ children?: any }> = (props) => {
   const navigate = useNavigate();
   setNavigator((path: string) => navigate(path));
 
-  // macOS menu "Close Tab" (Cmd+W) fallback: EditorScreen owns the listener
-  // while it's mounted (close tab, else close window); on every other screen
-  // the emit would land with no consumer and Cmd+W would go dead — here it
-  // falls through to the window-close guard. The [data-editor-shell] probe is
-  // the same mount marker the keyboard router scopes on.
-  let unlistenMenuCloseTab: (() => void) | undefined;
-  let menuCloseTabDisposed = false;
-  void (async () => {
-    try {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlistenMenuCloseTab = await listen("menu:close-tab", () => {
-        if (document.querySelector("[data-editor-shell]") !== null) return;
-        void (async () => {
-          try {
-            const { getCurrentWindow } = await import("@tauri-apps/api/window");
-            // close(), not destroy() — onCloseRequested must get its prompt.
-            await getCurrentWindow().close();
-          } catch {
-            /* non-Tauri context */
-          }
-        })();
-      });
-      if (menuCloseTabDisposed) {
-        unlistenMenuCloseTab();
-        unlistenMenuCloseTab = undefined;
-      }
-    } catch {
-      /* non-Tauri context */
-    }
-  })();
-  onCleanup(() => {
-    menuCloseTabDisposed = true;
-    unlistenMenuCloseTab?.();
-  });
-
   // Native-shell bridges. The menu bridge only ever receives events on macOS
   // (nothing emits "menu:command" elsewhere), so mounting it unconditionally
   // is harmless; open-with handles OS "Open with Typeward" file paths from
   // the single-instance callback and the deferred first-launch emit.
   const uninstallMenuBridge = installMenuBridge();
   const uninstallOpenWith = installOpenWith();
+  const uninstallCloseGuard = installWindowCloseGuard();
+  if (isTauriMobile()) onCleanup(installBackgroundSave());
+  if (isTauriAndroid()) {
+    inBackground(import("~/lib/android-shell").then((m) => m.installAndroidShell()));
+  }
   onCleanup(() => {
     uninstallMenuBridge();
     uninstallOpenWith();
+    uninstallCloseGuard();
   });
 
   // Deadline reminders. Lives here rather than on the Projects screen so a
@@ -225,7 +209,7 @@ const AppShell: Component<{ children?: any }> = (props) => {
   // chrome; editable surfaces keep it for native cut/copy/paste, and so do
   // copyable read-only surfaces (logs, previews, selected text) — killing
   // the menu there would kill right-click Copy. `.cm-content` is intentionally
-  // absent: the editor renders its own ContextMenu (text-shell), which
+  // absent: the editor renders its own ContextMenu (CenterPane), which
   // stopPropagation()s before this handler runs, so a failed open never falls
   // back to the browser menu.
   const onContextMenu = (e: MouseEvent) => {
@@ -243,12 +227,12 @@ const AppShell: Component<{ children?: any }> = (props) => {
 
   // Kick the list_projects IPC the moment settings resolve so it overlaps
   // the ProjectsScreen chunk fetch/parse instead of waiting for the screen's
-  // onMount (whose refresh() stays as an idempotent re-sync).
-  let libraryPrefetched = false;
+  // onMount (whose refresh() stays as an idempotent re-sync). Settings that
+  // only loaded on Retry bring the real projects folder with them, so the
+  // library is read then instead.
   createEffect(() => {
-    if (settingsLoaded() && !libraryPrefetched) {
-      libraryPrefetched = true;
-      void refreshProjects();
+    if (settingsLoaded() && !settingsLoadFailed()) {
+      untrack(() => inBackground(refreshProjects()));
     }
   });
 
@@ -259,6 +243,14 @@ const AppShell: Component<{ children?: any }> = (props) => {
   createEffect(() => {
     if (requestSaveTemplate_()) setSaveTemplateTouched(true);
   });
+  const [unsavedPromptTouched, setUnsavedPromptTouched] = createSignal(false);
+  createEffect(() => {
+    if (unsavedPrompt()) setUnsavedPromptTouched(true);
+  });
+  const [syncDialogTouched, setSyncDialogTouched] = createSignal(false);
+  createEffect(() => {
+    if (syncDialog()) setSyncDialogTouched(true);
+  });
   const [updateDialogTouched, setUpdateDialogTouched] = createSignal(false);
   createEffect(() => {
     if (requestUpdateDialog_()) setUpdateDialogTouched(true);
@@ -266,6 +258,10 @@ const AppShell: Component<{ children?: any }> = (props) => {
   const [aiActionTouched, setAiActionTouched] = createSignal(false);
   createEffect(() => {
     if (requestAiAction_()) setAiActionTouched(true);
+  });
+  const [doiLookupTouched, setDoiLookupTouched] = createSignal(false);
+  createEffect(() => {
+    if (requestDoiLookup_()) setDoiLookupTouched(true);
   });
   const [renameLabelTouched, setRenameLabelTouched] = createSignal(false);
   createEffect(() => {
@@ -303,6 +299,11 @@ const AppShell: Component<{ children?: any }> = (props) => {
           <SaveTemplateDialog />
         </Suspense>
       </Show>
+      <Show when={doiLookupTouched()}>
+        <Suspense>
+          <DoiLookupDialog />
+        </Suspense>
+      </Show>
       <Show when={renameLabelTouched()}>
         <Suspense>
           <RenameLabelDialog />
@@ -311,6 +312,16 @@ const AppShell: Component<{ children?: any }> = (props) => {
       <Show when={findReferencesTouched()}>
         <Suspense>
           <FindReferencesDialog />
+        </Suspense>
+      </Show>
+      <Show when={unsavedPromptTouched()}>
+        <Suspense>
+          <UnsavedChangesDialog />
+        </Suspense>
+      </Show>
+      <Show when={syncDialogTouched()}>
+        <Suspense>
+          <SyncDialogs />
         </Suspense>
       </Show>
       <Show when={updateDialogTouched()}>

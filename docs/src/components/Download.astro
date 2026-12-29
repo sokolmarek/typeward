@@ -1,0 +1,80 @@
+---
+// The main button of the start page. It is a plain link to the list of all
+// files, so it works for everybody. The script only shortens the way where the
+// browser tells enough to pick a file.
+import { Icon } from '@astrojs/starlight/components';
+import { systems, version } from './downloads';
+
+const hrefs = (id: string) => systems.find((s) => s.id === id)!.files.map((f) => f.links[0]!.href);
+const [winX64, winArm] = hrefs('windows');
+const [macArm, macX64] = hrefs('macos');
+const targets = {
+  windows: { label: 'Download for Windows', any: winX64, x86: winX64, arm: winArm },
+  // Safari and Firefox do not say which processor a Mac has.
+  macos: { label: 'Download for macOS', any: '#download-macos', x86: macX64, arm: macArm },
+  // No browser tells a system with .deb packages from one with .rpm packages.
+  linux: { label: 'Download for Linux', any: '#download-linux' },
+};
+const guides = Object.fromEntries(systems.map((s) => [s.id, s.guide]));
+---
+
+<div class="get">
+  <div class="buttons">
+    <a class="tw-button primary" href="#download" data-get>
+      <span data-get-label>Download Typeward</span>
+      <Icon name="download" size="1.125rem" />
+    </a>
+    <a class="tw-button" href="/getting-started/what-is-typeward/">Documentation</a>
+  </div>
+  <p>
+    Version {version}, a free public beta.
+    <a href="#download">All downloads</a>
+    <a href="/getting-started/what-is-typeward/#where-to-start" data-get-guide>How to install</a>
+  </p>
+</div>
+
+{/* Inline and in this place, so that the label is right before it is painted. */}
+<script is:inline define:vars={{ targets, guides }}>
+  {
+    const { userAgent, userAgentData, platform = '', maxTouchPoints } = navigator;
+    const name = userAgentData?.platform || platform;
+    // Android calls itself Linux, and an iPad calls itself a Mac.
+    const isTablet = /android/i.test(userAgent) || (/mac/i.test(name) && maxTouchPoints > 1);
+    const id = isTablet ? undefined : ['windows', 'macos', 'linux'].find((s) => name.toLowerCase().startsWith(s.slice(0, 3)));
+    if (id) {
+      const button = document.querySelector('[data-get]');
+      document.querySelector('[data-get-label]').textContent = targets[id].label;
+      document.querySelector('[data-get-guide]').href = guides[id];
+      button.href = targets[id].any;
+      userAgentData?.getHighEntropyValues?.(['architecture']).then(({ architecture }) => {
+        button.href = targets[id][architecture] ?? button.href;
+      }, () => {});
+    }
+  }
+</script>
+
+<style>
+  .get {
+    margin-top: 1.25rem;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 1rem;
+    margin-top: 0.875rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  p a {
+    color: var(--sl-color-text-accent);
+    text-underline-offset: 0.2em;
+  }
+  p a:hover {
+    color: var(--sl-color-white);
+  }
+</style>

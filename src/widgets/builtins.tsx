@@ -16,6 +16,8 @@ import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { navigateTo } from "~/commands/palette-store";
+import { type Msg, msg, t, tn, tr } from "~/i18n";
+import { date, number } from "~/i18n/format";
 import {
   DEADLINE_TONE_COLOR,
   deadlineStatus,
@@ -52,10 +54,10 @@ const OverviewWidget: Component = () => {
     <div class="flex h-full flex-col justify-center gap-2.5 px-1">
       <div class="flex items-baseline gap-2">
         <span class="text-[28px] font-semibold tracking-tight text-fg-1">
-          {projects().length}
+          {number(projects().length)}
         </span>
         <span class="mono text-[length:var(--ui-font-xs)] text-fg-3">
-          project{projects().length === 1 ? "" : "s"} in your library
+          {tn(projects().length, "project in your library", "projects in your library")}
         </span>
       </div>
       <div class="flex flex-wrap gap-1.5">
@@ -78,7 +80,7 @@ const OverviewWidget: Component = () => {
           }
           class="lift glass-inset flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--color-control-fill)]"
         >
-          <span class="text-[length:var(--ui-font-xs)] text-fg-3">Continue</span>
+          <span class="text-[length:var(--ui-font-xs)] text-fg-3">{t("Continue")}</span>
           <span class="truncate text-[length:var(--ui-font-sm)] font-medium text-fg-1">
             {latest()!.name}
           </span>
@@ -91,8 +93,8 @@ const OverviewWidget: Component = () => {
 
 registerWidget({
   id: "overview",
-  title: "Overview",
-  description: "Library size, format breakdown, and a jump back in",
+  title: msg("Overview"),
+  description: msg("Library size, format breakdown, and a jump back in"),
   defaultEnabled: true,
   icon: (size = 14) => <LayoutDashboard size={size} />,
   Render: OverviewWidget,
@@ -109,7 +111,7 @@ const RecentProjectsWidget: Component = () => {
       when={recent().length > 0}
       fallback={
         <div class="flex h-full items-center justify-center text-[length:var(--ui-font-xs)] text-fg-3">
-          No projects yet.
+          {t("No projects yet.")}
         </div>
       }
     >
@@ -137,8 +139,8 @@ const RecentProjectsWidget: Component = () => {
 
 registerWidget({
   id: "recent-projects",
-  title: "Recent projects",
-  description: "Jump straight back into a project",
+  title: msg("Recent projects"),
+  description: msg("Jump straight back into a project"),
   defaultEnabled: true,
   icon: (size = 14) => <FolderOpen size={size} />,
   Render: RecentProjectsWidget,
@@ -178,15 +180,15 @@ const PinnedNotesWidget: Component = () => (
   <textarea
     value={pinnedNote()}
     onInput={(e) => updateNote(e.currentTarget.value)}
-    placeholder="Scratch notes, ideas, todo, anything sticky…"
+    placeholder={t("Scratch notes, ideas, todo, anything sticky…")}
     class="glass-inset h-full w-full resize-none rounded-lg p-2.5 text-[length:var(--ui-font-sm)] text-fg-1 placeholder:text-fg-3 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
   />
 );
 
 registerWidget({
   id: "pinned-notes",
-  title: "Pinned notes",
-  description: "A scratchpad that persists across sessions",
+  title: msg("Pinned notes"),
+  description: msg("A scratchpad that persists across sessions"),
   defaultEnabled: true,
   icon: (size = 14) => <StickyNote size={size} />,
   Render: PinnedNotesWidget,
@@ -199,37 +201,37 @@ const DAY_MS = 86_400_000;
 
 interface StatDef {
   id: string;
-  label: string;
-  hint: string;
+  label: Msg;
+  hint: Msg;
   compute: (ps: Project[], now: Date) => number;
   /** Render the value in the error color when > 0 (e.g. overdue). */
   danger?: boolean;
 }
 
 const STAT_CATALOG: StatDef[] = [
-  { id: "total", label: "Total", hint: "All projects", compute: (ps) => ps.length },
+  { id: "total", label: msg("Total"), hint: msg("All projects"), compute: (ps) => ps.length },
   {
     id: "latex",
-    label: "LaTeX",
-    hint: "LaTeX projects",
+    label: msg("LaTeX"),
+    hint: msg("LaTeX projects"),
     compute: (ps) => ps.filter((p) => p.format === "latex").length,
   },
   {
     id: "typst",
-    label: "Typst",
-    hint: "Typst projects",
+    label: msg("Typst"),
+    hint: msg("Typst projects"),
     compute: (ps) => ps.filter((p) => p.format === "typst").length,
   },
   {
     id: "deadlines",
-    label: "Deadlines",
-    hint: "Projects with a deadline set",
+    label: msg("Deadlines"),
+    hint: msg("Projects with a deadline set"),
     compute: (ps) => ps.filter((p) => p.deadline).length,
   },
   {
     id: "overdue",
-    label: "Overdue",
-    hint: "Deadlines in the past",
+    label: msg("Overdue"),
+    hint: msg("Deadlines in the past"),
     danger: true,
     compute: (ps, now) =>
       ps.filter((p) => {
@@ -239,8 +241,8 @@ const STAT_CATALOG: StatDef[] = [
   },
   {
     id: "dueWeek",
-    label: "Due in 7d",
-    hint: "Deadlines within the next week",
+    label: msg("Due in 7d"),
+    hint: msg("Deadlines within the next week"),
     compute: (ps, now) =>
       ps.filter((p) => {
         const s = deadlineStatus(p.deadline, now);
@@ -249,22 +251,22 @@ const STAT_CATALOG: StatDef[] = [
   },
   {
     id: "active7",
-    label: "Active 7d",
-    hint: "Edited in the last 7 days",
+    label: msg("Active 7d"),
+    hint: msg("Edited in the last 7 days"),
     compute: (ps, now) =>
       ps.filter((p) => (p.modifiedAt ?? 0) >= now.getTime() - 7 * DAY_MS).length,
   },
   {
     id: "active30",
-    label: "Active 30d",
-    hint: "Edited in the last 30 days",
+    label: msg("Active 30d"),
+    hint: msg("Edited in the last 30 days"),
     compute: (ps, now) =>
       ps.filter((p) => (p.modifiedAt ?? 0) >= now.getTime() - 30 * DAY_MS).length,
   },
   {
     id: "newMonth",
-    label: "New this mo.",
-    hint: "Created this calendar month",
+    label: msg("New this mo."),
+    hint: msg("Created this calendar month"),
     compute: (ps, now) =>
       ps.filter((p) => {
         if (!p.createdAt) return false;
@@ -274,14 +276,14 @@ const STAT_CATALOG: StatDef[] = [
   },
   {
     id: "git",
-    label: "Git repos",
-    hint: "Projects with a git binding",
+    label: msg("Git repos"),
+    hint: msg("Projects with a git binding"),
     compute: (ps) => ps.filter((p) => p.integrations?.git != null).length,
   },
   {
     id: "cloud",
-    label: "Cloud-synced",
-    hint: "Projects backed by a cloud provider",
+    label: msg("Cloud-synced"),
+    hint: msg("Projects backed by a cloud provider"),
     compute: (ps) => ps.filter((p) => p.integrations?.cloudOrigin != null).length,
   },
 ];
@@ -341,7 +343,7 @@ const StatPicker: Component = () => {
         class="lift flex h-6 items-center gap-1 rounded px-1.5 text-[length:var(--ui-font-xs)] text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
       >
         <Settings2 size={11} />
-        <span>Customize</span>
+        <span>{t("Customize")}</span>
       </button>
       <Show when={open()}>
         <div
@@ -352,7 +354,7 @@ const StatPicker: Component = () => {
           }}
         >
           <span class="label-xs mb-1.5 block px-1 text-fg-3">
-            Pick up to 4 stats
+            {t("Pick up to 4 stats")}
           </span>
           <For each={STAT_CATALOG}>
             {(s) => {
@@ -380,9 +382,9 @@ const StatPicker: Component = () => {
                   </span>
                   <div class="min-w-0 flex-1">
                     <div class="text-[length:var(--ui-font-sm)] text-fg-1">
-                      {s.label}
+                      {tr(s.label)}
                     </div>
-                    <div class="mono truncate text-[10px] text-fg-3">{s.hint}</div>
+                    <div class="mono truncate text-[10px] text-fg-3">{tr(s.hint)}</div>
                   </div>
                 </button>
               );
@@ -408,11 +410,11 @@ const LibraryStatsWidget: Component = () => {
     <div class="flex h-full flex-col gap-2">
       <div class="grid min-h-0 flex-1 grid-cols-2 gap-2">
         <For each={tiles()}>
-          {(t) => (
+          {(tile) => (
             <StatTile
-              label={t.def.label}
-              value={t.value.toLocaleString()}
-              tone={t.def.danger && t.value > 0 ? "var(--color-err)" : undefined}
+              label={tr(tile.def.label)}
+              value={number(tile.value)}
+              tone={tile.def.danger && tile.value > 0 ? "var(--color-err)" : undefined}
             />
           )}
         </For>
@@ -426,8 +428,8 @@ const LibraryStatsWidget: Component = () => {
 
 registerWidget({
   id: "library-stats",
-  title: "Statistics",
-  description: "Pick four summary stats: formats, deadlines, activity, and more",
+  title: msg("Statistics"),
+  description: msg("Pick four summary stats: formats, deadlines, activity, and more"),
   defaultEnabled: true,
   icon: (size = 14) => <Sigma size={size} />,
   Render: LibraryStatsWidget,
@@ -492,6 +494,10 @@ function heatColor(count: number, max: number): string {
   return `color-mix(in oklab, var(--color-accent-1) ${pct}%, transparent)`;
 }
 
+/** "M" for Monday. The first day of 2023 was a Sunday, which is 0 here. */
+const weekdayLetter = (day: number): string =>
+  date(new Date(2023, 0, 1 + day), { weekday: "narrow" });
+
 const ActivityGraphWidget: Component = () => {
   const grid = createMemo(() => buildHeatmap(activityByDay(projects()), new Date()));
   const maxDay = createMemo(() =>
@@ -508,7 +514,7 @@ const ActivityGraphWidget: Component = () => {
       const first = new Date(`${col[0].iso}T00:00:00`);
       const prev = i > 0 ? new Date(`${grid()[i - 1][0].iso}T00:00:00`) : null;
       return !prev || first.getMonth() !== prev.getMonth()
-        ? first.toLocaleDateString(undefined, { month: "short" })
+        ? date(first, { month: "short" })
         : "";
     }),
   );
@@ -548,10 +554,10 @@ const ActivityGraphWidget: Component = () => {
   // Mon / Wed / Fri ticks aligned to the heatmap's 7 rows (Sun-top).
   const WeekdayCol: Component = () => (
     <div class="flex w-[14px] flex-shrink-0 flex-col gap-[3px]">
-      <For each={["", "M", "", "W", "", "F", ""]}>
-        {(m) => (
+      <For each={[0, 1, 2, 3, 4, 5, 6]}>
+        {(day) => (
           <span class="mono flex flex-1 items-center justify-end text-[8px] leading-none text-fg-3">
-            {m}
+            {day % 2 === 1 ? weekdayLetter(day) : ""}
           </span>
         )}
       </For>
@@ -560,7 +566,7 @@ const ActivityGraphWidget: Component = () => {
 
   const Legend: Component = () => (
     <div class="flex items-center gap-1 pl-[18px]">
-      <span class="mono text-[8px] text-fg-3">Less</span>
+      <span class="mono text-[8px] text-fg-3">{t("Less##activity")}</span>
       <For each={[0, 0.25, 0.5, 0.75, 1]}>
         {(r) => (
           <span
@@ -574,7 +580,7 @@ const ActivityGraphWidget: Component = () => {
           />
         )}
       </For>
-      <span class="mono text-[8px] text-fg-3">More</span>
+      <span class="mono text-[8px] text-fg-3">{t("More##activity")}</span>
     </div>
   );
 
@@ -582,11 +588,13 @@ const ActivityGraphWidget: Component = () => {
     <div class="flex h-full flex-col gap-2">
       <div class="flex items-center justify-between">
         <span class="mono text-[length:var(--ui-font-xs)] text-fg-3">
-          {total()} update{total() === 1 ? "" : "s"} · {ACTIVITY_WEEKS} weeks
+          {tn(total(), "{n} update · {weeks} weeks", "{n} updates · {weeks} weeks", {
+            weeks: ACTIVITY_WEEKS,
+          })}
         </span>
         <div class="glass-soft flex items-center gap-0.5 rounded p-0.5">
-          <ToggleButton mode="heatmap" label="Heatmap" icon={<Grid3x3 size={11} />} />
-          <ToggleButton mode="chart" label="Chart" icon={<BarChart3 size={11} />} />
+          <ToggleButton mode="heatmap" label={t("Heatmap")} icon={<Grid3x3 size={11} />} />
+          <ToggleButton mode="chart" label={t("Chart")} icon={<BarChart3 size={11} />} />
         </div>
       </div>
 
@@ -602,7 +610,7 @@ const ActivityGraphWidget: Component = () => {
                     {(v) => (
                       <div
                         class="flex-1 rounded-t-[2px]"
-                        title={`${v} update${v === 1 ? "" : "s"}`}
+                        title={tn(v, "{n} update", "{n} updates")}
                         style={{
                           height: `${v > 0 ? Math.max(8, (v / maxWeek()) * 100) : 4}%`,
                           "min-height": "3px",
@@ -629,7 +637,9 @@ const ActivityGraphWidget: Component = () => {
                             title={
                               cell.future
                                 ? undefined
-                                : `${cell.iso}: ${cell.count} update${cell.count === 1 ? "" : "s"}`
+                                : tn(cell.count, "{date}: {n} update", "{date}: {n} updates", {
+                                    date: cell.iso,
+                                  })
                             }
                             style={{
                               background: cell.future
@@ -656,7 +666,7 @@ const ActivityGraphWidget: Component = () => {
           when={activityMode() === "heatmap"}
           fallback={
             <div class="mono pl-[18px] text-[8px] text-fg-3">
-              {total() > 0 ? `peak ${maxWeek()}/week` : "no activity yet"}
+              {total() > 0 ? t("peak {n}/week", { n: maxWeek() }) : t("no activity yet")}
             </div>
           }
         >
@@ -669,8 +679,8 @@ const ActivityGraphWidget: Component = () => {
 
 registerWidget({
   id: "activity-graph",
-  title: "Activity",
-  description: "Contribution heatmap, switchable to a weekly chart",
+  title: msg("Activity"),
+  description: msg("Contribution heatmap, switchable to a weekly chart"),
   defaultEnabled: true,
   icon: (size = 14) => <BarChart3 size={size} />,
   Render: ActivityGraphWidget,
@@ -685,8 +695,6 @@ const startOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 const [calAnchor, setCalAnchor] = createSignal(startOfMonth(new Date()));
 const shiftMonth = (delta: number) =>
   setCalAnchor((a) => new Date(a.getFullYear(), a.getMonth() + delta, 1));
-
-const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 function monthWeeks(anchor: Date): (Date | null)[][] {
   const year = anchor.getFullYear();
@@ -733,18 +741,18 @@ const DeadlinesWidget: Component = () => {
         <button
           type="button"
           onClick={() => shiftMonth(-1)}
-          aria-label="Previous month"
+          aria-label={t("Previous month")}
           class="flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
         >
           <ChevronLeft size={13} />
         </button>
         <span class="text-[length:var(--ui-font-sm)] font-medium text-fg-1">
-          {calAnchor().toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+          {date(calAnchor(), { month: "long", year: "numeric" })}
         </span>
         <button
           type="button"
           onClick={() => shiftMonth(1)}
-          aria-label="Next month"
+          aria-label={t("Next month")}
           class="flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
         >
           <ChevronRight size={13} />
@@ -752,8 +760,10 @@ const DeadlinesWidget: Component = () => {
       </div>
 
       <div class="grid grid-cols-7 gap-[3px] text-center">
-        <For each={WEEKDAYS}>
-          {(w) => <span class="mono text-[9px] uppercase text-fg-3">{w}</span>}
+        <For each={[0, 1, 2, 3, 4, 5, 6]}>
+          {(day) => (
+            <span class="mono text-[9px] uppercase text-fg-3">{weekdayLetter(day)}</span>
+          )}
         </For>
       </div>
 
@@ -802,7 +812,7 @@ const DeadlinesWidget: Component = () => {
       <div class="mt-auto flex flex-col gap-1 border-t border-glass-stroke pt-1.5">
         <Show
           when={dueSoon().length > 0}
-          fallback={<span class="mono px-0.5 text-[10px] text-fg-3">No deadlines set</span>}
+          fallback={<span class="mono px-0.5 text-[10px] text-fg-3">{t("No deadlines set")}</span>}
         >
           <For each={dueSoon()}>
             {(x) => (
@@ -837,8 +847,8 @@ const DeadlinesWidget: Component = () => {
 
 registerWidget({
   id: "deadlines",
-  title: "Deadlines",
-  description: "Month calendar of deadlines + what's due soon",
+  title: msg("Deadlines"),
+  description: msg("Month calendar of deadlines + what's due soon"),
   defaultEnabled: true,
   icon: (size = 14) => <CalendarDays size={size} />,
   Render: DeadlinesWidget,

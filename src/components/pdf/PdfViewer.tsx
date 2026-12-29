@@ -1,19 +1,7 @@
-import { describeIpcError } from "~/lib/errors";
-import { perfMeasure, perfRecord } from "~/lib/perf-marks";
+import { msg, t, tn } from "~/i18n";
+import { perfRecord } from "~/lib/perf-marks";
 import { readFile } from "@tauri-apps/plugin-fs";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  ListTodo,
-  Loader2,
-  MessageSquare,
-  Play,
-  Sparkles,
-  Square,
-  Terminal,
-  ZoomIn,
-} from "lucide-solid";
+import { AlertTriangle, ListTodo, Loader2, MessageSquare, Play } from "lucide-solid";
 // The legacy build, deliberately: the modern build references the `Iterator`
 // global at module eval, which WKWebView only gained in Safari 18.4 — on any
 // older macOS the import itself throws and the editor screen never mounts.
@@ -21,56 +9,59 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 // Vite-resolves the worker file to a URL and serves it as a separate chunk.
 import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
 import "~/components/pdf/pdf-text-layer.css";
-import type { Component, JSX } from "solid-js";
+import type { Component, JSX, ParentComponent } from "solid-js";
 import {
   For,
   Show,
   createEffect,
+  createMemo,
   createSignal,
   on,
   onCleanup,
   onMount,
   untrack,
 } from "solid-js";
+import type { EditorCommand } from "~/adapters/types";
+import { PDF_COMMANDS } from "~/commands/pdf-commands";
+import { registerCommand, unregisterCommand } from "~/commands/registry";
 import { AiView } from "~/components/editor/AiView";
-import { ExportMenu } from "~/components/editor/ExportMenu";
-import { aiAssistantEnabled } from "~/integrations/ai/actions";
-import { chatStreaming } from "~/stores/ai-chat-store";
 import { LogsView } from "~/components/editor/LogsDrawer";
-import { Switch } from "~/components/forms/Switch";
+import { PdfFindBar } from "~/components/pdf/PdfFindBar";
+import { PdfOutlinePanel } from "~/components/pdf/PdfOutlinePanel";
+import { LinkLayer, SearchLayer } from "~/components/pdf/PdfPageLayers";
+import { PdfToolbar } from "~/components/pdf/PdfToolbar";
+import { locateAnchorRects, textLineRect, type PtRect } from "~/components/pdf/annotation-rects";
+import {
+  currentOutlineIndex,
+  linkAt,
+  type FollowableLink,
+  type OutlineEntry,
+  type PageLink,
+} from "~/components/pdf/page-links";
+import { foldPage, matchRects, type TextMatch } from "~/components/pdf/page-text";
+import { createPdfSearch, textRuns } from "~/components/pdf/pdf-search";
+import { createRenderEngine, type PageSize } from "~/components/pdf/render-engine";
+import { projectOfPdf, readSavedZoom, writeSavedZoom } from "~/components/pdf/saved-zoom";
+import { computeFitScale, stepZoom, type ZoomMode } from "~/components/pdf/zoom";
 import { Button } from "~/components/primitives/Button";
-import { IconButton } from "~/components/primitives/IconButton";
-import { KbdHint } from "~/components/primitives/KbdHint";
-import { installDismiss } from "~/lib/dismiss";
-import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
-import { computeFitScale, type ZoomMode } from "~/components/pdf/zoom";
-import { locateAnchorRects, type PtRect } from "~/components/pdf/annotation-rects";
-import {
-  compileEngine,
-  editorSettings,
-  setEditorSettings,
-} from "~/stores/settings-store";
-import { isTabletViewport, touchAffordances } from "~/stores/viewport-store";
+import { aiAssistantEnabled } from "~/integrations/ai/actions";
+import { openDocumentLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
+import { pageScale } from "~/lib/interface-size";
+import { matches as matchesShortcut } from "~/lib/shortcuts";
+import { setPdfControls } from "~/stores/pdf-controls-store";
+import { editorSettings } from "~/stores/settings-store";
+import { isTabletViewport } from "~/stores/viewport-store";
 import { isDarkTheme, theme } from "~/themes/theme-store";
-import {
-  animations,
-  consolePosition,
-  previewMode,
-  setPreviewMode,
-} from "~/stores/ui-store";
+import { animations, previewMode, setPreviewMode } from "~/stores/ui-store";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
-type RenderTask = ReturnType<pdfjs.PDFPageProxy["render"]>;
-// Derived rather than deep-imported from pdfjs-dist/types — those paths are
-// not part of the package's export map.
-type TextContent = Awaited<ReturnType<pdfjs.PDFPageProxy["getTextContent"]>>;
-type TextItem = Extract<TextContent["items"][number], { str: string }>;
-
 import type { PdfAnnotation, CreateThreadInput } from "~/lib/pdf-annotations/types";
+import { recordError } from "~/lib/telemetry";
 export type { PdfAnnotation, CreateThreadInput };
 
-interface PdfViewerProps {
+export interface PdfViewerProps {
   /** Absolute path on disk. Reloaded whenever it changes (or version bumps). */
   path: string | null;
   /** Bump to force a reload while keeping the same path (after a recompile). */
@@ -82,6 +73,8 @@ interface PdfViewerProps {
   /** Cancels the in-flight compile — turns the compile button into Stop.
    *  Absent in the detached preview, which keeps the plain busy state. */
   onCancelCompile?: () => void;
+  /** The running compile downloads packages first. */
+  downloadingPackages?: boolean;
   /** Epoch ms of the running compile's start; null when idle. Drives the
    *  elapsed ticker next to the compile button (hidden when absent). */
   compileStartedAt?: number | null;
@@ -89,6 +82,8 @@ interface PdfViewerProps {
   stale?: boolean;
   /** The PDF was restored from disk at open, nothing compiled yet this session. */
   fromLastBuild?: boolean;
+  /** The PDF holds the drafted chapter and not the whole document. */
+  chapterOnly?: boolean;
   /** Opens the errors surface from the stale ribbon's "View errors". */
   onShowErrors?: () => void;
   /**
@@ -132,26 +127,54 @@ interface PdfViewerProps {
   onOpenThread?: (threadId: string) => void;
   /** Thread highlights to paint over the pages (E10c). */
   annotations?: PdfAnnotation[];
+  /** Opens a web or mail link of the document. Defaults to asking the user
+   *  here; the detached window hands it to the main one, which may ask. */
+  onOpenLink?: (url: string) => void;
   /**
    * Embedded/detached-window mode: hides the Export menu and the Console/AI
    * toggles (the detached preview window is PDF-only, with no file dialogs or
    * editor-store-backed panes).
    */
   embedded?: boolean;
+  /** No toolbar and narrow margins. The controls are elsewhere on the screen,
+   *  see pdf-controls-store.ts. */
+  bare?: boolean;
 }
 
-const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200] as const;
+/** Where each PDF was left, so that Settings, the library or another project in
+ *  between do not lose the reader's place. */
+const places = new Map<string, PagePlace>();
 
-/** Ctrl/Cmd+wheel zoom bounds — matches the Settings default-zoom range. */
-const WHEEL_ZOOM_MIN = 0.25;
-const WHEEL_ZOOM_MAX = 4;
+/** A page and PDF points below its top. */
+interface PagePlace {
+  page: number;
+  y: number;
+  /** Points from its left edge that are in the middle of the pane. */
+  x?: number;
+}
 
-// Mirrors the panel-local ENGINE_LABEL in SettingsScreen's EditorPanel.
-const COMPILE_ENGINE_LABEL: Record<string, string> = {
-  "system-tex": "System TeX",
-  tectonic: "Tectonic",
-  "texlive-wasm": "TeX Live (WASM)",
+/** A place on or next to a page: points into it, and pixels beside it, because
+ *  the gaps around the pages do not grow with them. */
+interface Offset {
+  inside: number;
+  beside: number;
+}
+const offsetFrom = (px: number, size: number, scale: number): Offset => {
+  const inside = Math.min(Math.max(px, 0), size);
+  return { inside: inside / scale, beside: px - inside };
 };
+
+interface RowLayout {
+  tops: number[];
+  heights: number[];
+  lefts: number[];
+  widths: number[];
+}
+
+/** Bounds of a zoom by hand. */
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 4;
+const REDRAW_DELAY_MS = 120;
 
 /** Pre-render this many CSS px above/below the viewport so a quick scroll
  *  doesn't reveal blank pages before they paint. */
@@ -167,30 +190,33 @@ const HIGHLIGHT_BAND_PT = 13;
  *  a glyph-tight target would be unclickable. */
 const HIT_SLOP_PT = 3;
 
-interface PageSlot {
-  /** The canvas host (absolute inset-0 of the page box) the render mounts into. */
-  host: HTMLElement;
-  task: RenderTask | null;
-  canvas: HTMLCanvasElement | null;
-  /** Scale the current canvas was rendered at; null when nothing is mounted. */
-  renderedScale: number | null;
-  /** The text-layer host (absolute inset-0, above the canvas) for selection. */
-  textHost: HTMLElement | null;
-  /** The live pdfjs TextLayer for this page, or null when none is built. */
-  textLayer: pdfjs.TextLayer | null;
-  /** loadGen the current text layer belongs to (stale ones get rebuilt). */
-  textGen: number;
-  /** A build is mid-flight (between the getTextContent await and assignment);
-   *  serializes builds so a concurrent call can't create a duplicate layer. */
-  textBuilding: boolean;
-}
+/** A click that means something waits this long for a second one, which makes
+ *  it a double-click (inverse search) instead. */
+const DOUBLE_CLICK_MS = 250;
+
+/** Room left above a place the view jumps to, in CSS px. */
+const JUMP_MARGIN_PX = 60;
+
+/** The search bar covers this much at the top when it takes two rows. */
+const FIND_BAR_PX = 84;
+
+/** Places the Back control remembers. */
+const MAX_BACK = 50;
+
+/** Longest selection that is taken over into the search box. */
+const MAX_SEED = 100;
+
+const textContext = document.createElement("canvas").getContext("2d");
+/** Relative width of some text; only ratios within one font are used. */
+const textWidth = (text: string, fontFamily: string): number => {
+  if (!textContext) return text.length;
+  const font = `100px ${fontFamily}`;
+  if (textContext.font !== font) textContext.font = font;
+  return textContext.measureText(text).width;
+};
 
 /**
- * Toolbar ported from `design_files/Editor.html` PdfPreview (line 7741+):
- *   - Recompile (hero, accent-grad, ⌘↵ kbd)
- *   - Page nav with current/total
- *   - Zoom dropdown
- *   - Download
+ * The compiled document, with its toolbar, search, outline and links.
  *
  * Pages stack vertically. Rendering is virtualized: every page gets a
  * placeholder sized to its real dimensions (so the scrollbar + scroll
@@ -201,30 +227,20 @@ interface PageSlot {
  */
 export const PdfViewer: Component<PdfViewerProps> = (props) => {
   let scrollEl: HTMLDivElement | undefined;
-  let zoomRef: HTMLDivElement | undefined;
   let rootRef: HTMLDivElement | undefined;
   // Unscaled (scale=1) page dimensions in PDF points; placeholder CSS size is
   // these times the current zoom scale. Drives the layout + scrollbar.
-  const [pageSizes, setPageSizes] = createSignal<{ w: number; h: number }[]>([]);
-  // Initial zoom seeds from the pdfDefaultZoom setting (percent → factor).
-  const initialZoom = editorSettings().pdfDefaultZoom ?? 110;
-  const [scale, setScale] = createSignal(initialZoom / 100);
+  const [pageSizes, setPageSizes] = createSignal<PageSize[]>([]);
+  // A project opens at the zoom it was last read at, else at the default.
+  const startZoom = (path: string | null): ZoomMode =>
+    (path ? readSavedZoom(path) : null) ?? editorSettings().pdfDefaultZoom;
   // The zoom *intent*: a numeric percentage, or a fit mode that recomputes
   // `scale` from the container size. `scale` stays the rendering truth.
-  const [zoomMode, setZoomMode] = createSignal<ZoomMode>(initialZoom);
+  const [zoomMode, setZoomMode] = createSignal<ZoomMode>(startZoom(props.path));
+  const seed = untrack(zoomMode);
+  const [scale, setScale] = createSignal(typeof seed === "number" ? seed / 100 : 1);
   // Bumped by a ResizeObserver on the scroll container so fit modes re-apply.
   const [containerSize, setContainerSize] = createSignal(0);
-  const [zoomOpen, setZoomOpen] = createSignal(false);
-
-  installDismiss(() => zoomRef, zoomOpen, () => setZoomOpen(false));
-  useListboxOpenFocus(zoomOpen, () => zoomRef);
-
-  // Compile-options popover (caret next to the compile button): quick access
-  // to the two compile-loop settings without a Settings round-trip.
-  let compileMenuRef: HTMLDivElement | undefined;
-  const [compileMenuOpen, setCompileMenuOpen] = createSignal(false);
-  installDismiss(() => compileMenuRef, compileMenuOpen, () => setCompileMenuOpen(false));
-
   const scrollBehavior = (): ScrollBehavior =>
     !animations() ||
     (typeof window !== "undefined" &&
@@ -242,65 +258,71 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const [loading, setLoading] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
 
-  // Elapsed m:ss while a compile runs. A 250ms cadence keeps the second flips
-  // prompt without a per-frame timer; the interval dies with the effect rerun
-  // (compile settles → compileStartedAt goes null) or unmount.
-  const [elapsed, setElapsed] = createSignal("");
-  createEffect(() => {
-    const started = props.compileStartedAt;
-    if (started == null) return;
-    const tick = () => {
-      const secs = Math.max(0, Math.floor((Date.now() - started) / 1000));
-      setElapsed(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`);
-    };
-    tick();
-    const id = window.setInterval(tick, 250);
-    onCleanup(() => window.clearInterval(id));
-  });
   const [currentPage, setCurrentPage] = createSignal(1);
+  // What the reader is at: 1-based page and points into it.
+  const [readingAt, setReadingAt] = createSignal({ page: 1, y: 0 });
+  // Bumps when another document is open, also when its page sizes are the same.
+  const [documentId, setDocumentId] = createSignal(0);
+  // Pages in or near the viewport, for the layers that only those need.
+  const [visiblePages, setVisiblePages] = createSignal<ReadonlySet<number>>(new Set());
   const [highlight, setHighlight] = createSignal<
     { page: number; yCss: number } | null
   >(null);
-  let savedScrollTop = 0;
-  // Captured at the moment a zoom starts so the content under the viewport top
-  // stays put across the reflow (scrollTop is in CSS px, which the zoom scales).
-  let zoomAnchorTop = 0;
-  let zoomAnchorLeft = 0;
-  let zoomAnchorScale = scale();
-  // Cursor point (scroll-container-relative CSS px) of a ctrl/cmd+wheel zoom.
-  // The scale effect consumes it once to keep that point stationary instead
-  // of anchoring the viewport's top-left like toolbar zooms do.
-  let wheelAnchor: { x: number; y: number } | null = null;
-  let docRef: pdfjs.PDFDocumentProxy | null = null;
-  // v6 removed PDFDocumentProxy.destroy(); teardown now goes through the
-  // loading task. We keep both: docRef (proxy) for getPage/re-render, taskRef
-  // (loading task) to destroy the doc + release the worker.
-  let taskRef: pdfjs.PDFDocumentLoadingTask | null = null;
-  // Bumps on every load() / path change. Older async chains compare this to
-  // their captured `gen` after each await and bail if superseded — without it
-  // a slow load completing after a newer one wipes the screen.
-  let loadGen = 0;
-  // Path of the last successfully-wired document — gates the recompile fast
-  // path in load() (same path + same layout keeps old canvases on screen).
-  let lastLoadedPath: string | null = null;
-
-  // Per-page render registry (imperative, non-reactive). Keyed by 1-based page
-  // number. Page proxies are cached for re-render; `visible` tracks which pages
-  // the observer currently considers in-or-near the viewport.
-  const slots = new Map<number, PageSlot>();
-  const pageProxies = new Map<number, pdfjs.PDFPageProxy>();
-  const visible = new Set<number>();
+  /** Where to be after the reload that is under way. */
+  let saved: number | PagePlace = 0;
+  /** The PDF whose pages are laid out, which `props.path` runs ahead of. */
+  let laidOut: string | null = null;
+  // Behind the logs or the chat the pages are not displayed. An element in that
+  // state has no size, reports 0 and ignores a new position.
+  let lastTop = 0;
+  let whenShown: number | PagePlace | null = null;
+  const isShown = () => (scrollEl?.clientHeight ?? 0) > 0;
+  const position = () => whenShown ?? (scrollEl && isShown() ? scrollEl.scrollTop : lastTop);
+  const moveTo = (to: number | PagePlace) => {
+    if (!scrollEl || !isShown()) {
+      whenShown = to;
+      return;
+    }
+    whenShown = null;
+    const top =
+      typeof to === "number"
+        ? to
+        : (getRowLayout()?.tops[to.page - 1] ?? 0) + to.y * scale();
+    scrollEl.scrollTop = Math.max(0, top);
+    if (typeof to === "number" || to.x === undefined) return;
+    const left = (getRowLayout()?.lefts[to.page - 1] ?? 0) + to.x * scale();
+    scrollEl.scrollLeft = Math.max(0, left - scrollEl.clientWidth / 2);
+  };
+  createEffect(
+    on(
+      () => previewMode() === "pdf",
+      (shown) => {
+        if (!shown) return;
+        requestAnimationFrame(() => {
+          if (whenShown !== null) moveTo(whenShown);
+          trackScrollPage();
+        });
+      },
+      { defer: true },
+    ),
+  );
+  // The point of the pane that the next zoom keeps in place: the pointer, or
+  // the middle between two fingers. Without one it is the top of the pane.
+  let zoomPoint: { x: number; y: number } | null = null;
+  /** What was at that point before the zoom that is under way. */
+  let zoomAnchor: {
+    at: { x: number; y: number };
+    page: number;
+    x: Offset;
+    y: Offset;
+  } | null = null;
+  let redrawTimer: number | undefined;
   let observer: IntersectionObserver | null = null;
-
-  const isCancellation = (e: unknown): boolean =>
-    !!e &&
-    typeof e === "object" &&
-    (e as { name?: string }).name === "RenderingCancelledException";
 
   // Cap device-pixel-ratio on small/touch viewports — full dpr on a 3× phone
   // panel is the OOM lever; 2× is visually indistinguishable at those sizes.
   const renderDpr = (): number =>
-    Math.min(window.devicePixelRatio || 1, isTabletViewport() ? 2 : 3);
+    Math.min(window.devicePixelRatio || 1, isTabletViewport() ? 2 : 3) * pageScale();
 
   // PDF.js refuses (or silently blanks) canvases above its pixel guard — 2^25
   // on desktop defaults, and iOS webviews cap lower still (~16.7 Mpx). Scale
@@ -313,227 +335,41 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     return px <= budget ? dpr : Math.max(0.25, dpr * Math.sqrt(budget / px));
   };
 
-  const getPage = async (n: number): Promise<pdfjs.PDFPageProxy | null> => {
-    let p = pageProxies.get(n);
-    if (!p) {
-      if (!docRef) return null;
-      p = await docRef.getPage(n);
-      pageProxies.set(n, p);
-    }
-    return p;
-  };
-
-  // Per-load text-content cache: getTextContent is a worker round-trip, and
-  // the highlight refinement pass may consult the same page once per thread.
-  // Cleared wherever pageProxies is (load + path clear) — a recompile can
-  // change page text without changing the layout.
-  const textContentCache = new Map<number, Promise<TextContent | null>>();
-  const getTextContent = (n: number): Promise<TextContent | null> => {
-    let p = textContentCache.get(n);
-    if (!p) {
-      p = getPage(n).then((pg) => (pg ? pg.getTextContent() : null));
-      textContentCache.set(n, p);
-    }
-    return p;
-  };
-
-  const renderPage = async (pageNum: number) => {
-    const slot = slots.get(pageNum);
-    if (!slot || !docRef) return;
-    const s = scale();
-    if (slot.renderedScale === s && slot.canvas) return;
-    // Supersede any in-flight render for this page (e.g. a zoom mid-render).
-    slot.task?.cancel();
-    slot.task = null;
-    const gen = loadGen;
-    try {
-      const page = await getPage(pageNum);
-      if (!page || gen !== loadGen || s !== scale() || !slots.has(pageNum)) {
-        return;
+  const engine = createRenderEngine({
+    pdfjs,
+    readFile,
+    scale,
+    dpr: clampedDpr,
+    onPages: (sizes, change) => {
+      const before = typeof saved === "number" ? topmostPageAt(saved) : null;
+      setPageSizes(sizes);
+      if (change === "replaced") {
+        setBackStack([]);
+        laidOut = sizes.length > 0 ? untrack(() => props.path) : null;
+        // A new one starts above its first page, with the middle of it in view.
+        const start = { page: 1, y: -100, x: (sizes[0]?.w ?? 0) / 2 };
+        saved = (laidOut && places.get(laidOut)) || start;
       }
-      const viewport = page.getViewport({ scale: s });
-      const dpr = clampedDpr(viewport.width, viewport.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
-      canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
-      canvas.style.width = "100%";
-      canvas.style.height = "100%";
-      canvas.style.display = "block";
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.scale(dpr, dpr);
-      const task = page.render({ canvasContext: ctx, viewport, canvas });
-      slot.task = task;
-      await task.promise;
-      // Discard if the doc/scale moved on, the slot was torn down, or the page
-      // scrolled out of the buffer while we rendered.
-      if (
-        gen !== loadGen ||
-        s !== scale() ||
-        !slots.has(pageNum) ||
-        !visible.has(pageNum)
-      ) {
-        canvas.width = 0;
-        canvas.height = 0;
-        return;
-      }
-      if (slot.canvas) {
-        slot.canvas.width = 0;
-        slot.canvas.height = 0;
-      }
-      slot.host.replaceChildren(canvas);
-      slot.canvas = canvas;
-      slot.renderedScale = s;
-      slot.task = null;
-    } catch (e) {
-      if (isCancellation(e)) return;
-      // Swallow per-page render failures — keep the rest of the document
-      // intact rather than blanking the whole viewer on one bad page. But a
-      // slot whose renderedScale was nulled (recompile fast path) still holds
-      // the PREVIOUS document's bitmap: blank it rather than show stale pages
-      // next to fresh ones.
-      const cur = slots.get(pageNum);
-      if (cur?.canvas && cur.renderedScale === null) unrenderPage(pageNum);
-    }
-  };
-
-  // Build (or, on a pure zoom, cheaply re-layout) the selectable text layer for
-  // a visible page. The transparent glyph boxes sit above the canvas so native
-  // selection works; the font-size + container size track `--total-scale-factor`
-  // (set reactively on the page box), so only the baked per-span `--scale-x`
-  // needs the update({viewport}) re-layout on zoom.
-  const renderTextLayer = async (pageNum: number) => {
-    const slot = slots.get(pageNum);
-    if (!slot || !slot.textHost || !docRef) return;
-    const gen = loadGen;
-    const s = scale();
-    const page = await getPage(pageNum);
-    if (
-      !page ||
-      gen !== loadGen ||
-      !slots.has(pageNum) ||
-      !visible.has(pageNum) ||
-      !slot.textHost
-    ) {
-      return;
-    }
-    const viewport = page.getViewport({ scale: s });
-    if (slot.textLayer && slot.textGen === gen) {
-      slot.textLayer.update({ viewport });
-      return;
-    }
-    // `slot.textLayer` isn't assigned until after the getTextContent await, so a
-    // second concurrent call (intersection + zoom / recompile fast-path) would
-    // slip past the null check above and build a duplicate layer into the same
-    // host, leaking the first. Serialize builds per slot — the analogue of
-    // renderPage cancelling its in-flight task at entry.
-    if (slot.textBuilding) return;
-    slot.textBuilding = true;
-    try {
-      slot.textLayer?.cancel();
-      slot.textLayer = null;
-      slot.textHost.replaceChildren();
-      let textSource;
-      try {
-        textSource = await page.getTextContent();
-      } catch {
-        return;
-      }
-      // The page may have scrolled out (canvas released) during the await —
-      // don't build a live text layer over an unrendered page.
-      if (
-        gen !== loadGen ||
-        !slots.has(pageNum) ||
-        !visible.has(pageNum) ||
-        !slot.textHost
-      ) {
-        return;
-      }
-      const tl = new pdfjs.TextLayer({
-        textContentSource: textSource,
-        container: slot.textHost,
-        viewport,
-      });
-      slot.textLayer = tl;
-      slot.textGen = gen;
-      try {
-        await tl.render();
-      } catch {
-        return; // cancelled (superseded / torn down)
-      }
-      if (gen !== loadGen || !slots.has(pageNum) || !visible.has(pageNum)) {
-        tl.cancel();
-        slot.textHost?.replaceChildren();
-        if (slot.textLayer === tl) slot.textLayer = null;
-        return;
-      }
-      // A zoom during the build left the baked per-span --scale-x at the old
-      // scale — re-layout to the current one.
-      const cur = scale();
-      if (cur !== s) tl.update({ viewport: page.getViewport({ scale: cur }) });
-    } finally {
-      slot.textBuilding = false;
-    }
-  };
-
-  const clearTextLayer = (slot: PageSlot) => {
-    slot.textLayer?.cancel();
-    slot.textLayer = null;
-    slot.textGen = 0;
-    slot.textHost?.replaceChildren();
-  };
-
-  const unrenderPage = (pageNum: number) => {
-    const slot = slots.get(pageNum);
-    if (!slot) return;
-    slot.task?.cancel();
-    slot.task = null;
-    clearTextLayer(slot);
-    if (slot.canvas) {
-      slot.canvas.width = 0;
-      slot.canvas.height = 0;
-      slot.host.replaceChildren();
-      slot.canvas = null;
-    }
-    slot.renderedScale = null;
-    // Release the page's re-fetchable operator-list cache (not the proxy
-    // itself) to bound memory on a long scroll through a large doc. pdf.js
-    // no-ops this while a render is in flight and rebuilds it on the next
-    // render(), so re-entry still paints correctly.
-    pageProxies.get(pageNum)?.cleanup();
-  };
-
-  // Clear all slots ahead of a fresh load. Unobserves (rather than
-  // disconnecting) so the single observer instance stays alive for the
-  // component's life; the about-to-be-replaced rows still get a per-row
-  // onCleanup pass when Solid disposes them.
-  const resetSlots = () => {
-    for (const slot of slots.values()) {
-      observer?.unobserve(slot.host);
-      slot.task?.cancel();
-      slot.textLayer?.cancel();
-      if (slot.canvas) {
-        slot.canvas.width = 0;
-        slot.canvas.height = 0;
-      }
-    }
-    slots.clear();
-    visible.clear();
-  };
+      if (sizes.length > 0) restoreScrollAfterReload(before, engine.generation());
+    },
+    onDocument: () => {
+      setDocumentId((n) => n + 1);
+      search.documentChanged();
+    },
+    onLoading: setLoading,
+    onError: setErr,
+  });
 
   const onIntersect: IntersectionObserverCallback = (entries) => {
+    const next = new Set(visiblePages());
     for (const entry of entries) {
       const pageNum = Number((entry.target as HTMLElement).dataset.pidx);
-      if (!pageNum || !slots.has(pageNum)) continue;
-      if (entry.isIntersecting) {
-        visible.add(pageNum);
-        void renderPage(pageNum);
-        void renderTextLayer(pageNum);
-      } else {
-        visible.delete(pageNum);
-        unrenderPage(pageNum);
-      }
+      if (!pageNum) continue;
+      engine.setVisible(pageNum, entry.isIntersecting);
+      if (entry.isIntersecting) next.add(pageNum);
+      else next.delete(pageNum);
     }
+    setVisiblePages(next);
   };
 
   // Track the page under the reader's eye during free scrolling so the toolbar
@@ -561,19 +397,18 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // order, so index i ↔ page i+1. Reads happen inside scroll/rAF handlers,
   // i.e. post-layout; the effect below invalidates on anything that can move
   // rows (page set, zoom, pane resize).
-  let rowLayout: { tops: number[]; heights: number[] } | null = null;
-  const getRowLayout = (): { tops: number[]; heights: number[] } | null => {
+  let rowLayout: RowLayout | null = null;
+  const getRowLayout = (): RowLayout | null => {
     if (rowLayout) return rowLayout;
-    if (!scrollEl) return null;
-    const boxes = scrollEl.querySelectorAll<HTMLElement>("[data-page]");
+    if (!scrollEl || !isShown()) return null;
+    const boxes = [...scrollEl.querySelectorAll<HTMLElement>("[data-page]")];
     if (boxes.length === 0) return null;
-    const tops = new Array<number>(boxes.length);
-    const heights = new Array<number>(boxes.length);
-    for (let i = 0; i < boxes.length; i++) {
-      tops[i] = boxes[i].offsetTop;
-      heights[i] = boxes[i].offsetHeight;
-    }
-    rowLayout = { tops, heights };
+    rowLayout = {
+      tops: boxes.map((box) => box.offsetTop),
+      heights: boxes.map((box) => box.offsetHeight),
+      lefts: boxes.map((box) => box.offsetLeft),
+      widths: boxes.map((box) => box.offsetWidth),
+    };
     return rowLayout;
   };
   createEffect(() => {
@@ -601,12 +436,15 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
 
   const trackScrollPage = () => {
+    // The page moved away under the pointer; a focused link is still there.
+    if (!document.activeElement?.matches("[role=link]")) setShownLink(null);
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
-      if (!scrollEl) return;
+      if (!scrollEl || !isShown()) return;
       const layout = getRowLayout();
       if (!layout) return;
+      lastTop = scrollEl.scrollTop;
       // The page ~35% down the viewport reads as "the page you're on" — the
       // top edge flips too early, the midpoint too late on short viewports.
       // A probe inside a gap resolves to the page above (binary search takes
@@ -615,9 +453,17 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       let page = pageIndexAt(layout.tops, y);
       // A short trailing page can leave the probe stuck on its predecessor at
       // max scroll — pinned to the bottom means the last page, full stop.
-      if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1) {
-        page = layout.tops.length;
-      }
+      const atEnd =
+        scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1;
+      if (atEnd) page = layout.tops.length;
+      // Where a jump puts its target, so the section jumped to is the current one.
+      const line = scrollEl.scrollTop + JUMP_MARGIN_PX + 2;
+      const linePage = pageIndexAt(layout.tops, line);
+      setReadingAt(
+        atEnd
+          ? { page, y: Number.POSITIVE_INFINITY }
+          : { page: linePage, y: (line - layout.tops[linePage - 1]) / scale() },
+      );
       if (heldTarget !== null) {
         if (page !== heldTarget) return;
         heldTarget = null;
@@ -629,30 +475,37 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       // content anchor. The TOP edge, not the 35% probe, is what the reader is
       // looking at; convert the px offset into that page to PDF points.
       const topPage = pageIndexAt(layout.tops, scrollEl.scrollTop);
-      const yPts = (scrollEl.scrollTop - layout.tops[topPage - 1]) / scale();
-      props.onViewportTop?.(topPage, Math.max(0, yPts));
+      const yPts = Math.max(0, (scrollEl.scrollTop - layout.tops[topPage - 1]) / scale());
+      props.onViewportTop?.(topPage, yPts);
+      if (laidOut) {
+        const middle = scrollEl.scrollLeft + scrollEl.clientWidth / 2;
+        const x = (middle - layout.lefts[topPage - 1]) / scale();
+        places.set(laidOut, { page: topPage, y: yPts, x });
+      }
     });
+  };
+
+  /** One step of a zoom by hand, around a point of the window. */
+  const zoomAround = (wanted: number, clientX: number, clientY: number) => {
+    if (!scrollEl || pageSizes().length === 0) return;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wanted));
+    if (next === untrack(scale)) return;
+    const rect = scrollEl.getBoundingClientRect();
+    zoomPoint = { x: clientX - rect.left, y: clientY - rect.top };
+    // A number, so that it lets go of Fit width and Fit page.
+    chooseZoom(next * 100);
+    zoomPoint = null;
   };
 
   // Ctrl/Cmd+wheel zooms the PDF pane — preventDefault deliberately shadows
   // the webview's global ctrl+scroll zoom inside this pane only; wheel without
   // the modifier stays native scroll. Steps are multiplicative (smooth for
   // both mouse notches and trackpad pinch, which webviews deliver as
-  // ctrl+wheel), clamped to 25–400%, anchored to the cursor via wheelAnchor.
+  // ctrl+wheel).
   const onWheelZoom = (e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    if (!scrollEl || pageSizes().length === 0) return;
-    const cur = untrack(scale);
-    const next = Math.min(
-      WHEEL_ZOOM_MAX,
-      Math.max(WHEEL_ZOOM_MIN, cur * Math.exp(-e.deltaY * 0.0015)),
-    );
-    if (next === cur) return;
-    const rect = scrollEl.getBoundingClientRect();
-    wheelAnchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    // Numeric mode so a wheel zoom detaches from fit-width/fit-page intent.
-    setZoomMode(next * 100);
+    zoomAround(untrack(scale) * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
   };
 
   // WebKit (WKWebView/Safari) delivers trackpad pinch as proprietary gesture
@@ -667,17 +520,9 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
   const onGestureChange = (e: Event) => {
     e.preventDefault();
-    if (gestureBaseScale === null || !scrollEl || pageSizes().length === 0) return;
+    if (gestureBaseScale === null) return;
     const g = e as Event & { scale: number; clientX: number; clientY: number };
-    const cur = untrack(scale);
-    const next = Math.min(
-      WHEEL_ZOOM_MAX,
-      Math.max(WHEEL_ZOOM_MIN, gestureBaseScale * g.scale),
-    );
-    if (next === cur) return;
-    const rect = scrollEl.getBoundingClientRect();
-    wheelAnchor = { x: g.clientX - rect.left, y: g.clientY - rect.top };
-    setZoomMode(next * 100);
+    zoomAround(gestureBaseScale * g.scale, g.clientX, g.clientY);
   };
   const onGestureEnd = (e: Event) => {
     e.preventDefault();
@@ -685,19 +530,41 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
   const hasGestureEvents = typeof window !== "undefined" && "GestureEvent" in window;
 
+  // Two fingers on a touch screen, where there are no gesture events. What was
+  // between the fingers stays between them, so they move the page as well.
+  let pinch: { distance: number; scale: number; x: number; y: number } | null = null;
+  const onTouch = (e: TouchEvent) => {
+    if (e.touches.length !== 2) {
+      pinch = null;
+      return;
+    }
+    // Otherwise the first finger scrolls, and the browser keeps the moves of
+    // both to itself.
+    e.preventDefault();
+    const [a, b] = e.touches;
+    const x = (a.clientX + b.clientX) / 2;
+    const y = (a.clientY + b.clientY) / 2;
+    const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (!pinch) {
+      pinch = { distance: Math.max(distance, 1), scale: untrack(scale), x, y };
+      return;
+    }
+    if (scrollEl) {
+      scrollEl.scrollTop -= y - pinch.y;
+      scrollEl.scrollLeft -= x - pinch.x;
+    }
+    pinch.x = x;
+    pinch.y = y;
+    zoomAround((pinch.scale * distance) / pinch.distance, x, y);
+  };
+  const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
+
   // Ref on the scroll container. It's the IntersectionObserver root and mounts
   // exactly once (the AI/console panes overlay it rather than unmounting it),
   // so the observer + slots stay stable across preview-mode switches.
   let resizeObs: ResizeObserver | undefined;
   let resizeRaf = 0;
   const setScrollEl = (el: HTMLDivElement) => {
-    scrollEl?.removeEventListener("scroll", trackScrollPage);
-    scrollEl?.removeEventListener("wheel", onWheelZoom);
-    if (hasGestureEvents) {
-      scrollEl?.removeEventListener("gesturestart", onGestureStart);
-      scrollEl?.removeEventListener("gesturechange", onGestureChange);
-      scrollEl?.removeEventListener("gestureend", onGestureEnd);
-    }
     scrollEl = el;
     el.addEventListener("scroll", trackScrollPage, { passive: true });
     // Non-passive on purpose: the handler preventDefault()s modifier-wheel.
@@ -706,6 +573,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       el.addEventListener("gesturestart", onGestureStart);
       el.addEventListener("gesturechange", onGestureChange);
       el.addEventListener("gestureend", onGestureEnd);
+    } else {
+      for (const type of TOUCH_EVENTS) el.addEventListener(type, onTouch, { passive: false });
     }
     observer?.disconnect();
     observer = new IntersectionObserver(onIntersect, {
@@ -713,7 +582,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       rootMargin: `${RENDER_MARGIN_PX}px 0px`,
       threshold: 0,
     });
-    for (const slot of slots.values()) observer.observe(slot.host);
+    for (const host of el.querySelectorAll("[data-pidx]")) observer.observe(host);
     // Drive fit-mode recomputation on pane resize (rAF-coalesced so a drag
     // doesn't thrash). Only fit modes read containerSize().
     resizeObs?.disconnect();
@@ -728,43 +597,19 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   };
 
   const registerPage = (pageNum: number, host: HTMLElement) => {
-    const slot: PageSlot = {
-      host,
-      task: null,
-      canvas: null,
-      renderedScale: null,
-      textHost: null,
-      textLayer: null,
-      textGen: 0,
-      textBuilding: false,
-    };
-    slots.set(pageNum, slot);
+    const release = engine.addPage(pageNum, host);
     observer?.observe(host);
-    // Self-clean when Solid disposes this row (new/smaller doc, path cleared,
-    // load error). The guarded delete prevents a stale teardown from evicting
-    // a freshly re-registered slot for the same page number.
     onCleanup(() => {
       observer?.unobserve(host);
-      slot.task?.cancel();
-      slot.textLayer?.cancel();
-      if (slot.canvas) {
-        slot.canvas.width = 0;
-        slot.canvas.height = 0;
+      release();
+      if (untrack(visiblePages).has(pageNum)) {
+        setVisiblePages((v) => {
+          const next = new Set(v);
+          next.delete(pageNum);
+          return next;
+        });
       }
-      visible.delete(pageNum);
-      if (slots.get(pageNum) === slot) slots.delete(pageNum);
     });
-  };
-
-  // The text-layer host mounts as a sibling of the canvas host in the same row
-  // render, so the slot already exists by the time this ref fires. Building the
-  // layer here (when the page is already visible) covers the recompile fast
-  // path, where the observer doesn't re-fire for unchanged intersections.
-  const setTextHost = (pageNum: number, el: HTMLElement) => {
-    const slot = slots.get(pageNum);
-    if (!slot) return;
-    slot.textHost = el;
-    if (visible.has(pageNum)) void renderTextLayer(pageNum);
   };
 
   // Which page row sits at scroll offset `y`, and how far into it — the
@@ -783,14 +628,16 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   // position is refined to wherever that line landed in the new PDF, so the
   // reader keeps looking at the same content even when the page count shifted
   // above them. Falls back silently to the raw restore when no anchor is
-  // available (no SyncTeX, texlive-wasm, or the lookup missed).
+  // available (no SyncTeX, or the lookup missed).
   const restoreScrollAfterReload = (
     before: { page: number; offset: number } | null,
     gen: number,
   ) => {
     requestAnimationFrame(() => {
-      if (!scrollEl || gen !== loadGen) return;
-      scrollEl.scrollTop = savedScrollTop;
+      if (!scrollEl || gen !== engine.generation()) return;
+      moveTo(saved);
+      // The position may be the same number on another page, without an event.
+      trackScrollPage();
       const after = topmostPageAt(scrollEl.scrollTop);
       if (before && after) {
         perfRecord(
@@ -803,13 +650,11 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
       const resolve = props.resolveScrollAnchor;
       if (!anchor || !resolve) return;
       void resolve(anchor.relPath, anchor.line).then((loc) => {
-        if (!loc || !scrollEl || gen !== loadGen) return;
-        const layout = getRowLayout();
-        if (!layout || loc.page < 1 || loc.page > layout.tops.length) return;
+        if (!loc || !scrollEl || gen !== engine.generation()) return;
+        if (loc.page < 1 || loc.page > pageSizes().length) return;
         // Put the anchored source line ~60px below the viewport top, matching
         // the forward-search scroll target's framing.
-        const target = layout.tops[loc.page - 1] + loc.y * scale() - 60;
-        scrollEl.scrollTop = Math.max(0, target);
+        moveTo({ page: loc.page, y: loc.y - 60 / scale() });
         const settled = topmostPageAt(scrollEl.scrollTop);
         if (before && settled) {
           // `ms` = pages the anchor moved to keep the reader's source line in
@@ -822,129 +667,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             `anchored ${anchor.relPath}:${anchor.line} p${before.page}->p${settled.page}`,
           );
         }
-      });
+      }).catch((e: unknown) => recordError("pdf-scroll", "following the text failed", e));
     });
-  };
-
-  const load = async (path: string) => {
-    const gen = ++loadGen;
-    setLoading(true);
-    setErr(null);
-    let task: pdfjs.PDFDocumentLoadingTask | null = null;
-    try {
-      const bytes = await readFile(path);
-      if (gen !== loadGen) return;
-      const buf = new Uint8Array(bytes.byteLength);
-      buf.set(bytes);
-      task = pdfjs.getDocument({ data: buf });
-      const doc = await task.promise;
-      if (gen !== loadGen) {
-        task.destroy();
-        return;
-      }
-      // Page proxies are cheap (no rasterization); fetching them up front gives
-      // every placeholder its true size so the scrollbar + scroll math are
-      // correct before a single canvas is drawn. Deliberately done BEFORE any
-      // teardown of the mounted canvases: the old document must stay visible
-      // through the worker round-trip or every recompile flashes white.
-      const proxies = await Promise.all(
-        Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)),
-      );
-      if (gen !== loadGen) {
-        task.destroy();
-        return;
-      }
-      const dims = proxies.map((p) => {
-        const vp = p.getViewport({ scale: 1 });
-        return { w: vp.width, h: vp.height };
-      });
-      const prevTask = taskRef;
-      taskRef = task;
-      docRef = doc;
-      pageProxies.clear();
-      textContentCache.clear();
-      proxies.forEach((p, i) => pageProxies.set(i + 1, p));
-
-      const prev = pageSizes();
-      const samePath = path === lastLoadedPath;
-      const sameLayout =
-        samePath &&
-        dims.length === prev.length &&
-        dims.every((d, i) => d.w === prev[i].w && d.h === prev[i].h);
-      if (sameLayout) {
-        // Recompile fast path: identical page geometry, so keep the <For>
-        // rows AND the mounted canvases. Nulling renderedScale defeats
-        // renderPage's same-scale early return; renderPage then swaps each
-        // canvas via replaceChildren only after the new page has rasterized,
-        // so the old bitmap stays on screen the whole time (double-buffer).
-        // The observer won't re-fire for unchanged intersections — re-render
-        // the visible set imperatively, mirroring the zoom effect.
-        for (const slot of slots.values()) {
-          slot.renderedScale = null;
-          clearTextLayer(slot);
-        }
-        const renders: Promise<unknown>[] = [];
-        for (const pageNum of [...visible]) {
-          renders.push(renderPage(pageNum));
-          void renderTextLayer(pageNum);
-        }
-        void Promise.allSettled(renders).then(() => {
-          if (gen !== loadGen) return;
-          perfMeasure("pdf-reload-to-rendered", "pdf-reload", `pages=${renders.length}`);
-        });
-      } else if (samePath && prev.length > 0) {
-        // Recompile with a changed layout (a page-count shift is the common
-        // case). Update the rows IN PLACE instead of tearing the column down:
-        // reusing the previous size object wherever dims are unchanged keeps
-        // <For> from unmounting those rows, so their slots and canvases —
-        // and the scroll container itself — survive. Only rows whose size
-        // actually changed (plus appended/removed tail) remount.
-        const before = topmostPageAt(savedScrollTop);
-        const merged = dims.map((d, i) => {
-          const p = prev[i];
-          return p && p.w === d.w && p.h === d.h ? p : d;
-        });
-        setPageSizes(merged);
-        for (const slot of slots.values()) {
-          slot.renderedScale = null;
-          clearTextLayer(slot);
-        }
-        const renders: Promise<unknown>[] = [];
-        for (const pageNum of [...visible]) {
-          if (pageNum <= dims.length && slots.has(pageNum)) {
-            renders.push(renderPage(pageNum));
-            void renderTextLayer(pageNum);
-          }
-        }
-        void Promise.allSettled(renders).then(() => {
-          if (gen !== loadGen) return;
-          perfMeasure("pdf-reload-to-rendered", "pdf-reload", `pages=${renders.length}`);
-        });
-        restoreScrollAfterReload(before, gen);
-      } else {
-        const before = topmostPageAt(savedScrollTop);
-        resetSlots();
-        setPageSizes(dims);
-        restoreScrollAfterReload(before, gen);
-      }
-      perfMeasure("pdf-reload-to-doc", "pdf-reload", `pages=${dims.length}`);
-      perfMeasure("compile-to-pdf-doc", "compile", `pages=${dims.length}`, 900_000);
-      lastLoadedPath = path;
-      prevTask?.destroy();
-    } catch (e) {
-      // A task created but never wired into taskRef has no other owner —
-      // destroy it here or its document + dedicated worker leak on every
-      // failed load (e.g. getPage rejecting on a truncated PDF).
-      if (task && taskRef !== task) task.destroy();
-      if (gen !== loadGen) return;
-      // PDF.js throws this when an in-flight render is replaced by a newer
-      // one — expected during quick recompile sequences, not a failure.
-      if (isCancellation(e)) return;
-      setErr(describeIpcError(e));
-      setPageSizes([]);
-    } finally {
-      if (gen === loadGen) setLoading(false);
-    }
   };
 
   // Initial + path changes: reload the doc.
@@ -952,20 +676,18 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     on(
       () => [props.path, props.version ?? 0] as const,
       ([path]) => {
-        savedScrollTop = scrollEl?.scrollTop ?? 0;
+        saved = position();
         if (!path) {
-          ++loadGen;
-          lastLoadedPath = null;
-          resetSlots();
-          pageProxies.clear();
-          textContentCache.clear();
-          setPageSizes([]);
+          engine.clear();
           return;
         }
-        void load(path);
+        inBackground(engine.load(path));
       },
     ),
   );
+
+  // The size of the interface changed, and with it how many pixels a page gets.
+  createEffect(on(pageScale, () => engine.rescale(), { defer: true }));
 
   // Zoom changes: the placeholder sizes update reactively (they read scale()),
   // so the layout reflows on its own; here we anchor the scroll position to the
@@ -974,24 +696,20 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     on(
       scale,
       (s) => {
-        if (!docRef) return;
-        if (scrollEl && zoomAnchorScale > 0) {
-          const ratio = s / zoomAnchorScale;
-          if (wheelAnchor) {
-            // Keep the content point under the cursor stationary: the point's
-            // content-space offset (scroll + cursor) scales by the ratio, then
-            // the cursor's viewport offset is subtracted back out.
-            scrollEl.scrollTop = (zoomAnchorTop + wheelAnchor.y) * ratio - wheelAnchor.y;
-            scrollEl.scrollLeft = (zoomAnchorLeft + wheelAnchor.x) * ratio - wheelAnchor.x;
-            wheelAnchor = null;
-          } else {
-            scrollEl.scrollTop = zoomAnchorTop * ratio;
-          }
+        if (!engine.hasDocument()) return;
+        const layout = getRowLayout();
+        if (scrollEl && zoomAnchor && layout) {
+          const { at, page, x, y } = zoomAnchor;
+          scrollEl.scrollTop = layout.tops[page - 1] + y.inside * s + y.beside - at.y;
+          scrollEl.scrollLeft = layout.lefts[page - 1] + x.inside * s + x.beside - at.x;
         }
-        for (const pageNum of [...visible]) {
-          void renderPage(pageNum);
-          void renderTextLayer(pageNum);
-        }
+        // A zoom by hand is many small steps. The pages are stretched on the
+        // way and drawn again once it pauses.
+        window.clearTimeout(redrawTimer);
+        if (zoomPoint) redrawTimer = window.setTimeout(engine.rescale, REDRAW_DELAY_MS);
+        else engine.rescale();
+        // Pages move without a scroll event when the view is at the top.
+        trackScrollPage();
       },
       { defer: true },
     ),
@@ -1000,15 +718,59 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
   const applyScale = (s: number) => {
     const cur = untrack(scale);
     if (s === cur) return;
-    zoomAnchorTop = scrollEl?.scrollTop ?? 0;
-    zoomAnchorLeft = scrollEl?.scrollLeft ?? 0;
-    zoomAnchorScale = cur;
+    const layout = getRowLayout();
+    zoomAnchor = null;
+    if (scrollEl && layout) {
+      const at = zoomPoint ?? { x: scrollEl.clientWidth / 2, y: 0 };
+      const [x, y] = [scrollEl.scrollLeft + at.x, scrollEl.scrollTop + at.y];
+      const page = pageIndexAt(layout.tops, y);
+      const i = page - 1;
+      zoomAnchor = {
+        at,
+        page,
+        x: offsetFrom(x - layout.lefts[i], layout.widths[i], cur),
+        y: offsetFrom(y - layout.tops[i], layout.heights[i], cur),
+      };
+    } else if (scrollEl && !isShown() && laidOut) {
+      // The place is taken up again when the pages come back.
+      whenShown ??= places.get(laidOut) ?? null;
+    }
+    // Not left to the effect above, which can run after the one that needs it.
+    rowLayout = null;
     setScale(s);
   };
-  const selectZoom = (mode: ZoomMode) => {
+  let zoomSaveTimer: number | undefined;
+  let saveZoom: (() => void) | undefined;
+  let chosenWithoutPdf = false;
+  // A choice of the user's, as opposed to the zoom a project starts with. A
+  // wheel zoom arrives in many small steps, so the write waits for the last.
+  const chooseZoom = (mode: ZoomMode) => {
     setZoomMode(mode);
-    setZoomOpen(false);
+    const { path } = props;
+    chosenWithoutPdf = !path;
+    if (!path) return;
+    saveZoom = () => {
+      window.clearTimeout(zoomSaveTimer);
+      saveZoom = undefined;
+      writeSavedZoom(path, mode);
+    };
+    window.clearTimeout(zoomSaveTimer);
+    zoomSaveTimer = window.setTimeout(saveZoom, 300);
   };
+  onCleanup(() => saveZoom?.());
+  createEffect(
+    on(
+      () => props.path,
+      (path, before) => {
+        if (!path || (before && projectOfPdf(before) === projectOfPdf(path))) return;
+        saveZoom?.();
+        // Picked in the empty pane, before the first compile.
+        if (chosenWithoutPdf) chooseZoom(zoomMode());
+        else setZoomMode(startZoom(path));
+      },
+      { defer: true },
+    ),
+  );
   // Resolve zoomMode → scale. Numeric applies directly; fit modes compute from
   // the container + current page and re-apply on container resize / doc reload.
   // currentPage is read untracked so scrolling across differently-sized pages
@@ -1021,9 +783,10 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     }
     containerSize();
     const sizes = pageSizes();
-    if (!scrollEl || sizes.length === 0) return;
+    // Behind the logs there is no size to fit to. It changes when they go.
+    if (!scrollEl || !isShown() || sizes.length === 0) return;
     const page = sizes[untrack(currentPage) - 1] ?? sizes[0];
-    applyScale(computeFitScale(scrollEl, page, mode));
+    applyScale(computeFitScale(scrollEl, page, mode, props.bare));
   });
 
   // Forward-search: scroll to (page, y) and pulse a highlight ribbon. The
@@ -1039,87 +802,364 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
           `[data-page="${t.page}"]`,
         );
         if (!pageEl) return;
-        const yCss = t.y * scale();
-        // Offset by ~60px so the target sits below any sticky chrome and
-        // isn't kissing the top edge of the viewport.
+        if (!isShown()) {
+          // Asked for from the editor while the logs or the chat are here.
+          moveTo({ page: t.page, y: t.y - JUMP_MARGIN_PX / scale() });
+          setPreviewMode("pdf");
+          pulse(t.page, t.y);
+          return;
+        }
+        // The margin keeps the target off the top edge of the viewport.
         scrollEl.scrollTo({
-          top: Math.max(0, pageEl.offsetTop + yCss - 60),
+          top: Math.max(0, pageEl.offsetTop + t.y * scale() - JUMP_MARGIN_PX),
           behavior: scrollBehavior(),
         });
         setCurrentPage(t.page);
         holdScrollTracking(t.page);
-        setHighlight({ page: t.page, yCss });
-        window.setTimeout(() => setHighlight((h) =>
-          h && h.page === t.page && h.yCss === yCss ? null : h,
-        ), 1600);
+        pulse(t.page, t.y);
       },
       { defer: true },
     ),
   );
 
-  // Glyph-level refinement of the thread highlights: match each annotation's
-  // anchor text against the page's text items and keep per-line word rects,
-  // keyed by threadId. While a load is in flight the pass would read the
-  // OUTGOING document's text — skip and let the loading() settle re-run it;
-  // the loadGen capture (mirroring renderTextLayer) drops a pass a newer load
-  // superseded mid-flight, so stale rects can never publish over a new PDF.
-  const [refinedRects, setRefinedRects] = createSignal<Map<string, PtRect[]>>(
-    new Map(),
+  // ----- Jumps inside the document, and the way back -----
+  const [backStack, setBackStack] = createSignal<
+    { page: number; y: number; left: number }[]
+  >([]);
+
+  /** Mark a line for a moment, so the eye finds it after the page moved. */
+  const pulse = (page: number, y: number) => {
+    const mark = { page, yCss: y * scale() };
+    setHighlight(mark);
+    window.setTimeout(() => setHighlight((h) => (h === mark ? null : h)), 1600);
+  };
+
+  const rememberPlace = () => {
+    const at = scrollEl && topmostPageAt(scrollEl.scrollTop);
+    if (!at || !scrollEl) return;
+    const place = {
+      page: at.page,
+      y: at.offset / scale(),
+      left: scrollEl.scrollLeft / scale(),
+    };
+    setBackStack((stack) => [...stack.slice(1 - MAX_BACK), place]);
+  };
+
+  /** Scroll so that `y` points into `page` is at the top edge, less `margin`. */
+  const scrollToPlace = (page: number, y: number, margin: number, left?: number) => {
+    const layout = getRowLayout();
+    if (!scrollEl || !layout) return;
+    const target = Math.min(layout.tops.length, Math.max(1, page));
+    const top = Math.max(0, layout.tops[target - 1] + y * scale() - margin);
+    // A long flight would draw every page on the way.
+    const far = Math.abs(top - scrollEl.scrollTop) > 3 * scrollEl.clientHeight;
+    setCurrentPage(target);
+    holdScrollTracking(target);
+    scrollEl.scrollTo({ top, left, behavior: far ? "auto" : scrollBehavior() });
+  };
+
+  const followLink = (link: FollowableLink) => {
+    if ("url" in link) {
+      (props.onOpenLink ?? openDocumentLink)(link.url);
+      return;
+    }
+    rememberPlace();
+    scrollToPlace(link.at.page, link.at.y, JUMP_MARGIN_PX);
+    pulse(link.at.page, link.at.y);
+    // A link that was chosen by keyboard scrolls away, and the focus with it.
+    if (document.activeElement?.matches("[role=link]")) focusPages();
+  };
+
+  const goBack = () => {
+    const stack = backStack();
+    const place = stack[stack.length - 1];
+    if (!place) return;
+    setBackStack(stack.slice(0, -1));
+    scrollToPlace(place.page, place.y, 0, place.left * scale());
+    // The last step back takes its button away.
+    if (stack.length === 1) focusPages();
+  };
+
+  // ----- Links on the pages -----
+  const linksOnPage = new Map<number, PageLink[]>();
+  const [shownLink, setShownLink] = createSignal<PageLink | null>(null);
+  const linkUnder = (e: MouseEvent): PageLink | null => {
+    const pageEl = (e.target as Element | null)?.closest<HTMLElement>("[data-page]");
+    const links = pageEl && linksOnPage.get(Number(pageEl.dataset.page));
+    if (!links) return null;
+    const rect = pageEl.getBoundingClientRect();
+    return linkAt(links, (e.clientX - rect.left) / scale(), (e.clientY - rect.top) / scale());
+  };
+  const linkLabel = (link: PageLink) =>
+    "url" in link ? link.url : t("Go to page {page}", { page: link.at.page });
+
+  const focusPages = () => scrollEl?.focus({ preventScroll: true });
+
+  // The search bar and the outline leave and come back with the pages, for
+  // example when a good build replaces the log. Only one that the user just
+  // opened may take the keyboard, or typing in the editor would end up in it.
+  let justOpened = false;
+  const takesFocus = () => {
+    const opened = justOpened;
+    justOpened = false;
+    return opened;
+  };
+
+  // ----- Outline -----
+  const [outline, setOutline] = createSignal<OutlineEntry[]>([]);
+  const [outlineOpen, setOutlineOpen] = createSignal(false);
+  createEffect(
+    on(documentId, () => {
+      const gen = engine.generation();
+      // The previous outline stays until the new one is read, so a recompile
+      // does not make the panel blink.
+      const show = (entries: OutlineEntry[]) => {
+        if (gen === engine.generation()) setOutline(entries);
+      };
+      engine.outline().then(show, () => show([]));
+    }),
   );
+  const outlineIndex = createMemo(() =>
+    outlineOpen() ? currentOutlineIndex(outline(), readingAt()) : -1,
+  );
+  const toggleOutline = () => {
+    justOpened = !outlineOpen();
+    setOutlineOpen(justOpened);
+  };
+  const closeOutline = () => {
+    setOutlineOpen(false);
+    focusPages();
+  };
+
+  // ----- Text search -----
+  const rectsOf = async (
+    page: number,
+    matches: readonly TextMatch[],
+  ): Promise<PtRect[][]> => {
+    const content = await engine.textContent(page);
+    const toPage = engine.toPage(page);
+    if (!content || !toPage) return [];
+    const runs = textRuns(content);
+    const folded = foldPage(runs);
+    const place = { styles: content.styles, toPage, measure: textWidth };
+    return matches.map((m) => matchRects(runs, folded, m, place));
+  };
+
+  let matchShown = 0;
+  const showMatch = async (page: number, match: TextMatch) => {
+    const turn = ++matchShown;
+    const gen = engine.generation();
+    // A match whose place cannot be read still has a page to show.
+    const rects = await rectsOf(page, [match]).then(
+      ([r]) => r ?? [],
+      () => [],
+    );
+    const layout = getRowLayout();
+    if (turn !== matchShown || gen !== engine.generation() || !scrollEl || !layout) return;
+    const s = scale();
+    const first = rects[0] ?? { left: 0, top: 0, width: 0, height: 0 };
+    const last = rects[rects.length - 1] ?? first;
+    const top = layout.tops[page - 1] + first.top * s;
+    const bottom = layout.tops[page - 1] + (last.top + last.height) * s;
+    if (
+      top < scrollEl.scrollTop + FIND_BAR_PX ||
+      bottom > scrollEl.scrollTop + scrollEl.clientHeight - 16
+    ) {
+      scrollEl.scrollTop = Math.max(0, top - scrollEl.clientHeight / 3);
+    }
+    const pageEl = scrollEl.querySelector<HTMLElement>(`[data-page="${page}"]`);
+    const left = (pageEl?.offsetLeft ?? 0) + first.left * s;
+    if (
+      left < scrollEl.scrollLeft ||
+      left + first.width * s > scrollEl.scrollLeft + scrollEl.clientWidth
+    ) {
+      scrollEl.scrollLeft = Math.max(0, left - scrollEl.clientWidth / 3);
+    }
+  };
+
+  const search = createPdfSearch({
+    pageCount: () => pageSizes().length,
+    readText: engine.readText,
+    viewPage: currentPage,
+    onJump: (page, match) => inBackground(showMatch(page, match)),
+  });
+  const [findFocus, setFindFocus] = createSignal(0);
+  let focusAfterSearch: HTMLElement | null = null;
+
+  /** Text selected on the pages, when it is short enough to look for. */
+  const selectedText = (): string | undefined => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !scrollEl?.contains(sel.anchorNode)) return undefined;
+    const text = sel.toString().replace(/\s+/g, " ").trim();
+    return text && text.length <= MAX_SEED ? text : undefined;
+  };
+  const openSearch = () => {
+    const text = selectedText();
+    if (search.active()) {
+      if (text) search.setQuery(text);
+      setFindFocus((n) => n + 1);
+      return;
+    }
+    const focused = document.activeElement;
+    focusAfterSearch =
+      focused instanceof HTMLElement && rootRef?.contains(focused) ? focused : null;
+    justOpened = true;
+    search.open(text);
+  };
+  const closeSearch = () => {
+    search.close();
+    const back = focusAfterSearch?.isConnected ? focusAfterSearch : scrollEl;
+    back?.focus({ preventScroll: true });
+  };
+
+  // ----- Keys -----
+  const onViewerKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || previewMode() !== "pdf" || totalPages() === 0) return;
+    const inField = e.target instanceof Element && e.target.matches("input, textarea");
+    let act: (() => void) | undefined;
+    if (matchesShortcut(e, "Mod+F")) act = openSearch;
+    else if (matchesShortcut(e, "F3") || matchesShortcut(e, "Mod+G")) {
+      act = search.active() ? () => search.step(1) : openSearch;
+    } else if (matchesShortcut(e, "Shift+F3") || matchesShortcut(e, "Mod+Shift+G")) {
+      act = search.active() ? () => search.step(-1) : openSearch;
+    } else if (matchesShortcut(e, "Alt+ArrowLeft") && !inField) act = goBack;
+    else if (
+      e.key === "Escape" &&
+      search.active() &&
+      e.target instanceof Node &&
+      scrollEl?.contains(e.target)
+    ) {
+      act = closeSearch;
+    }
+    if (!act) return;
+    e.preventDefault();
+    e.stopPropagation();
+    act();
+  };
+  onMount(() => {
+    // The detached window is nothing but this viewer, so the keys work there
+    // wherever the focus is.
+    const target: HTMLElement | Document = props.embedded ? document : rootRef!;
+    const listener = onViewerKey as EventListener;
+    target.addEventListener("keydown", listener);
+    onCleanup(() => target.removeEventListener("keydown", listener));
+
+    if (props.embedded) return;
+    setPdfControls({
+      page: currentPage,
+      pages: totalPages,
+      setPage: onPage,
+      scale,
+      zoomMode,
+      setZoom: chooseZoom,
+      search,
+      openSearch,
+      closeSearch,
+      hasOutline: () => outline().length > 0,
+      outlineOpen,
+      canGoBack: () => backStack().length > 0,
+      highlightGeometry,
+    });
+    onCleanup(() => setPdfControls(null));
+    const hasPdf = () => previewMode() === "pdf" && totalPages() > 0;
+    const runs: Record<keyof typeof PDF_COMMANDS, () => void> = {
+      "pdf.find": openSearch,
+      "pdf.outline": toggleOutline,
+      "pdf.back": goBack,
+      "pdf.nextPage": () => setPage(currentPage() + 1),
+      "pdf.previousPage": () => setPage(currentPage() - 1),
+      "pdf.zoomIn": () => chooseZoom(stepZoom(scale() * 100, 1)),
+      "pdf.zoomOut": () => chooseZoom(stepZoom(scale() * 100, -1)),
+      "pdf.fitWidth": () => chooseZoom("fit-width"),
+      "pdf.fitPage": () => chooseZoom("fit-page"),
+    };
+    const alsoNeeds: Partial<Record<string, () => boolean>> = {
+      "pdf.outline": () => outline().length > 0,
+      "pdf.back": () => backStack().length > 0,
+      "pdf.nextPage": () => currentPage() < totalPages(),
+      "pdf.previousPage": () => currentPage() > 1,
+    };
+    const paletteCommands = Object.entries(PDF_COMMANDS).map(
+      ([id, title]): EditorCommand => ({
+        id,
+        title,
+        group: msg("PDF"),
+        when: () => hasPdf() && (alsoNeeds[id]?.() ?? true),
+        run: runs[id as keyof typeof PDF_COMMANDS],
+      }),
+    );
+    for (const c of paletteCommands) registerCommand(c);
+    onCleanup(() => {
+      for (const c of paletteCommands) unregisterCommand(c.id);
+    });
+  });
+
+  // Where each thread highlight sits: its words where the anchor text was found
+  // on the page, else the typeset line its position is on. While a load is in
+  // flight the pass would read the OUTGOING document's text, so it is skipped
+  // and the loading() settle re-runs it; the generation capture (mirroring the
+  // engine) drops a pass a newer load superseded mid-flight, so stale rects can
+  // never publish over a new PDF.
+  interface Placement {
+    rects: PtRect[];
+    /** The commented words themselves, not just the line they are on. */
+    exact: boolean;
+  }
+  const [placements, setPlacements] = createSignal<Map<string, Placement>>(new Map());
   createEffect(() => {
     const anns = props.annotations ?? [];
     const sizes = pageSizes();
     if (anns.length === 0 || sizes.length === 0) {
-      setRefinedRects(new Map());
+      setPlacements(new Map());
       return;
     }
     if (loading()) return;
-    const gen = loadGen;
+    const gen = engine.generation();
     void (async () => {
-      const next = new Map<string, PtRect[]>();
+      const next = new Map<string, Placement>();
       for (const a of anns) {
         const size = sizes[a.page - 1];
         if (!size) continue;
-        const content = await getTextContent(a.page);
-        if (gen !== loadGen) return;
+        const content = await engine.textContent(a.page).catch(() => null);
+        if (gen !== engine.generation()) return;
         if (!content) continue;
-        const items = content.items.filter((it): it is TextItem => "str" in it);
-        const rects = locateAnchorRects(items, size.h, a);
-        if (rects) next.set(a.threadId, rects);
+        const items = textRuns(content);
+        const words = locateAnchorRects(items, size.h, a);
+        const line = words || a.box ? null : textLineRect(items, size.h, a);
+        if (words) next.set(a.threadId, { rects: words, exact: true });
+        else if (line) next.set(a.threadId, { rects: [line], exact: false });
       }
-      if (gen !== loadGen) return;
-      setRefinedRects(next);
-    })();
+      if (gen !== engine.generation()) return;
+      setPlacements(next);
+    })().catch((e: unknown) => recordError("pdf-comments", "placing the comments failed", e));
   });
 
+  /** Falls back to the SyncTeX hbox, then to a band across the page. */
+  const placementOf = (a: PdfAnnotation, pageWidth: number): Placement =>
+    placements().get(a.threadId) ?? {
+      exact: false,
+      rects: [
+        a.box ?? {
+          left: 0,
+          top: a.y - HIGHLIGHT_BAND_PT + 2,
+          width: pageWidth,
+          height: HIGHLIGHT_BAND_PT * 1.15,
+        },
+      ],
+    };
+
   /**
-   * The highlight geometry for one thread, in top-origin PDF points, resolved
-   * through the same three tiers the page paints (refined word rects, else the
-   * SyncTeX hbox, else the coarse band). The annotated-PDF export reads it so
-   * the flattened `/Highlight` lands on exactly what the reader sees here,
-   * instead of a bare sticky note at the SyncTeX point.
+   * The highlight geometry for one thread, in top-origin PDF points, as the
+   * page paints it. The annotated-PDF export reads it so the flattened
+   * `/Highlight` lands on exactly what the reader sees here, instead of a bare
+   * sticky note at the SyncTeX point.
    */
   const highlightGeometry = (
     threadId: string,
   ): { page: number; rects: PtRect[] } | null => {
     const a = (props.annotations ?? []).find((x) => x.threadId === threadId);
-    if (!a) return null;
-    const refined = refinedRects().get(threadId);
-    if (refined && refined.length > 0) return { page: a.page, rects: refined };
-    if (a.box) return { page: a.page, rects: [a.box] };
-    const size = pageSizes()[a.page - 1];
-    if (!size) return null;
-    return {
-      page: a.page,
-      rects: [
-        {
-          left: 0,
-          top: a.y - HIGHLIGHT_BAND_PT + 2,
-          width: size.w,
-          height: HIGHLIGHT_BAND_PT * 1.15,
-        },
-      ],
-    };
+    const size = a && pageSizes()[a.page - 1];
+    return a && size ? { page: a.page, rects: placementOf(a, size.w).rects } : null;
   };
 
   // Inverse search fires on double-click (double-tap on touch) — the
@@ -1142,54 +1182,58 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     props.onPageClick(pageNum, xPx / s, yPx / s, selectedText);
   };
 
-  // Opening a thread on a highlight click is deferred briefly so a double-click
-  // (inverse search) on the same band cancels it instead of both firing — the
-  // first `click` of a double-click arrives with the selection still collapsed.
-  let openThreadTimer: number | undefined;
-  const handlePageClick = (e: MouseEvent, pageNum: number) => {
+  // What a click does is deferred briefly so a double-click (inverse search) on
+  // the same spot cancels it instead of both firing: the first `click` of a
+  // double-click arrives with the selection still collapsed.
+  let clickTimer: number | undefined;
+  const cancelClick = () => {
+    window.clearTimeout(clickTimer);
+    clickTimer = undefined;
+  };
+  const handlePageClick = (e: MouseEvent, pageNum: number, pageWidth: number) => {
     if (e.shiftKey) {
       triggerInverseSearch(e, pageNum);
       return;
     }
-    // A plain click on a thread highlight opens its panel entry. Hit-test the
-    // annotation bands here (rather than making the overlay clickable) so the
-    // text layer stays on top for selection without stealing highlight clicks —
-    // the click still bubbles to this page box even when it lands on a glyph.
-    const onOpen = props.onOpenThread;
-    const anns = props.annotations;
-    if (!onOpen || !anns || anns.length === 0) return;
+    // A plain click on a link follows it, and one on a thread highlight opens
+    // its panel entry. Both are hit-tested here (rather than being clickable)
+    // so the text layer stays on top for selection; the click still bubbles to
+    // this page box even when it lands on a glyph.
     const sel = window.getSelection();
-    if (sel && !sel.isCollapsed) return; // mid-selection, not a thread click
+    if (sel && !sel.isCollapsed) return; // mid-selection
+    const act = clickAction(e, pageNum, pageWidth);
+    if (!act) return;
+    e.preventDefault();
+    cancelClick();
+    clickTimer = window.setTimeout(() => {
+      clickTimer = undefined;
+      act();
+    }, DOUBLE_CLICK_MS);
+  };
+  const clickAction = (
+    e: MouseEvent,
+    pageNum: number,
+    pageWidth: number,
+  ): (() => void) | null => {
+    const link = linkUnder(e);
+    if (link) return () => followLink(link);
+    const onOpen = props.onOpenThread;
+    if (!onOpen) return null;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const s = scale();
-    const xPt = (e.clientX - rect.left) / s;
-    const yPt = (e.clientY - rect.top) / s;
-    // Same tier order as the render: refined rects, then the SyncTeX box (both
-    // x AND y), and the y-only band test ONLY for band-fallback annotations —
-    // a full-width hit zone on a refined highlight would swallow clicks the
-    // narrow visual no longer claims.
-    const refined = refinedRects();
-    const inRect = (r: PtRect) =>
-      xPt >= r.left - HIT_SLOP_PT &&
-      xPt <= r.left + r.width + HIT_SLOP_PT &&
-      yPt >= r.top - HIT_SLOP_PT &&
-      yPt <= r.top + r.height + HIT_SLOP_PT;
-    const hit = anns.find((a) => {
-      if (a.page !== pageNum) return false;
-      const rs = refined.get(a.threadId);
-      if (rs) return rs.some(inRect);
-      if (a.box) return inRect(a.box);
-      return yPt >= a.y - HIGHLIGHT_BAND_PT && yPt <= a.y + 3;
-    });
-    if (hit) {
-      e.preventDefault();
-      const id = hit.threadId;
-      if (openThreadTimer) window.clearTimeout(openThreadTimer);
-      openThreadTimer = window.setTimeout(() => {
-        openThreadTimer = undefined;
-        onOpen(id);
-      }, 250);
-    }
+    const xPt = (e.clientX - rect.left) / scale();
+    const yPt = (e.clientY - rect.top) / scale();
+    const hit = props.annotations?.find(
+      (a) =>
+        a.page === pageNum &&
+        placementOf(a, pageWidth).rects.some(
+          (r) =>
+            xPt >= r.left - HIT_SLOP_PT &&
+            xPt <= r.left + r.width + HIT_SLOP_PT &&
+            yPt >= r.top - HIT_SLOP_PT &&
+            yPt <= r.top + r.height + HIT_SLOP_PT,
+        ),
+    );
+    return hit ? () => onOpen(hit.threadId) : null;
   };
 
   // ----- Selection chip: create a review/TODO thread from a PDF selection ----
@@ -1278,19 +1322,19 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     if (scrollRaf) cancelAnimationFrame(scrollRaf);
     window.clearTimeout(holdTimer);
+    window.clearTimeout(redrawTimer);
     scrollEl?.removeEventListener("scroll", trackScrollPage);
     scrollEl?.removeEventListener("wheel", onWheelZoom);
     if (hasGestureEvents) {
       scrollEl?.removeEventListener("gesturestart", onGestureStart);
       scrollEl?.removeEventListener("gesturechange", onGestureChange);
       scrollEl?.removeEventListener("gestureend", onGestureEnd);
+    } else {
+      for (const type of TOUCH_EVENTS) scrollEl?.removeEventListener(type, onTouch);
     }
-    if (openThreadTimer) window.clearTimeout(openThreadTimer);
-    for (const slot of slots.values()) {
-      slot.task?.cancel();
-      slot.textLayer?.cancel();
-    }
-    taskRef?.destroy();
+    cancelClick();
+    engine.dispose();
+
   });
 
   const totalPages = () => pageSizes().length;
@@ -1304,309 +1348,42 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
     if (el) el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   };
 
-  // Commit the page-nav input: a number goes through setPage (which clamps
-  // and holds the scroll tracker); anything else reverts. The value is
-  // re-stamped either way so a no-op or clamped commit still shows the
-  // canonical page. Same-page commits skip setPage — it scrolls the page top
-  // into view, which would yank a mid-page reading position.
-  const commitPageInput = (el: HTMLInputElement) => {
-    const n = Number.parseInt(el.value.trim(), 10);
-    if (Number.isFinite(n) && n !== untrack(currentPage)) setPage(n);
-    el.value = String(untrack(currentPage));
+  /** A page typed into the toolbar is a jump; its arrows are just reading on. */
+  const onPage = (n: number) => {
+    if (Math.abs(n - currentPage()) > 1) rememberPlace();
+    setPage(n);
   };
 
-  const fileName = () =>
-    props.path ? props.path.split(/[\\/]/).pop() ?? "" : "";
-
-  // One Button morphs between Compile/Recompile and Stop: a <Show> swap would
-  // unmount the node the keyboard user just activated, dropping focus to
-  // <body> on every compile start/settle.
-  const stoppable = () => Boolean(props.compiling && props.onCancelCompile);
+  const inverted = () => editorSettings().pdfInvertDark && isDarkTheme(theme());
 
   return (
     <div ref={rootRef} class="relative flex h-full min-w-0 flex-col overflow-hidden">
-      {/* Toolbar — 44px (56px on coarse pointers, where the controls bump to
-          44px effective targets). Layout per /design/screens-editor.md
-          (updated 2026-05-15):
-            [Recompile] [Export icon] [Logs/Console icon] [AI icon]   …   [page nav] [zoom]
-          Icon-only toggles carry their labels as IconButton tooltips; the
-          Logs/Console icon only renders when console position is "in PDF
-          panel". The Recompile button keeps its label because it's the
-          primary action. */}
-      {/* relative z-10, deliberately: @container's layout containment makes
-          this toolbar an ATOMIC stacking context with z-index auto, so the
-          later-in-tree content area painted over the whole toolbar — the
-          compile/export/zoom dropdowns (z-40/50 INSIDE the atom) rendered
-          under the PDF. A positive z-index lifts the atom above the pane;
-          the PDF-internal z chain (canvas < rects 1 < text 2 < synctex 4)
-          is untouched. */}
-      <div
-        class="@container relative z-10 flex flex-shrink-0 items-center gap-1 border-b border-glass-stroke px-2.5"
-        classList={{
-          "h-14": touchAffordances(),
-          "h-[44px]": !touchAffordances(),
-        }}
-      >
-        <Button
-          variant={stoppable() ? "danger" : "primary"}
-          size="compact"
-          onClick={() =>
-            stoppable() ? props.onCancelCompile?.() : props.onCompile?.()
-          }
-          loading={props.compiling && !props.onCancelCompile}
-          leadingIcon={
-            stoppable() ? (
-              <Square size={12} stroke-width={2.2} />
-            ) : (
-              <Play size={12} stroke-width={2.2} />
-            )
-          }
-          class={`relative gap-2 rounded-lg pl-3 pr-2.5 font-semibold ${
-            stoppable() ? "" : "glow-accent disabled:opacity-60"
-          }`}
-        >
-          <span>
-            {stoppable()
-              ? "Stop"
-              : props.compiling
-                ? "Compiling…"
-                : totalPages() > 0
-                  ? "Recompile"
-                  : "Compile"}
-          </span>
-          {/* KbdHint hides itself on tablet; the Show keeps the empty ml-1
-              wrapper from leaving phantom trailing space in the button. */}
-          <Show when={!stoppable() && !isTabletViewport()}>
-            <span class="ml-1 hidden @[28rem]:inline-flex">
-              <KbdHint shortcut="Mod+Enter" size="md" tone="dark" />
-            </span>
-          </Show>
-        </Button>
-        <Show when={props.compileStartedAt != null}>
-          {/* aria-hidden: the sr-only compile live region already announces
-              state; a ticking clock would just be noise. */}
-          <span aria-hidden="true" class="mono ml-1 text-xs tabular-nums text-fg-3">
-            {elapsed()}
-          </span>
-        </Show>
-
-        <Show when={!props.embedded}>
-          <div class="relative" ref={compileMenuRef}>
-            <IconButton
-              label="Compile options"
-              size="md"
-              touchTarget
-              onClick={() => setCompileMenuOpen((v) => !v)}
-              aria-expanded={compileMenuOpen()}
-            >
-              <ChevronDown size={12} class="opacity-70" />
-            </IconButton>
-            <Show when={compileMenuOpen()}>
-              <div
-                class="glass absolute left-0 z-40 mt-1 w-[248px] rounded-lg p-2.5"
-                style={{ background: "var(--color-popover-bg)" }}
-              >
-                <div class="flex flex-col gap-2.5">
-                  <Switch
-                    label="Compile on save"
-                    checked={editorSettings().autoCompile}
-                    onChange={(v) =>
-                      setEditorSettings({ ...editorSettings(), autoCompile: v })
-                    }
-                  />
-                  <Switch
-                    label="Stop on first error"
-                    checked={editorSettings().stopOnFirstError}
-                    onChange={(v) =>
-                      setEditorSettings({ ...editorSettings(), stopOnFirstError: v })
-                    }
-                  />
-                  <div class="border-t border-glass-stroke pt-2 text-xs text-fg-3">
-                    Engine:{" "}
-                    <span class="text-fg-2">
-                      {COMPILE_ENGINE_LABEL[compileEngine()] ?? compileEngine()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </Show>
-          </div>
-        </Show>
-
-        <Show when={!props.embedded}>
-          <ExportMenu pdfPath={props.path} highlightGeometry={highlightGeometry} />
-        </Show>
-
-        <Show when={consolePosition() === "pdf-tab" && !props.embedded}>
-          <ToolbarIconToggle
-            active={previewMode() === "console"}
-            onClick={() =>
-              setPreviewMode(previewMode() === "console" ? "pdf" : "console")
-            }
-            icon={<Terminal size={16} />}
-            label="Logs"
-          />
-        </Show>
-
-        <Show when={aiEnabled() && !props.embedded}>
-          <ToolbarIconToggle
-            active={previewMode() === "ai"}
-            onClick={() => setPreviewMode(previewMode() === "ai" ? "pdf" : "ai")}
-            icon={<Sparkles size={16} />}
-            label="AI"
-            activityDot={chatStreaming()}
-          />
-        </Show>
-
-        <Show when={loading() && previewMode() === "pdf"}>
-          <Loader2 size={12} class="ml-2 animate-spin text-fg-3" />
-        </Show>
-        <Show when={fileName() && !loading() && previewMode() === "pdf"}>
-          <span class="mono ml-2 truncate text-xs text-fg-3">
-            {fileName()}
-          </span>
-        </Show>
-
-        <div class="ml-auto flex items-center gap-1.5">
-          <Show when={previewMode() === "pdf"}>
-            {/* Page nav */}
-            <div class="glass-inset flex items-center gap-1 rounded-md p-0.5">
-              <IconButton
-                label="Previous page"
-                size="sm"
-                touchTarget
-                onClick={() => setPage(currentPage() - 1)}
-                disabled={totalPages() === 0 || currentPage() <= 1}
-                style={{ color: "var(--color-fg-1)" }}
-              >
-                <ChevronUp size={12} class="opacity-70" />
-              </IconButton>
-              <div
-                class="mono flex items-center gap-1 text-xs"
-                classList={{
-                  "px-3": touchAffordances(),
-                  "px-2": !touchAffordances(),
-                }}
-              >
-                <Show
-                  when={totalPages() > 0}
-                  fallback={<span class="font-medium text-fg-1">–</span>}
-                >
-                  <input
-                    type="text"
-                    inputmode="numeric"
-                    aria-label="Current page"
-                    value={currentPage()}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.currentTarget.blur(); // blur commits
-                      } else if (e.key === "Escape") {
-                        e.stopPropagation();
-                        e.currentTarget.value = String(currentPage());
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    onBlur={(e) => commitPageInput(e.currentTarget)}
-                    class="mono bg-transparent text-center font-medium text-fg-1 outline-none"
-                    classList={{ "py-2.5": touchAffordances() }}
-                    style={{
-                      width: `${Math.max(2, String(totalPages()).length)}ch`,
-                    }}
-                  />
-                </Show>
-                <span class="text-fg-4">/</span>
-                <span class="text-fg-2">{totalPages() === 0 ? "–" : totalPages()}</span>
-              </div>
-              <IconButton
-                label="Next page"
-                size="sm"
-                touchTarget
-                onClick={() => setPage(currentPage() + 1)}
-                disabled={totalPages() === 0 || currentPage() >= totalPages()}
-                style={{ color: "var(--color-fg-1)" }}
-              >
-                <ChevronDown size={12} class="opacity-70" />
-              </IconButton>
-            </div>
-
-            {/* Zoom dropdown — rightmost element per updated layout */}
-            <div class="relative" ref={zoomRef}>
-              <button
-                type="button"
-                onClick={() => setZoomOpen((v) => !v)}
-                aria-haspopup="listbox"
-                aria-expanded={zoomOpen()}
-                aria-label="Zoom"
-                class="lift glass-soft flex items-center gap-1.5 rounded-md px-2.5 text-sm"
-                classList={{
-                  "h-11": touchAffordances(),
-                  "h-8": !touchAffordances(),
-                }}
-              >
-                <ZoomIn size={12} class="opacity-70" />
-                <span class="mono hidden min-w-[58px] text-left text-fg-1 @[28rem]:inline">
-                  {Math.round(scale() * 100)}%
-                </span>
-                <ChevronDown size={10} class="opacity-50" />
-              </button>
-              <Show when={zoomOpen()}>
-                <div
-                  role="listbox"
-                  tabindex={-1}
-                  onKeyDown={(e) => handleListboxKeydown(e, zoomRef, () => setZoomOpen(false))}
-                  class="glass absolute right-0 z-40 mt-1 w-[140px] overflow-hidden rounded-lg py-1"
-                  style={{ background: "var(--color-popover-bg)" }}
-                >
-                  <For
-                    each={
-                      [
-                        { mode: "fit-width" as ZoomMode, label: "Fit width" },
-                        { mode: "fit-page" as ZoomMode, label: "Fit page" },
-                      ]
-                    }
-                  >
-                    {(opt) => (
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={zoomMode() === opt.mode}
-                        tabindex={-1}
-                        onClick={() => selectZoom(opt.mode)}
-                        class={`flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
-                          zoomMode() === opt.mode ? "text-fg-1 font-medium" : "text-fg-2"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    )}
-                  </For>
-                  <div class="my-1 border-t border-glass-stroke" />
-                  <For each={ZOOM_PRESETS}>
-                    {(z) => (
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={zoomMode() === z}
-                        tabindex={-1}
-                        onClick={() => selectZoom(z)}
-                        class={`flex h-7 w-full items-center px-3 text-left text-sm hover:bg-[var(--color-control-fill)] ${
-                          zoomMode() === z ? "text-fg-1 font-medium" : "text-fg-2"
-                        }`}
-                      >
-                        {z}%
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </div>
-          </Show>
-        </div>
-      </div>
+      <Show when={!props.bare}>
+      <PdfToolbar
+        host={props}
+        loading={loading()}
+        totalPages={totalPages()}
+        currentPage={currentPage()}
+        onPage={onPage}
+        onFocusPages={focusPages}
+        scale={scale()}
+        zoomMode={zoomMode()}
+        onZoom={chooseZoom}
+        searchOpen={search.active()}
+        onToggleSearch={() => (search.active() ? closeSearch() : openSearch())}
+        hasOutline={outline().length > 0}
+        outlineOpen={outlineOpen()}
+        onToggleOutline={toggleOutline}
+        canGoBack={backStack().length > 0}
+        onBack={goBack}
+        highlightGeometry={highlightGeometry}
+      />
+      </Show>
 
       <Show when={err() && previewMode() === "pdf"}>
-        <div class="select-text px-3 py-2 text-xs text-[var(--color-err)]">{err()}</div>
+        <div role="status" class="select-text px-3 py-2 text-xs text-[var(--color-err)]">
+          {err()}
+        </div>
       </Show>
 
       {/* Stale-preview ribbon — in normal flow between toolbar and pages so
@@ -1615,14 +1392,29 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
         <StaleRibbon onShowErrors={props.onShowErrors} />
       </Show>
       <Show when={props.fromLastBuild && !props.stale && previewMode() === "pdf"}>
-        <FromLastBuildRibbon />
+        <NoticeRibbon>{t("From last build. Nothing compiled yet this session")}</NoticeRibbon>
+      </Show>
+      <Show when={props.chapterOnly && !props.stale && previewMode() === "pdf"}>
+        <NoticeRibbon>
+          {t("Only the drafted chapter. Compile to see the whole document")}
+        </NoticeRibbon>
       </Show>
 
       {/* Content area. The PDF scroll container stays mounted at all times so
           the IntersectionObserver root + per-page slots survive preview-mode
           switches; the AI / console panes overlay it and the scroll container
           hides via display:none (which also frees its canvases while away). */}
-      <div class="relative min-h-0 flex-1 overflow-hidden">
+      <div class="@container relative flex min-h-0 flex-1">
+        <Show when={outlineOpen() && outline().length > 0 && previewMode() === "pdf"}>
+          <PdfOutlinePanel
+            entries={outline()}
+            current={outlineIndex()}
+            takesFocus={takesFocus}
+            onFollow={followLink}
+            onClose={closeOutline}
+          />
+        </Show>
+        <div class="relative min-w-0 flex-1 overflow-hidden">
         <Show when={previewMode() === "ai"}>
           <div class="absolute inset-0 overflow-hidden">
             <AiView />
@@ -1639,23 +1431,29 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             track) scrollbar area permanently reserved there instead. */}
         <div
           ref={setScrollEl}
-          class="scroll absolute inset-0 overflow-x-auto overflow-y-scroll"
+          // Focusable, so a click on a page gives the preview the keyboard:
+          // arrows and Page Down scroll it, and the find shortcut means it.
+          tabindex={0}
+          role="region"
+          aria-label={t("PDF pages")}
+          onPointerMove={(e) => {
+            if (e.pointerType === "mouse") setShownLink(e.buttons ? null : linkUnder(e));
+          }}
+          onPointerLeave={() => setShownLink(null)}
+          class="scroll absolute inset-0 overflow-x-auto overflow-y-scroll focus-visible:-outline-offset-2"
+          classList={{ "pdf-link-hover": shownLink() !== null }}
           style={{
             background: "var(--color-overlay-dim)",
             "scrollbar-gutter": "stable",
+            // Two fingers are ours, see onTouch.
+            "touch-action": "pan-x pan-y",
             display: previewMode() === "pdf" ? undefined : "none",
-            // Dark-mode PDF reading: invert + hue-rotate keeps color figures
-            // roughly true while flipping the white page to dark.
-            filter:
-              editorSettings().pdfInvertDark && isDarkTheme(theme())
-                ? "invert(0.92) hue-rotate(180deg)"
-                : undefined,
           }}
         >
           <Show
             when={pageSizes().length > 0}
             fallback={
-              <div class="flex h-full items-center justify-center text-sm text-fg-3">
+              <div class="flex h-full flex-col items-center justify-center gap-3 text-sm text-fg-3">
                 <Show
                   when={loading()}
                   fallback={
@@ -1664,8 +1462,8 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                       fallback={
                         <span>
                           {props.path
-                            ? "No PDF yet. Click Recompile"
-                            : "Compile to render PDF"}
+                            ? t("No PDF yet. Click Recompile")
+                            : t("Compile to render PDF")}
                         </span>
                       }
                     >
@@ -1677,24 +1475,38 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                         leadingIcon={<Play size={12} stroke-width={2.2} />}
                         class="glow-accent rounded-lg font-semibold"
                       >
-                        Compile to render PDF
+                        {t("Compile to render PDF")}
                       </Button>
+                      <Show when={props.compiling && props.downloadingPackages}>
+                        <p role="status" class="max-w-[300px] px-4 text-center text-fg-2">
+                          {t(
+                            "Downloading the packages this document needs. That happens the first time, and can take a minute or two.",
+                          )}
+                        </p>
+                      </Show>
                     </Show>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" />
+                  <span class="flex items-center gap-2" role="status">
+                    <Loader2 size={14} class="animate-spin" />
+                    {t("Loading the PDF…")}
+                  </span>
                 </Show>
               </div>
             }
           >
-            <div class="flex flex-col items-center gap-4 py-6">
+            {/* As wide as its widest page. A centered page that sticks out of
+                its container on the left cannot be scrolled to. */}
+            <div
+              class={`flex w-max min-w-full flex-col items-center gap-4 ${props.bare ? "p-3" : "p-6"}`}
+            >
               <For each={pageSizes()}>
                 {(sz, i) => {
                   const pageNum = i() + 1;
                   return (
                     <div
                       data-page={pageNum}
-                      class="relative rounded-md bg-white shadow-[0_18px_60px_rgba(0,0,0,0.35),0_2px_6px_rgba(0,0,0,0.25)]"
+                      class="relative isolate rounded-md shadow-[0_18px_60px_rgba(0,0,0,0.35),0_2px_6px_rgba(0,0,0,0.25)]"
                       style={{
                         width: `${Math.round(sz.w * scale())}px`,
                         height: `${Math.round(sz.h * scale())}px`,
@@ -1705,101 +1517,90 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                         "--scale-round-x": "1px",
                         "--scale-round-y": "1px",
                       }}
-                      onClick={(e) => handlePageClick(e, pageNum)}
+                      onClick={(e) => handlePageClick(e, pageNum, sz.w)}
                       onDblClick={(e) => {
-                        // This gesture is a double-click (inverse search) — cancel
-                        // any highlight-open its first click may have armed.
-                        if (openThreadTimer) {
-                          window.clearTimeout(openThreadTimer);
-                          openThreadTimer = undefined;
-                        }
+                        cancelClick();
                         // A double-click always jumps to source; when it landed
                         // on a word, mirror that word's selection in the editor.
                         const selText =
                           window.getSelection()?.toString().trim() || undefined;
                         triggerInverseSearch(e, pageNum, selText);
                       }}
-                      title="Double-click to jump to source"
+                      title={shownLink() ? undefined : t("Double-click to jump to source")}
                     >
                       <div class="mono absolute -left-12 top-1.5 select-none text-[10px] text-fg-3">
-                        p. {pageNum}
+                        {t("p. {page}", { page: pageNum })}
                       </div>
                       <div
                         data-pidx={pageNum}
                         ref={(el) => registerPage(pageNum, el)}
-                        class="absolute inset-0 overflow-hidden rounded-md"
+                        class="absolute inset-0 overflow-hidden rounded-md bg-white"
+                        // Reading in the dark: invert + hue-rotate keeps color
+                        // figures roughly true while flipping the white page.
+                        // On the page image alone, so the highlights, the
+                        // selection and the search marks keep their own colors.
+                        style={{
+                          filter: inverted() ? "invert(0.92) hue-rotate(180deg)" : undefined,
+                        }}
                       />
-                      {/* Thread highlights — per open review/TODO thread
-                          SyncTeX-resolved to this page. Three tiers: refined
-                          per-line word rects when the anchor text matched the
-                          page's text items; else the SyncTeX hbox; else the
-                          full-width line band. Painted under the text layer
-                          (z:1 < z:2), pointer-events none; clicks are
-                          hit-tested on the page box (handlePageClick) so the
-                          text layer keeps selection. */}
+                      {/* Thread highlights: per open review/TODO thread placed on
+                          this page. Painted under the text layer (z:1 < z:2),
+                          pointer-events none; clicks are hit-tested on the page
+                          box (handlePageClick) so the text layer keeps
+                          selection. */}
                       <For each={props.annotations?.filter((a) => a.page === pageNum) ?? []}>
                         {(a) => {
-                          const isTodo = a.kind === "todo";
-                          const tint = isTodo ? "var(--color-warn)" : "var(--color-accent-1)";
+                          const tint =
+                            a.kind === "todo" ? "var(--color-warn)" : "var(--color-accent-1)";
+                          const placed = () => placementOf(a, sz.w);
                           return (
-                            <Show
-                              when={refinedRects().get(a.threadId)}
-                              fallback={
-                                <Show
-                                  when={a.box}
-                                  fallback={
-                                    <div
-                                      class="pointer-events-none absolute left-0 right-0 rounded-[2px]"
-                                      style={{
-                                        top: `${(a.y - HIGHLIGHT_BAND_PT + 2) * scale()}px`,
-                                        height: `${HIGHLIGHT_BAND_PT * 1.15 * scale()}px`,
-                                        "z-index": 1,
-                                        background: `color-mix(in srgb, ${tint} 20%, transparent)`,
-                                        "border-left": `2px solid ${tint}`,
-                                      }}
-                                    />
-                                  }
-                                >
-                                  {(box) => (
-                                    <div
-                                      class="pointer-events-none absolute rounded-[2px]"
-                                      style={{
-                                        left: `${(box().left - 1) * scale()}px`,
-                                        top: `${(box().top - 1) * scale()}px`,
-                                        width: `${(box().width + 2) * scale()}px`,
-                                        height: `${(box().height + 2) * scale()}px`,
-                                        "z-index": 1,
-                                        background: `color-mix(in srgb, ${tint} 20%, transparent)`,
-                                        "border-left": `2px solid ${tint}`,
-                                      }}
-                                    />
-                                  )}
-                                </Show>
-                              }
-                            >
-                              {(rects) => (
-                                <For each={rects()}>
-                                  {(r) => (
-                                    <div
-                                      class="pointer-events-none absolute rounded-[2px]"
-                                      style={{
-                                        left: `${(r.left - 1) * scale()}px`,
-                                        top: `${(r.top - 1) * scale()}px`,
-                                        width: `${(r.width + 2) * scale()}px`,
-                                        height: `${(r.height + 2) * scale()}px`,
-                                        "z-index": 1,
-                                        background: `color-mix(in srgb, ${tint} 30%, transparent)`,
-                                      }}
-                                    />
-                                  )}
-                                </For>
+                            <For each={placed().rects}>
+                              {(r) => (
+                                <div
+                                  data-thread={a.threadId}
+                                  class="pointer-events-none absolute rounded-[2px]"
+                                  style={{
+                                    left: `${(r.left - 1) * scale()}px`,
+                                    top: `${(r.top - 1) * scale()}px`,
+                                    width: `${(r.width + 2) * scale()}px`,
+                                    height: `${(r.height + 2) * scale()}px`,
+                                    "z-index": 1,
+                                    background: `color-mix(in srgb, ${tint} ${placed().exact ? 30 : 20}%, transparent)`,
+                                    "border-left": placed().exact
+                                      ? undefined
+                                      : `2px solid ${tint}`,
+                                  }}
+                                />
                               )}
-                            </Show>
+                            </For>
                           );
                         }}
                       </For>
+                      <Show when={visiblePages().has(pageNum)}>
+                        <LinkLayer
+                          page={pageNum}
+                          scale={scale()}
+                          document={documentId()}
+                          load={engine.links}
+                          onLinks={(page, links) => {
+                            if (links.length > 0) linksOnPage.set(page, links);
+                            else linksOnPage.delete(page);
+                          }}
+                          onFocusLink={setShownLink}
+                          onFollow={followLink}
+                        />
+                        <Show when={search.active()}>
+                          <SearchLayer
+                            page={pageNum}
+                            scale={scale()}
+                            inverted={inverted()}
+                            search={search}
+                            rectsOf={rectsOf}
+                          />
+                        </Show>
+                      </Show>
                       <div
-                        ref={(el) => setTextHost(pageNum, el)}
+                        ref={(el) => engine.setTextHost(pageNum, el)}
                         class="pdf-text-layer"
                       />
                       <Show when={highlight()?.page === pageNum}>
@@ -1822,14 +1623,34 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                 }}
               </For>
               <div class="mono mt-2 text-[10px] text-fg-3">
-                End of preview ({totalPages()} pages)
+                {tn(totalPages(), "End of preview ({n} page)", "End of preview ({n} pages)")}
               </div>
             </div>
           </Show>
         </div>
+          <Show when={!props.bare && search.active() && previewMode() === "pdf"}>
+            <PdfFindBar
+              search={search}
+              takesFocus={takesFocus}
+              focusRequest={findFocus()}
+              onClose={closeSearch}
+            />
+          </Show>
+          {/* Where a link leads, the way a browser shows it. */}
+          <Show when={previewMode() === "pdf" && shownLink()}>
+            {(link) => (
+              <div
+                class="pointer-events-none absolute bottom-2 left-2 z-20 max-w-[calc(100%-32px)] truncate rounded-md border border-glass-stroke px-2 py-1 text-xs text-fg-1"
+                style={{ background: "var(--color-popover-bg)" }}
+              >
+                {linkLabel(link())}
+              </div>
+            )}
+          </Show>
+        </div>
       </div>
 
-      {/* Selection chip — floats above a PDF text selection with Comment / TODO.
+      {/* Selection chip: floats above a PDF text selection with Comment / TODO.
           Rendered at the viewer root (NOT inside the scroll
           container, which may carry the dark-invert `filter` that would both
           re-tint the chip and break its positioning). */}
@@ -1854,7 +1675,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
             fallback={
               <div class="flex w-[248px] flex-col gap-1.5 p-2">
                 <div class="label-xs px-0.5 text-fg-3">
-                  {chipMode() === "todo" ? "New TODO" : "New comment"}
+                  {chipMode() === "todo" ? t("New TODO") : t("New comment")}
                 </div>
                 <textarea
                   ref={chipTextarea}
@@ -1867,7 +1688,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     }
                   }}
                   rows={3}
-                  placeholder="Add a note…"
+                  placeholder={t("Add a note…")}
                   class="w-full resize-none rounded-md bg-[var(--color-control-fill)] p-2 text-sm text-fg-1 outline-none placeholder:text-fg-3"
                 />
                 <div class="flex items-center justify-end gap-1.5">
@@ -1876,14 +1697,14 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
                     onClick={clearChip}
                     class="rounded-md px-2 py-1 text-xs text-fg-3 hover:text-fg-1"
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
                   <button
                     type="button"
                     onClick={chipSubmit}
                     class="lift rounded-md accent-grad px-2.5 py-1 text-xs font-semibold"
                   >
-                    {chipMode() === "todo" ? "Add TODO" : "Add comment"}
+                    {chipMode() === "todo" ? t("Add TODO") : t("Add comment")}
                   </button>
                 </div>
               </div>
@@ -1895,7 +1716,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
               <Show when={props.onCreateThread}>
                 <ChipAction
                   icon={<MessageSquare size={13} />}
-                  label="Comment"
+                  label={t("Comment")}
                   onClick={() => chipCompose("comment")}
                 />
                 <ChipAction
@@ -1918,7 +1739,7 @@ export const PdfViewer: Component<PdfViewerProps> = (props) => {
  * opacity transition; the global motion kill-switch (motion.css) zeroes the
  * duration under reduced motion, so no per-surface guard is needed.
  */
-const FromLastBuildRibbon: Component = () => {
+const NoticeRibbon: ParentComponent = (props) => {
   const [shown, setShown] = createSignal(false);
   onMount(() => requestAnimationFrame(() => setShown(true)));
   return (
@@ -1927,10 +1748,10 @@ const FromLastBuildRibbon: Component = () => {
         shown() ? "opacity-100" : "opacity-0"
       }`}
       style={{
-        background: "color-mix(in srgb, var(--color-accent) 10%, transparent)",
+        background: "color-mix(in srgb, var(--color-accent-1) 10%, transparent)",
       }}
     >
-      <span class="min-w-0 flex-1 truncate">From last build. Nothing compiled yet this session</span>
+      <span class="min-w-0 flex-1 truncate">{props.children}</span>
     </div>
   );
 };
@@ -1953,7 +1774,7 @@ const StaleRibbon: Component<{ onShowErrors?: () => void }> = (props) => {
         style={{ color: "var(--color-warn)" }}
       />
       <span class="min-w-0 flex-1 truncate">
-        Preview is stale. Showing the last successful compile
+        {t("Preview is stale. Showing the last successful compile")}
       </span>
       <Show when={props.onShowErrors}>
         <button
@@ -1962,7 +1783,7 @@ const StaleRibbon: Component<{ onShowErrors?: () => void }> = (props) => {
           class="flex-shrink-0 font-medium underline-offset-2 hover:underline"
           style={{ color: "var(--color-warn)" }}
         >
-          View errors
+          {t("View errors")}
         </button>
       </Show>
     </div>
@@ -1983,49 +1804,3 @@ const ChipAction: Component<{
     <span>{props.label}</span>
   </button>
 );
-
-/**
- * Square icon-only toggle for the PDF toolbar (Logs/Console, AI). 36px
- * hit target (44px on coarse pointers via touchTarget); the icon scales with
- * `--ui-icon-chrome` density (20px Cozy).
- * The IconButton tooltip carries the label. Colors ride inline style: the
- * active/inactive fg must beat the ghost variant's text utilities, and the
- * active accent wash must beat glass-soft.
- */
-const ToolbarIconToggle: Component<{
-  active: boolean;
-  onClick: () => void;
-  icon: any;
-  label: string;
-  /** Subtle corner dot — e.g. an AI stream running behind another pane. */
-  activityDot?: boolean;
-}> = (props) => (
-  <IconButton
-    label={props.label}
-    size="lg"
-    touchTarget
-    onClick={props.onClick}
-    aria-pressed={props.active}
-    class={`relative ${
-      props.active ? "" : "glass-soft enabled:hover:bg-[var(--color-control-fill-hover)]"
-    }`}
-    style={
-      props.active
-        ? {
-            color: "var(--color-fg-1)",
-            background: "color-mix(in srgb, var(--color-accent-1) 18%, transparent)",
-            border: "1px solid color-mix(in srgb, var(--color-accent-1) 45%, transparent)",
-          }
-        : { color: "var(--color-fg-2)" }
-    }
-  >
-    {props.icon}
-    <Show when={props.activityDot}>
-      <span
-        class="absolute right-1 top-1 h-1.5 w-1.5 animate-pulse rounded-full"
-        style={{ background: "var(--color-accent-1)" }}
-      />
-    </Show>
-  </IconButton>
-);
-

@@ -132,11 +132,26 @@ describe("settings-store editor persisted shape", () => {
       "lineHeight",
       "lineNumbers",
       "lineWrap",
+      "mathPreview",
       "pdfDefaultZoom",
       "pdfInvertDark",
       "stopOnFirstError",
       "tabSize",
       "visualModeLatex",
+    ]);
+  });
+
+  it("fits the page to the pane where the old default zoom was stored", () => {
+    const stored = (pdfDefaultZoom: number | string) => {
+      hydrateSettings(loadedWith("editor", { ...buildSettings().editor, pdfDefaultZoom }));
+      return buildSettings().editor.pdfDefaultZoom;
+    };
+    expect([110, "fit-page", 125, 9000, "wide"].map(stored)).toEqual([
+      "fit-width",
+      "fit-page",
+      125,
+      300,
+      "fit-width",
     ]);
   });
 
@@ -171,6 +186,16 @@ describe("settings-store editor persisted shape", () => {
     const { autosaveEnabled: _omitted, ...older } = buildSettings().editor;
     hydrateSettings(loadedWith("editor", older));
     expect(buildSettings().editor.autosaveEnabled).toBe(true);
+  });
+});
+
+describe("settings-store shortcuts", () => {
+  it("persists the chosen ones and drops what cannot be a shortcut", () => {
+    expect(buildSettings().shortcuts).toEqual({});
+    hydrateSettings(loadedWith("shortcuts", { "format.bold": "Mod+Shift+B", "core.save": "s" }));
+    expect(buildSettings().shortcuts).toEqual({ "format.bold": "Mod+Shift+B" });
+    hydrateSettings(loadedWith("shortcuts", undefined));
+    expect(buildSettings().shortcuts).toEqual({});
   });
 });
 
@@ -235,5 +260,24 @@ describe("settings-store hydrateSettings", () => {
     expect(
       (buildSettings() as unknown as Record<string, unknown>).someFutureSection,
     ).toBeUndefined();
+  });
+});
+
+describe("settings-store Typst compiler", () => {
+  it("keeps a valid choice, and falls back for a missing or unknown one", () => {
+    hydrateSettings(loadedWith("typstEngine", "builtin"));
+    expect(buildSettings().typstEngine).toBe("builtin");
+    hydrateSettings(loadedWith("typstEngine", "tinymist"));
+    expect(buildSettings().typstEngine).toBe("auto");
+    hydrateSettings(loadedWith("typstEngine", undefined));
+    expect(buildSettings().typstEngine).toBe("auto");
+  });
+
+  it("downloads packages unless offline compiling was switched on", () => {
+    hydrateSettings(loadedWith("compile", undefined));
+    expect(buildSettings().compile?.strictOffline).toBe(false);
+    hydrateSettings(loadedWith("compile", { strictOffline: true }));
+    expect(buildSettings().compile?.strictOffline).toBe(true);
+    hydrateSettings(loadedWith("compile", undefined));
   });
 });

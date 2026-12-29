@@ -2,7 +2,7 @@ import type { Component } from "solid-js";
 
 /**
  * Four radial-gradient blobs behind all glass surfaces, ported from
- * `design_files/Projects.html` ambient layer. Mounted once at screen root
+ * `design_files/old/Projects.html` ambient layer. Mounted once at screen root
  * (`absolute inset-0`).
  *
  * The `<div class="grain">` film-grain overlay used to ship here too but

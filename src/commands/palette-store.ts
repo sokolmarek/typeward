@@ -1,7 +1,9 @@
 import { createSignal } from "solid-js";
 
+import { msg } from "~/i18n";
 import type { ChatMessage } from "~/integrations/types";
 import { registerCommand } from "./registry";
+import { editorOnScreen } from "~/lib/editor-screen";
 import { project } from "~/stores/editor-store";
 
 /**
@@ -56,6 +58,10 @@ const [requestNewProject, setRequestNewProjectInternal] = createSignal(false);
  */
 const [requestSaveTemplate, setRequestSaveTemplateInternal] = createSignal(false);
 
+/** "Open the DOI and arXiv lookup" intent. The dialog is rendered once at the App
+ *  root, because it needs an open project but no reference manager. */
+const [requestDoiLookup, setRequestDoiLookupInternal] = createSignal(false);
+
 /** "Open the rename-label dialog" intent, raised by the `latex.renameLabel`
  *  command; RenameLabelDialog (App root) reads the cursor + drives the rename. */
 const [requestRenameLabelSignal, setRequestRenameLabelInternal] = createSignal(0);
@@ -63,6 +69,20 @@ const [requestRenameLabelSignal, setRequestRenameLabelInternal] = createSignal(0
 /** "Open the find-references list" intent, raised by `latex.findReferences`;
  *  FindReferencesDialog (App root) reads the cursor + lists every occurrence. */
 const [requestFindReferencesSignal, setRequestFindReferencesInternal] = createSignal(0);
+
+/** Whether the symbol palette is open. It lives in the editor screen, and
+ *  closes with it. */
+const [symbolsOpen, setSymbolsOpen] = createSignal(false);
+export { setSymbolsOpen, symbolsOpen };
+
+/** Goes up whenever the symbol palette is asked for, also while it is open and
+ *  somebody works in the text beside it. */
+const [symbolsAsked, setSymbolsAsked] = createSignal(0);
+export { symbolsAsked };
+export const openSymbols = (): void => {
+  setSymbolsOpen(true);
+  setSymbolsAsked((n) => n + 1);
+};
 
 /**
  * "Please open the History sidebar tab" intent. Raised by the
@@ -99,7 +119,9 @@ export interface AiActionRequestInfo {
   label: string;
   /** The exact outbound message list (assembled + capped in context.ts). */
   messages: ChatMessage[];
-  snapshot: { from: number; to: number; text: string };
+  /** `doc` is the whole text of the file at that moment, to find the place again
+   *  when the file has changed since. */
+  snapshot: { path: string; doc: string; from: number; to: number; text: string };
   /**
    * Pre-computed result (chat bubble "Apply to selection") — the dialog
    * skips streaming and goes straight to the diff preview. Nothing is sent.
@@ -127,6 +149,7 @@ export const paletteSeedGeneration_ = paletteSeedGeneration;
 export const recentCommandIds_ = recentCommandIds;
 export const requestNewProject_ = requestNewProject;
 export const requestSaveTemplate_ = requestSaveTemplate;
+export const requestDoiLookup_ = requestDoiLookup;
 export const requestRenameLabel_ = requestRenameLabelSignal;
 export const requestFindReferences_ = requestFindReferencesSignal;
 export const requestHistoryPanel_ = requestHistoryPanel;
@@ -176,17 +199,16 @@ export const noteRecentCommand = (id: string): void => {
 // the global keyboard router either way.
 registerCommand({
   id: "core.quickOpen",
-  title: "Go to file",
-  subtitle: "Jump to any text file in the open project",
+  title: msg("Go to file"),
+  subtitle: msg("Jump to any text file in the open project"),
   shortcut: "Mod+P",
-  group: "Navigation",
+  group: msg("Navigation"),
   scope: "global",
   // project() outlives the editor screen (it isn't cleared on navigate), so
   // gate on the editor actually being mounted — a goto intent raised from the
   // Projects/Settings screens has no consumer and would apply on a later
   // mount as a stale surprise. Same marker the keyboard router scopes on.
-  when: () =>
-    project() !== null && document.querySelector("[data-editor-shell]") !== null,
+  when: () => project() !== null && editorOnScreen(),
   run: () => {
     openPaletteWithQuery("file:");
   },
@@ -199,6 +221,7 @@ export const setRequestSaveTemplate = (v: boolean) =>
   setRequestSaveTemplateInternal(v);
 /** Bump to open the rename-label dialog (a nonce, so repeated invocations
  *  re-trigger even without an intervening close). */
+export const setRequestDoiLookup = (v: boolean) => setRequestDoiLookupInternal(v);
 export const requestRenameLabel = () =>
   setRequestRenameLabelInternal((n) => n + 1);
 /** Bump to open the find-references list. */

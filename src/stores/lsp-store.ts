@@ -1,8 +1,14 @@
 import { createSignal } from "solid-js";
+import { t } from "~/i18n";
+import { isTauriMobile } from "~/lib/platform";
 import * as lspIpc from "~/lib/lsp/client";
-import { initSession, pathToFileUri, type LspSession } from "~/lib/lsp/cm6";
+import type { LspSession } from "~/lib/lsp/cm6";
+import { pathToFileUri } from "~/lib/lsp/protocol";
 import type { Project } from "~/adapters/types";
 import type { LspLanguage } from "~/adapters/languages";
+import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
+import { notifyError } from "~/lib/toast";
 
 export type { LspLanguage };
 
@@ -13,6 +19,41 @@ interface SessionEntry {
 }
 
 const [sessions, setSessions] = createSignal<SessionEntry[]>([]);
+
+export const SERVER_NAMES: Record<LspLanguage, string> = {
+  latex: "texlab",
+  typst: "tinymist",
+};
+
+/** Set while a server that should run does not. */
+type Trouble = "restarting" | "stopped";
+const [trouble, setTrouble] = createSignal<ReadonlyMap<LspLanguage, Trouble>>(new Map());
+export const serverTrouble = (language: LspLanguage): Trouble | undefined =>
+  trouble().get(language);
+
+const noteTrouble = (language: LspLanguage, state: Trouble | undefined): void => {
+  if (trouble().get(language) === state) return;
+  setTrouble((prev) => {
+    const next = new Map(prev);
+    if (state) next.set(language, state);
+    else next.delete(language);
+    return next;
+  });
+};
+
+/** What the open project started, so that it can be started again. */
+interface Launch {
+  project: Project;
+  isCurrent: () => boolean;
+}
+const launches = new Map<LspLanguage, Launch>();
+/** When each server stopped on its own lately. */
+const crashes = new Map<LspLanguage, number[]>();
+const restartTimers = new Map<LspLanguage, ReturnType<typeof setTimeout>>();
+
+const CRASH_WINDOW_MS = 5 * 60_000;
+/** One wait per restart. A crash after the last of them ends it. */
+const RESTART_DELAYS_MS = [1_000, 5_000, 20_000];
 
 // Concurrent startSession calls for the same language both pass the
 // `findSession` check before either registers — track in-flight starts so
@@ -50,6 +91,9 @@ async function startSession(
   project: Project,
   isCurrent: () => boolean = () => true,
 ): Promise<LspSession | null> {
+  // A tablet has no language servers and may not start programs.
+  if (isTauriMobile()) return null;
+  if (isCurrent()) launches.set(language, { project, isCurrent });
   // Avoid duplicate sessions per language.
   const existing = findSession(language);
   if (existing) return existing;
@@ -94,8 +138,16 @@ async function doStartSession(
     });
   } catch (e) {
     // Most common case: the LSP binary (texlab / tinymist) isn't installed.
-    // Swallow — the editor still works, just without LSP features.
+    // Swallow it: the editor still works, just without LSP features. Only a
+    // server that ran before, or that the user asked for, is missed.
     console.warn(`LSP unavailable for ${language}:`, e);
+    if (isCurrent() && serverTrouble(language)) {
+      noteTrouble(language, "stopped");
+      notifyError(
+        t("{server} did not start", { server: SERVER_NAMES[language] }),
+        describeIpcError(e),
+      );
+    }
     return null;
   }
   if (!isCurrent()) {
@@ -107,6 +159,9 @@ async function doStartSession(
 
   const client = lspIpc.wrap(transport);
   try {
+    // On demand: this store is part of the boot bundle, and the module brings
+    // all of CodeMirror with it.
+    const { initSession } = await import("~/lib/lsp/cm6");
     const session = await initSession(client, pathToFileUri(project.rootPath));
     if (!isCurrent()) {
       await session.stop().catch(() => {
@@ -118,25 +173,73 @@ async function doStartSession(
       ...prev,
       { language, projectRoot: project.rootPath, session },
     ]);
-    // Evict the session when its server dies (crash / reader EOF). wrap()
-    // already rejects in-flight requests on close; without this the dead entry
-    // lingers in the registry for the project's lifetime, so findSession keeps
-    // handing out a zombie and no fresh server is ever started. After eviction
-    // the next open of a matching file spawns a new server.
+    noteTrouble(language, undefined);
     transport.onClose(() => {
+      // A session that was stopped on purpose has left the list already.
+      if (!sessions().some((e) => e.session === session)) return;
       setSessions((prev) => prev.filter((e) => e.session !== session));
+      void transport.stop().catch(() => {
+        /* the process is gone; this only detaches the listeners */
+      });
+      restartAfterCrash(language);
     });
     return session;
   } catch (e) {
     console.warn(`LSP initialize failed for ${language}:`, e);
-    await client.stop();
+    await client.stop().catch(() => {
+      /* the process may be gone already */
+    });
+    if (isCurrent()) restartAfterCrash(language);
     return null;
   }
 }
 
+function restartAfterCrash(language: LspLanguage): void {
+  const launch = launches.get(language);
+  if (!launch?.isCurrent()) return;
+  const now = Date.now();
+  const recent = (crashes.get(language) ?? []).filter((t) => now - t < CRASH_WINDOW_MS);
+  const delay = RESTART_DELAYS_MS[recent.length];
+  crashes.set(language, [...recent, now]);
+  if (delay === undefined) {
+    noteTrouble(language, "stopped");
+    notifyError(
+      t("{server} keeps stopping", { server: SERVER_NAMES[language] }),
+      t("Its completion and checks are off for now. Editing and compiling work as before."),
+      { label: t("Restart"), run: () => inBackground(restartServer(language)) },
+    );
+    return;
+  }
+  noteTrouble(language, "restarting");
+  restartTimers.set(
+    language,
+    setTimeout(() => inBackground(startSession(language, launch.project, launch.isCurrent)), delay),
+  );
+}
+
+/** Whether the open project has a server to restart, running or not. */
+function canRestartServer(language: LspLanguage): boolean {
+  return launches.has(language);
+}
+
+/** Stop the server if it runs, and start it again. */
+async function restartServer(language: LspLanguage): Promise<void> {
+  const launch = launches.get(language);
+  if (!launch) return;
+  clearTimeout(restartTimers.get(language));
+  crashes.delete(language);
+  noteTrouble(language, "restarting");
+  const running = findSession(language);
+  setSessions((prev) => prev.filter((e) => e.language !== language));
+  await running?.stop().catch(() => {
+    /* server already gone */
+  });
+  await startSession(language, launch.project, launch.isCurrent);
+}
+
 /**
- * Stop every running session — call when the project is closed or the app
- * unmounts. Errors are swallowed (the server might already be dead).
+ * Stop every running session, when the project is closed or replaced. Errors
+ * are swallowed (the server might already be dead).
  */
 async function stopAllSessions(): Promise<void> {
   // Pending starts belong to the project being closed — drop them (before the
@@ -144,11 +247,14 @@ async function stopAllSessions(): Promise<void> {
   // registered yet) so a same-key reopen issues a fresh start instead of
   // adopting a promise that self-cancels to null via its stale isCurrent.
   inFlight.clear();
+  for (const timer of restartTimers.values()) clearTimeout(timer);
+  restartTimers.clear();
+  launches.clear();
+  crashes.clear();
+  if (trouble().size > 0) setTrouble(new Map());
   const current = sessions();
-  // No-op when already empty. EditorScreen calls this synchronously from a
-  // createEffect; without this guard, setSessions([]) writes a fresh array
-  // reference on every call, re-triggering the effect that reads sessions() in
-  // an infinite loop (e.g. when the editor route mounts with no project).
+  // No-op when already empty: setSessions([]) writes a fresh array reference
+  // each time, and would wake everything that reads sessions() for nothing.
   if (current.length === 0) return;
   setSessions([]);
   await Promise.all(
@@ -160,4 +266,12 @@ async function stopAllSessions(): Promise<void> {
   );
 }
 
-export { findSession, serverCapabilities, sessions, startSession, stopAllSessions };
+export {
+  canRestartServer,
+  findSession,
+  restartServer,
+  serverCapabilities,
+  sessions,
+  startSession,
+  stopAllSessions,
+};

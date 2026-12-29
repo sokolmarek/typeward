@@ -5,26 +5,35 @@
 //   npm run release -- <x.y.z> --dry-run  print the plan, write nothing
 //
 // Writes the one version into every place it's duplicated, refreshes the app's
-// Cargo.lock entry, then commits + tags. The four version sources kept in sync:
+// Cargo.lock entry, then commits + tags. The version sources kept in sync:
 //   - package.json          (via `npm version`, which also updates package-lock.json)
 //   - src-tauri/tauri.conf.json
 //   - src-tauri/Cargo.toml   ([package].version)
 //   - src-tauri/Cargo.lock   (the `typeward` package entry)
+// and the texts that name the current release (bump-version.lib.mjs):
+//   - README.md              (the sentence and the download links)
+//   - .github/ISSUE_TEMPLATE/bug.yml
+//   - docs/src/data/release.json
+//
+// The notes in .github/release-notes/v<x.y.z>.md have to exist first: release.yml
+// puts them on the release page and into the update dialog.
 //
 // Cargo.lock refresh mechanism: `cargo update -p typeward --offline`. Because
 // only the root package's own version changed (no dependency graph change), this
-// reconciles the single lock entry without any network access — the cheap,
+// reconciles the single lock entry without any network access: the cheap,
 // correct move on this repo (verified). package-lock.json is refreshed by
 // `npm version --no-git-tag-version` for the same in-sync reason (so CI's
 // `npm ci` doesn't reject a version-drifted lock).
 //
-// Pushing the tag is intentionally NOT done here — that's the human trigger for
+// Pushing the tag is intentionally NOT done here: that's the human trigger for
 // release.yml. Refuses to run on a dirty tree so the release commit is clean.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { CURRENT_RELEASE, notesProblem, notesFile, withVersion } from "./bump-version.lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -61,10 +70,10 @@ const dirty = git(["status", "--porcelain"]);
 if (dirty) {
   if (dryRun) {
     console.warn(
-      "note: working tree is dirty — a real run would refuse. Continuing (dry-run only prints).",
+      "note: working tree is dirty, so a real run would refuse. Continuing (dry-run only prints).",
     );
   } else {
-    die("working tree is dirty. Commit or stash first — the release commit must be clean.");
+    die("working tree is dirty. Commit or stash first: the release commit must be clean.");
   }
 }
 
@@ -79,6 +88,11 @@ const tagExists = (() => {
 })();
 if (tagExists) {
   die(`tag ${tag} already exists.`);
+}
+
+const missingNotes = notesProblem(repoRoot, version);
+if (missingNotes) {
+  die(missingNotes);
 }
 
 // --- read current versions (for the plan) ---------------------------------
@@ -97,10 +111,29 @@ const currentConf = confText.match(/"version"\s*:\s*"([^"]+)"/)?.[1];
 // dependency versions live inside `{ version = "2", ... }` and never match ^.
 const currentCargo = cargoText.match(/^version = "([^"]+)"/m)?.[1];
 
+// All of it is worked out before the first file is written, so a text that has
+// changed its shape cannot leave half a release behind.
+if (!currentConf || !currentCargo) {
+  die("found no version in tauri.conf.json or Cargo.toml.");
+}
+let texts;
+try {
+  texts = CURRENT_RELEASE.map(({ file }) => {
+    const path = join(repoRoot, file);
+    return { file, path, ...withVersion(file, readFileSync(path, "utf8"), version) };
+  });
+} catch (error) {
+  die(error.message);
+}
+
 console.log(`Planned release: ${tag}`);
 console.log(`  package.json      ${currentPkg} -> ${version}  (+ package-lock.json)`);
 console.log(`  tauri.conf.json   ${currentConf} -> ${version}`);
 console.log(`  Cargo.toml        ${currentCargo} -> ${version}  (+ Cargo.lock via cargo update)`);
+for (const { file, from, places } of texts) {
+  console.log(`  ${file}   ${from} -> ${version}  (${places} ${places === 1 ? "place" : "places"})`);
+}
+console.log(`  notes             ${notesFile(version)}`);
 console.log(`  git commit        chore(release): ${tag}`);
 console.log(`  git tag           ${tag}  (not pushed)`);
 
@@ -130,6 +163,8 @@ writeFileSync(
   cargoText.replace(/^version = "[^"]+"/m, `version = "${version}"`),
 );
 
+for (const { path, text } of texts) writeFileSync(path, text);
+
 // Cargo.lock: reconcile the single `typeward` entry, offline.
 execFileSync(
   "cargo",
@@ -146,6 +181,7 @@ git([
   "src-tauri/tauri.conf.json",
   "src-tauri/Cargo.toml",
   "src-tauri/Cargo.lock",
+  ...texts.map(({ file }) => file),
 ]);
 git(["commit", "-m", `chore(release): ${tag}`]);
 git(["tag", tag]);

@@ -1,4 +1,5 @@
 import { selectAll, toggleComment } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ClipboardPaste,
@@ -9,14 +10,21 @@ import {
   ScanSearch,
   Scissors,
   SquareSlash,
+  Table2,
   TextSelect,
 } from "lucide-solid";
 import { syncForwardFromCursor } from "~/commands/actions";
+import { msg, t } from "~/i18n";
+import { setFocusMode } from "~/stores/ui-store";
 import { setRequestHistoryPanel } from "~/commands/palette-store";
 import { getCommand } from "~/commands/registry";
 import { describeIpcError } from "~/lib/errors";
+import { formattingLanguageForPath } from "~/commands/format-actions";
+import { pasteAsTable } from "~/lib/editing/paste";
+import { inBackground } from "~/lib/in-background";
+import { toLF } from "~/lib/reviews/lines";
 import { notifyError } from "~/lib/toast";
-import { lastResult, project } from "~/stores/editor-store";
+import { activeFile, lastResult, project } from "~/stores/editor-store";
 import {
   registerEditorMenuAction,
   type EditorMenuContext,
@@ -25,36 +33,40 @@ import {
 /**
  * The built-in editor context-menu actions. Clipboard runs through the Tauri
  * plugin because `navigator.clipboard.readText()` is unreliable in the
- * webview (moved verbatim from the old inline menu in text-shell).
+ * webview.
  *
  * Actions mutate via `ctx.view.state` read at run time — not the offsets
  * snapshotted into ctx at open — so a doc change between open and click can't
  * splice stale ranges. `ctx` fields feed the `when()`/`enabled()` predicates.
  */
 
+/** What is selected, a line for each cursor that has something. */
+const selectedText = ({ state }: EditorView): string =>
+  state.selection.ranges
+    .filter((range) => !range.empty)
+    .map(({ from, to }) => state.sliceDoc(from, to))
+    .join("\n");
+
 const cut = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
-    notifyError("Couldn't cut", describeIpcError(e));
+    notifyError(t("Couldn't cut"), describeIpcError(e));
     return;
   }
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: "" },
-    selection: { anchor: sel.from },
-  });
+  view.dispatch(view.state.replaceSelection(""));
   view.focus();
 };
 
 const copy = async ({ view }: EditorMenuContext) => {
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return;
+  const text = selectedText(view);
+  if (!text) return;
   try {
-    await writeText(view.state.doc.sliceString(sel.from, sel.to));
+    await writeText(text);
   } catch (e) {
-    notifyError("Couldn't copy", describeIpcError(e));
+    notifyError(t("Couldn't copy"), describeIpcError(e));
   }
 };
 
@@ -63,16 +75,12 @@ const paste = async ({ view }: EditorMenuContext) => {
   try {
     text = await readText();
   } catch (e) {
-    notifyError("Couldn't paste", describeIpcError(e));
+    notifyError(t("Couldn't paste"), describeIpcError(e));
     return;
   }
   if (!text) return;
-  const sel = view.state.selection.main;
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: text },
-    selection: { anchor: sel.from + text.length },
-    scrollIntoView: true,
-  });
+  // The document counts a Windows line ending as one character.
+  view.dispatch(view.state.replaceSelection(toLF(text)), { scrollIntoView: true });
   view.focus();
 };
 
@@ -85,7 +93,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.cut",
-    label: "Cut",
+    label: msg("Cut"),
     icon: Scissors,
     group: "clipboard",
     order: 0,
@@ -94,7 +102,7 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.copy",
-    label: "Copy",
+    label: msg("Copy"),
     icon: Copy,
     group: "clipboard",
     order: 1,
@@ -103,15 +111,24 @@ export function registerBaseEditorMenuActions(): void {
   });
   registerEditorMenuAction({
     id: "editor.paste",
-    label: "Paste",
+    label: msg("Paste"),
     icon: ClipboardPaste,
     group: "clipboard",
     order: 2,
     run: paste,
   });
   registerEditorMenuAction({
+    id: "editor.pasteAsTable",
+    label: msg("Paste as table"),
+    icon: Table2,
+    group: "clipboard",
+    order: 2.5,
+    when: () => formattingLanguageForPath(activeFile()?.relPath ?? "") !== null,
+    run: ({ view }) => pasteAsTable(view),
+  });
+  registerEditorMenuAction({
     id: "editor.selectAll",
-    label: "Select all",
+    label: msg("Select all"),
     icon: TextSelect,
     group: "clipboard",
     order: 3,
@@ -123,7 +140,7 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.toggleComment",
-    label: "Toggle comment",
+    label: msg("Toggle comment"),
     icon: SquareSlash,
     group: "edit",
     // CM's toggleComment reads `commentTokens` language data (stex declares
@@ -142,45 +159,44 @@ export function registerBaseEditorMenuActions(): void {
 
   registerEditorMenuAction({
     id: "editor.addComment",
-    label: "Add comment",
+    label: msg("Add comment"),
     icon: MessageSquarePlus,
     group: "review",
     order: 0,
     enabled: (ctx) => ctx.hasSelection,
-    run: () => void getCommand("review.addComment")?.run(),
+    run: () => inBackground(getCommand("review.addComment")?.run()),
   });
   registerEditorMenuAction({
     id: "editor.addTodo",
-    label: "Add TODO",
+    label: msg("Add TODO"),
     icon: ListTodo,
     group: "review",
     order: 1,
     enabled: (ctx) => ctx.hasSelection,
-    run: () => void getCommand("review.addTodo")?.run(),
+    run: () => inBackground(getCommand("review.addTodo")?.run()),
   });
 
   registerEditorMenuAction({
     id: "editor.fileHistory",
-    label: "Project history",
+    label: msg("Project history"),
     icon: History,
     group: "navigate",
     order: 0,
     run: () => {
+      // The list hangs from the top bar.
+      setFocusMode(false);
       setRequestHistoryPanel(true);
     },
   });
   registerEditorMenuAction({
     id: "editor.revealInPdf",
-    label: "Reveal in PDF",
+    label: msg("Reveal in PDF"),
     icon: ScanSearch,
     group: "navigate",
     order: 1,
-    // Forward search needs SyncTeX data, so: a LaTeX project, a LaTeX source
-    // file, and a compiled PDF to point into.
-    when: (ctx) =>
-      ctx.language === "latex" &&
-      project()?.format === "latex" &&
-      !!lastResult()?.outputPath,
-    run: () => void syncForwardFromCursor(),
+    // Forward search needs a source file of the project's own format and a
+    // compiled PDF to point into.
+    when: (ctx) => ctx.language === project()?.format && !!lastResult()?.outputPath,
+    run: () => inBackground(syncForwardFromCursor()),
   });
 }

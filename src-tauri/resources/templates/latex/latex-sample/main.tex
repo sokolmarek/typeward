@@ -1,0 +1,46 @@
+% A sample to try things out. Delete the project when you no longer need it.
+\documentclass[11pt,a4paper]{article}
+\usepackage[hmargin=2.5cm, vmargin=2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\title{How a Cup of Tea Cools}
+\author{Your Name}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{The question}
+
+A cup of tea is poured at 90\,$^\circ$C and left in a room at 20\,$^\circ$C. How long does it take to cool to 60\,$^\circ$C, when it can be drunk?
+
+\section{The model}
+
+Newton found that a warm body cools faster the warmer it is than the room around it~\cite{newton1701}. If the tea starts at the temperature $T_0$ and the room has the temperature $T_r$, then the tea has, after $t$ minutes, the temperature
+\begin{equation}
+  T(t) = T_r + (T_0 - T_r)\, e^{-kt},
+  \label{eq:cooling}
+\end{equation}
+where the number $k$ says how fast the cup lets the heat out.
+
+\section{The answer}
+
+For $k = 0.04$ per minute, Equation~\eqref{eq:cooling} gives the curve in Figure~\ref{fig:cooling}. The tea reaches 60\,$^\circ$C after 14 minutes.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\linewidth]{cooling.pdf}
+  \caption{The temperature of the tea in the first hour.}
+  \label{fig:cooling}
+\end{figure}
+
+\section{Your turn}
+
+Change a sentence or a number in the source and press \emph{Recompile} above the preview. The figure is the file \texttt{cooling.pdf}, and the citation comes from \texttt{references.bib}.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

@@ -1,4 +1,6 @@
 import { createSignal } from "solid-js";
+import { t } from "~/i18n";
+import { relPathWithin } from "~/lib/project-paths";
 import { notifyInfo } from "~/lib/toast";
 import { watchProject, type WatchHandle } from "~/lib/watcher/client";
 import { noteProjectFilesChanged } from "~/stores/index-store";
@@ -40,9 +42,14 @@ const TYPEWARD_DIR_PATTERN = /[\\/]\.typeward[\\/]/;
 // on every project open.
 let notifiedWatcherFailure = false;
 
+/**
+ * `onFiles` hears which files of the project changed on disk, by us or by another
+ * program, as project-relative paths. Undefined means anything may have changed.
+ */
 async function startWatching(
   root: string,
   isCurrent: () => boolean = () => true,
+  onFiles: (relPaths: string[] | undefined) => void = () => {},
 ): Promise<void> {
   await stopWatching();
   if (!isCurrent()) return;
@@ -65,9 +72,12 @@ async function startWatching(
       // defensive second layer. (Filtering per-path, not dropping the whole
       // batch when one path happens to be a snapshot — a coalesced event can
       // legitimately carry both.)
-      const touchesRealFile = ev.paths.some((p) => !TYPEWARD_DIR_PATTERN.test(p));
-      if (!touchesRealFile) return;
+      const files = ev.paths.filter((p) => !TYPEWARD_DIR_PATTERN.test(p));
+      if (files.length === 0) return;
       setFsVersion((n) => n + 1);
+      // After a missed event Rust names the root itself.
+      const relPaths = files.map((p) => relPathWithin(root, p));
+      onFiles(relPaths.every((p) => p !== null) ? relPaths : undefined);
       // Same "project files changed" signal drives a label/citation reindex
       // (no-ops when no project index is loaded; debounced internally).
       noteProjectFilesChanged();
@@ -79,8 +89,8 @@ async function startWatching(
     if (!notifiedWatcherFailure) {
       notifiedWatcherFailure = true;
       notifyInfo(
-        "File watching unavailable",
-        "External changes won't refresh the file tree automatically.",
+        t("File watching unavailable"),
+        t("External changes won't refresh the file tree automatically."),
       );
     }
   }
@@ -91,12 +101,13 @@ async function stopWatching(): Promise<void> {
     currentUnsubscribe();
     currentUnsubscribe = null;
   }
-  if (currentHandle) {
-    await currentHandle.stop().catch(() => {
-      /* already torn down */
-    });
-    currentHandle = null;
-  }
+  // Let go of the handle before waiting: the next project's watcher may start
+  // meanwhile, and clearing the variable afterwards would orphan that one.
+  const handle = currentHandle;
+  currentHandle = null;
+  await handle?.stop().catch(() => {
+    /* already torn down */
+  });
 }
 
 export { fsVersion, startWatching, stopWatching };

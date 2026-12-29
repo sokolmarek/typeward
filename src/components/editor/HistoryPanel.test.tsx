@@ -1,4 +1,4 @@
-import { render, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "~/adapters/types";
 
@@ -43,6 +43,9 @@ vi.mock("~/integrations/cloud/init", () => ({
   notifyLocalSave: spies.notifyLocalSave,
 }));
 
+import { EditorView } from "@codemirror/view";
+import { setActiveEditorView } from "~/stores/editor-view-store";
+import { HistoryMenu } from "./HistoryMenu";
 import { HistoryPanel } from "./HistoryPanel";
 import {
   activeFile,
@@ -74,7 +77,7 @@ const localTs = (daysAgo: number, hour: number) => {
 // Four recorded versions, newest first (the Rust list order), across two
 // files and two local calendar days. main.tex sizes newest-first are
 // 2048 → 2048 → 1024, so its summaries are "edited, size unchanged",
-// "+1.0 KB", "first version".
+// "+1\u00a0KB", "first version".
 const V_NEW = {
   relPath: "main.tex",
   hash: "a".repeat(64),
@@ -102,7 +105,10 @@ const V_FIRST = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  spies.historyListProject.mockResolvedValue([V_NEW, V_MID, V_OLD, V_FIRST]);
+  spies.historyListProject.mockResolvedValue({
+    versions: [V_NEW, V_MID, V_OLD, V_FIRST],
+    setAside: null,
+  });
   spies.readProjectTextFile.mockResolvedValue("disk content");
   spies.historyReadVersion.mockResolvedValue("old content");
   spies.historyRestore.mockResolvedValue("old content");
@@ -151,15 +157,15 @@ describe("HistoryPanel", () => {
       [...list.querySelectorAll("li .text-xs")].map((s) => s.textContent ?? "");
     const [newSummary, midSummary] = rowSummaries(lists[0]);
     expect(newSummary).toContain("edited, size unchanged");
-    expect(midSummary).toContain("+1.0 KB");
+    expect(midSummary).toContain("+1\u00a0KB");
     const [introSummary, firstSummary] = rowSummaries(lists[1]);
     expect(introSummary).toContain("first version");
     expect(firstSummary).toContain("first version");
 
     // The absolute size moved off the row into its tooltip.
     const rows = [...container.querySelectorAll("li button")];
-    expect(rows[0].getAttribute("title")).toContain("2.0 KB");
-    expect(rows[2].getAttribute("title")).toContain("100 B");
+    expect(rows[0].getAttribute("title")).toContain("2\u00a0KB");
+    expect(rows[2].getAttribute("title")).toContain("100\u00a0B");
   });
 
   it("selecting a version opens a read-only diff against the current buffer", async () => {
@@ -174,6 +180,7 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "current buffer",
+        { hideUnchanged: true },
       );
     });
     // Kobalte portals the dialog into document.body.
@@ -196,8 +203,33 @@ describe("HistoryPanel", () => {
         expect.any(HTMLElement),
         "old content",
         "disk content",
+        { hideUnchanged: true },
       );
     });
+  });
+
+  it("shows nothing of the last version while the next one is read", async () => {
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+    fireEvent.keyDown(restoreButton()!, { key: "Escape" });
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+
+    spies.mountHistoryDiff.mockClear();
+    spies.historyReadVersion.mockReturnValue(new Promise(() => {}));
+    (await findAllByText("main.tex"))[1].click();
+    await screen.findByText("Loading version…");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
+  });
+
+  it("does not offer to restore the text the file already has", async () => {
+    spies.historyReadVersion.mockResolvedValue("current buffer");
+    const { findAllByText } = render(() => <HistoryPanel />);
+    (await findAllByText("main.tex"))[0].click();
+    await screen.findByText("Both have the same text.");
+    expect(restoreButton()?.disabled).toBe(true);
+    expect(spies.mountHistoryDiff).not.toHaveBeenCalled();
   });
 
   it("restore saves a dirty buffer first, then adopts the restored content clean", async () => {
@@ -236,7 +268,7 @@ describe("HistoryPanel", () => {
       expect(activeFile()?.dirty).toBe(false);
       expect(activeFile()?.baseHash).toBe("h:old content");
     });
-    // The adopt generation bumped — text-shell folds it into the editor key,
+    // The adopt generation bumped. EditorPool folds it into the editor key,
     // so the mounted CodeMirror remounts on the restored content instead of
     // keeping the pre-restore doc (which autosave would write back to disk).
     expect(activeFile()?.adoptGeneration).toBe(1);
@@ -295,9 +327,76 @@ describe("HistoryPanel", () => {
     expect(spies.notifyLocalSave).not.toHaveBeenCalled();
   });
 
+  it("stays open under the comparison, so the mouse can restore", async () => {
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+
+    // A press outside the popover closes it, and the window is outside of it.
+    fireEvent.mouseDown(restoreButton()!);
+    expect(restoreButton()).toBeTruthy();
+    fireEvent.click(restoreButton()!);
+    await waitFor(() => expect(activeFile()?.content).toBe("old content"));
+
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+  });
+
+  it("leads from a restored version to the text", async () => {
+    const view = new EditorView({ parent: document.body });
+    setActiveEditorView(view);
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+    restoreButton()!.focus();
+    fireEvent.click(restoreButton()!);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Project history" })).toBeNull(),
+    );
+    // Kobalte gives the focus back a moment after its window has closed.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(view.contentDOM);
+    setActiveEditorView(null);
+    view.destroy();
+  });
+
+  it("goes back from the comparison to the list with Escape", async () => {
+    render(() => <HistoryMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Project history" }));
+    fireEvent.click((await screen.findAllByText("main.tex"))[0]);
+    await waitFor(() => expect(restoreButton()?.disabled).toBe(false));
+
+    fireEvent.keyDown(restoreButton()!, { key: "Escape" });
+    await waitFor(() => expect(restoreButton()).toBeUndefined());
+    expect(screen.getByRole("group", { name: "Project history" })).toBeTruthy();
+    fireEvent.keyDown(screen.getAllByText("main.tex")[0], { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Project history" })).toBeNull();
+  });
+
   it("shows the empty state for a project with no history", async () => {
-    spies.historyListProject.mockResolvedValue([]);
+    spies.historyListProject.mockResolvedValue({ versions: [], setAside: null });
     const { findByText } = render(() => <HistoryPanel />);
     await findByText(/No versions yet/);
+  });
+
+  it("says that loading failed instead of that there is nothing", async () => {
+    spies.historyListProject.mockRejectedValueOnce("io error: the file is locked");
+    const { findByRole, findByText, queryByText } = render(() => <HistoryPanel />);
+    expect((await findByRole("alert")).textContent).toContain("the file is locked");
+    expect(queryByText(/No versions yet/)).toBeNull();
+
+    (await findByRole("button", { name: "Try again" })).click();
+    await findByText("Today");
+  });
+
+  it("says where the versions of a damaged history went", async () => {
+    spies.historyListProject.mockResolvedValue({
+      versions: [],
+      setAside: "/data/history/abc/damaged-17",
+    });
+    const { findByText } = render(() => <HistoryPanel />);
+    await findByText("/data/history/abc/damaged-17");
   });
 });

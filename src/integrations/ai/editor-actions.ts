@@ -12,6 +12,7 @@ import type { Component } from "solid-js";
 import type { EditorCommand } from "~/adapters/types";
 import { registerEditorMenuAction } from "~/components/editor/context-menu/registry";
 import { registerCommand } from "~/commands/registry";
+import { msg } from "~/i18n";
 import {
   AI_ACTIONS,
   type AiActionId,
@@ -58,7 +59,7 @@ export function registerAiEditorActions(): void {
       id: def.id,
       title: def.title,
       subtitle: def.subtitle,
-      group: "AI",
+      group: msg("AI"),
       scope: "editor",
       when: () =>
         aiAssistantEnabled() &&

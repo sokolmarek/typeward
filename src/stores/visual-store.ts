@@ -1,7 +1,11 @@
 import { createSignal } from "solid-js";
 
+import { isVisualEligibleFile } from "~/adapters/languages";
+import { msg, t } from "~/i18n";
 import { recordError } from "~/lib/telemetry";
 import { notifyInfo } from "~/lib/toast";
+import { project } from "~/stores/editor-store";
+import { editorSettings } from "~/stores/settings-store";
 
 /**
  * Session-scoped visual-mode pause state. A file whose parse blows the budget
@@ -19,11 +23,22 @@ const [pausedPaths, setPausedPaths] = createSignal<ReadonlySet<string>>(
 
 let toastShown = false;
 
-export const visualPaused = (relPath: string): boolean =>
-  pausedPaths().has(relPath);
+// Together with the project, because nearly every one has a main.tex.
+const pauseKey = (relPath: string): string =>
+  `${project()?.rootPath ?? ""}\n${relPath}`;
 
-export const VISUAL_PAUSED_TOOLTIP =
-  "Visual mode paused for this file: it's too large or unusual to render live";
+export const visualPaused = (relPath: string): boolean =>
+  pausedPaths().has(pauseKey(relPath));
+
+/** Whether the editor of this file shows the rendered text and not the source. */
+export const visualEditing = (relPath: string): boolean =>
+  editorSettings().visualModeLatex &&
+  isVisualEligibleFile(relPath) &&
+  !visualPaused(relPath);
+
+export const VISUAL_PAUSED_TOOLTIP = msg(
+  "Visual mode paused for this file: it's too large or unusual to render live",
+);
 
 /**
  * Popover intent raised by the visual layer's widget activation (and by
@@ -50,18 +65,22 @@ export const clearVisualPopover = (): void => {
 };
 
 export function markVisualPaused(relPath: string): void {
-  if (pausedPaths().has(relPath)) return;
+  const key = pauseKey(relPath);
+  if (pausedPaths().has(key)) return;
   setPausedPaths((prev) => {
     const next = new Set(prev);
-    next.add(relPath);
+    next.add(key);
     return next;
   });
   recordError("visual", "visual mode paused (parse budget exceeded)", relPath);
   if (!toastShown) {
     toastShown = true;
     notifyInfo(
-      "Visual mode paused",
-      `"${relPath}" is too large or unusual to render live, so it stays in source mode for this session.`,
+      t("Visual mode paused"),
+      t(
+        '"{file}" is too large or unusual to render live, so it stays in source mode for this session.',
+        { file: relPath },
+      ),
     );
   }
 }

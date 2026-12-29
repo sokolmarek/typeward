@@ -30,9 +30,12 @@ vi.mock("~/ipc", () => ({
   synctexForward: h.synctexForward,
   synctexInverse: h.synctexInverse,
 }));
-vi.mock("~/lib/toast", () => ({ notifyError: h.notifyError }));
+vi.mock("~/lib/toast", () => ({ notifyError: h.notifyError, notifyInfo: vi.fn() }));
 vi.mock("~/lib/hash", () => ({ sha256Hex: h.sha256Hex }));
-vi.mock("~/integrations/cloud/init", () => ({ notifyLocalSave: h.notifyLocalSave }));
+vi.mock("~/integrations/cloud/init", () => ({
+  hasSyncConflict: () => false,
+  notifyLocalSave: h.notifyLocalSave,
+}));
 vi.mock("~/integrations/cloud/core", () => ({ suffixWithConflict: h.suffixWithConflict }));
 vi.mock("~/lib/telemetry", () => ({ recordError: h.recordError }));
 vi.mock("~/adapters/latex/LatexAdapter", () => ({
@@ -52,8 +55,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
+import { previousRoute, setPreviousRoute, settingsSectionIntent } from "~/stores/nav-store";
+import { setNavigator } from "./palette-store";
 import {
   compileActiveProject,
+  compileStartedAt,
+  openSettings,
   pathRelativeToProjectRoot,
   saveActiveFile,
 } from "./actions";
@@ -62,8 +69,10 @@ import {
   compileState,
   lastResult,
   openFile,
+  pdfVersion,
   resetCompileState,
   resetTabs,
+  setLastResult,
   setProject,
   type OpenFile,
 } from "~/stores/editor-store";
@@ -254,6 +263,37 @@ describe("save-after-pull conflict guard", () => {
   });
 });
 
+describe("openSettings", () => {
+  const at = (route: string) => window.history.replaceState(null, "", route);
+
+  beforeEach(() => {
+    setPreviousRoute(null);
+    setNavigator(at);
+  });
+
+  it("remembers the editor together with its project", () => {
+    at("/editor?path=%2FA%20b");
+    openSettings();
+    expect(window.location.pathname).toBe("/settings");
+    expect(previousRoute()).toBe("/editor?path=%2FA%20b");
+  });
+
+  it("remembers the library even while a project is still loaded", () => {
+    setProject(projectA);
+    at("/projects");
+    openSettings();
+    expect(previousRoute()).toBe("/projects");
+  });
+
+  it("keeps the way back when it is used again inside Settings", () => {
+    at("/editor?path=%2FA");
+    openSettings();
+    openSettings("int-cloud");
+    expect(previousRoute()).toBe("/editor?path=%2FA");
+    expect(settingsSectionIntent()).toBe("int-cloud");
+  });
+});
+
 describe("compileActiveProject", () => {
   it("drops a stale result when the active project changed mid-compile", async () => {
     setProject(projectA);
@@ -281,6 +321,47 @@ describe("compileActiveProject", () => {
     expect(compileState()).toBe("ok");
   });
 
+  it("refreshes the preview after the first build even when the PDF is the same", async () => {
+    setProject(projectA);
+    setLastResult({ ...okResult("/A/out.pdf"), seeded: true });
+    h.latexCompile.mockResolvedValue({ ...okResult("/A/out.pdf"), pdfUnchanged: true });
+    const shown = pdfVersion();
+
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
+
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
+  });
+
+  it("keeps showing the last good PDF when a build fails", async () => {
+    setProject(projectA);
+    await compileActiveProject();
+    const shown = pdfVersion();
+
+    h.latexCompile.mockResolvedValue({ ok: false, diagnostics: [], log: "", durationMs: 1 });
+    await compileActiveProject();
+    expect(compileState()).toBe("error");
+    expect(lastResult()).toMatchObject({ ok: false, outputPath: "/A/out.pdf" });
+
+    h.latexCompile.mockRejectedValue("no TeX engine found");
+    await compileActiveProject();
+    expect(lastResult()).toMatchObject({ ok: false, outputPath: "/A/out.pdf" });
+    expect(pdfVersion()).toBe(shown);
+  });
+
+  it("refreshes the preview after the first good build, also when earlier ones failed", async () => {
+    setProject(projectA);
+    setLastResult({ ...okResult("/A/out.pdf"), seeded: true });
+    h.latexCompile.mockResolvedValue({ ok: false, diagnostics: [], log: "", durationMs: 1 });
+    await compileActiveProject();
+    const shown = pdfVersion();
+
+    h.latexCompile.mockResolvedValue({ ...okResult("/A/out.pdf"), pdfUnchanged: true });
+    await compileActiveProject();
+    expect(pdfVersion()).toBe(shown + 1);
+  });
+
   it("is a no-op while a compile is already in flight (guards dueling latexmk runs)", async () => {
     setProject(projectA);
     let resolveFirst!: (r: CompileResult) => void;
@@ -296,6 +377,45 @@ describe("compileActiveProject", () => {
     resolveFirst(okResult("/A/out.pdf"));
     await first;
     expect(compileState()).toBe("ok");
+  });
+
+  // A to B to A: the first build can still be shutting down when A is back.
+  it("ignores a build that was started before the project was left and reopened", async () => {
+    setProject(projectA);
+    const finish: ((r: CompileResult) => void)[] = [];
+    h.latexCompile.mockImplementation(
+      () => new Promise<CompileResult>((r) => finish.push(r)),
+    );
+    const old = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    resetCompileState();
+
+    const fresh = compileActiveProject();
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[0](okResult("/A/old.pdf"));
+    await old;
+    expect(compileState()).toBe("compiling");
+    expect(lastResult()).toBeNull();
+    expect(compileStartedAt()).not.toBeNull();
+
+    finish[1](okResult("/A/new.pdf"));
+    await fresh;
+    expect(lastResult()?.outputPath).toBe("/A/new.pdf");
+    expect(compileStartedAt()).toBeNull();
+  });
+
+  it("shows what a stopped document did before it was stopped", async () => {
+    setProject(projectA);
+    h.latexCompile.mockRejectedValue("compile-cancelled");
+    await compileActiveProject();
+    expect(compileState()).toBe("idle");
+
+    h.latexCompile.mockRejectedValue("compile-cancelled\nFiles changed that git uses.");
+    await compileActiveProject();
+    expect(compileState()).toBe("error");
+    expect(lastResult()?.diagnostics.map((d) => d.message)).toEqual([
+      "Files changed that git uses.",
+    ]);
   });
 
   it("routes a save failure into the Issues tab instead of throwing", async () => {

@@ -11,6 +11,7 @@
  * credentials before the account is considered connected.
  */
 
+import { t } from "~/i18n";
 import { deleteCredential, setCredential } from "~/integrations/auth/credentials";
 
 import { type WebdavAccount, webdavEnrollProbe, webdavValidateHost } from "./ipc";
@@ -39,7 +40,7 @@ export function webdavAccountId(host: string, username: string): string {
 export async function connectWebdav(input: WebdavConnectInput): Promise<WebdavConnected> {
   const verdict = await webdavValidateHost(input.url, input.allowPrivateHost);
   if (!verdict.ok) {
-    throw new Error(verdict.reason ?? "WebDAV server is not reachable or not allowed.");
+    throw new Error(verdict.reason ?? t("WebDAV server is not reachable or not allowed."));
   }
 
   const accountId = webdavAccountId(verdict.host, input.username);
@@ -64,7 +65,7 @@ export async function connectWebdav(input: WebdavConnectInput): Promise<WebdavCo
   }
   if (!reachable) {
     await deleteCredential({ service: KEYRING_SERVICE, account: accountId });
-    throw new Error("WebDAV sign-in failed. Check the username and app password.");
+    throw new Error(t("WebDAV sign-in failed. Check the username and app password."));
   }
 
   return {

@@ -8,6 +8,7 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  Omega,
   Pi,
   Quote,
   Sigma,
@@ -24,7 +25,10 @@ import {
   type FormattingLanguage,
 } from "~/commands/format-actions";
 import { isVisualEligibleFile } from "~/adapters/languages";
+import { setSymbolsOpen, symbolsOpen } from "~/commands/palette-store";
+import { shortcutOf, withShortcut } from "~/commands/registry";
 import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { activeFile } from "~/stores/editor-store";
 import { editorSettings, setEditorSettings } from "~/stores/settings-store";
 import { VISUAL_PAUSED_TOOLTIP, visualPaused } from "~/stores/visual-store";
@@ -32,42 +36,36 @@ import { touchAffordances } from "~/stores/viewport-store";
 
 interface ToolBtn {
   kind: FormatKind;
-  label: string;
-  /** Advertised in the tooltip only — the binding lives in boot.ts. */
-  shortcut?: string;
+  label: Msg;
   icon: (size: number) => JSX.Element;
 }
 
 const STYLE_GROUP: ToolBtn[] = [
-  { kind: "bold", label: "Bold", shortcut: "Mod+B", icon: (s) => <Bold size={s} /> },
-  { kind: "italic", label: "Italic", shortcut: "Mod+I", icon: (s) => <Italic size={s} /> },
-  {
-    kind: "underline",
-    label: "Underline",
-    shortcut: "Mod+U",
-    icon: (s) => <Underline size={s} />,
-  },
-  { kind: "code", label: "Inline code", icon: (s) => <Code2 size={s} /> },
+  { kind: "bold", label: msg("Bold"), icon: (s) => <Bold size={s} /> },
+  { kind: "italic", label: msg("Italic"), icon: (s) => <Italic size={s} /> },
+  { kind: "underline", label: msg("Underline"), icon: (s) => <Underline size={s} /> },
+  { kind: "code", label: msg("Inline code"), icon: (s) => <Code2 size={s} /> },
 ];
 
 const STRUCTURE_GROUP: ToolBtn[] = [
-  { kind: "heading", label: "Heading", icon: (s) => <Heading1 size={s} /> },
-  { kind: "list", label: "Bulleted list", icon: (s) => <List size={s} /> },
+  { kind: "heading", label: msg("Heading"), icon: (s) => <Heading1 size={s} /> },
+  { kind: "list", label: msg("Bulleted list"), icon: (s) => <List size={s} /> },
   {
     kind: "orderedList",
-    label: "Numbered list",
+    label: msg("Numbered list"),
     icon: (s) => <ListOrdered size={s} />,
   },
-  { kind: "quote", label: "Block quote", icon: (s) => <Quote size={s} /> },
+  { kind: "quote", label: msg("Block quote"), icon: (s) => <Quote size={s} /> },
 ];
 
+// Only what is inserted says so: the others wrap or convert the selection.
 const INSERT_GROUP: ToolBtn[] = [
-  { kind: "inlineMath", label: "Inline math", icon: (s) => <Pi size={s} /> },
-  { kind: "equation", label: "Equation", icon: (s) => <Sigma size={s} /> },
-  { kind: "figure", label: "Figure", icon: (s) => <ImageIcon size={s} /> },
-  { kind: "table", label: "Table", icon: (s) => <Table2 size={s} /> },
-  { kind: "link", label: "Link", icon: (s) => <LinkIcon size={s} /> },
-  { kind: "citation", label: "Citation", icon: (s) => <AtSign size={s} /> },
+  { kind: "inlineMath", label: msg("Insert inline math"), icon: (s) => <Pi size={s} /> },
+  { kind: "equation", label: msg("Insert equation"), icon: (s) => <Sigma size={s} /> },
+  { kind: "figure", label: msg("Insert figure"), icon: (s) => <ImageIcon size={s} /> },
+  { kind: "table", label: msg("Insert table"), icon: (s) => <Table2 size={s} /> },
+  { kind: "link", label: msg("Insert link"), icon: (s) => <LinkIcon size={s} /> },
+  { kind: "citation", label: msg("Insert citation"), icon: (s) => <AtSign size={s} /> },
 ];
 
 /**
@@ -86,23 +84,40 @@ export const FormatToolbar: Component = () => {
     <Show when={activeFormattingLanguage()}>
       {(lang) => (
         <div
-          class="flex flex-shrink-0 items-center gap-0.5 overflow-x-auto border-b border-glass-stroke px-2 scroll"
+          class="format-bar flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-2"
           classList={{ "h-12": touchAffordances(), "h-9": !touchAffordances() }}
         >
-          <ToolGroup buttons={STYLE_GROUP} lang={lang()} />
-          <Divider />
-          <ToolGroup buttons={STRUCTURE_GROUP} lang={lang()} />
-          <Divider />
-          {/* Only true insertions get the "Insert" prefix — style/structure
-              actions wrap or convert the selection, so their bare names are the
-              accurate tooltip copy. */}
-          <ToolGroup buttons={INSERT_GROUP} lang={lang()} labelPrefix="Insert " />
+          <div class="format-tools flex min-w-0 flex-1 items-center gap-0.5">
+            <FormatTools lang={lang()} />
+          </div>
           <VisualModeToggle />
         </div>
       )}
     </Show>
   );
 };
+
+/** The three groups, for this bar and for the one of the tablet layout. */
+export const FormatTools: Component<{ lang: FormattingLanguage }> = (props) => (
+  <>
+    <ToolGroup buttons={STYLE_GROUP} lang={props.lang} />
+    <Divider />
+    <ToolGroup buttons={STRUCTURE_GROUP} lang={props.lang} />
+    <Divider />
+    <ToolGroup buttons={INSERT_GROUP} lang={props.lang} />
+    <IconButton
+      label={t("Insert symbol")}
+      shortcut={shortcutOf("editor.insertSymbol")}
+      touchTarget
+      aria-expanded={symbolsOpen()}
+      aria-haspopup="dialog"
+      data-symbol-button
+      onClick={() => setSymbolsOpen(!symbolsOpen())}
+    >
+      <Omega size={touchAffordances() ? 16 : 13} />
+    </IconButton>
+  </>
+);
 
 /**
  * Source | Visual segmented control, right-aligned; shown only for
@@ -112,7 +127,7 @@ export const FormatToolbar: Component = () => {
  * disabled Visual segment — the setting itself is untouched, so other files
  * stay visual.
  */
-const VisualModeToggle: Component = () => {
+export const VisualModeToggle: Component = () => {
   const relPath = () => activeFile()?.relPath ?? null;
   const eligible = () => {
     const p = relPath();
@@ -127,8 +142,8 @@ const VisualModeToggle: Component = () => {
     setEditorSettings({ ...editorSettings(), visualModeLatex: visual });
 
   const segClass = (active: boolean) =>
-    `lift flex flex-shrink-0 items-center rounded px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
-      touchAffordances() ? "h-9" : "h-5"
+    `lift flex flex-shrink-0 items-center rounded px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-[var(--ui-disabled-opacity)] ${
+      touchAffordances() ? "h-9" : "h-6"
     } ${active ? "text-fg-1" : "text-fg-3 hover:text-fg-2"}`;
   const segStyle = (active: boolean) =>
     active
@@ -141,13 +156,13 @@ const VisualModeToggle: Component = () => {
   return (
     <Show when={eligible()}>
       <div
-        class={`ml-auto flex flex-shrink-0 items-center gap-0.5 rounded-md p-0.5 ${
+        class={`flex flex-shrink-0 items-center gap-0.5 rounded-md p-0.5 ${
           touchAffordances() ? "h-11" : ""
         }`}
         style={{ background: "var(--color-control-fill)" }}
         role="group"
-        aria-label="Editing mode"
-        title={paused() ? VISUAL_PAUSED_TOOLTIP : undefined}
+        aria-label={t("Editing mode")}
+        title={paused() ? tr(VISUAL_PAUSED_TOOLTIP) : undefined}
       >
         <button
           type="button"
@@ -156,7 +171,7 @@ const VisualModeToggle: Component = () => {
           class={segClass(!visualOn())}
           style={segStyle(!visualOn())}
         >
-          Source
+          {t("Source")}
         </button>
         <button
           type="button"
@@ -164,14 +179,14 @@ const VisualModeToggle: Component = () => {
           disabled={paused()}
           title={
             paused()
-              ? VISUAL_PAUSED_TOOLTIP
-              : "Edit as a formatted document (Mod+Shift+V)"
+              ? tr(VISUAL_PAUSED_TOOLTIP)
+              : withShortcut(t("Edit as a formatted document"), "core.toggleVisualMode")
           }
           onClick={() => setMode(true)}
           class={segClass(visualOn())}
           style={segStyle(visualOn())}
         >
-          Visual
+          {t("Visual")}
         </button>
       </div>
     </Show>
@@ -181,15 +196,14 @@ const VisualModeToggle: Component = () => {
 const ToolGroup: Component<{
   buttons: ToolBtn[];
   lang: FormattingLanguage;
-  labelPrefix?: string;
 }> = (props) => (
   <For each={props.buttons.filter((b) => supportsFormat(props.lang, b.kind))}>
     {(b) => (
       // touchTarget: this toolbar is the surface the 44px touch bump was
       // designed for (the container grows to h-12 alongside it).
       <IconButton
-        label={`${props.labelPrefix ?? ""}${b.label}`}
-        shortcut={b.shortcut}
+        label={tr(b.label)}
+        shortcut={shortcutOf(`format.${b.kind}`)}
         size="md"
         touchTarget
         onClick={() => applyFormat(b.kind)}

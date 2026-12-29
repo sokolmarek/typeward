@@ -1,20 +1,30 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  COMPILE_COMMAND_IDS,
+  closeTabOrWindow,
   dispatchMenuCommand,
   MENU_COMMAND_IDS,
-  MENU_COMPILE_ID,
   MENU_STOP_COMPILE_ID,
+  menuShortcuts,
+  resolveMenuCommand,
 } from "./menu-bridge";
 import { LatexAdapter } from "~/adapters/latex/LatexAdapter";
 import { TypstAdapter } from "~/adapters/typst/TypstAdapter";
 import { bootCoreCommands, registerAdapterCommands } from "~/commands/boot";
-import { _resetForTests, getCommand, registerCommand } from "~/commands/registry";
+import {
+  _resetForTests,
+  registerCommand,
+} from "~/commands/registry";
+import { msg } from "~/i18n";
+import { openFile, resetTabs } from "~/stores/editor-store";
+import { setShortcutOverrides } from "~/stores/shortcut-store";
+import { tabActionIntent } from "~/stores/ui-store";
+
+const closeWindow = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: closeWindow }) }));
 
 // The menu/registry drift guard: every id lib.rs's install_macos_menu can
-// emit must resolve to a registered command (via the two documented aliases
-// where noted) — otherwise a renamed or deleted command leaves a dead menu
-// item that only a Mac smoke test could catch.
+// emit must resolve to a registered command — otherwise a renamed or deleted
+// command leaves a dead menu item that only a Mac smoke test could catch.
 describe("macOS menu / command registry drift", () => {
   beforeEach(() => {
     _resetForTests();
@@ -25,28 +35,17 @@ describe("macOS menu / command registry drift", () => {
     registerAdapterCommands(LatexAdapter);
   });
 
-  it("every menu item id resolves to a registered command", () => {
+  it.each([
+    ["LaTeX", LatexAdapter],
+    ["Typst", TypstAdapter],
+  ])("every menu item runs a command in a %s project", (_, adapter) => {
+    _resetForTests();
+    bootCoreCommands();
+    registerAdapterCommands(adapter);
     for (const id of MENU_COMMAND_IDS) {
-      if (id === MENU_STOP_COMPILE_ID) continue; // bridge-special-cased to cancelActiveCompile()
-      if (id === MENU_COMPILE_ID) continue; // per-format alias — covered below
-      expect(getCommand(id), `menu item id "${id}" has no registered command`).toBeDefined();
+      if (id === MENU_STOP_COMPILE_ID) continue; // the bridge stops the build itself
+      expect(resolveMenuCommand(id), `menu item id "${id}" has no registered command`).toBeDefined();
     }
-  });
-
-  it("the Compile alias resolves against whichever format adapter is live", () => {
-    for (const adapter of [LatexAdapter, TypstAdapter]) {
-      _resetForTests();
-      bootCoreCommands();
-      registerAdapterCommands(adapter);
-      const resolved = COMPILE_COMMAND_IDS.some((id) => getCommand(id) !== undefined);
-      expect(resolved, `no compile candidate registered for ${adapter.languageId}`).toBe(true);
-    }
-  });
-
-  it("the stop-compile alias stays bridge-owned (no registry command shadows it)", () => {
-    // If a real registry command ever takes this id, the bridge's special
-    // case would silently shadow it — fail here so the two get reconciled.
-    expect(getCommand(MENU_STOP_COMPILE_ID)).toBeUndefined();
   });
 
   it("menu dispatch treats gated-off and unknown ids as silent no-ops", () => {
@@ -56,7 +55,7 @@ describe("macOS menu / command registry drift", () => {
     // and the when-gate is what decides.
     registerCommand({
       id: "core.toggleFocusMode",
-      title: "Toggle focus mode",
+      title: msg("Toggle focus mode"),
       when: () => gate,
       run: () => {
         ran += 1;
@@ -77,7 +76,7 @@ describe("macOS menu / command registry drift", () => {
     // ipc_guard-restricted preview window) from invoking arbitrary commands.
     registerCommand({
       id: "test.notInMenu",
-      title: "Not a menu item",
+      title: msg("Not a menu item"),
       when: () => true,
       run: () => {
         ran += 1;
@@ -85,5 +84,59 @@ describe("macOS menu / command registry drift", () => {
     });
     dispatchMenuCommand("test.notInMenu");
     expect(ran).toBe(0);
+  });
+});
+
+describe("the shortcuts in the macOS menu bar", () => {
+  beforeEach(() => {
+    _resetForTests();
+    bootCoreCommands();
+    setShortcutOverrides({});
+  });
+
+  it("are the ones the menu is built with, until the user chooses others", () => {
+    // Mirrors install_macos_menu in src-tauri/src/lib.rs.
+    expect(menuShortcuts()).toEqual({
+      "core.newProject": "Mod+N",
+      "core.save": "Mod+S",
+      "close-tab": "Mod+W",
+      "core.toggleFocusMode": "Mod+Shift+D",
+      "editor.compile": "Mod+Enter",
+      "latex.syncForward": "Mod+J",
+    });
+    setShortcutOverrides({ "latex.compile": "F9", "core.save": "" });
+    expect(menuShortcuts()["editor.compile"]).toBe("F9");
+    expect(menuShortcuts()).not.toHaveProperty("core.save");
+  });
+});
+
+describe("File > Close Tab", () => {
+  const shell = document.createElement("div");
+  shell.dataset.editorShell = "";
+
+  beforeEach(() => {
+    closeWindow.mockClear();
+    resetTabs();
+    shell.remove();
+  });
+
+  it("closes the tab in the editor, and the window once there is none", async () => {
+    document.body.append(shell);
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "", dirty: false });
+    await closeTabOrWindow();
+    expect(tabActionIntent()?.action).toBe("close");
+    expect(closeWindow).not.toHaveBeenCalled();
+
+    resetTabs();
+    await closeTabOrWindow();
+    expect(closeWindow).toHaveBeenCalledOnce();
+  });
+
+  it("closes the window in the library and in Settings, and leaves the tabs alone", async () => {
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "", dirty: false });
+    const before = tabActionIntent();
+    await closeTabOrWindow();
+    expect(closeWindow).toHaveBeenCalledOnce();
+    expect(tabActionIntent()).toBe(before);
   });
 });

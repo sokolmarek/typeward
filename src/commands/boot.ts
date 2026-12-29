@@ -6,22 +6,37 @@ import {
   saveAndCompileActiveProject,
   toggleCommandPalette,
 } from "./actions";
+import { EDITOR_COMMANDS } from "./editor-commands";
 import {
   activeFormattingLanguage,
   applyFormat,
   supportsFormat,
   type FormatKind,
 } from "./format-actions";
+import { initializeRepository } from "./git-actions";
 import { registerCommand, unregisterCommand } from "./registry";
+import { type Msg, msg, t, tn } from "~/i18n";
+import { gitAvailable } from "~/ipc";
+import { editorOnScreen } from "~/lib/editor-screen";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
+import { stepInterfaceSize } from "~/lib/interface-size";
+import { hasProblems, stepToProblem } from "~/lib/problem-nav";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { syncProjectNow } from "~/integrations/cloud/commands";
+import { allSyncStatuses, setSyncDialog } from "~/integrations/cloud/core";
+import { runningEngine } from "~/integrations/cloud/init";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import { activeFile, project } from "~/stores/editor-store";
 import {
+  navigateTo,
   paletteOpen_,
+  setRequestDoiLookup,
   setRequestHistoryPanel,
   setRequestSaveTemplate,
 } from "./palette-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
+import { openProjectSearch } from "~/stores/search-store";
 import {
   requestReviewCompose,
   requestReviewPanelIntent,
@@ -32,7 +47,9 @@ import {
   setUiScale,
   uiScale,
 } from "~/stores/settings-store";
-import { toggleFocusMode } from "~/stores/ui-store";
+import { isTabletLayout, layoutIsOffered, setLayoutChoice } from "~/stores/layout-mode";
+import { openNotifications } from "~/stores/notifications-store";
+import { setFocusMode, toggleFocusMode } from "~/stores/ui-store";
 import { isVisualEligibleFile } from "~/adapters/languages";
 
 // Editor focus is already the `scope: "editor"` gate in the keyboard router;
@@ -51,9 +68,9 @@ const formatAvailable = (kind: FormatKind): boolean => {
 const CORE_COMMANDS: EditorCommand[] = [
   {
     id: "core.togglePalette",
-    title: "Toggle command palette",
+    title: msg("Toggle command palette"),
     shortcut: "Mod+K",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "global",
     run: () => {
       toggleCommandPalette();
@@ -61,9 +78,9 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "core.closePalette",
-    title: "Close command palette",
+    title: msg("Close command palette"),
     shortcut: "Escape",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "global",
     // Only consume Escape when the palette is open; otherwise let the key
     // pass through so it can dismiss menus / clear selection / etc.
@@ -74,20 +91,40 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "core.newProject",
-    title: "New project",
-    subtitle: "Open the new-project dialog on the Projects screen",
+    title: msg("New project"),
+    subtitle: msg("Start from a template or an empty document"),
+    aliases: ["create", "template", "import"],
     shortcut: "Mod+N",
-    group: "Project",
+    group: msg("Project"),
     scope: "global",
     run: () => {
       openNewProjectDialog();
     },
   },
   {
+    id: "core.openLibrary",
+    title: msg("Go to projects library"),
+    subtitle: msg("All of your projects"),
+    aliases: ["home", "close project", "open project", "switch project"],
+    group: msg("Navigation"),
+    scope: "global",
+    // It is also what the app starts on, at the root.
+    when: () => !["/", "/projects"].includes(window.location.pathname),
+    run: () => navigateTo("/projects"),
+  },
+  {
+    id: "core.showNotifications",
+    title: msg("Show notifications"),
+    aliases: ["messages", "bell"],
+    group: msg("Navigation"),
+    scope: "global",
+    run: () => openNotifications(),
+  },
+  {
     id: "core.saveTemplate",
-    title: "Save project as template",
-    subtitle: "Capture the current project as a reusable custom template",
-    group: "Project",
+    title: msg("Save project as template"),
+    subtitle: msg("Start other projects from a copy of this one"),
+    group: msg("Project"),
     scope: "global",
     when: () => project() !== null,
     run: () => {
@@ -96,20 +133,31 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "core.openSettings",
-    title: "Open Settings",
+    title: msg("Open settings"),
+    aliases: ["preferences", "options", "theme", "font size"],
     shortcut: "Mod+,",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "global",
     run: () => {
       openSettings();
     },
   },
   {
+    id: "core.openDocumentation",
+    title: msg("Open documentation"),
+    subtitle: msg("Help and guides on typeward.com, in the browser"),
+    aliases: ["help", "manual", "docs", "tutorial"],
+    group: msg("Navigation"),
+    scope: "global",
+    run: () => openAppLink(APP_LINKS.documentation),
+  },
+  {
     id: "core.save",
-    title: "Save and compile",
-    subtitle: "Persist every dirty buffer, then compile the project",
+    title: msg("Save and compile"),
+    subtitle: msg("Write all changed files to disk, then typeset the project"),
+    aliases: ["save", "write", "build"],
     shortcut: "Mod+S",
-    group: "File",
+    group: msg("File"),
     scope: "editor",
     when: () => activeFile() !== null,
     run: async () => {
@@ -117,43 +165,132 @@ const CORE_COMMANDS: EditorCommand[] = [
     },
   },
   {
-    id: "core.fileHistory",
-    title: "Project history",
-    subtitle: "Browse and restore earlier versions across the project",
-    group: "File",
-    scope: "global",
-    when: () => activeFile() !== null,
+    id: "core.nextProblem",
+    title: msg("Go to next problem"),
+    subtitle: msg("Step through the errors of the last build, or its warnings"),
+    aliases: ["error", "warning"],
+    shortcut: "F8",
+    group: msg("Navigation"),
+    scope: "editor",
+    when: hasProblems,
     run: () => {
+      stepToProblem(1);
+    },
+  },
+  {
+    id: "core.previousProblem",
+    title: msg("Go to previous problem"),
+    aliases: ["error", "warning"],
+    shortcut: "Shift+F8",
+    group: msg("Navigation"),
+    scope: "editor",
+    when: hasProblems,
+    run: () => {
+      stepToProblem(-1);
+    },
+  },
+  {
+    id: "core.searchProject",
+    title: msg("Search in project"),
+    subtitle: msg("Find and replace text in all files"),
+    aliases: ["grep", "find in files"],
+    shortcut: "Mod+Shift+F",
+    group: msg("Navigation"),
+    scope: "global",
+    // The project stays open behind Settings and the library, where there is
+    // no sidebar to show the search in.
+    when: () =>
+      project() !== null && editorOnScreen(),
+    run: () => {
+      const { state } = getActiveEditorView() ?? {};
+      const picked = state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";
+      openProjectSearch(picked.length <= 200 && !picked.includes("\n") ? picked : undefined);
+    },
+  },
+  {
+    id: "core.fileHistory",
+    title: msg("Project history"),
+    subtitle: msg("Browse and restore earlier versions across the project"),
+    aliases: ["versions", "restore", "undo changes", "backup"],
+    group: msg("File"),
+    scope: "global",
+    when: () => activeFile() !== null && editorOnScreen(),
+    run: () => {
+      // The list hangs from the top bar.
+      setFocusMode(false);
       setRequestHistoryPanel(true);
     },
   },
   {
+    id: "git.initialize",
+    title: msg("Initialize repository"),
+    subtitle: msg("Put this project under git"),
+    aliases: ["version control", "source control"],
+    group: msg("Project"),
+    scope: "global",
+    when: () => gitAvailable() && project() !== null,
+    run: () => {
+      inBackground(initializeRepository());
+    },
+  },
+  {
+    id: "cloud.syncNow",
+    title: msg("Sync now"),
+    subtitle: msg("Get changes from the cloud server and send yours"),
+    aliases: ["WebDAV", "Nextcloud", "upload"],
+    group: msg("Project"),
+    scope: "global",
+    when: () => runningEngine() !== null,
+    run: async () => {
+      await syncProjectNow();
+      const status = [...allSyncStatuses().values()][0];
+      if (!status) return;
+      if (status.conflicts.length > 0) setSyncDialog("conflicts");
+      else if (status.heldDeletions.length > 0) setSyncDialog("missing-files");
+      else if (status.phase === "idle") notifySuccess(t("Synced"), t("This project is up to date."));
+      else notifyError(t("Couldn't sync everything"), status.message);
+    },
+  },
+  {
+    id: "references.addFromDoi",
+    title: msg("Add citation from DOI or arXiv"),
+    subtitle: msg("Look up a paper and add it to the bibliography of this project"),
+    aliases: ["reference", "BibTeX", "paper"],
+    group: msg("References"),
+    scope: "global",
+    when: () => project() !== null,
+    run: () => setRequestDoiLookup(true),
+  },
+  {
     id: "references.refreshLibrary",
-    title: "Refresh reference library",
-    subtitle: "Re-pull every reference provider and rewrite .typeward/citations/library.bib",
-    group: "References",
+    title: msg("Refresh reference library"),
+    subtitle: msg("Read the reference managers again, for what you added there"),
+    aliases: ["Zotero", "bibliography", "citations"],
+    group: msg("References"),
     scope: "global",
     when: () => project() !== null,
     run: async () => {
       const proj = project();
       if (!proj) return;
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
+      const problem = refreshProblem(result);
+      if (problem) {
+        notifyError(problem.title, problem.detail);
       } else {
-        notifySuccess("Reference library refreshed", `${result.totalKeys} citations`);
+        notifySuccess(
+          t("Reference library refreshed"),
+          tn(result.totalKeys, "{n} citation", "{n} citations"),
+        );
       }
     },
   },
   {
     id: "review.addComment",
-    title: "Add Review Comment",
-    subtitle: "Start a review thread on the current selection",
+    title: msg("Add review comment"),
+    subtitle: msg("Start a review thread on the current selection"),
+    aliases: ["note", "annotate"],
     shortcut: "Mod+Shift+M",
-    group: "Review",
+    group: msg("Review"),
     scope: "editor",
     when: () => {
       const view = getActiveEditorView();
@@ -180,10 +317,10 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "review.addTodo",
-    title: "Add TODO",
-    subtitle: "Flag the current selection as a TODO",
+    title: msg("Add TODO"),
+    subtitle: msg("Flag the current selection as a TODO"),
     shortcut: "Mod+Shift+T",
-    group: "Review",
+    group: msg("Review"),
     scope: "editor",
     when: () => {
       const view = getActiveEditorView();
@@ -207,40 +344,64 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "review.togglePanel",
-    title: "Open Review Panel",
-    subtitle: "Show the review sidebar",
-    group: "Review",
+    title: msg("Open review panel"),
+    subtitle: msg("Show the comments on this project"),
+    aliases: ["sidebar", "comments", "threads"],
+    group: msg("Review"),
     scope: "global",
-    when: () => project() !== null,
+    when: () => project() !== null && editorOnScreen(),
     run: () => {
       requestReviewPanelIntent();
     },
   },
   {
     id: "core.toggleFocusMode",
-    title: "Toggle Focus Mode",
-    subtitle: "Hide editor chrome: just source and page",
-    shortcut: "Mod+Shift+F",
-    group: "View",
+    title: msg("Toggle focus mode"),
+    subtitle: msg("Only the source and the page"),
+    aliases: ["distraction free", "zen mode", "full screen", "hide sidebar", "hide toolbar"],
+    shortcut: "Mod+Shift+D",
+    group: msg("View##a group of commands"),
     scope: "global",
-    when: () => project() !== null,
+    // The tablet layout has only its one bar, which is needed.
+    when: () => project() !== null && editorOnScreen() && !isTabletLayout(),
     run: () => {
       toggleFocusMode();
     },
   },
   {
+    id: "core.tabletLayout",
+    title: msg("Use the tablet layout"),
+    subtitle: msg("One bar at the bottom"),
+    aliases: ["touch", "interface", "mode"],
+    group: msg("View##a group of commands"),
+    scope: "global",
+    when: () => layoutIsOffered() && !isTabletLayout(),
+    run: () => setLayoutChoice("tablet"),
+  },
+  {
+    id: "core.desktopLayout",
+    title: msg("Use the desktop layout"),
+    subtitle: msg("Sidebar, tabs and bars at the top"),
+    aliases: ["computer", "interface", "mode"],
+    group: msg("View##a group of commands"),
+    scope: "global",
+    when: () => layoutIsOffered() && isTabletLayout(),
+    run: () => setLayoutChoice("desktop"),
+  },
+  {
     id: "core.toggleVisualMode",
-    title: "Toggle Visual Editing",
-    subtitle: "Edit LaTeX as a formatted document",
+    title: msg("Toggle visual editing"),
+    subtitle: msg("Edit LaTeX as a formatted document"),
+    aliases: ["WYSIWYG", "rich text", "source mode"],
     shortcut: "Mod+Shift+V",
-    group: "View",
+    group: msg("View##a group of commands"),
     scope: "global",
     // Visual mode is LaTeX-only (.tex); the toggle writes the persisted
     // editor.visualModeLatex setting — the FormatToolbar control is the
     // same setting, so focus mode hiding the toolbar doesn't strand it.
     when: () => {
       const f = activeFile();
-      return f !== null && isVisualEligibleFile(f.relPath);
+      return f !== null && isVisualEligibleFile(f.relPath) && editorOnScreen();
     },
     run: () => {
       setEditorSettings({
@@ -256,32 +417,35 @@ const CORE_COMMANDS: EditorCommand[] = [
   // Settings → Appearance slider.
   {
     id: "core.zoomIn",
-    title: "Zoom In",
-    subtitle: "Increase the interface scale",
+    title: msg("Zoom in"),
+    subtitle: msg("Make the text and buttons of the app larger"),
+    aliases: ["bigger", "interface scale"],
     shortcut: "Mod+=",
-    group: "View",
+    group: msg("View##a group of commands"),
     scope: "global",
     run: () => {
-      setUiScale(Math.min(150, uiScale() + 5));
+      setUiScale(stepInterfaceSize(uiScale(), 1));
     },
   },
   {
     id: "core.zoomOut",
-    title: "Zoom Out",
-    subtitle: "Decrease the interface scale",
+    title: msg("Zoom out"),
+    subtitle: msg("Make the text and buttons of the app smaller"),
+    aliases: ["interface scale"],
     shortcut: "Mod+-",
-    group: "View",
+    group: msg("View##a group of commands"),
     scope: "global",
     run: () => {
-      setUiScale(Math.max(90, uiScale() - 5));
+      setUiScale(stepInterfaceSize(uiScale(), -1));
     },
   },
   {
     id: "core.zoomReset",
-    title: "Reset Zoom",
-    subtitle: "Reset the interface scale to 100%",
+    title: msg("Reset zoom"),
+    subtitle: msg("Show the app at its normal size again"),
+    aliases: ["interface scale", "100%"],
     shortcut: "Mod+0",
-    group: "View",
+    group: msg("View##a group of commands"),
     scope: "global",
     run: () => {
       setUiScale(100);
@@ -289,10 +453,10 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "format.bold",
-    title: "Bold",
-    subtitle: "Wrap the selection in bold, or insert the empty construct",
+    title: msg("Bold"),
+    subtitle: msg("Make the selection bold, or what you type next"),
     shortcut: "Mod+B",
-    group: "Format",
+    group: msg("Format##a group of commands"),
     scope: "editor",
     when: () => formatAvailable("bold"),
     run: () => {
@@ -301,10 +465,11 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "format.italic",
-    title: "Italic",
-    subtitle: "Wrap the selection in italics, or insert the empty construct",
+    title: msg("Italic"),
+    subtitle: msg("Make the selection italic, or what you type next"),
+    aliases: ["emphasis", "cursive"],
     shortcut: "Mod+I",
-    group: "Format",
+    group: msg("Format##a group of commands"),
     scope: "editor",
     when: () => formatAvailable("italic"),
     run: () => {
@@ -313,10 +478,10 @@ const CORE_COMMANDS: EditorCommand[] = [
   },
   {
     id: "format.underline",
-    title: "Underline",
-    subtitle: "Wrap the selection in an underline, or insert the empty construct",
+    title: msg("Underline"),
+    subtitle: msg("Underline the selection, or what you type next"),
     shortcut: "Mod+U",
-    group: "Format",
+    group: msg("Format##a group of commands"),
     scope: "editor",
     when: () => formatAvailable("underline"),
     run: () => {
@@ -330,20 +495,71 @@ const CORE_COMMANDS: EditorCommand[] = [
 // none of the others has an established binding worth spending a chord on.
 const PALETTE_FORMAT_COMMANDS: ReadonlyArray<{
   kind: FormatKind;
-  title: string;
-  subtitle: string;
+  title: Msg;
+  subtitle: Msg;
+  aliases: string[];
 }> = [
-  { kind: "code", title: "Inline Code", subtitle: "Wrap the selection in inline code" },
-  { kind: "heading", title: "Heading", subtitle: "Turn the selection into a heading" },
-  { kind: "list", title: "Bulleted List", subtitle: "Convert selected lines to a bulleted list" },
-  { kind: "orderedList", title: "Numbered List", subtitle: "Convert selected lines to a numbered list" },
-  { kind: "quote", title: "Block Quote", subtitle: "Wrap the selection in a block quote" },
-  { kind: "inlineMath", title: "Insert Inline Math", subtitle: "Insert inline math at the cursor" },
-  { kind: "equation", title: "Insert Equation", subtitle: "Insert a display equation" },
-  { kind: "figure", title: "Insert Figure", subtitle: "Insert a figure block" },
-  { kind: "table", title: "Insert Table", subtitle: "Insert a table skeleton" },
-  { kind: "link", title: "Insert Link", subtitle: "Insert a link" },
-  { kind: "citation", title: "Insert Citation", subtitle: "Insert a citation at the cursor" },
+  {
+    kind: "code",
+    title: msg("Inline code"),
+    subtitle: msg("Wrap the selection in inline code"),
+    aliases: ["monospace", "typewriter", "verbatim"],
+  },
+  {
+    kind: "heading",
+    title: msg("Heading"),
+    subtitle: msg("Turn the selection into a heading"),
+    aliases: ["section", "chapter", "title"],
+  },
+  {
+    kind: "list",
+    title: msg("Bulleted list"),
+    subtitle: msg("Convert selected lines to a bulleted list"),
+    aliases: ["itemize", "bullets"],
+  },
+  {
+    kind: "orderedList",
+    title: msg("Numbered list"),
+    subtitle: msg("Convert selected lines to a numbered list"),
+    aliases: ["enumerate"],
+  },
+  {
+    kind: "quote",
+    title: msg("Block quote"),
+    subtitle: msg("Wrap the selection in a block quote"),
+    aliases: ["quotation"],
+  },
+  {
+    kind: "inlineMath",
+    title: msg("Insert inline math"),
+    subtitle: msg("Insert inline math at the cursor"),
+    aliases: ["formula"],
+  },
+  {
+    kind: "equation",
+    title: msg("Insert equation"),
+    subtitle: msg("Insert a display equation"),
+    aliases: ["formula", "display math"],
+  },
+  {
+    kind: "figure",
+    title: msg("Insert figure"),
+    subtitle: msg("Insert a figure block"),
+    aliases: ["image", "picture", "includegraphics"],
+  },
+  {
+    kind: "table",
+    title: msg("Insert table"),
+    subtitle: msg("Insert a table skeleton"),
+    aliases: ["tabular", "grid"],
+  },
+  { kind: "link", title: msg("Insert link"), subtitle: msg("Insert a link"), aliases: ["URL", "href"] },
+  {
+    kind: "citation",
+    title: msg("Insert citation"),
+    subtitle: msg("Insert a citation at the cursor"),
+    aliases: ["reference", "cite"],
+  },
 ];
 
 for (const f of PALETTE_FORMAT_COMMANDS) {
@@ -351,7 +567,8 @@ for (const f of PALETTE_FORMAT_COMMANDS) {
     id: `format.${f.kind}`,
     title: f.title,
     subtitle: f.subtitle,
-    group: "Format",
+    aliases: f.aliases,
+    group: msg("Format##a group of commands"),
     scope: "editor",
     when: () => formatAvailable(f.kind),
     run: () => {
@@ -359,6 +576,8 @@ for (const f of PALETTE_FORMAT_COMMANDS) {
     },
   });
 }
+
+CORE_COMMANDS.push(...EDITOR_COMMANDS);
 
 /**
  * Idempotent by id — registerCommand replaces, so calling this more than

@@ -6,6 +6,8 @@
  * DOM `File`/`Blob` objects and leave as base64 in a `ChatAttachment`.
  */
 
+import { t } from "~/i18n";
+import { bytes as formatBytes } from "~/i18n/format";
 import type { ChatAttachment, ChatMessage } from "~/integrations/types";
 
 /** Providers cap at 4 (matches the tightest UI-sane bound we enforce). */
@@ -152,7 +154,7 @@ export async function normalizeImage(
   if (!bmp) {
     return mime
       ? finish(bytes, mime, name)
-      : { ok: false, reason: "Unsupported image type" };
+      : { ok: false, reason: t("Unsupported image type") };
   }
   const { width, height } = bitmapSize(bmp);
   const longEdge = Math.max(width, height);
@@ -161,11 +163,11 @@ export async function normalizeImage(
     const scale = longEdge > MAX_LONG_EDGE_PX ? MAX_LONG_EDGE_PX / longEdge : 1;
     const target = mime === "image/jpeg" ? "image/jpeg" : "image/png";
     const reencoded = await reencode(bmp, target, scale);
-    if (!reencoded) return { ok: false, reason: "Couldn't process image" };
+    if (!reencoded) return { ok: false, reason: t("Couldn't process image") };
     blob = reencoded;
     bytes = new Uint8Array(await blob.arrayBuffer());
     mime = sniffImageMime(bytes);
-    if (!mime) return { ok: false, reason: "Couldn't process image" };
+    if (!mime) return { ok: false, reason: t("Couldn't process image") };
   }
 
   return finish(bytes, mime, name);
@@ -180,17 +182,14 @@ function finish(
   if (base64.length > MAX_IMAGE_BASE64_BYTES) {
     return {
       ok: false,
-      reason: `Image is too large (${formatBytes(base64.length)}, max ${formatBytes(MAX_IMAGE_BASE64_BYTES)})`,
+      reason: t("Image is too large ({size}, max {max})", {
+        size: formatBytes(base64.length),
+        max: formatBytes(MAX_IMAGE_BASE64_BYTES),
+      }),
     };
   }
   return {
     ok: true,
     attachment: { kind: "image", mime, base64, name, bytes: bytes.length },
   };
-}
-
-export function formatBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${n} B`;
 }

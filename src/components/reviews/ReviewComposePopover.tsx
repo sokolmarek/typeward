@@ -3,9 +3,11 @@ import { Show, createSignal, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { Button } from "~/components/primitives/Button";
+import { t } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { localAuthor } from "~/lib/reviews/identity";
 import { createThread } from "~/lib/reviews/types";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import {
@@ -13,6 +15,7 @@ import {
   clearReviewCompose,
   requestThreadPanel,
   reviewComposeIntent,
+  reviewsReadOnly,
   type ReviewComposeIntent,
 } from "~/stores/review-store";
 
@@ -62,7 +65,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
 
   const submit = (): void => {
     const body = draft().trim();
-    if (body === "") return;
+    if (body === "" || reviewsReadOnly() !== null) return;
     const v = view;
     if (!v || !v.dom.isConnected || openRel === null || activeFile()?.path !== openPath) {
       return close();
@@ -99,7 +102,7 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
         }}
         role="dialog"
         aria-modal="true"
-        aria-label={isTodo ? "New TODO" : "New comment"}
+        aria-label={isTodo ? t("New TODO") : t("New comment")}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
@@ -109,16 +112,16 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
       >
         <div class="flex items-center justify-between">
           <span class="text-xs font-medium" style={{ color: "var(--color-fg-3)" }}>
-            {isTodo ? "New TODO" : "New comment"}
+            {isTodo ? t("New TODO") : t("New comment")}
           </span>
-          <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
-            Mod+Enter to add
+          <span class="text-[10px]" style={{ color: "var(--color-fg-3)" }}>
+            {t("{keys} to add", { keys: formatShortcutForDisplay("Mod+Enter") })}
           </span>
         </div>
         <textarea
           ref={box!}
           rows={3}
-          placeholder="Add a note…"
+          placeholder={t("Add a note…")}
           class="scroll w-full resize-none rounded-md px-2.5 py-2 text-sm outline-none"
           style={{
             background: "var(--color-control-fill)",
@@ -130,16 +133,27 @@ const ComposeBody: Component<{ intent: ReviewComposeIntent }> = (props) => {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
+              // The same keys compile when they reach the window.
+              e.stopPropagation();
               submit();
             }
           }}
         />
+        <Show when={reviewsReadOnly()}>
+          <div role="alert" class="text-xs text-[var(--color-warn)]">
+            {t("Comments in this project cannot be saved right now. The Review panel says why.")}
+          </div>
+        </Show>
         <div class="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </Button>
-          <Button size="sm" disabled={draft().trim() === ""} onClick={submit}>
-            {isTodo ? "Add TODO" : "Add comment"}
+          <Button
+            size="sm"
+            disabled={draft().trim() === "" || reviewsReadOnly() !== null}
+            onClick={submit}
+          >
+            {isTodo ? t("Add TODO") : t("Add comment")}
           </Button>
         </div>
       </div>

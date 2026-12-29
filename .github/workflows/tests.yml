@@ -6,8 +6,8 @@
 
 name: Tests
 
-# The docs site is a separate npm project with its own CI (docs-ci.yml), so a
-# docs-only change has nothing for this suite to catch.
+# The docs site is a separate npm project with its own CI (docs-ci.yml), which
+# also runs the one test of this suite that reads its pages.
 on:
   push:
     branches: [main]
@@ -19,6 +19,10 @@ on:
     paths-ignore:
       - 'docs/**'
       - '.github/workflows/docs-*.yml'
+  # release.yml calls this. The suite then runs on the tag of that run. It takes no
+  # other ref, because a run on main that tests a named commit would let that
+  # commit write the caches of main.
+  workflow_call:
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -40,14 +44,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout app
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: app
 
       - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
 
@@ -66,6 +70,12 @@ jobs:
       - name: Typecheck
         working-directory: app
         run: npm run typecheck
+
+      # Finds what the compiler lets through, above all a promise whose failure
+      # nobody would see. The rules and their reasons are in .oxlintrc.json.
+      - name: Lint
+        working-directory: app
+        run: npm run lint
 
       - name: Vitest
         working-directory: app
@@ -98,7 +108,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout app
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: app
 
@@ -106,38 +116,50 @@ jobs:
       # toolchain to stable, but a frozen SHA shouldn't rely on a default that
       # is invisible at the call site — so the toolchain is named explicitly.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           # Pinned to an explicit version for reproducible CI — bump deliberately.
-          toolchain: "1.96.0"
+          toolchain: "1.100.0"
 
       # Was `install-action@cargo-audit`, a per-tool alias tag that MOVES with
       # every release of the action. The versioned action + explicit `tool` is
       # the same thing, pinnable to a real tag.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@43aecc8d72668fbcfe75c31400bc4f890f1c5853 # v2.83.2
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-audit
 
       # Every `--ignore` needs an owner, a review-by date and a stated exit
       # condition in a comment here.
       #
-      # RUSTSEC-2026-0367 / 0368 / 0369 / 0429 (zip < 9: SUID bits, symlink
-      # targets and permissions through symlinks, abort on a large symlink
-      # entry). All four live in ZipArchive::extract / ZipStreamReader::extract,
-      # and nothing in the tree reaches them with untrusted input:
-      #   - our own zip 8 (Overleaf import, overleaf.rs::extract_zip) walks
-      #     entries by hand with symlink rejection, enclosed_name +
-      #     sanitize_relative and size caps; project export only writes;
-      #   - harper-core reads its weirpack archives in memory, no extract;
-      #   - tauri-plugin-updater 2.10 (zip 4) extracts only a zip-wrapped
-      #     Windows installer, and only after verify_signature passes;
+      # zip < 9 (RUSTSEC-2026-0367 / 0368 / 0369 / 0429 / 0545 / 0546 / 0547 /
+      # 0548). The app's own zip and the updater's are on zip 9. Two old copies
+      # remain, and neither reaches the affected code:
+      #   - harper-core (zip 8) reads weirpack archives in memory with
+      #     ZipArchive::new + by_index. It never calls extract or
+      #     ZipStreamReader, and enables only `deflate`, not `aes-crypto` or
+      #     `legacy-zip`. The app loads no weirpacks at all.
       #   - zip 7 sits behind harper-pos-utils -> burn -> candle-core, which no
-      #     target compiles (`cargo tree --target all` finds no path).
+      #     target compiles (`cargo tree --target all -i zip@7` prints nothing).
       # Owner: Marek Sokol. Review by: 2027-02-28.
-      # Exit: harper-core depends on zip >= 9 (3.0.0 still pins ^8.6) AND the
-      # direct zip dependency plus tauri-plugin-updater (2.14.1+, which needs
-      # tauri >= 2.12) are on zip 9.
+      # Exit: harper-core depends on zip >= 9 (3.2.0 still pins ^8.6).
+      #
+      # zbus < 6.9 (RUSTSEC-2026-0724): a local peer can cut the app off from
+      # D-Bus. Linux only, through tauri-plugin-opener and
+      # tauri-plugin-single-instance; the worst case is that opening a link or
+      # focusing the first window stops working until restart. No release of
+      # either plugin accepts zbus 6 yet.
+      # Owner: Marek Sokol. Review by: 2027-02-28.
+      # Exit: both plugins depend on zbus >= 6.9.
+      #
+      # quick-xml < 0.41 (RUSTSEC-2026-0194 / 0195): a crafted file can use up
+      # time or memory. The app's own WebDAV parser is on a fixed version. The
+      # old copy is citationberg's, inside the Typst compiler, and reads only a
+      # `.csl` file a Typst project names. That happens in the engine's child
+      # process, which Stop and the compile timeout kill, and a Typst document
+      # can loop or allocate without any XML at all.
+      # Owner: Marek Sokol. Review by: 2027-02-28.
+      # Exit: a typst release whose citationberg depends on quick-xml >= 0.41.
       - name: Cargo audit
         working-directory: app/src-tauri
         run: >-
@@ -146,10 +168,17 @@ jobs:
           --ignore RUSTSEC-2026-0368
           --ignore RUSTSEC-2026-0369
           --ignore RUSTSEC-2026-0429
+          --ignore RUSTSEC-2026-0545
+          --ignore RUSTSEC-2026-0546
+          --ignore RUSTSEC-2026-0547
+          --ignore RUSTSEC-2026-0548
+          --ignore RUSTSEC-2026-0724
+          --ignore RUSTSEC-2026-0194
+          --ignore RUSTSEC-2026-0195
 
   rust:
     # Test on Linux AND Windows: cfg(windows)-gated paths (the compile
-    # tree-kill via taskkill, credential blob chunking, path handling) never
+    # tree-kill through job objects, path handling) never
     # even compiled in per-PR CI before, so a Windows-only break surfaced only
     # at release time.
     name: Cargo tests (${{ matrix.os }})
@@ -170,20 +199,20 @@ jobs:
             runner: macos-latest
     steps:
       - name: Checkout app
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: app
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           # Pinned to match rust-toolchain.toml; rustfmt + clippy for
           # the static-analysis gates below.
-          toolchain: '1.96.0'
+          toolchain: '1.100.0'
           components: rustfmt, clippy
 
       - name: Cargo cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri -> target
           key: ${{ matrix.os }}
@@ -205,9 +234,9 @@ jobs:
       # so even `cargo test` needs the (gitignored) Tectonic sidecar present —
       # same fetch + Linux gnu-triple symlink as build.yml.
       - name: Set up Node (for the Tectonic fetch script)
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Fetch Tectonic sidecar
         shell: bash
@@ -232,3 +261,13 @@ jobs:
 
       - name: Cargo test
         run: cargo test --manifest-path app/src-tauri/Cargo.toml --locked
+
+      # The build of an installer stops when the text of a license is missing. A
+      # new or renamed crate should show that here, and not on the day of a release.
+      # One leg looks at the crates of every system.
+      - name: License texts of everything that ships
+        if: matrix.os == 'linux'
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run licenses -- --check

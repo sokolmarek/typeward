@@ -1,5 +1,8 @@
 import { linter, type Diagnostic } from "@codemirror/lint";
-import type { Extension } from "@codemirror/state";
+import { StateEffect, type Extension } from "@codemirror/state";
+import { ViewPlugin } from "@codemirror/view";
+import { createEffect, createRoot, on } from "solid-js";
+import { t } from "~/i18n";
 import { indexLabels, indexLoaded } from "~/stores/index-store";
 import type { IndexEntry } from "~/ipc";
 
@@ -15,7 +18,7 @@ import type { IndexEntry } from "~/ipc";
  *    scanned (`\label` in project `.tex` files), whereas a citekey can come from
  *    a `.bib` the index never saw — too false-positive-prone to flag.
  *  - Mounted ONLY when no language server owns the editor (texlab ships its own
- *    undefined-reference diagnostics); see the wiring in text-shell.
+ *    undefined-reference diagnostics); see the wiring in EditorPool.
  *  - Silent until the index has loaded (`indexLoaded`), so a project open
  *    doesn't briefly flag every reference against an empty label set.
  */
@@ -83,7 +86,8 @@ export function findDanglingRefs(doc: string, labels: Set<string>): DanglingRef[
     const inner = m[1];
     const innerStart = m.index + m[0].indexOf("{") + 1;
     for (const { key, offset } of keysWithOffsets(inner)) {
-      if (labels.has(key)) continue;
+      // `#1` or `\thechapter` stands for a key that only TeX can work out.
+      if (labels.has(key) || /[#\\]/.test(key)) continue;
       const from = innerStart + offset;
       out.push({ from, to: from + key.length, key });
     }
@@ -132,6 +136,23 @@ export function findDuplicateLabels(
   );
 }
 
+const indexChanged = StateEffect.define<null>();
+
+/** Lint again when the project index changes: a label added in another file
+ *  settles a warning here without an edit here. */
+const followIndex = ViewPlugin.define((view) => ({
+  destroy: createRoot((dispose) => {
+    createEffect(
+      on(
+        [indexLabels, indexLoaded],
+        () => view.dispatch({ effects: indexChanged.of(null) }),
+        { defer: true },
+      ),
+    );
+    return dispose;
+  }),
+}));
+
 /**
  * CM6 linter emitting an undefined-reference warning per dangling `\ref` key
  * and a duplicate-label warning per `\label` defined more than once in the
@@ -139,7 +160,7 @@ export function findDuplicateLabels(
  * why this is references-only and no-LSP-only.
  */
 export function refDiagnosticsExtension(activeRelPath: string): Extension {
-  return linter(
+  const check = linter(
     (view): readonly Diagnostic[] => {
       // Can't validate against an index that hasn't finished its first scan —
       // every cross-file label would look undefined / non-duplicate.
@@ -158,7 +179,7 @@ export function refDiagnosticsExtension(activeRelPath: string): Extension {
             to: d.to,
             severity: "warning",
             source: "ref-check",
-            message: `Reference to undefined label "${d.key}"`,
+            message: t('Reference to undefined label "{label}"', { label: d.key }),
             markClass: "cm-lint-ref-undefined",
           });
         }
@@ -169,12 +190,17 @@ export function refDiagnosticsExtension(activeRelPath: string): Extension {
           to: d.to,
           severity: "warning",
           source: "ref-check",
-          message: `Label "${d.key}" is defined more than once`,
+          message: t('Label "{label}" is defined more than once', { label: d.key }),
           markClass: "cm-lint-label-duplicate",
         });
       }
       return out;
     },
-    { delay: 500 },
+    {
+      delay: 500,
+      needsRefresh: (update) =>
+        update.transactions.some((tr) => tr.effects.some((e) => e.is(indexChanged))),
+    },
   );
+  return [check, followIndex];
 }

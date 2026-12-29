@@ -1,3 +1,6 @@
+import { t, tn } from "~/i18n";
+import { date as formatDate } from "~/i18n/format";
+
 /**
  * Project-deadline helpers shared by the Projects screen card chrome and the
  * dashboard cards (stats / calendar). Deadlines are plain ISO dates
@@ -20,6 +23,16 @@ export interface DeadlineStatus {
 
 const MS_PER_DAY = 86_400_000;
 
+/** The first and the last date a deadline can be set to. */
+export const DEADLINE_RANGE = { min: "2000-01-01", max: "2099-12-31" } as const;
+
+/**
+ * Whether somebody can have meant this date. While a year is typed, a date field
+ * already reports the years 2, 20 and 202.
+ */
+export const isPlausibleDeadline = (iso: string): boolean =>
+  /^\d{4}-\d\d-\d\d$/.test(iso) && iso >= DEADLINE_RANGE.min && iso <= DEADLINE_RANGE.max;
+
 export function parseDeadline(deadline?: string | null): Date | null {
   if (!deadline) return null;
   // Anchor at local midnight so day math doesn't drift across timezones.
@@ -40,7 +53,7 @@ export function deadlineStatus(
   const tone: DeadlineTone = days < 0 ? "overdue" : days <= 7 ? "soon" : "normal";
 
   const sameYear = date.getFullYear() === today.getFullYear();
-  const label = date.toLocaleDateString(undefined, {
+  const label = formatDate(date, {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -48,14 +61,14 @@ export function deadlineStatus(
 
   const relative =
     days === 0
-      ? "today"
+      ? t("today")
       : days === 1
-        ? "tomorrow"
+        ? t("tomorrow")
         : days === -1
-          ? "yesterday"
+          ? t("yesterday")
           : days > 0
-            ? `in ${days} days`
-            : `${-days} days ago`;
+            ? tn(days, "in {n} day", "in {n} days")
+            : tn(-days, "{n} day ago", "{n} days ago");
 
   return { date, days, tone, label, relative };
 }

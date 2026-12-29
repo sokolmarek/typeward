@@ -6,12 +6,15 @@
  *
  * Down (main → preview): full state snapshots + forward-search scroll targets.
  * Up (preview → main): a ready handshake plus user intents (recompile, inverse
- * search, open/create thread) that the main window services with its own logic.
+ * search, open/create thread, open a link) that the main window services with
+ * its own logic.
  */
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor } from "@tauri-apps/api/window";
+import { t } from "~/i18n";
 import type { CreateThreadInput, PdfAnnotation } from "~/lib/pdf-annotations/types";
+import { recordError } from "~/lib/telemetry";
 import { setPreviewDetached } from "~/stores/ui-store";
 
 export const PREVIEW_LABEL = "preview";
@@ -26,6 +29,10 @@ export interface PreviewState {
   pdfPath: string | null;
   pdfVersion: number;
   compiling: boolean;
+  /** The PDF is older than a build that failed since. */
+  stale: boolean;
+  /** The choice in the settings. */
+  language: string;
   theme: string;
   accent: string;
   annotations: PdfAnnotation[];
@@ -43,6 +50,7 @@ export type PreviewUp =
   | { type: "recompile" }
   | { type: "inverse"; page: number; x: number; y: number; selectedText?: string }
   | { type: "openThread"; threadId: string }
+  | { type: "openLink"; url: string }
   | { type: "createThread"; input: CreateThreadInput };
 
 // ---- Main → Preview (down) ------------------------------------------------
@@ -92,7 +100,9 @@ function armDestroyListener(win: WebviewWindow): void {
   void win.once("tauri://destroyed", () => {
     destroyArmed = false;
     setPreviewDetached(false);
-  });
+  }).catch((e: unknown) =>
+    recordError("preview-window", "listening to the window failed", e),
+  );
 }
 
 // Portrait-ish default sized for a full LaTeX page; taller than a 1080p work
@@ -143,7 +153,7 @@ export async function detachPreview(): Promise<void> {
   // identical to the main window; index.tsx branches on it before importing App.
   const win = new WebviewWindow(PREVIEW_LABEL, {
     url: "index.html?window=preview",
-    title: "Typeward Preview",
+    title: t("Typeward Preview"),
     width: size.width,
     height: size.height,
     minWidth: PREVIEW_MIN_SIZE,
@@ -154,8 +164,15 @@ export async function detachPreview(): Promise<void> {
   // Roll back the optimistic flag if creation fails — Tauri surfaces this as a
   // `tauri://error` event (the constructor doesn't throw/reject), and without
   // this the in-pane preview would stay collapsed with no window and no way back.
-  void win.once("tauri://error", () => setPreviewDetached(false));
+  void win.once("tauri://error", () => setPreviewDetached(false)).catch((e: unknown) =>
+    recordError("preview-window", "listening to the window failed", e),
+  );
   armDestroyListener(win);
+}
+
+/** Does nothing when there is no preview window, or when it is already closing. */
+export async function closePreviewWindow(): Promise<void> {
+  await (await getPreviewWindow())?.close().catch(() => {});
 }
 
 /**

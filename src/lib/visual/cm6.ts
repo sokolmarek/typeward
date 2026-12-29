@@ -8,8 +8,7 @@ import { visualEditGuards } from "./edit-guards";
 import { visualSearch } from "./search";
 import { constructTheme, documentTheme } from "./theme";
 
-export type { PopoverIntent, VisualConfig } from "./field";
-export { visualEdit, visualField } from "./field";
+export type { VisualConfig } from "./field";
 
 /**
  * Visual editing mode for LaTeX — hidden-source WYSIWYG.

@@ -17,6 +17,33 @@ svg {
   background: var(--color-text-selection);
 }
 
+/* Room for the status and gesture bars that tablets draw over the page; both
+ * are 0 on desktop. The browser gives their size for a page at 100 %, and on a
+ * page that is drawn larger (interface-size.ts) fewer of its pixels cover them.
+ * These rules sit outside Tailwind's layers and win over the
+ * p-* utility on the same element. */
+:root {
+  --safe-top: calc(env(safe-area-inset-top, 0px) / var(--page-scale, 1));
+  --safe-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--page-scale, 1));
+}
+/* A bar at the top edge: its height utility stays the height of its content. */
+.safe-bar {
+  box-sizing: content-box;
+  padding-top: var(--safe-top);
+}
+/* The page below such a bar. */
+.safe-page {
+  padding-bottom: max(0.5rem, var(--safe-bottom));
+}
+/* The page while focus mode hides the bar. */
+.safe-page-top {
+  padding-top: max(0.5rem, var(--safe-top));
+}
+.safe-overlay {
+  padding-top: max(1.5rem, var(--safe-top));
+  padding-bottom: max(1.5rem, var(--safe-bottom));
+}
+
 /* Keyboard focus ring — scoped to click-targets (not text inputs, which
  * match :focus-visible on every focus and carry their own ring styles). */
 button:focus-visible,
@@ -41,7 +68,7 @@ select:focus-visible {
  * surface read as a flat washed-out gray rectangle. Kill the property
  * wholesale there — !important so inline styles and Tailwind
  * backdrop-blur-* utilities are covered too. Legibility survives by
- * design: floating surfaces carry near-opaque --color-popover-bg fills,
+ * design: floating surfaces carry an opaque --color-popover-bg,
  * and in-flow glass shows the ambient through its translucent fill.
  * The [data-platform] stamp comes from public/boot-theme.js.
  */
@@ -84,6 +111,23 @@ html[data-platform="macos"] .glass {
   isolation: isolate;
 }
 
+/*
+ * WebKitGTK puts the whole window together again for every blink of a caret,
+ * and blurs behind each panel anew every time. Without a graphics card, that
+ * kept a quarter of a processor busy while nobody touched the open project.
+ * Behind the panels of the editor lies only the ambient light, which is as
+ * soft without the blur. Its colors get their strength at the source instead,
+ * where they are painted once. What floats above the panels has an opaque
+ * background, so it loses nothing.
+ */
+html[data-platform="linux"] .still-backdrop .glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-platform="linux"] .still-backdrop > .ambient {
+  filter: saturate(140%);
+}
+
 .glass-soft {
   background: var(--color-glass-soft-fill);
   border: 1px solid var(--color-glass-stroke);
@@ -97,7 +141,8 @@ html[data-platform="macos"] .glass {
 
 /* Accent gradients ----------------------------------------------------- */
 
-.accent-grad {
+.accent-grad,
+.switch-track[data-checked] {
   background: linear-gradient(
     135deg,
     var(--color-accent-1) 0%,
@@ -141,18 +186,18 @@ html[data-platform="macos"] .glass {
     box-shadow 200ms ease-out;
 }
 
-.lift:hover:not(:disabled) {
+.lift:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.18);
 }
 
 /* Pressed feedback — after the hover rule so the active dim wins mid-press. */
-.lift:active:not(:disabled) {
+.lift:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.94);
 }
 
 /* Brightness alone is imperceptible on Daylight's near-black accent fill —
  * layer an accent-fg wash over the gradient so primaries always respond. */
-.lift.accent-grad:hover:not(:disabled) {
+.lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
@@ -163,7 +208,7 @@ html[data-platform="macos"] .glass {
 
 /* Pressed needs the same wash treatment, stronger, after hover so it wins
  * mid-press — brightness(0.94) alone is invisible on the near-black fill. */
-.lift.accent-grad:active:not(:disabled) {
+.lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
@@ -223,6 +268,14 @@ body {
     "liga";
 }
 
+/* What a program printed: with ligatures, "-->" and "==>" turn into arrows. */
+.mono-output {
+  font-family: var(--font-mono);
+  font-feature-settings:
+    "calt" 0,
+    "liga" 0;
+}
+
 /* Scrollbar (WebKit only — Chromium-based webview on Tauri) ------------ */
 
 .scroll {
@@ -237,7 +290,16 @@ body {
   width: 10px;
   height: 10px;
 }
+/* Nobody drags a scrollbar with a finger, and in a toolbar it takes the height
+ * the buttons need. */
+@media (pointer: coarse) {
+  .scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 0;
+  }
+}
 .scroll::-webkit-scrollbar-track,
+.scroll::-webkit-scrollbar-corner,
 .md-preview pre::-webkit-scrollbar-track,
 .md-preview .katex-display::-webkit-scrollbar-track {
   background: transparent;
@@ -245,15 +307,50 @@ body {
 .scroll::-webkit-scrollbar-thumb,
 .md-preview pre::-webkit-scrollbar-thumb,
 .md-preview .katex-display::-webkit-scrollbar-thumb {
-  background: var(--color-control-fill);
+  background: var(--color-scroll-thumb);
   border-radius: 8px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background-clip: padding-box;
 }
 .scroll::-webkit-scrollbar-thumb:hover,
 .md-preview pre::-webkit-scrollbar-thumb:hover,
 .md-preview .katex-display::-webkit-scrollbar-thumb:hover {
-  background: var(--color-control-fill-hover);
+  background: var(--color-fg-3);
+}
+
+/* The buttons above the editor. In a narrow pane they move together, and what
+ * still does not fit scrolls, like the tabs of the open files. A scrollbar would
+ * take the height they need. */
+.format-bar { container-type: inline-size; }
+.format-tools,
+.tab-strip {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 8px 12px;
+  padding-right: 12px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+}
+.format-tools::-webkit-scrollbar,
+.tab-strip::-webkit-scrollbar { display: none; }
+@media (pointer: fine) {
+  @container (max-width: 600px) {
+    .format-tools { gap: 0; }
+    .format-tools button { width: 24px; }
+  }
+}
+
+/* The button that clears a search field. The one of the browser is blue and
+ * hard to see on a dark theme. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--color-fg-2);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* Animations ----------------------------------------------------------- */
@@ -269,8 +366,10 @@ body {
     transform: scale(0.85);
   }
 }
+/* It comes to rest, because the window is drawn again for every step of an
+ * animation, and with autosave off a text can stay unsaved for hours. */
 .pulse {
-  animation: pulse-dot 2s ease-in-out infinite;
+  animation: pulse-dot 2s ease-in-out 3;
 }
 
 @keyframes blink {
@@ -282,9 +381,6 @@ body {
   100% {
     opacity: 0;
   }
-}
-.blink {
-  animation: blink 1.05s steps(1) infinite;
 }
 
 /* SyncTeX forward-search highlight: gradient ribbon that pulses on, then
@@ -366,19 +462,20 @@ body {
   --accent-text-2: var(--color-accent-1);
 }
 :root[data-accent-gradient="off"] .accent-grad,
+:root[data-accent-gradient="off"] .switch-track[data-checked],
 :root[data-accent-gradient="off"] .accent-border,
 :root[data-accent-gradient="off"] .caret,
 :root[data-accent-gradient="off"] .side-active::before {
   background: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:hover:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 10%, transparent)
   );
   background-color: var(--color-accent-1);
 }
-:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled) {
+:root[data-accent-gradient="off"] .lift.accent-grad:active:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent),
     color-mix(in srgb, var(--color-accent-fg) 18%, transparent)
@@ -593,6 +690,20 @@ body {
   );
 }
 
+/* The setting a search or a link led to. It is a state, not an animation, so
+   it shows for as long with motion reduced. */
+[data-setting],
+[data-command] {
+  transition: background-color 300ms ease;
+}
+[data-found] {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+[data-found]:not(section) {
+  background-color: var(--color-selection-bg);
+}
+
 .no-emoji {
   font-variant-emoji: text;
 }
@@ -712,9 +823,9 @@ body {
   margin: 1em 0;
   overflow-x: auto;
 }
-/* AI chat bubbles reuse the .md-preview prose scale; .ai-md tightens it for
- * bubble density (font follows the bubble's own size) and hosts the per-fence
- * copy affordance added post-sanitization by ai-markdown.ts. */
+/* AI answers and the notes of a release reuse the .md-preview prose scale;
+ * .ai-md tightens it (font follows the element around it) and hosts the
+ * per-fence copy affordance that ai-markdown.ts adds after sanitizing. */
 .ai-md {
   font-size: inherit;
   line-height: 1.6;
@@ -801,6 +912,20 @@ body {
   background-image: none;
   text-decoration-skip-ink: none;
 }
+
+/* Problems of the last build. A solid line, which no other family uses. */
+.cm-lintRange.cm-lint-build-error {
+  text-decoration: underline 2px var(--color-err);
+  background: color-mix(in srgb, var(--color-err) 12%, transparent);
+  border-radius: 2px;
+}
+.cm-lintRange.cm-lint-build-warning {
+  text-decoration: underline 2px var(--color-warn);
+  border-radius: 2px;
+}
+.cm-lineNumbers .cm-gutterElement.cm-build-error-line { color: var(--color-err); font-weight: 600; }
+.cm-lineNumbers .cm-gutterElement.cm-build-warning-line { color: var(--color-warn); font-weight: 600; }
+.cm-lint-help { margin-top: 0.35em; color: var(--color-fg-3); }
 
 /* Four families (see src/lib/grammar/kinds.ts — the single source): each gets
  * a colored underline plus a faint same-hue wash, Grammarly-style. Line style
@@ -906,6 +1031,43 @@ body {
   background: var(--color-control-fill-hover);
 }
 
+/* What a language server says about the word under the pointer. */
+.cm-tooltip.cm-math-preview,
+.cm-tooltip.cm-tooltip-hover {
+  border-radius: 8px;
+  box-shadow: var(--shadow-glass-drop);
+  overflow: hidden;
+}
+.cm-tooltip .cm-server-hover {
+  max-width: 460px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.8rem;
+}
+/* Servers write with the headings of a page, which would fill the card. */
+.cm-server-hover :is(h1, h2, h3) {
+  margin: 0.8em 0 0.3em;
+  padding: 0;
+  border: none;
+  font-size: 1em;
+}
+.cm-server-hover hr {
+  margin: 0.7em 0;
+}
+/* The formula at the cursor or the pointer. Nobody clicks it, and it must not
+ * get in the way of a click on the line behind it. */
+.cm-math-preview {
+  max-width: min(640px, 80vw);
+  overflow: hidden;
+  padding: 0.5rem 0.8rem;
+  font-size: 1rem;
+  pointer-events: none;
+}
+.cm-math-preview .katex-display {
+  margin: 0.15rem 0;
+}
+
 /* --- Windows High Contrast (forced-colors) safety net ---
  * WHCM strips backgrounds, so states that read via background wash alone
  * disappear. Give selection/current a non-color cue that survives. This is a
@@ -924,4 +1086,23 @@ body {
     background: SelectedItem;
     forced-color-adjust: none;
   }
+}
+
+/* The tablet bar has a find of its own. The one of the editor stays open behind
+ * it, because that is what marks the matches in the text. */
+[data-editor-shell="tablet"] .cm-panel.cm-search,
+[data-editor-shell="tablet"] .cm-panels:has(> .cm-search:only-child) {
+  display: none;
+}
+
+/* The part of the tablet bar that scrolls sideways. Without a scrollbar, a
+ * faded edge says that there is more. */
+.tablet-scroll {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  padding-right: 16px;
+}
+.tablet-scroll::-webkit-scrollbar {
+  display: none;
 }

@@ -1,11 +1,15 @@
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
+import { joinProjectPath as joinAbs, isProtectedPath } from "~/lib/project-paths";
 import { describeIpcError } from "~/lib/errors";
 import {
   BookMarked,
-  ChevronUp,
   ChevronsDownUp,
   ClipboardCopy,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Files,
   FilePlus,
   Folder,
@@ -17,9 +21,9 @@ import {
   ListTodo,
   MessageSquare,
   Pencil,
+  Search,
   Settings2,
   Trash2,
-  Zap,
 } from "lucide-solid";
 import { exists, readDir, type DirEntry } from "@tauri-apps/plugin-fs";
 import type { Component } from "solid-js";
@@ -32,11 +36,14 @@ import {
   createSignal,
   onCleanup,
   onMount,
+  untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { FileTree, type FileNode } from "~/components/editor/FileTree";
 import { OutlinePanel } from "~/components/editor/OutlinePanel";
 import { ReferencesPanel } from "~/components/references/ReferencesPanel";
+import { WordCounts } from "~/components/editor/WordCounts";
+import { SearchPanel } from "~/components/editor/SearchPanel";
 import { TodoPanel } from "~/components/editor/TodoPanel";
 import { CommitPanel } from "~/components/vcs/CommitPanel";
 import { ReviewPanel } from "~/components/reviews/ReviewPanel";
@@ -48,40 +55,43 @@ import {
 } from "~/components/primitives/ContextMenu";
 import { Dialog } from "~/components/primitives/Dialog";
 import { Button } from "~/components/primitives/Button";
+import { deletePathAndCloseTabs } from "~/commands/actions";
+import { copyRelPath, revealInFileManager } from "~/commands/file-actions";
 import * as ipc from "~/ipc";
+import { notifyLocalPathsChanged } from "~/integrations/cloud/init";
 import { recordError } from "~/lib/telemetry";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { refsAvailability } from "~/integrations/references/availability";
-import { citationProviders } from "~/integrations/references/registry";
+import { showRefs } from "~/integrations/references/availability";
 import {
   activeFile,
-  closeFileByRelPath,
-  openFiles,
   project,
   remapOpenFilesUnderDir,
   renameOpenFile,
-  setProject,
+  updateProject,
 } from "~/stores/editor-store";
-import { effectiveBuild } from "~/adapters/latex/build-config";
-import {
-  BuildConfigMenu,
-  ENGINE_LABEL,
-} from "~/components/editor/BuildConfigMenu";
 import { openProjectSettings } from "~/components/editor/ProjectSettingsDialog";
-import { installDismiss } from "~/lib/dismiss";
-import { useListboxOpenFocus } from "~/lib/listbox-nav";
+import { isTextFile } from "~/lib/file-kinds";
+import { inBackground } from "~/lib/in-background";
 import { handleTablistKeydown, rovingTabIndex } from "~/lib/tablist-nav";
+import { pickFiles } from "~/lib/pick-files";
+import { isTauriMobile } from "~/lib/platform";
 import { fileManagerLabel } from "~/lib/platform-nouns";
+import { isMac } from "~/lib/shortcuts";
 import {
   openCommentThreadCount,
-  reanchorThreadById,
   remapThreadDir,
   remapThreadFile,
 } from "~/stores/review-store";
 import { todoCount } from "~/stores/todo-store";
-import { touchAffordances } from "~/stores/viewport-store";
+import {
+  setShowHiddenFiles,
+  setSidebarAction,
+  showHiddenFiles,
+  sidebarAction,
+} from "~/stores/ui-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
-import { gitStateVersion } from "~/stores/git-store";
+import { touchAffordances } from "~/stores/viewport-store";
+import { isGitRepo, recheckGitRepo } from "~/stores/git-store";
 
 /**
  * Shared left sidebar for the editor's TextShell.
@@ -93,7 +103,7 @@ import { gitStateVersion } from "~/stores/git-store";
  * and lets future shells decide what tabs they support.
  */
 
-export type LeftTab = "files" | "references" | "scm" | "review" | "todo";
+export type LeftTab = "files" | "search" | "references" | "scm" | "review" | "todo";
 
 interface SidebarTab {
   id: LeftTab;
@@ -107,9 +117,13 @@ interface EditorSidebarProps {
   setTab: (t: LeftTab) => void;
   outlineCollapsed: boolean;
   setOutlineCollapsed: (fn: (v: boolean) => boolean) => void;
-  onSelectFile: (relPath: string) => void;
+  /** Resolves to whether the file is in front in the editor now. */
+  onSelectFile: (relPath: string) => Promise<boolean>;
   /** Reports the tab strip's natural width so the shell can fit the sidebar. */
   onTabsMeasured?: (px: number) => void;
+  /** Inside the sheet of the tablet layout: no frame, and what one taps at the
+   *  bottom, within reach. Words and project settings are in its More sheet. */
+  inSheet?: boolean;
 }
 
 /** What the shared NamePromptDialog is currently asking for. */
@@ -118,20 +132,59 @@ interface PromptRequest {
   placeholder: string;
   initial: string;
   confirmLabel: string;
-  /** Throws (Error/string) to surface an inline error; resolve = success + close. */
-  onConfirm: (value: string) => Promise<void> | void;
+  /** Throws (Error/string) to surface an inline error; resolve = success + close.
+   *  Resolves to true to put the cursor in the editor afterwards. */
+  onConfirm: (value: string) => Promise<boolean | void> | void;
 }
 
 /** Payload for the FileTree context menu (which surface was right-clicked). */
-type FileMenuPayload =
-  | { kind: "file"; node: FileNode }
-  | { kind: "dir"; node: FileNode }
-  | { kind: "empty" };
+type FileMenuPayload = { nodes: FileNode[] } | "empty";
 
-/** Platform-native join matching EditorScreen's joinPath convention. */
-const joinAbs = (parent: string, rel: string): string => {
-  const sep = parent.includes("\\") ? "\\" : "/";
-  return parent.endsWith(sep) ? parent + rel : parent + sep + rel;
+/** Without the entries that lie in a folder that is in the list itself. */
+const topmost = (nodes: FileNode[]): FileNode[] =>
+  nodes.filter(
+    (n) => !nodes.some((dir) => dir.isDir && n.relPath.startsWith(`${dir.relPath}/`)),
+  );
+
+/** The names for a question, one per line, not more than fit a dialog. */
+const listNames = (nodes: FileNode[]): string => {
+  const names = nodes.slice(0, 10).map((n) => n.relPath);
+  const rest = nodes.length - names.length;
+  return [...names, ...(rest > 0 ? [tn(rest, "and {n} more", "and {n} more")] : [])].join("\n");
+};
+
+/** The question before the files are deleted for good, or go to the trash. */
+const askToDelete = (nodes: FileNode[], forGood: boolean): string => {
+  const [{ name, isDir }] = nodes;
+  if (nodes.length > 1) {
+    const n = nodes.length;
+    const question = forGood
+      ? tn(
+          n,
+          "Delete {n} item? You cannot undo this.",
+          "Delete {n} items? You cannot undo this.",
+        )
+      : tn(
+          n,
+          "Move {n} item to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.",
+          "Move {n} items to the trash? Any unsaved changes in these files will be lost. You can restore them from your system trash.",
+        );
+    return `${question}\n\n${listNames(nodes)}`;
+  }
+  if (forGood) {
+    return isDir
+      ? t('Delete the folder "{name}" and its contents? You cannot undo this.', { name })
+      : t('Delete "{name}"? You cannot undo this.', { name });
+  }
+  return isDir
+    ? t(
+        'Move the folder "{name}" and its contents to the trash? Any unsaved changes in its files will be lost. You can restore it from your system trash.',
+        { name },
+      )
+    : t(
+        'Move "{name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.',
+        { name },
+      );
 };
 
 /**
@@ -157,13 +210,21 @@ async function listProjectDirs(rootPath: string): Promise<string[]> {
     }
   };
   await walk(rootPath, "", 0);
-  return out.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return out.sort(compare);
 }
+
+const DELETE_KEY = isMac ? "Mod+Backspace" : "Delete";
+
+/** The entries that may be renamed, moved or deleted here. */
+const changeable = (nodes: FileNode[]): FileNode[] =>
+  nodes.filter((n) => !isProtectedPath(n.relPath));
 
 export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const [prompt, setPrompt] = createSignal<PromptRequest | null>(null);
   const [collapseGen, setCollapseGen] = createSignal(0);
   const fileMenu = createContextMenuState<FileMenuPayload>();
+  // The path that a renamed or moved row comes back under.
+  const [focusNext, setFocusNext] = createSignal<string | null>(null);
 
   // When the sidebar is dragged narrower than the tab strip's natural width,
   // tabs collapse to icon-only. The natural width is measured off a hidden
@@ -172,25 +233,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   let naturalWidth = 0;
   let measureStripRef: HTMLDivElement | undefined;
 
-  // The SCM tab is meaningless outside a git repo — `.git` can be a dir or
-  // (worktrees) a file; `exists` covers both. Non-Tauri contexts resolve
-  // false and simply hide the tab.
-  const [isGitRepo] = createResource(
-    () => [project()?.rootPath ?? null, gitStateVersion()] as const,
-    async ([root]) => {
-      if (!root) return false;
-      try {
-        return await exists(`${root}/.git`);
-      } catch {
-        return false;
-      }
-    },
-    { initialValue: false },
-  );
-
   // Mobile has no git IPC at all (the commands are cfg-gated off), so the tab
   // never appears there rather than offering actions that cannot run.
   const showScm = () => ipc.gitAvailable() && isGitRepo();
+  onMount(recheckGitRepo);
 
   // If SCM was active and the project switched to a non-repo, the tab strip
   // no longer shows it — bounce to Files.
@@ -198,26 +244,9 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!showScm() && props.tab === "scm") props.setTab("files");
   });
 
-  // Refs earns a tab once at least one citation provider is registered
-  // (configured) AND the reachability probe hasn't proven every provider
-  // unreachable. Configured-but-unknown still shows the tab; it only drops out
-  // after a definitive all-unreachable result (e.g. Zotero enabled but closed).
-  const showRefs = () =>
-    citationProviders().length > 0 && refsAvailability() !== "none-ready";
   createEffect(() => {
     if (!showRefs() && props.tab === "references") props.setTab("files");
   });
-
-  // Re-anchor an orphaned thread to the current editor selection. The store
-  // is the source of truth; the CM decoration bridge re-renders from it.
-  const handleReanchor = (threadId: string) => {
-    const view = getActiveEditorView();
-    if (!view) return;
-    const sel = view.state.selection.main;
-    if (sel.from === sel.to) return;
-    const anchorText = view.state.doc.sliceString(sel.from, sel.to);
-    reanchorThreadById(threadId, sel.from, sel.to, anchorText);
-  };
 
   // ---- File-tree operations (header buttons + context menus) --------------
 
@@ -230,10 +259,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openNewFilePrompt = (dirRel: string) => {
     const seed = dirRel ? `${dirRel}/` : "";
     setPrompt({
-      title: "New file",
+      title: t("New file"),
       placeholder: "name.tex",
       initial: seed,
-      confirmLabel: "Create",
+      confirmLabel: t("Create"),
       onConfirm: async (value) => {
         const p = project();
         const name = value.trim().replace(/\\/g, "/");
@@ -241,7 +270,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
         // The write IPC replaces the target unconditionally — an existing name
         // would silently wipe that file.
         if (await exists(`${p.rootPath}/${name}`)) {
-          throw new Error("A file with this name already exists");
+          throw new Error(t("A file with this name already exists"));
         }
         try {
           // Validates the project-relative path and creates parent dirs, so
@@ -251,7 +280,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           recordError("new-file", `creating ${name} failed`, e);
           throw e;
         }
-        props.onSelectFile(name);
+        notifyLocalPathsChanged(p.rootPath, { changed: [name] });
+        return props.onSelectFile(name);
       },
     });
   };
@@ -259,16 +289,16 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openNewFolderPrompt = (dirRel: string) => {
     const seed = dirRel ? `${dirRel}/` : "";
     setPrompt({
-      title: "New folder",
-      placeholder: "chapters",
+      title: t("New folder"),
+      placeholder: t("chapters##an example of a folder name"),
       initial: seed,
-      confirmLabel: "Create",
+      confirmLabel: t("Create"),
       onConfirm: async (value) => {
         const p = project();
         const name = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
         if (!p || !name) return;
         if (await exists(`${p.rootPath}/${name}`)) {
-          throw new Error("A folder with this name already exists");
+          throw new Error(t("A folder with this name already exists"));
         }
         try {
           await ipc.createProjectDir(p.rootPath, name);
@@ -295,7 +325,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       if (p.rootFile.startsWith(prefix)) {
         const newRoot = `${newRel}/${p.rootFile.slice(prefix.length)}`;
         try {
-          setProject(await ipc.setProjectRootFile(p.rootPath, newRoot));
+          updateProject(await ipc.setProjectRootFile(p.rootPath, newRoot));
         } catch (e) {
           recordError("move-path", `repointing rootFile to ${newRoot} failed`, e);
         }
@@ -305,7 +335,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       renameOpenFile(node.relPath, newRel, joinAbs(p.rootPath, newRel));
       if (p.rootFile === node.relPath) {
         try {
-          setProject(await ipc.setProjectRootFile(p.rootPath, newRel));
+          updateProject(await ipc.setProjectRootFile(p.rootPath, newRel));
         } catch (e) {
           recordError("move-path", `repointing rootFile to ${newRel} failed`, e);
         }
@@ -317,10 +347,10 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const openRenamePrompt = (node: FileNode) => {
     const dir = parentRel(node.relPath);
     setPrompt({
-      title: node.isDir ? "Rename folder" : "Rename file",
-      placeholder: node.isDir ? "chapters" : "name.tex",
+      title: node.isDir ? t("Rename folder") : t("Rename file"),
+      placeholder: node.isDir ? t("chapters##an example of a folder name") : "name.tex",
       initial: node.name,
-      confirmLabel: "Rename",
+      confirmLabel: t("Rename"),
       onConfirm: async (value) => {
         const p = project();
         const trimmed = value.trim().replace(/\\/g, "/");
@@ -333,6 +363,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           recordError("rename-file", `renaming ${node.relPath} failed`, e);
           throw e;
         }
+        setFocusNext(newRel);
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
         await afterPathMove(node, newRel);
       },
     });
@@ -344,59 +376,63 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
   const addFiles = async (dirRel: string) => {
     const p = project();
     if (!p) return;
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const picked = await open({ multiple: true, title: "Add files to project" });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    if (paths.length === 0) return;
     try {
+      const paths = await pickFiles("any", { multiple: true, title: t("Add files to project") });
+      if (paths.length === 0) return;
       const created = await ipc.importFilesIntoProject(p.rootPath, dirRel, paths);
       if (created.length === 0) return;
+      notifyLocalPathsChanged(p.rootPath, { changed: created });
       notifySuccess(
         created.length === 1
-          ? `Added ${created[0].split("/").pop()}`
-          : `Added ${created.length} files`,
+          ? t("Added {name}", { name: created[0].split("/").pop()! })
+          : tn(created.length, "Added {n} file", "Added {n} files"),
       );
     } catch (e) {
-      notifyError("Couldn't add files", describeIpcError(e));
+      notifyError(t("Couldn't add files"), describeIpcError(e));
       recordError("import-files", `importing into ${dirRel || "the project root"} failed`, e);
     }
   };
 
   // ---- Move to… dialog ----------------------------------------------------
 
-  const [moveNode, setMoveNode] = createSignal<FileNode | null>(null);
+  const [moveNodes, setMoveNodes] = createSignal<FileNode[]>([]);
   const [moveDirs] = createResource(
-    () => (moveNode() ? (project()?.rootPath ?? null) : null),
+    () => (moveNodes().length > 0 ? (project()?.rootPath ?? null) : null),
     async (root) => (root ? await listProjectDirs(root) : []),
     { initialValue: [] },
   );
-  // Valid destinations: the root plus every project dir, minus the node's
-  // current parent (a no-op move) and — for folders — the node's own subtree.
+  // Valid destinations: the root plus every project dir, minus the one that
+  // holds everything already (a no-op move) and the subtree of a moved folder.
   const moveTargets = createMemo<string[]>(() => {
-    const node = moveNode();
-    if (!node) return [];
-    const parent = parentRel(node.relPath);
-    return ["", ...(moveDirs() ?? [])].filter((d) => {
-      if (d === parent) return false;
-      if (node.isDir && (d === node.relPath || d.startsWith(`${node.relPath}/`)))
-        return false;
-      return true;
-    });
+    const nodes = moveNodes();
+    if (nodes.length === 0) return [];
+    return ["", ...(moveDirs() ?? [])].filter(
+      (d) =>
+        !nodes.every((n) => parentRel(n.relPath) === d) &&
+        !nodes.some(
+          (n) => n.isDir && (d === n.relPath || d.startsWith(`${n.relPath}/`)),
+        ),
+    );
   });
 
   const doMove = async (destRel: string) => {
-    const node = moveNode();
+    const nodes = moveNodes().filter((n) => parentRel(n.relPath) !== destRel);
     const p = project();
-    setMoveNode(null);
-    if (!node || !p) return;
-    try {
-      const newRel = await ipc.moveProjectPath(p.rootPath, node.relPath, destRel);
-      await afterPathMove(node, newRel);
-    } catch (e) {
-      notifyError("Couldn't move", describeIpcError(e));
-      recordError("move-path", `moving ${node.relPath} failed`, e);
+    setMoveNodes([]);
+    if (!p) return;
+    const failed: string[] = [];
+    for (const node of nodes) {
+      try {
+        const newRel = await ipc.moveProjectPath(p.rootPath, node.relPath, destRel);
+        setFocusNext(newRel);
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath], changed: [newRel] });
+        await afterPathMove(node, newRel);
+      } catch (e) {
+        failed.push(`"${node.relPath}": ${describeIpcError(e)}`);
+        recordError("move-path", `moving ${node.relPath} failed`, e);
+      }
     }
+    if (failed.length > 0) notifyError(t("Couldn't move"), failed.join("\n"));
   };
 
   const duplicateFile = async (node: FileNode) => {
@@ -404,75 +440,87 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     if (!p) return;
     try {
       const newRel = await ipc.duplicateProjectFile(p.rootPath, node.relPath);
-      props.onSelectFile(newRel);
+      notifyLocalPathsChanged(p.rootPath, { changed: [newRel] });
+      // A copy of a figure has nothing to show in the editor.
+      if (isTextFile(newRel)) await props.onSelectFile(newRel);
+      else notifySuccess(t('Duplicated as "{name}"', { name: newRel.split("/").pop()! }));
     } catch (e) {
-      notifyError("Couldn't duplicate file", describeIpcError(e));
+      notifyError(t("Couldn't duplicate file"), describeIpcError(e));
       recordError("duplicate-file", `duplicating ${node.relPath} failed`, e);
     }
   };
 
-  const deletePath = async (node: FileNode) => {
+  const deletePaths = async (picked: FileNode[]) => {
     const p = project();
-    if (!p) return;
+    const nodes = topmost(picked);
+    if (!p || nodes.length === 0) return;
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    const ok = await ask(
-      node.isDir
-        ? `Move the folder "${node.name}" and its contents to the trash? You can restore it from your system trash.`
-        : `Move "${node.name}" to the trash? Any unsaved changes in this file will be lost. You can restore it from your system trash.`,
-      { title: "Delete", kind: "warning", okLabel: "Move to trash", cancelLabel: "Cancel" },
-    );
+    // A tablet has no trash that an app could move a file to.
+    const forGood = isTauriMobile();
+    const ok = await ask(askToDelete(nodes, forGood), {
+      title: t("Delete"),
+      kind: "warning",
+      okLabel: forGood ? t("Delete") : t("Move to trash"),
+      cancelLabel: t("Cancel"),
+    });
     if (!ok) return;
-    try {
-      await ipc.deleteProjectPath(p.rootPath, node.relPath);
-    } catch (e) {
-      notifyError("Couldn't delete", describeIpcError(e));
-      recordError("delete-path", `deleting ${node.relPath} failed`, e);
-      return;
-    }
-    // Close any open tab(s) the delete just orphaned. Threads are left in
-    // place — the file is trash-recoverable.
-    if (node.isDir) {
-      const prefix = `${node.relPath}/`;
-      for (const rel of openFiles()
-        .map((f) => f.relPath)
-        .filter((rel) => rel === node.relPath || rel.startsWith(prefix))) {
-        closeFileByRelPath(rel);
+    // On to the neighbour, not back to the row that was renamed last.
+    setFocusNext(null);
+    const failed: string[] = [];
+    for (const node of nodes) {
+      try {
+        // Review threads are left in place: the file is trash-recoverable.
+        await deletePathAndCloseTabs(p, node.relPath);
+        notifyLocalPathsChanged(p.rootPath, { removed: [node.relPath] });
+      } catch (e) {
+        failed.push(`"${node.relPath}": ${describeIpcError(e)}`);
+        recordError("delete-path", `deleting ${node.relPath} failed`, e);
       }
-    } else {
-      closeFileByRelPath(node.relPath);
     }
+    if (failed.length > 0) notifyError(t("Couldn't delete"), failed.join("\n"));
   };
 
-  const copyRelPath = async (node: FileNode) => {
-    try {
-      // The Tauri clipboard plugin, not navigator.clipboard: the latter needs a
-      // secure context + user-gesture and is unreliable under WebKitGTK (Linux).
-      const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-      await writeText(node.relPath);
-    } catch (e) {
-      notifyError("Couldn't copy path", describeIpcError(e));
-    }
-  };
+  const collapseAll = () => setCollapseGen((g) => g + 1);
 
-  const revealInFileManager = async (node: FileNode) => {
-    const p = project();
-    if (!p) return;
-    try {
-      await ipc.revealProjectPath(p.rootPath, node.relPath);
-    } catch (e) {
-      notifyError("Couldn't reveal file", describeIpcError(e));
-    }
-  };
+  // The commands for a file are about the open one.
+  createEffect(() => {
+    const action = sidebarAction();
+    if (!action) return;
+    setSidebarAction(null);
+    untrack(() => {
+      const p = project();
+      const relPath = activeFile()?.relPath;
+      const node: FileNode | undefined =
+        p && relPath
+          ? {
+              name: relPath.split("/").pop()!,
+              path: joinAbs(p.rootPath, relPath),
+              relPath,
+              isDir: false,
+            }
+          : undefined;
+      if (action === "newFile") openNewFilePrompt("");
+      else if (action === "newFolder") openNewFolderPrompt("");
+      else if (action === "addFiles") inBackground(addFiles(""));
+      else if (action === "collapseAll") collapseAll();
+      else if (!node) return;
+      else if (action === "renameFile") openRenamePrompt(node);
+      else if (action === "duplicateFile") inBackground(duplicateFile(node));
+      else if (action === "moveFile") setMoveNodes([node]);
+      else inBackground(deletePaths([node]));
+    });
+  });
 
   // The tabs shown, in order. Files always; Review/TODO carry live counters.
   // The label + icon serve the full and compact renderings.
   const tabDefs = createMemo<SidebarTab[]>(() => [
-    { id: "files", label: "Files", icon: Files },
+    { id: "files", label: t("Files"), icon: Files },
+    { id: "search", label: t("Search"), icon: Search },
     ...(showRefs()
-      ? [{ id: "references" as LeftTab, label: "Refs", icon: BookMarked }]
+      ? [{ id: "references" as LeftTab, label: t("Refs"), icon: BookMarked }]
       : []),
-    ...(showScm() ? [{ id: "scm" as LeftTab, label: "SCM", icon: GitBranch }] : []),
-    { id: "review", label: "Review", icon: MessageSquare, count: openCommentThreadCount() },
+    ...(showScm() ? [{ id: "scm" as LeftTab, label: t("SCM"), icon: GitBranch }] : []),
+    { id: "review", label: t("Review"), icon: MessageSquare, count: openCommentThreadCount() },
     { id: "todo", label: "TODO", icon: ListTodo, count: todoCount() },
     // History moved to the top-bar HistoryMenu popover (2026-07-19).
   ]);
@@ -505,11 +553,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     else if (compact() && avail >= naturalWidth + 8) setCompact(false);
   };
   createEffect(() => {
-    // Track the reactive bits that add/remove tabs or change a counter width.
-    showRefs();
-    showScm();
-    openCommentThreadCount();
-    todoCount();
+    // The tabs, their counters or the language of their names changed.
+    tabDefs();
     queueMicrotask(measureTabs);
   });
   onMount(() => {
@@ -519,49 +564,147 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     onCleanup(() => ro.disconnect());
   });
 
-  // Reading activeFile().content straight from the footer would recount
-  // words/lines in the same flush as every keystroke (updateActiveFile
-  // replaces the file object per edit). Snapshot the content on a trailing
-  // debounce instead; a file-identity change bypasses the debounce so
-  // counts don't lag on tab switch.
-  const [statsContent, setStatsContent] = createSignal<string | null>(
-    activeFile()?.content ?? null,
+  // ---- File-tree menus ----------------------------------------------------
+
+  type MenuAction = { act: (run: () => void) => () => void };
+
+  const NodeMenu: Component<MenuAction & { node: FileNode }> = (menu) => {
+    const { node } = menu;
+    const dir = node.isDir ? node.relPath : parentRel(node.relPath);
+    return (
+      <>
+        <Show when={!node.isDir}>
+          <ContextMenuItem
+            icon={FolderOpen}
+            label={t("Open")}
+            onClick={menu.act(() => inBackground(props.onSelectFile(node.relPath)))}
+          />
+        </Show>
+        <Show when={!isProtectedPath(node.relPath)}>
+          <ContextMenuItem
+            icon={Pencil}
+            label={t("Rename…")}
+            shortcut="F2"
+            onClick={menu.act(() => openRenamePrompt(node))}
+          />
+          <Show when={!node.isDir}>
+            <ContextMenuItem
+              icon={Copy}
+              label={t("Duplicate")}
+              onClick={menu.act(() => inBackground(duplicateFile(node)))}
+            />
+          </Show>
+          <ContextMenuItem
+            icon={FolderInput}
+            label={t("Move to…")}
+            onClick={menu.act(() => setMoveNodes([node]))}
+          />
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            icon={FilePlus}
+            label={t("New file here")}
+            onClick={menu.act(() => openNewFilePrompt(dir))}
+          />
+          <ContextMenuItem
+            icon={FolderPlus}
+            label={t("New folder here")}
+            onClick={menu.act(() => openNewFolderPrompt(dir))}
+          />
+          <ContextMenuItem
+            icon={Import}
+            label={t("Add files here…")}
+            onClick={menu.act(() => inBackground(addFiles(dir)))}
+          />
+          <ContextMenuSeparator />
+        </Show>
+        <ContextMenuItem
+          icon={ClipboardCopy}
+          label={t("Copy relative path")}
+          onClick={menu.act(() => inBackground(copyRelPath(node.relPath)))}
+        />
+        <Show when={!isProtectedPath(node.relPath)}>
+          <Show when={ipc.isDesktop()}>
+            <ContextMenuItem
+              icon={ExternalLink}
+              label={fileManagerLabel()}
+              onClick={menu.act(() => inBackground(revealInFileManager(node.relPath)))}
+            />
+          </Show>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            icon={Trash2}
+            label={t("Delete…")}
+            danger
+            shortcut={DELETE_KEY}
+            onClick={menu.act(() => inBackground(deletePaths([node])))}
+          />
+        </Show>
+      </>
+    );
+  };
+
+  const SeveralNodesMenu: Component<MenuAction & { nodes: FileNode[] }> = (menu) => (
+    <>
+      <ContextMenuItem
+        icon={FolderInput}
+        label={tn(menu.nodes.length, "Move {n} item to…", "Move {n} items to…")}
+        disabled={menu.nodes.length === 0}
+        onClick={menu.act(() => setMoveNodes(topmost(menu.nodes)))}
+      />
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        icon={Trash2}
+        label={tn(menu.nodes.length, "Delete {n} item…", "Delete {n} items…")}
+        danger
+        disabled={menu.nodes.length === 0}
+        shortcut={DELETE_KEY}
+        onClick={menu.act(() => inBackground(deletePaths(menu.nodes)))}
+      />
+    </>
   );
-  let statsTimer: ReturnType<typeof setTimeout> | undefined;
-  let statsPath: string | undefined;
-  createEffect(() => {
-    const f = activeFile();
-    const content = f?.content ?? null;
-    if (statsTimer !== undefined) {
-      clearTimeout(statsTimer);
-      statsTimer = undefined;
-    }
-    if (f?.path !== statsPath) {
-      statsPath = f?.path;
-      setStatsContent(content);
-      return;
-    }
-    statsTimer = setTimeout(() => {
-      statsTimer = undefined;
-      setStatsContent(content);
-    }, 300);
-  });
-  onCleanup(() => {
-    if (statsTimer !== undefined) clearTimeout(statsTimer);
-  });
-  const stats = createMemo(() => {
-    const s = statsContent();
-    return s == null ? null : countStats(s);
-  });
+
+  const EmptyTreeMenu: Component<MenuAction> = (menu) => (
+    <>
+      <ContextMenuItem
+        icon={FilePlus}
+        label={t("New file")}
+        onClick={menu.act(() => openNewFilePrompt(""))}
+      />
+      <ContextMenuItem
+        icon={FolderPlus}
+        label={t("New folder")}
+        onClick={menu.act(() => openNewFolderPrompt(""))}
+      />
+      <ContextMenuItem
+        icon={Import}
+        label={t("Add files…")}
+        onClick={menu.act(() => inBackground(addFiles("")))}
+      />
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        icon={ChevronsDownUp}
+        label={t("Collapse all")}
+        onClick={menu.act(collapseAll)}
+      />
+      <ContextMenuItem
+        icon={showHiddenFiles() ? EyeOff : Eye}
+        label={showHiddenFiles() ? t("Hide hidden files") : t("Show hidden files")}
+        onClick={menu.act(() => setShowHiddenFiles((shown) => !shown))}
+      />
+    </>
+  );
 
   return (
-    <div class="glass flex h-full flex-col overflow-hidden rounded-xl">
+    <div
+      data-pane="sidebar"
+      class={`flex h-full flex-col overflow-hidden ${props.inSheet ? "" : "glass rounded-xl"}`}
+    >
       {/* Tab row — Files / Review / TODO. SCM shows only inside git repos and
           Refs only with a configured citation provider. */}
       <div
         ref={tabStripRef}
         role="tablist"
-        aria-label="Sidebar panels"
+        aria-label={t("Sidebar panels")}
         onKeyDown={(e) =>
           handleTablistKeydown(e, {
             count: tabDefs().length,
@@ -569,11 +712,35 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             activate: (i) => props.setTab(tabDefs()[i].id),
           })
         }
-        class="flex flex-shrink-0 items-center gap-0 overflow-x-auto scroll border-b border-glass-stroke px-2 pt-1.5"
+        class={`flex flex-shrink-0 items-center overflow-x-auto scroll border-glass-stroke px-2 ${
+          props.inSheet ? "order-last justify-around border-t py-1" : "gap-0 border-b pt-1.5"
+        }`}
       >
         <For each={tabDefs()}>
           {(t) => {
             const active = () => props.tab === t.id;
+            const tab = {
+              id: `sidebar-tab-${t.id}`,
+              role: "tab" as const,
+              "aria-controls": "sidebar-tabpanel",
+            };
+            if (props.inSheet) {
+              return (
+                <button
+                  type="button"
+                  {...tab}
+                  aria-selected={active()}
+                  tabIndex={rovingTabIndex(active())}
+                  onClick={() => props.setTab(t.id)}
+                  class={`flex h-12 min-w-16 flex-col items-center justify-center gap-1 rounded-xl px-2 text-xs ${
+                    active() ? "bg-[var(--color-control-fill-hover)] text-fg-1" : "text-fg-2"
+                  }`}
+                >
+                  <Dynamic component={t.icon} size={20} />
+                  <span class="leading-none">{t.count ? `${t.label} ${t.count}` : t.label}</span>
+                </button>
+              );
+            }
             return (
               <button
                 type="button"
@@ -603,7 +770,7 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
                       background: active()
                         ? "color-mix(in srgb, var(--color-accent-1) 18%, transparent)"
                         : "var(--color-control-fill)",
-                      color: active() ? "var(--color-accent-1)" : "var(--color-fg-3)",
+                      color: active() ? "var(--color-fg-1)" : "var(--color-fg-3)",
                     }}
                   >
                     {t.count}
@@ -653,7 +820,14 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       </div>
 
       {/* "Files" section header — uppercase label + new-file / new-folder actions. */}
-      <Show when={props.tab === "files"}>
+      <Show when={props.tab === "files" && props.inSheet}>
+        <div class="order-last flex flex-shrink-0 gap-2 border-t border-glass-stroke p-2">
+          <SheetButton icon={FilePlus} label={t("New file")} onClick={() => openNewFilePrompt("")} />
+          <SheetButton icon={FolderPlus} label={t("Folder")} onClick={() => openNewFolderPrompt("")} />
+          <SheetButton icon={Import} label={t("Import")} onClick={() => inBackground(addFiles(""))} />
+        </div>
+      </Show>
+      <Show when={props.tab === "files" && !props.inSheet}>
         <div
           class="label-xs flex flex-shrink-0 items-center justify-between px-3 text-fg-3"
           classList={{
@@ -661,12 +835,12 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             "h-9": !touchAffordances(),
           }}
         >
-          <span>File tree</span>
+          <span>{t("File tree")}</span>
           <div class="flex items-center gap-0.5">
             <button
               type="button"
-              title="New folder"
-              aria-label="New folder"
+              title={t("New folder")}
+              aria-label={t("New folder")}
               onClick={() => openNewFolderPrompt("")}
               class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
               classList={{
@@ -678,8 +852,8 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             </button>
             <button
               type="button"
-              title="New file"
-              aria-label="New file"
+              title={t("New file")}
+              aria-label={t("New file")}
               onClick={() => openNewFilePrompt("")}
               class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
               classList={{
@@ -704,12 +878,19 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <FileTree
             rootPath={project()!.rootPath}
             activeRelPath={activeFile()?.relPath ?? null}
-            onOpen={props.onSelectFile}
-            onFileMenu={(node, e) => fileMenu.openAt(e, { kind: "file", node })}
-            onDirMenu={(node, e) => fileMenu.openAt(e, { kind: "dir", node })}
-            onEmptyMenu={(e) => fileMenu.openAt(e, { kind: "empty" })}
+            onOpen={(relPath) => inBackground(props.onSelectFile(relPath))}
+            onMenu={(nodes, e) => fileMenu.openAt(e, { nodes })}
+            onEmptyMenu={(e) => fileMenu.openAt(e, "empty")}
+            onRename={(node) => {
+              if (!isProtectedPath(node.relPath)) openRenamePrompt(node);
+            }}
+            onDelete={(nodes) => inBackground(deletePaths(changeable(nodes)))}
             collapseGeneration={collapseGen()}
+            focusNext={focusNext()}
           />
+        </Show>
+        <Show when={props.tab === "search"}>
+          <SearchPanel onSelectFile={props.onSelectFile} />
         </Show>
         <Show when={props.tab === "references"}>
           <ReferencesPanel />
@@ -718,25 +899,29 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
           <CommitPanel />
         </Show>
         <Show when={props.tab === "review"}>
-          <ReviewPanel onRequestReanchor={handleReanchor} />
+          <ReviewPanel />
         </Show>
         <Show when={props.tab === "todo"}>
           <TodoPanel />
         </Show>
       </div>
 
-      <OutlinePanel
-        collapsed={props.outlineCollapsed}
-        onToggle={() => props.setOutlineCollapsed((v) => !v)}
-      />
+      {/* On a small screen the two together would leave no line for a match. */}
+      <Show when={props.tab !== "search"}>
+        <OutlinePanel
+          collapsed={props.outlineCollapsed}
+          onToggle={() => props.setOutlineCollapsed((v) => !v)}
+        />
+      </Show>
 
+      <Show when={!props.inSheet}>
       <div class="flex-shrink-0 space-y-2.5 border-t border-glass-stroke p-3">
         <div class="flex items-center justify-between">
-          <span class="label-xs text-fg-3">Project</span>
+          <span class="label-xs text-fg-3">{t("Project")}</span>
           <button
             type="button"
-            title="Project settings"
-            aria-label="Project settings"
+            title={t("Project settings")}
+            aria-label={t("Project settings")}
             onClick={() => openProjectSettings()}
             class="flex items-center justify-center rounded hover:bg-[var(--color-control-fill)]"
             classList={{
@@ -747,161 +932,26 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             <Settings2 class="ui-icon-menu" style={{ opacity: 0.8 }} />
           </button>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <Stat label="Words" value={stats()?.words ?? "–"} />
-          <Stat label="Lines" value={stats()?.lines ?? "–"} />
-        </div>
-        <Show when={project()?.format === "latex"}>
-          <EnginePill />
-        </Show>
+        <WordCounts />
       </div>
+      </Show>
 
       <Show when={fileMenu.menu()}>
         {(m) => {
-          const nodeOf = (p: FileMenuPayload) => (p.kind === "empty" ? undefined : p);
+          const payload = m().payload;
+          const act = (run: () => void) => () => {
+            fileMenu.close();
+            run();
+          };
           return (
             <ContextMenu x={m().x} y={m().y} onClose={fileMenu.close}>
-              <Show when={nodeOf(m().payload)}>
-                {(pl) => (
-                  <>
-                    <Show when={pl().kind === "file"}>
-                      <ContextMenuItem
-                        icon={FolderOpen}
-                        label="Open"
-                        onClick={() => {
-                          fileMenu.close();
-                          props.onSelectFile(pl().node.relPath);
-                        }}
-                      />
-                    </Show>
-                    <ContextMenuItem
-                      icon={Pencil}
-                      label="Rename…"
-                      onClick={() => {
-                        fileMenu.close();
-                        openRenamePrompt(pl().node);
-                      }}
-                    />
-                    <Show when={pl().kind === "file"}>
-                      <ContextMenuItem
-                        icon={Copy}
-                        label="Duplicate"
-                        onClick={() => {
-                          fileMenu.close();
-                          void duplicateFile(pl().node);
-                        }}
-                      />
-                    </Show>
-                    <ContextMenuItem
-                      icon={FolderInput}
-                      label="Move to…"
-                      onClick={() => {
-                        fileMenu.close();
-                        setMoveNode(pl().node);
-                      }}
-                    />
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={FilePlus}
-                      label="New file here"
-                      onClick={() => {
-                        fileMenu.close();
-                        openNewFilePrompt(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuItem
-                      icon={FolderPlus}
-                      label="New folder here"
-                      onClick={() => {
-                        fileMenu.close();
-                        openNewFolderPrompt(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuItem
-                      icon={Import}
-                      label="Add files here…"
-                      onClick={() => {
-                        fileMenu.close();
-                        void addFiles(
-                          pl().kind === "dir"
-                            ? pl().node.relPath
-                            : parentRel(pl().node.relPath),
-                        );
-                      }}
-                    />
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={ClipboardCopy}
-                      label="Copy relative path"
-                      onClick={() => {
-                        fileMenu.close();
-                        void copyRelPath(pl().node);
-                      }}
-                    />
-                    <ContextMenuItem
-                      icon={ExternalLink}
-                      label={fileManagerLabel()}
-                      onClick={() => {
-                        fileMenu.close();
-                        void revealInFileManager(pl().node);
-                      }}
-                    />
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      icon={Trash2}
-                      label="Delete…"
-                      danger
-                      onClick={() => {
-                        fileMenu.close();
-                        void deletePath(pl().node);
-                      }}
-                    />
-                  </>
-                )}
-              </Show>
-              <Show when={m().payload.kind === "empty"}>
-                <ContextMenuItem
-                  icon={FilePlus}
-                  label="New file"
-                  onClick={() => {
-                    fileMenu.close();
-                    openNewFilePrompt("");
-                  }}
-                />
-                <ContextMenuItem
-                  icon={FolderPlus}
-                  label="New folder"
-                  onClick={() => {
-                    fileMenu.close();
-                    openNewFolderPrompt("");
-                  }}
-                />
-                <ContextMenuItem
-                  icon={Import}
-                  label="Add files…"
-                  onClick={() => {
-                    fileMenu.close();
-                    void addFiles("");
-                  }}
-                />
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  icon={ChevronsDownUp}
-                  label="Collapse all"
-                  onClick={() => {
-                    fileMenu.close();
-                    setCollapseGen((g) => g + 1);
-                  }}
-                />
-              </Show>
+              {payload === "empty" ? (
+                <EmptyTreeMenu act={act} />
+              ) : payload.nodes.length === 1 ? (
+                <NodeMenu node={payload.nodes[0]} act={act} />
+              ) : (
+                <SeveralNodesMenu nodes={changeable(payload.nodes)} act={act} />
+              )}
             </ContextMenu>
           );
         }}
@@ -912,11 +962,15 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
       {/* Move to… destination picker — the project root plus every directory
           visible in the tree, minus the source's parent and its own subtree. */}
       <Dialog
-        open={moveNode() !== null}
+        open={moveNodes().length > 0}
         onOpenChange={(o) => {
-          if (!o) setMoveNode(null);
+          if (!o) setMoveNodes([]);
         }}
-        title={moveNode() ? `Move "${moveNode()!.name}" to…` : ""}
+        title={
+          moveNodes().length === 1
+            ? t('Move "{name}" to…', { name: moveNodes()[0].name })
+            : tn(moveNodes().length, "Move {n} item to…", "Move {n} items to…")
+        }
         widthClass="w-[420px]"
       >
         <div class="flex max-h-72 flex-col gap-0.5 overflow-auto scroll">
@@ -924,17 +978,17 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
             {(dest) => (
               <button
                 type="button"
-                onClick={() => void doMove(dest)}
+                onClick={() => inBackground(doMove(dest))}
                 class="lift flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
               >
                 <Folder class="ui-icon-menu flex-shrink-0 text-fg-3" />
-                <span class="truncate">{dest === "" ? "Project root" : dest}</span>
+                <span class="truncate">{dest === "" ? t("Project root") : dest}</span>
               </button>
             )}
           </For>
           <Show when={!moveDirs.loading && moveTargets().length === 0}>
             <div class="px-2 py-1.5 text-sm text-fg-3">
-              No other folders in this project.
+              {t("No other folders in this project.")}
             </div>
           </Show>
         </div>
@@ -942,6 +996,21 @@ export const EditorSidebar: Component<EditorSidebarProps> = (props) => {
     </div>
   );
 };
+
+const SheetButton: Component<{
+  icon: Component<{ size?: number; class?: string }>;
+  label: string;
+  onClick: () => void;
+}> = (props) => (
+  <button
+    type="button"
+    onClick={() => props.onClick()}
+    class="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-control-fill)] text-base text-fg-1 active:bg-[var(--color-control-fill-hover)]"
+  >
+    <Dynamic component={props.icon} size={18} class="flex-shrink-0" />
+    <span class="truncate">{props.label}</span>
+  </button>
+);
 
 /**
  * Small prefilled-input dialog shared by new-file / new-folder / rename. The
@@ -955,20 +1024,16 @@ const NamePromptDialog: Component<{
   const [value, setValue] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  let inputRef: HTMLInputElement | undefined;
+  let justOpened = false;
+  let continueInEditor = false;
 
   createEffect(() => {
     const req = props.request;
     if (!req) return;
+    continueInEditor = false;
     setValue(req.initial);
     setError(null);
-    queueMicrotask(() => {
-      inputRef?.focus();
-      // Select the file stem so a rename edits the name, not the extension.
-      const v = inputRef?.value ?? "";
-      const dot = v.lastIndexOf(".");
-      inputRef?.setSelectionRange(0, dot > 0 ? dot : v.length);
-    });
+    justOpened = true;
   });
 
   const submit = async () => {
@@ -976,8 +1041,10 @@ const NamePromptDialog: Component<{
     if (!req || busy()) return;
     setBusy(true);
     try {
-      await req.onConfirm(value());
+      continueInEditor = (await req.onConfirm(value())) === true;
       props.onClose();
+      // A drawer that closed for the new file took this dialog with it.
+      if (continueInEditor) getActiveEditorView()?.focus();
     } catch (e) {
       setError(describeIpcError(e));
     } finally {
@@ -991,31 +1058,44 @@ const NamePromptDialog: Component<{
       onOpenChange={(o) => {
         if (!o) props.onClose();
       }}
+      onCloseAutoFocus={(e) => {
+        if (!continueInEditor) return;
+        e.preventDefault();
+        getActiveEditorView()?.focus();
+      }}
       title={props.request?.title ?? ""}
       widthClass="w-[420px]"
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={props.onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
-          <Button variant="primary" size="sm" disabled={busy()} onClick={() => void submit()}>
-            {props.request?.confirmLabel ?? "OK"}
+          <Button variant="primary" size="sm" loading={busy()} onClick={() => inBackground(submit())}>
+            {props.request?.confirmLabel ?? t("OK")}
           </Button>
         </>
       }
     >
       <input
-        ref={inputRef}
         type="text"
         value={value()}
+        onFocus={(e) => {
+          if (!justOpened) return;
+          justOpened = false;
+          // Select the file stem so a rename edits the name, not the extension.
+          const v = e.currentTarget.value;
+          const dot = v.lastIndexOf(".");
+          e.currentTarget.setSelectionRange(0, dot > 0 ? dot : v.length);
+        }}
         onInput={(e) => setValue(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) {
             e.preventDefault();
-            void submit();
+            inBackground(submit());
           }
         }}
         placeholder={props.request?.placeholder}
+        aria-label={props.request?.title}
         aria-invalid={error() !== null}
         aria-describedby={error() ? "name-prompt-error" : undefined}
         class="glass-inset w-full rounded-md px-2.5 py-2 text-sm text-fg-1 placeholder:text-fg-2 focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-1)]"
@@ -1033,98 +1113,3 @@ const NamePromptDialog: Component<{
     </Dialog>
   );
 };
-
-
-/**
- * Interactive engine chip in the Project footer. Clicking it toggles the shared
- * {@link BuildConfigMenu}. The popover opens *upward* into the sidebar body:
- * the chip sits at the footer, and the sidebar root clips overflow, so a
- * downward menu would be hidden.
- */
-const EnginePill: Component = () => {
-  const [open, setOpen] = createSignal(false);
-  let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
-  useListboxOpenFocus(open, () => rootRef);
-
-  const label = () => {
-    const p = project();
-    if (!p) return "";
-    const e = effectiveBuild(p).engine;
-    return ENGINE_LABEL[e] ?? e;
-  };
-
-  return (
-    <div class="relative" ref={rootRef}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open()}
-        title="Build settings: engine, recipe, and compile options"
-        class="lift group glass-soft flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--color-control-stroke)] hover:bg-[var(--color-control-fill)]"
-      >
-        <Zap size={12} style={{ color: "var(--color-accent-1)" }} />
-        <span class="text-xs text-fg-2">Engine</span>
-        <span class="mono ml-auto text-xs text-fg-1">{label()}</span>
-        {/* Disclosure cue — the pill opens the build-config popover. */}
-        <ChevronUp
-          size={12}
-          class="text-fg-3 transition-transform group-hover:-translate-y-0.5"
-          style={{ opacity: open() ? 1 : 0.7 }}
-        />
-      </button>
-      <Show when={open()}>
-        <BuildConfigMenu
-          direction="up"
-          matchTriggerWidth
-          onClose={() => setOpen(false)}
-          onOpenSettings={openProjectSettings}
-        />
-      </Show>
-    </div>
-  );
-};
-
-const Stat: Component<{ label: string; value: string }> = (props) => (
-  <div class="glass-soft rounded-lg px-2 py-1.5">
-    <div class="label-xs text-fg-3">{props.label}</div>
-    <div class="mono mt-0.5 text-base font-semibold text-fg-1">
-      {props.value}
-    </div>
-  </div>
-);
-
-// Mirrors the JS regex \s set so word boundaries match the old
-// replace(/\s+/)-and-split implementation exactly.
-const isWhitespaceCode = (c: number): boolean =>
-  c === 0x20 ||
-  (c >= 0x09 && c <= 0x0d) ||
-  c === 0xa0 ||
-  c === 0x1680 ||
-  (c >= 0x2000 && c <= 0x200a) ||
-  c === 0x2028 ||
-  c === 0x2029 ||
-  c === 0x202f ||
-  c === 0x205f ||
-  c === 0x3000 ||
-  c === 0xfeff;
-
-// Single allocation-free pass — the previous regex/split pipeline made
-// three O(n) passes and allocated a whole-document word array each time.
-const countStats = (s: string): { words: string; lines: string } => {
-  let words = 0;
-  let lines = 1;
-  let inWord = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c === 0x0a) lines++;
-    if (isWhitespaceCode(c)) {
-      inWord = false;
-    } else if (!inWord) {
-      inWord = true;
-      words++;
-    }
-  }
-  return { words: words.toLocaleString(), lines: lines.toLocaleString() };
-};
-

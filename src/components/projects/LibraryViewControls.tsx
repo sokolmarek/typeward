@@ -1,6 +1,7 @@
 import { ChevronDown, LayoutGrid, List } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
+import { type Msg, msg, rich, t, tr } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import {
@@ -12,14 +13,14 @@ import {
   setDefaultView,
 } from "~/stores/workspace-store";
 
-const SORT_LABEL: Record<ProjectsSort, string> = {
-  "last-opened": "Last opened",
-  name: "Name (A–Z)",
-  "name-desc": "Name (Z–A)",
-  created: "Date created",
-  modified: "Last modified",
-  deadline: "Deadline",
-  format: "Format",
+const SORT_LABEL: Record<ProjectsSort, Msg> = {
+  "last-opened": msg("Last opened"),
+  name: msg("Name (A–Z)"),
+  "name-desc": msg("Name (Z–A)"),
+  created: msg("Date created"),
+  modified: msg("Last modified"),
+  deadline: msg("Deadline"),
+  format: msg("Format"),
 };
 
 const AVAILABLE_SORTS: readonly ProjectsSort[] = [
@@ -46,10 +47,14 @@ export const LibraryViewControls: Component = () => {
           onClick={() => setSortOpen((v) => !v)}
           aria-haspopup="listbox"
           aria-expanded={sortOpen()}
-          class="lift glass-soft flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill)]"
+          class="lift glass-soft flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs text-fg-2 hover:bg-[var(--color-control-fill)]"
         >
           <span>
-            Sort: <span class="text-fg-1">{SORT_LABEL[defaultSort()]}</span>
+            {rich(
+              "Sort: <a>{order}</a>",
+              { a: (text) => <span class="text-fg-1">{text}</span> },
+              { order: tr(SORT_LABEL[defaultSort()]) },
+            )}
           </span>
           <ChevronDown size={10} style={{ opacity: 0.5 }} />
         </button>
@@ -76,14 +81,14 @@ export const LibraryViewControls: Component = () => {
                       setDefaultSort(key);
                       setSortOpen(false);
                     }}
-                    class={`lift flex w-full items-center justify-between rounded-md px-2.5 text-left text-sm ${
+                    class={`lift flex w-full pointer-coarse:min-h-11 items-center justify-between rounded-md px-2.5 text-left text-sm ${
                       active()
                         ? "bg-[var(--color-control-fill-hover)] text-fg-1"
                         : "text-fg-2 hover:bg-[var(--color-control-fill)]"
                     }`}
                     style={{ height: "var(--ui-row-sm)" }}
                   >
-                    <span>{SORT_LABEL[key]}</span>
+                    <span>{tr(SORT_LABEL[key])}</span>
                     <Show when={active()}>
                       <span
                         class="h-1.5 w-1.5 rounded-full"
@@ -102,13 +107,13 @@ export const LibraryViewControls: Component = () => {
         <ViewToggleButton
           view="cards"
           active={defaultView() === "cards"}
-          label="Cards"
+          label={t("Cards")}
           icon={<LayoutGrid size={12} />}
         />
         <ViewToggleButton
           view="list"
           active={defaultView() === "list"}
-          label="List"
+          label={t("List##the projects one below the other")}
           icon={<List size={12} />}
         />
       </div>
@@ -126,8 +131,9 @@ const ViewToggleButton: Component<{
     type="button"
     onClick={() => setDefaultView(props.view)}
     aria-label={props.label}
+    aria-pressed={props.active}
     title={props.label}
-    class={`flex h-7 w-7 items-center justify-center rounded ${
+    class={`flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded ${
       props.active
         ? "bg-[var(--color-selection-bg)] text-fg-1"
         : "text-fg-2 hover:bg-[var(--color-control-fill)]"

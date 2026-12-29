@@ -1,4 +1,5 @@
-import { describeIpcError } from "~/lib/errors";
+import { describeIpcError, ipcErrorText } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { Save } from "lucide-solid";
 import type { Component } from "solid-js";
 import { createEffect, createSignal, Show } from "solid-js";
@@ -7,6 +8,7 @@ import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { requestSaveTemplate_, setRequestSaveTemplate } from "~/commands/palette-store";
+import { t } from "~/i18n";
 import * as ipc from "~/ipc";
 import { recordError } from "~/lib/telemetry";
 import { project } from "~/stores/editor-store";
@@ -42,25 +44,28 @@ export const SaveTemplateDialog: Component = () => {
     setSuccess(null);
     const p = project();
     if (!p) {
-      setError("Open a project first.");
+      setError(t("Open a project first."));
       return;
     }
     if (!name().trim()) {
-      setError("Give the template a name.");
+      setError(t("Give the template a name."));
       return;
     }
 
     setBusy(true);
     try {
       const manifest = await ipc.templateSave(p, name().trim(), description().trim());
-      setSuccess(`Saved "${manifest.name}". It now appears under Custom in the template gallery.`);
+      setSuccess(
+        t('Saved "{name}". It now appears under Custom in the template gallery.', {
+          name: manifest.name,
+        }),
+      );
     } catch (err) {
-      const message = describeIpcError(err);
       // A duplicate id is the common, expected failure — keep it actionable.
       setError(
-        /already exists/i.test(message)
-          ? "A custom template with this name already exists. Pick a different name."
-          : message,
+        /already exists/i.test(ipcErrorText(err))
+          ? t("A custom template with this name already exists. Pick a different name.")
+          : describeIpcError(err),
       );
       recordError("template-save", "template_save IPC failed", err);
     } finally {
@@ -74,22 +79,25 @@ export const SaveTemplateDialog: Component = () => {
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title="Save project as template"
-      description="Capture the current project's files as a reusable custom template. Build output and .typeward/.git metadata are excluded."
+      title={t("Save project as template")}
+      description={t(
+        "Capture the current project's files as a reusable custom template. Build output and .typeward/.git metadata are excluded.",
+      )}
       widthClass="w-[520px]"
       footer={
         <>
           <Button variant="ghost" onClick={close}>
-            {success() ? "Done" : "Cancel"}
+            {success() ? t("Done") : t("Cancel")}
           </Button>
           <Show when={!success()}>
             <Button
               variant="primary"
               leadingIcon={<Save class="ui-icon-sm" />}
-              disabled={busy() || !name().trim()}
-              onClick={handleSave}
+              loading={busy()}
+              disabled={!name().trim()}
+              onClick={() => inBackground(handleSave())}
             >
-              {busy() ? "Saving…" : "Save template"}
+              {busy() ? t("Saving…") : t("Save template")}
             </Button>
           </Show>
         </>
@@ -97,23 +105,23 @@ export const SaveTemplateDialog: Component = () => {
     >
       <div class="flex flex-col gap-3">
         <TextField
-          label="Name"
+          label={t("Name")}
           size="lg"
           type="text"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
-          placeholder="My thesis template"
+          placeholder={t("My thesis template")}
           autofocus
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && name().trim()) handleSave();
+            if (e.key === "Enter" && !e.isComposing && !busy() && name().trim()) inBackground(handleSave());
           }}
         />
         <label class="flex flex-col gap-1">
-          <span class="text-sm text-fg-2">Description (optional)</span>
+          <span class="text-sm text-fg-2">{t("Description (optional)")}</span>
           <textarea
             value={description()}
             onInput={(e) => setDescription(e.currentTarget.value)}
-            placeholder="What this template is for."
+            placeholder={t("What this template is for.")}
             rows={2}
             class="glass-inset w-full resize-none rounded-md px-3 py-2 text-base text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
           />

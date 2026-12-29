@@ -17,6 +17,37 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 const BUILTIN_BASES: [&str; 6] = ["light", "dark", "daylight", "lamplight", "aurora", "paper"];
+
+/// The look of the window frame that fits a theme setting. "system" gives the
+/// choice back to the system.
+#[cfg(any(target_os = "macos", test))]
+pub fn window_theme(setting: &str) -> Option<tauri::Theme> {
+    match setting {
+        "system" => None,
+        "dark" | "lamplight" | "aurora" => Some(tauri::Theme::Dark),
+        _ => Some(tauri::Theme::Light),
+    }
+}
+
+/// The colour behind the page: the `bg` of the theme, which `public/boot-theme.js`
+/// paints first.
+#[cfg(desktop)]
+pub fn background(setting: &str, system: tauri::Theme) -> tauri::webview::Color {
+    let theme = match (setting, system) {
+        ("system", tauri::Theme::Dark) => "lamplight",
+        ("system", _) => "daylight",
+        _ => setting,
+    };
+    match theme {
+        "light" => (0xFF, 0xFF, 0xFF).into(),
+        "dark" => (0x1E, 0x1E, 0x1E).into(),
+        "lamplight" => (0x0D, 0x0C, 0x0A).into(),
+        "aurora" => (0x0A, 0x0B, 0x0F).into(),
+        "paper" => (0xFA, 0xF9, 0xF6).into(),
+        _ => (0xF8, 0xF4, 0xEA).into(),
+    }
+}
+
 const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
 const MAX_TOKENS: usize = 200;
 const MAX_TOKEN_VALUE_CHARS: usize = 256;
@@ -212,7 +243,8 @@ pub async fn custom_themes_open_dir(app: tauri::AppHandle) -> CmdResult<()> {
     // the event-loop thread.
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         use tauri_plugin_opener::OpenerExt;
-        let dir = themes_dir(&app)?;
+        let dir =
+            crate::store_package::seen_by_others(&themes_dir(&app)?).map_err(|e| e.to_string())?;
         app.opener()
             .open_path(dir.to_string_lossy(), None::<&str>)
             .map_err(|e| e.to_string())
@@ -233,9 +265,9 @@ const SAMPLE_THEME_JSON: &str = r##"{
   "tokens": {
     "--color-bg-base": "#0b1418",
     "--color-fg-1": "#dce8ea",
-    "--color-fg-2": "#93aab0",
-    "--color-fg-3": "#6c8389",
-    "--color-fg-4": "#4e6268",
+    "--color-fg-2": "#a9bdc2",
+    "--color-fg-3": "#8ba0a6",
+    "--color-fg-4": "#60767c",
     "--color-glass-fill": "rgb(18 32 38 / 0.72)",
     "--color-glass-stroke": "#1e3138",
     "--color-glass-stroke-strong": "#2c454e",
@@ -262,12 +294,12 @@ const SAMPLE_THEME_JSON: &str = r##"{
     "--accent-text-2": "#5ec4c0",
     "--color-ok": "#5fae7d",
     "--color-warn": "#c9a85c",
-    "--color-err": "#d4766b",
+    "--color-err": "#da897f",
     "--syntax-cmd": "#7cb8e4",
     "--syntax-env": "#5fae7d",
-    "--syntax-math": "#d4766b",
-    "--syntax-comment": "rgb(220 232 234 / 0.35)",
-    "--syntax-bracket": "rgb(220 232 234 / 0.45)",
+    "--syntax-math": "#d97f74",
+    "--syntax-comment": "rgb(220 232 234 / 0.58)",
+    "--syntax-bracket": "rgb(220 232 234 / 0.58)",
     "--syntax-attr": "#6fb3ad",
     "--blob-1": "#11343c",
     "--blob-2": "#0e2a31",
@@ -284,6 +316,45 @@ const SAMPLE_THEME_JSON: &str = r##"{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_frame_knows_every_dark_theme() {
+        let roster = include_str!("../../src/themes/theme-store.ts")
+            .split_once("THEME_ROSTER: Record<Theme, ThemeInfo> = {")
+            .unwrap()
+            .1;
+        for theme in BUILTIN_BASES {
+            let entry = roster.split_once(&format!("\n  {theme}: {{")).unwrap().1;
+            let dark = entry.split_once("dark: ").unwrap().1.starts_with("true");
+            let look = if dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            };
+            assert_eq!(window_theme(theme), Some(look), "{theme}");
+        }
+        assert_eq!(window_theme("system"), None);
+    }
+
+    #[test]
+    fn the_colour_behind_the_page_is_the_one_it_starts_with() {
+        let splash = include_str!("../../public/boot-theme.js");
+        let first = |theme: &str| {
+            let row = splash.split_once(&format!("\n    {theme}: [\"")).unwrap().1;
+            row.split_once('"').unwrap().0.to_string()
+        };
+        let hex = |setting, system| {
+            let tauri::webview::Color(red, green, blue, alpha) = background(setting, system);
+            assert_eq!(alpha, 255);
+            format!("#{red:02x}{green:02x}{blue:02x}")
+        };
+        for theme in BUILTIN_BASES {
+            assert_eq!(hex(theme, tauri::Theme::Light), first(theme));
+            assert_eq!(hex(theme, tauri::Theme::Dark), first(theme));
+        }
+        assert_eq!(hex("system", tauri::Theme::Light), first("daylight"));
+        assert_eq!(hex("system", tauri::Theme::Dark), first("lamplight"));
+    }
 
     fn theme_file(tokens: &[(&str, &str)]) -> ThemeFile {
         ThemeFile {

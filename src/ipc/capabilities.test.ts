@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { APP_LINKS } from "~/lib/external-link";
 
 /**
  * Capability-scope regression guard.
@@ -115,6 +116,35 @@ describe("capability scopes stay narrow", () => {
       expect(/^https:\/\/\*/.test(url!), `wildcard host in opener url: ${url}`).toBe(false);
       const host = url!.slice("https://".length).split("/")[0];
       expect(host.includes("*"), `wildcard host in opener url: ${url}`).toBe(false);
+      // The plugin compares the address as it is, and there a `*` also stands for
+      // `/../`: behind a path it opens the whole host.
+      const wildcard = url!.indexOf("*");
+      const harmless = [`https://${host}/`.length, url!.indexOf("[?]*") + 3];
+      expect(wildcard === -1 || harmless.includes(wildcard), `wildcard behind a path: ${url}`).toBe(true);
+    }
+  });
+
+  // Anything missing from the list fails at click time only, and only on the
+  // builds that show the link (the Tectonic one appears on ARM alone).
+  it("covers every address the app opens", () => {
+    const screen = readFileSync(
+      join(here, "..", "screens", "onboarding", "OnboardingScreen.tsx"),
+      "utf8",
+    );
+    const onScreen = [...screen.matchAll(/"(https:\/\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(onScreen.length).toBeGreaterThan(1);
+    const opened = [...onScreen, ...Object.values(APP_LINKS)];
+    const opener = def.permissions.find(
+      (p) => typeof p !== "string" && p.identifier === "opener:allow-open-url",
+    ) as { allow: { url: string }[] };
+    const allowed = opener.allow.map(
+      ({ url }) =>
+        new RegExp(
+          `^${url.split("*").map((s) => s.replace(/[.?+^$()[\]{}|\\]/g, "\\$&")).join(".*")}$`,
+        ),
+    );
+    for (const url of opened) {
+      expect(allowed.some((re) => re.test(url)), `not on the opener list: ${url}`).toBe(true);
     }
   });
 });

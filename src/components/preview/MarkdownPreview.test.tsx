@@ -1,7 +1,13 @@
 import { render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MarkdownPreview } from "./MarkdownPreview";
+
+const spies = vi.hoisted(() => ({ openExternalLink: vi.fn(async () => true) }));
+vi.mock("~/ipc", async () => {
+  const { ipcMock } = await import("~/test/ipc-mock");
+  return ipcMock({ openExternalLink: spies.openExternalLink });
+});
 
 describe("MarkdownPreview", () => {
   it("renders headings as <h1>", async () => {
@@ -112,6 +118,22 @@ describe("MarkdownPreview", () => {
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
       anchor!.dispatchEvent(ev);
       expect(ev.defaultPrevented).toBe(true);
+    });
+
+    it("hands web and mail links to the system, and nothing else", async () => {
+      const [content] = createSignal(
+        "[doi](https://doi.org/10.1000/182) [mail](mailto:ada@example.org) [tel](tel:+420123) [notes](notes.md)",
+      );
+      const { container } = render(() => (
+        <MarkdownPreview content={content} baseDir="/proj" theme={() => "dark"} />
+      ));
+      await waitFor(() => expect(container.querySelectorAll("a")).toHaveLength(4));
+      spies.openExternalLink.mockClear();
+      for (const a of container.querySelectorAll("a")) a.click();
+      expect(spies.openExternalLink.mock.calls).toEqual([
+        ["https://doi.org/10.1000/182"],
+        ["mailto:ada@example.org"],
+      ]);
     });
 
     it("cancels navigation for a relative link", async () => {

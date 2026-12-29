@@ -27,7 +27,13 @@ export interface ToastRequest {
   kind: ToastKind;
   title: string;
   description?: string;
-  action?: ToastAction;
+  actions?: ToastAction[];
+  /**
+   * Set on a toast that asks something. It stays on screen until the user
+   * answers or closes it, or until this turns true because the question was
+   * settled some other way. Reactive.
+   */
+  until?: () => boolean;
 }
 
 let _seq = 0;
@@ -44,8 +50,12 @@ function enqueue(
   description?: string,
   action?: ToastAction,
 ): void {
+  push({ kind, title, description, actions: action && [action] });
+}
+
+function push(toast: Omit<ToastRequest, "id">): void {
   setPendingToasts((prev) => {
-    const next = [...prev, { id: ++_seq, kind, title, description, action }];
+    const next = [...prev, { id: ++_seq, ...toast }];
     return next.length > MAX_PENDING ? next.slice(next.length - MAX_PENDING) : next;
   });
 }
@@ -74,6 +84,14 @@ export const notifySuccess = (
   description?: string,
   action?: ToastAction,
 ): void => enqueue("success", title, description, action);
+
+/** Ask the user to choose. See `ToastRequest.until`. */
+export const notifyChoice = (
+  title: string,
+  description: string,
+  actions: ToastAction[],
+  until: () => boolean,
+): void => push({ kind: "info", title, description, actions, until });
 
 /** @deprecated use `describeIpcError` from `~/lib/errors`. */
 export const errorText = describeIpcError;

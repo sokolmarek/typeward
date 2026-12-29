@@ -4,24 +4,21 @@
  * `~/lib/toast` — so the imperative `notify*` service stays Kobalte-free and
  * callable from stores/commands/lib without pulling this rendering stack.
  *
- * Mount `<Toaster />` once at the App root. The `notify*` functions are
- * re-exported here for existing component-layer callers.
+ * Mount `<Toaster />` once at the App root. `notifyError` is re-exported here
+ * for existing component-layer callers.
  */
 
 import { Toast, toaster } from "@kobalte/core/toast";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
-import { pendingToasts, type ToastAction, type ToastKind } from "~/lib/toast";
+import { t } from "~/i18n";
+import { pendingToasts, type ToastKind, type ToastRequest } from "~/lib/toast";
+import { isTabletLayout } from "~/stores/layout-mode";
 
-export {
-  notifyError,
-  notifyInfo,
-  notifySuccess,
-  errorText,
-} from "~/lib/toast";
+export { notifyError, errorText } from "~/lib/toast";
 
 const KIND: Record<ToastKind, { icon: Component<{ class?: string }>; color: string }> = {
   error: { icon: AlertTriangle, color: "var(--color-err)" },
@@ -51,24 +48,28 @@ const CopyErrorButton: Component<{ text: string }> = (props) => {
           .catch(() => flash("failed"));
       }}
     >
-      {state() === "copied" ? "Copied" : state() === "failed" ? "Copy failed" : "Copy"}
+      {state() === "copied" ? t("Copied") : state() === "failed" ? t("Copy failed") : t("Copy")}
     </button>
   );
 };
 
-function show(
-  kind: ToastKind,
-  title: string,
-  description?: string,
-  action?: ToastAction,
-): void {
+/** Closes its toast once the question the toast asks has been settled. */
+const DismissWhen: Component<{ settled: () => boolean; toastId: number }> = (props) => {
+  createEffect(() => {
+    if (props.settled()) toaster.dismiss(props.toastId);
+  });
+  return null;
+};
+
+function show(toast: ToastRequest): void {
+  const { kind, title, description, actions = [], until } = toast;
   const meta = KIND[kind];
   toaster.show((props) => (
     <Toast
       toastId={props.toastId}
       // Errors stay until the user dismisses them — a 7s window gave no time
       // to read (let alone copy) an IPC failure detail.
-      persistent={kind === "error"}
+      persistent={kind === "error" || !!until}
       priority={kind === "error" ? "high" : "low"}
       duration={4000}
       class="glass"
@@ -82,6 +83,9 @@ function show(
         "border-left": `3px solid ${meta.color}`,
       }}
     >
+      <Show when={until}>
+        {(settled) => <DismissWhen settled={settled()} toastId={props.toastId} />}
+      </Show>
       <span style={{ color: meta.color, "flex-shrink": "0", "margin-top": "1px" }}>
         <Dynamic component={meta.icon} class="ui-icon-sm" />
       </span>
@@ -94,22 +98,22 @@ function show(
             {description}
           </Toast.Description>
         </Show>
-        <Show when={action || kind === "error"}>
+        <Show when={actions.length > 0 || kind === "error"}>
           <div class="-mb-0.5 -ml-1.5 mt-1 flex items-center gap-1">
-            <Show when={action}>
-              {(a) => (
+            <For each={actions}>
+              {(action) => (
                 <button
                   type="button"
                   class="lift rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-accent-1)] hover:bg-[var(--color-control-fill)]"
                   onClick={() => {
-                    a().run();
+                    action.run();
                     toaster.dismiss(props.toastId);
                   }}
                 >
-                  {a().label}
+                  {action.label}
                 </button>
               )}
-            </Show>
+            </For>
             <Show when={kind === "error"}>
               <CopyErrorButton
                 text={description ? `${title}\n${description}` : title}
@@ -120,7 +124,7 @@ function show(
       </div>
       <Toast.CloseButton
         class="lift -m-1 flex-shrink-0 rounded p-1 text-fg-3 hover:text-fg-1"
-        aria-label="Dismiss notification"
+        aria-label={t("Dismiss notification")}
       >
         <X class="ui-icon-sm" />
       </Toast.CloseButton>
@@ -134,10 +138,10 @@ export const Toaster: Component = () => {
   // window of recent entries.
   let lastShown = 0;
   createEffect(() => {
-    for (const t of pendingToasts()) {
-      if (t.id > lastShown) {
-        lastShown = t.id;
-        show(t.kind, t.title, t.description, t.action);
+    for (const toast of pendingToasts()) {
+      if (toast.id > lastShown) {
+        lastShown = toast.id;
+        show(toast);
       }
     }
   });
@@ -146,19 +150,21 @@ export const Toaster: Component = () => {
     // Kobalte's default visible limit is 3; with persistent error toasts a
     // burst of failures would starve every later toast (incl. Undo actions)
     // behind undismissed errors. 8 keeps the region drainable.
-    <Toast.Region limit={8}>
+    // Kobalte puts the keys that go there in place of "{hotkey}".
+    <Toast.Region limit={8} aria-label={t("Notifications ({hotkey})", { hotkey: "{hotkey}" })}>
       <Toast.List
         class="scroll"
         style={{
           position: "fixed",
-          bottom: "16px",
+          // Clear of the bar with everything on it in the tablet layout.
+          bottom: `calc(${isTabletLayout() ? 68 : 16}px + var(--safe-bottom))`,
           right: "16px",
           "z-index": "9999",
           display: "flex",
           "flex-direction": "column",
           gap: "8px",
           width: "min(380px, calc(100vw - 32px))",
-          "max-height": "100vh",
+          "max-height": "calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom))",
           margin: "0",
           padding: "0",
           "list-style": "none",

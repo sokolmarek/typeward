@@ -9,8 +9,8 @@ This guide shows you how to build Typeward from source, run a development window
 
 Install two toolchains on the machine you build on:
 
-- Node at `^20.19 || >=22.12`, the range Vite 8 requires. CI uses Node 22.
-- Rust, through [rustup](https://rustup.rs/). The toolchain version is pinned in `src-tauri/rust-toolchain.toml`, so rustup fetches the right compiler on the first build. Never pin your own version over it.
+- Node at `^22.22.2 || ^24.15 || >=26`, the range the test suite requires. CI uses Node 24.
+- Rust, through [rustup](https://rustup.rs/). The toolchain version is pinned in `rust-toolchain.toml` at the root of the repository, so rustup fetches the right compiler on the first build. Never pin your own version over it.
 
 Tauri 2 also needs system packages, and the set differs by platform.
 
@@ -54,7 +54,7 @@ Use npm rather than pnpm or yarn, because the lockfile and the project's convent
    npm run fetch:tectonic
    ```
 
-`npm run fetch:tectonic` downloads Tectonic 0.15.0 into `src-tauri/binaries/`, a gitignored directory, so the step runs again on every machine you build on. The step is required even when you never compile with Tectonic, because `tauri.conf.json` lists the binary in `bundle.externalBin` and Tauri's build script validates that path. Without the binary in place, the build fails before it starts.
+`npm run fetch:tectonic` downloads Tectonic 0.17.0 into `src-tauri/binaries/`, a gitignored directory, so the step runs again on every machine you build on. The step is required even when you never compile with Tectonic, because `tauri.conf.json` lists the binary in `bundle.externalBin` and Tauri's build script validates that path. Without the binary in place, the build fails before it starts.
 
 The script fetches the binary from the [Tectonic releases](https://github.com/tectonic-typesetting/tectonic/releases) on GitHub, and it refuses anything it cannot verify:
 
@@ -76,9 +76,10 @@ The first run compiles the Rust side and takes a while. Later runs reuse the bui
 
 ## Build installers
 
-Produce the bundles for the platform you are on.
+Produce the bundles for the platform you are on. The first command collects the license texts that go into the installer.
 
 ```sh
+npm run licenses
 npm run tauri build
 ```
 
@@ -96,7 +97,7 @@ Typeward does not support cross-compiling for another operating system. Build ea
 
 ### Build for ARM64
 
-Windows and Linux ARM64 builds ship without a bundled Tectonic binary, because upstream Tectonic has no build for every ARM target. macOS is the exception: upstream publishes an `aarch64-apple-darwin` binary, so an Apple Silicon build bundles Tectonic like any other macOS build. To build for Windows or Linux on ARM64, skip `npm run fetch:tectonic` and pass the config overlay that drops the binary.
+Windows and Linux ARM64 builds ship without a bundled Tectonic binary, because upstream Tectonic has no build for every ARM target. macOS is the exception. Upstream publishes an `aarch64-apple-darwin` binary, so an Apple Silicon build bundles Tectonic like any other macOS build. To build for Windows or Linux on ARM64, skip `npm run fetch:tectonic` and pass the config overlay that drops the binary.
 
 ```sh
 npm run tauri build -- --config src-tauri/tauri.no-tectonic.conf.json
@@ -105,6 +106,54 @@ npm run tauri build -- --config src-tauri/tauri.no-tectonic.conf.json
 That overlay zeroes `bundle.externalBin`, so the build neither validates nor packages the binary, and the app reports that no engine is bundled. To compile LaTeX in such a build, install a TeX distribution on the machine, or put your own `tectonic` binary on your `PATH`.
 
 `npm run fetch:tectonic` does have an entry for Windows on ARM. It installs the x86_64 Tectonic under the aarch64 triple name, and Windows runs it under x64 emulation, which unblocks local ARM64 development builds.
+
+## Build for an Android tablet
+
+The Android app needs its own toolchain. Install these on Windows, macOS, or Linux:
+
+- [Android Studio](https://developer.android.com/studio), which brings the Java runtime and the SDK Manager.
+- In the SDK Manager, the platform **Android 37**, the **Android SDK Build-Tools** 36, and the **NDK (Side by side)** 30.
+- The Rust target for 64-bit ARM:
+
+  ```sh
+  rustup target add aarch64-linux-android
+  ```
+
+Then point three variables at what you installed. The paths differ by platform, and this example is for Linux.
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+export NDK_HOME="$ANDROID_HOME/ndk/<version>"
+export JAVA_HOME="/opt/android-studio/jbr"
+```
+
+1. Download the LaTeX engine for tablets. It replaces Tectonic, which has no Android build.
+
+   ```sh
+   npm run fetch:texlive
+   ```
+
+   The script downloads about 145 MB: the engines from a release of texlive-wasm, and the languages, fonts, and packages from an archive of TeX Live. It then builds the language support from them. On Linux it needs the `xz` program.
+
+2. Build an APK that you can install next to a released copy.
+
+   ```sh
+   npm run tauri android build -- --debug --apk --target aarch64
+   ```
+
+3. Turn on USB debugging on the tablet, connect it, and install the APK.
+
+   ```sh
+   adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+   ```
+
+The app needs Android 10 or newer and a tablet with a 64-bit ARM processor.
+
+To sign a release build, create `src-tauri/gen/android/keystore.properties` with the entries `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Git ignores that file. Without it, a build without `--debug` produces an unsigned APK, and Android refuses to install it.
+
+:::caution
+Do not run `tauri android init`. The project in `src-tauri/gen/android/` is part of the repository, and that command overwrites it.
+:::
 
 ## Check that it worked
 
@@ -129,17 +178,17 @@ Typeward bundles none of these tools, and the build needs none of them.
 | Tool | What it adds |
 | --- | --- |
 | A TeX distribution (TeX Live, MiKTeX, or MacTeX) | Compiling through `latexmk` or `pdflatex`. Tectonic covers LaTeX with no TeX distribution at all. See [Choosing a compile engine](/getting-started/compile-engines/). |
-| The `typst` command-line tool, on your `PATH` | Compiling Typst projects. See [Typst projects](/getting-started/typst/). |
-| `synctex`, which ships with every TeX distribution | Forward and inverse search between the source pane and the preview pane. Without it, compiling still works and sync is quietly unavailable. |
+| The `typst` command-line tool, on your `PATH` | Compiling Typst projects with a version of your own instead of the built-in compiler. See [Typst projects](/getting-started/typst/). |
 
 ## Contribute a change
 
-File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root, mirrored as `AGENTS.md`, is the architecture guide. Read its "Architecture seams" and "Security invariants" sections before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project.
+File issues and pull requests in the [Typeward repository](https://github.com/sokolmarek/typeward). `CLAUDE.md` in the repository root is the guide to the codebase. Before adding a format or an integration, read "Seams" in `src/CLAUDE.md`. Before touching compilation, IPC, the outbound HTTP allowlist, or anything that handles a path coming from a project, read `src-tauri/CLAUDE.md`. The folders below both have notes of their own.
 
 Every change must pass these checks before it lands, and CI runs all of them.
 
 ```sh
 npm run typecheck
+npm run lint
 npm test
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings

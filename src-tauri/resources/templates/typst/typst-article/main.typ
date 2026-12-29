@@ -1,6 +1,7 @@
 #set document(title: "{{title}}", author: "{{author}}")
 #set page(paper: "a4", margin: 2.5cm)
-#set text(font: "Linux Libertine", size: 11pt)
+#set text(size: 11pt)
+{{languageSetup}}
 
 #align(center)[
   #text(weight: "bold", size: 1.6em)[{{title}}]

@@ -1,7 +1,8 @@
 // Produces the cropped/annotated variants of the raw captures:
 //  - history-button.png : top-bar strip with the Project history button ringed
-//  - build-pill.png     : bottom-left corner with the sidebar Engine pill ringed
-//  - pdf-pane.png       : the PDF preview pane cropped out of the editor shot
+//  - build-pill.png     : the status bar with the engine name ringed
+//  - pdf-pane.png       : the preview pane
+//  - templates.png      : the template gallery
 //
 // Regions are derived from boxes.json (real element rects in CSS px, written by
 // capture.mjs) rather than hard-coded, so a layout change moves the crop with
@@ -10,11 +11,9 @@
 // Run after capture.mjs: node scripts/screens/annotate.mjs
 import sharp from 'sharp';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { OUT } from './tools.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, 'out');
 const boxes = JSON.parse(readFileSync(join(OUT, 'boxes.json'), 'utf8'));
 
 // Ring color: the app's own amber reads as chrome on Lamplight (the Recompile
@@ -39,7 +38,7 @@ async function crop(src, dest, region, highlight) {
   };
   let img = sharp(join(OUT, src)).extract(r);
   if (highlight) {
-    const pad = 9;
+    const pad = 3;
     const h = {
       x: (highlight.x - x - pad) * SCALE,
       y: (highlight.y - y - pad) * SCALE,
@@ -49,9 +48,9 @@ async function crop(src, dest, region, highlight) {
     // Two strokes: a wide translucent halo under a crisp ring, so the mark
     // stays legible over both the dark chrome and the lit accent surfaces.
     const svg = `<svg width="${r.width}" height="${r.height}" xmlns="http://www.w3.org/2000/svg">
-      <rect x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="16"
+      <rect x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="14"
         fill="none" stroke="${RING}" stroke-width="16" stroke-opacity="0.22"/>
-      <rect x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="16"
+      <rect x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="14"
         fill="none" stroke="${RING}" stroke-width="5"/>
     </svg>`;
     img = img.composite([{ input: Buffer.from(svg), top: 0, left: 0 }]);
@@ -60,38 +59,34 @@ async function crop(src, dest, region, highlight) {
   console.log('wrote', dest);
 }
 
-const fh = boxes.fileHistory;
-await crop(
-  'editor.png',
-  'history-button.png',
-  { x: fh.x - 400, y: 0, w: 400 + fh.width + 110, h: 52 },
-  fh,
-);
+const { saved, fileHistory, buildPill, editorPane, lastLine, previewPane, templateDialog } = boxes;
 
-const bp = boxes.buildPill;
+// Every crop starts and ends between two controls, so none is cut in half.
+await crop('editor.png', 'history-button.png', { x: saved.x - 20, y: 0, w: W, h: 46 }, fileHistory);
+
 await crop(
   'editor.png',
   'build-pill.png',
-  { x: 0, y: bp.y - 78, w: 780, h: 78 + bp.height + 26 },
-  bp,
+  {
+    x: editorPane.x - 5,
+    y: lastLine.y - 2,
+    w: editorPane.width + 10,
+    h: editorPane.y + editorPane.height + 6 - lastLine.y,
+  },
+  buildPill,
 );
 
-// The preview pane's own left edge, taken from the Recompile button rather than
-// from the page element: above fit-width zoom the page is wider than the pane
-// and its box starts to the left of it, which drags a slice of the source pane
-// into the crop.
-const rc = boxes.recompile;
-await crop('editor.png', 'pdf-pane.png', { x: rc.x - 14, y: 52, w: W - (rc.x - 14), h: H - 52 });
+await crop('preview-full.png', 'pdf-pane.png', {
+  x: previewPane.x - 4,
+  y: previewPane.y - 4,
+  w: previewPane.width + 8,
+  h: previewPane.height + 8,
+});
 
-// The template gallery opens on top of the New project dialog, so a full-frame
-// shot stacks two dialog footers and reads as three overlapping buttons. Crop to
-// the gallery itself, with enough margin to keep it floating.
-const td = boxes.templateDialog;
-if (td) {
-  await crop('templates-full.png', 'templates.png', {
-    x: td.x - 26,
-    y: td.y - 26,
-    w: td.width + 52,
-    h: td.height + 52,
-  });
-}
+// Around the gallery alone, with enough margin to keep it floating.
+await crop('templates-full.png', 'templates.png', {
+  x: templateDialog.x - 26,
+  y: templateDialog.y - 26,
+  w: templateDialog.width + 52,
+  h: templateDialog.height + 52,
+});

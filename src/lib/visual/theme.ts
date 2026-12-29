@@ -164,8 +164,8 @@ export const constructTheme: Extension = EditorView.theme({
   ".cm-vis-pill": { color: "var(--color-fg-1)" },
   ".cm-vis-pill-label": { opacity: "0.6" },
   ".cm-vis-brace-chip": {
-    color: "var(--color-error, #a84935)",
-    borderColor: "var(--color-error, #a84935)",
+    color: "var(--color-err)",
+    borderColor: "var(--color-err)",
   },
   ".cm-vis-break-chip": { opacity: "0.55", fontSize: "0.7em" },
   ".cm-vis-glyph": {},
@@ -234,8 +234,8 @@ export const constructTheme: Extension = EditorView.theme({
     marginBottom: "0.2em",
   },
   ".cm-vis-math-error": {
-    color: "var(--color-error, #a84935)",
-    borderColor: "var(--color-error, #a84935)",
+    color: "var(--color-err)",
+    borderColor: "var(--color-err)",
   },
 
   // Tables + figures (read-only previews; popover edits the source).
@@ -367,6 +367,6 @@ export const constructTheme: Extension = EditorView.theme({
   ".cm-line.cm-vis-line-raw": {
     fontFamily: "var(--font-mono)",
     fontSize: "0.86em",
-    background: "var(--color-glass-inset-bg, var(--color-control-fill))",
+    background: "var(--color-control-fill)",
   },
 });

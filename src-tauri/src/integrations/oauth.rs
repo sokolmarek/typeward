@@ -49,16 +49,29 @@ use tokio::sync::{Mutex, broadcast, oneshot};
 use tauri::Manager;
 
 use crate::integrations::credentials;
-use crate::integrations::http::{OutboundRedirect, blocking, outbound_client_builder};
+use crate::integrations::http::{
+    OutboundRedirect, blocking, outbound_client_builder, short_server_text,
+};
+use crate::panic_guard::contain;
 
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TOKEN_RESPONSE_BYTES: usize = 1024 * 1024;
-const CALLBACK_HTML_SUCCESS: &str = "<!doctype html><html><head><title>Typeward</title>\
-<style>body{font-family:system-ui;background:#0A0B0F;color:#E5E7EB;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center}</style>\
-</head><body><div><h1>Signed in.</h1><p>You can close this tab and return to Typeward.</p></div></body></html>";
-const CALLBACK_HTML_ERROR: &str = "<!doctype html><html><head><title>Typeward</title>\
-<style>body{font-family:system-ui;background:#0A0B0F;color:#F87171;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center}</style>\
-</head><body><div><h1>Sign-in failed.</h1><p>Return to Typeward and try again.</p></div></body></html>";
+
+/// What the browser shows when the provider sends the user back.
+fn callback_page(signed_in: bool) -> String {
+    let own = crate::language::texts();
+    let (color, title, next) = if signed_in {
+        ("#E5E7EB", own.signed_in, own.signed_in_next)
+    } else {
+        ("#F87171", own.sign_in_failed, own.sign_in_failed_next)
+    };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Typeward</title>\
+<style>body{{font-family:system-ui;background:#0A0B0F;color:{color};display:flex;align-items:center;justify-content:center;height:100vh;margin:0}}div{{text-align:center}}</style>\
+</head><body><div><h1>{title}</h1><p>{next}</p></div></body></html>"
+    )
+}
+
 // Returned for stray requests that aren't an OAuth callback (e.g. a probe or a
 // manually opened loopback root), so they don't consume the result channel.
 const CALLBACK_HTML_WAITING: &str =
@@ -204,18 +217,21 @@ impl OauthManager {
     fn insert(&self, state: String, flow: Arc<PendingFlow>) {
         self.flows
             .lock()
-            .expect("oauth flows lock")
+            .unwrap_or_else(|e| e.into_inner())
             .insert(state, flow);
     }
 
     fn take(&self, state: &str) -> Option<Arc<PendingFlow>> {
-        self.flows.lock().expect("oauth flows lock").remove(state)
+        self.flows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(state)
     }
 
     fn peek(&self, state: &str) -> Option<Arc<PendingFlow>> {
         self.flows
             .lock()
-            .expect("oauth flows lock")
+            .unwrap_or_else(|e| e.into_inner())
             .get(state)
             .cloned()
     }
@@ -342,7 +358,7 @@ fn parse_loopback_redirect(uri: &str) -> Result<(u16, String), OauthError> {
         ));
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    if !matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1") {
+    if !matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]") {
         return Err(OauthError::InvalidAuthUrl(format!(
             "redirect host must be loopback (localhost / 127.0.0.1), got: {host}"
         )));
@@ -353,6 +369,12 @@ fn parse_loopback_redirect(uri: &str) -> Result<(u16, String), OauthError> {
     let mut path = parsed.path().to_string();
     if path.is_empty() {
         path = "/".into();
+    }
+    // The router reads these as parameters and panics on some of them.
+    if path.split('/').any(|s| s.starts_with([':', '*'])) || path.contains(['{', '}']) {
+        return Err(OauthError::InvalidAuthUrl(
+            "redirect URL path cannot contain { or }, or a part that starts with : or *".into(),
+        ));
     }
     Ok((port, path))
 }
@@ -377,7 +399,7 @@ async fn build_listeners(
             }
             if listeners.is_empty() {
                 return Err(OauthError::BindFailed(format!(
-                    "port {port} is already in use — close whatever is using it and retry, or \
+                    "port {port} is already in use; close whatever is using it and retry, or \
                      register a redirect URL on a free port (on macOS, AirPlay Receiver uses 5000)"
                 )));
             }
@@ -403,42 +425,58 @@ async fn build_listeners(
 async fn callback_handler(
     State(state): State<CallbackState>,
     Query(params): Query<CallbackQuery>,
-) -> Html<&'static str> {
-    // A bare-root redirect (no path) makes "/" the callback route, so stray
-    // GETs (probes, prefetches, a manually opened loopback URL) would otherwise
-    // resolve the channel as an error and tear both listeners down before the
-    // real redirect lands. Ignore anything without OAuth params.
-    if params.code.is_none() && params.error.is_none() {
-        return Html(CALLBACK_HTML_WAITING);
+) -> Html<String> {
+    // Only the provider's answer to this flow knows the state. The port of a
+    // registered redirect is fixed, so any web page can request this URL, and
+    // probes and prefetches do too. None of them may end the sign-in, not even
+    // with an error, so the answer is a blank page and nothing changes.
+    if params.state.as_deref() != Some(state.expected_state.as_str()) {
+        return Html(CALLBACK_HTML_WAITING.into());
     }
-
-    let result: Result<String, OauthError> = if let Some(error) = params.error {
-        let desc = params
-            .error_description
-            .map(|d| format!("{error}: {d}"))
-            .unwrap_or(error);
-        Err(OauthError::CallbackError(desc))
-    } else if params.state.as_deref() != Some(state.expected_state.as_str()) {
-        Err(OauthError::CallbackError(
-            "state mismatch (CSRF guard)".into(),
-        ))
-    } else if let Some(code) = params.code {
-        Ok(code)
-    } else {
-        Err(OauthError::CallbackError("missing code".into()))
+    let result: Result<String, OauthError> = match (params.error, params.code) {
+        (Some(error), _) => {
+            let desc = params
+                .error_description
+                .map(|d| format!("{error}: {d}"))
+                .unwrap_or(error);
+            Err(OauthError::CallbackError(short_server_text(&desc)))
+        }
+        (None, Some(code)) => Ok(code),
+        (None, None) => return Html(CALLBACK_HTML_WAITING.into()),
     };
 
     let is_ok = result.is_ok();
 
-    if let Some(tx) = state.tx.lock().expect("oauth tx lock").take() {
+    if let Some(tx) = state.tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(result);
     }
     let _ = state.shutdown.send(());
 
     if is_ok {
-        Html(CALLBACK_HTML_SUCCESS)
+        Html(callback_page(true))
     } else {
-        Html(CALLBACK_HTML_ERROR)
+        Html(callback_page(false))
+    }
+}
+
+/// One server task per bound loopback address (IPv4 and, when available, IPv6)
+/// so `localhost` resolves to whichever the browser picks. Each parks until the
+/// broadcast fires, on the callback or on the wait timeout.
+fn serve_callbacks(listeners: Vec<TcpListener>, path: &str, state: CallbackState) {
+    let shutdown = state.shutdown.clone();
+    let router = Router::new()
+        .route(path, get(callback_handler))
+        .with_state(state);
+    for listener in listeners {
+        let router = router.clone();
+        let mut shutdown_rx = shutdown.subscribe();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router)
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown_rx.recv().await;
+                })
+                .await;
+        });
     }
 }
 
@@ -462,9 +500,12 @@ pub async fn oauth_begin(
     app: tauri::AppHandle,
     manager: tauri::State<'_, OauthManager>,
 ) -> Result<OauthBeginResponse, String> {
-    oauth_begin_inner(req, app, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        oauth_begin_inner(req, app, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn oauth_begin_inner(
@@ -511,24 +552,7 @@ async fn oauth_begin_inner(
         shutdown: shutdown_tx.clone(),
     };
 
-    let router = Router::new()
-        .route(&callback_path, get(callback_handler))
-        .with_state(callback_state);
-
-    // One server task per bound loopback address (IPv4 and, when available,
-    // IPv6) so `localhost` resolves to whichever the browser picks. Each parks
-    // until the broadcast fires — on callback (success/error) or wait timeout.
-    for listener in listeners {
-        let router = router.clone();
-        let mut shutdown_rx = shutdown_tx.subscribe();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, router)
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown_rx.recv().await;
-                })
-                .await;
-        });
-    }
+    serve_callbacks(listeners, &callback_path, callback_state);
 
     let flow = Arc::new(PendingFlow {
         rx: Mutex::new(Some(cb_rx)),
@@ -577,9 +601,12 @@ pub async fn oauth_wait(
     state: String,
     manager: tauri::State<'_, OauthManager>,
 ) -> Result<OauthTokens, String> {
-    oauth_wait_inner(state, manager)
-        .await
-        .map_err(|e| e.to_string())
+    contain(async {
+        oauth_wait_inner(state, manager)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 async fn oauth_wait_inner(
@@ -598,7 +625,7 @@ async fn oauth_wait_inner(
     let code = match tokio::time::timeout(CALLBACK_TIMEOUT, rx).await {
         Ok(Ok(Ok(code))) => code,
         Ok(Ok(Err(e))) => {
-            // Callback reported an error (e.g. state mismatch). The handler
+            // The provider reported an error (e.g. access denied). The handler
             // already fired shutdown; just drop the flow entry.
             manager.take(&state);
             return Err(e);
@@ -859,5 +886,81 @@ mod tests {
         assert_eq!(parsed.access_token, "abc");
         assert_eq!(parsed.expires_in, Some(3600));
         assert_eq!(parsed.token_type, "Bearer");
+    }
+
+    struct Loopback {
+        url: String,
+        result: CallbackReceiver,
+    }
+
+    impl Loopback {
+        async fn start() -> Self {
+            let (listeners, url, path) = build_listeners(None).await.unwrap();
+            let (tx, result) = oneshot::channel();
+            let (shutdown, _) = broadcast::channel(4);
+            let state = CallbackState {
+                expected_state: "expected".into(),
+                tx: Arc::new(std::sync::Mutex::new(Some(tx))),
+                shutdown,
+            };
+            serve_callbacks(listeners, &path, state);
+            Self { url, result }
+        }
+
+        async fn visit(&self, query: &str) -> String {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let page = client.get(format!("{}?{query}", self.url)).send().await;
+            page.unwrap().text().await.unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn another_page_cannot_end_a_sign_in() {
+        let mut flow = Loopback::start().await;
+        for query in [
+            "error=access_denied",
+            "error=x&state=wrong",
+            "code=stolen",
+            "code=stolen&state=wrong",
+            "state=expected",
+        ] {
+            assert_eq!(flow.visit(query).await, CALLBACK_HTML_WAITING, "{query}");
+            assert!(flow.result.try_recv().is_err(), "{query}");
+        }
+        // The provider's own answer still arrives.
+        let page = flow.visit("code=real&state=expected").await;
+        assert_eq!(page, callback_page(true));
+        assert_eq!(flow.result.await.unwrap().unwrap(), "real");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_from_the_provider_is_reported_in_short_plain_text() {
+        let flow = Loopback::start().await;
+        let long = format!("denied%0A%09{}", "x".repeat(5000));
+        let page = flow
+            .visit(&format!(
+                "state=expected&error=access_denied&error_description={long}"
+            ))
+            .await;
+        assert_eq!(page, callback_page(false));
+        let error = flow.result.await.unwrap().unwrap_err().to_string();
+        assert!(error.contains("access_denied: denied xxx"), "{error}");
+        assert!(error.len() < 300, "{}", error.len());
+    }
+
+    #[test]
+    fn a_redirect_url_the_listener_cannot_serve_is_refused() {
+        for path in [":id", "a/:id", "*rest", "a/*rest"] {
+            let url = format!("http://localhost:5000/{path}");
+            assert!(parse_loopback_redirect(&url).is_err(), "{url}");
+        }
+        assert_eq!(
+            parse_loopback_redirect("http://localhost:5000/a:b/c").unwrap(),
+            (5000, "/a:b/c".to_string())
+        );
+        assert_eq!(
+            parse_loopback_redirect("http://[::1]:5000/callback").unwrap(),
+            (5000, "/callback".to_string())
+        );
     }
 }

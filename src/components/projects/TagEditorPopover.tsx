@@ -1,16 +1,14 @@
 import { Plus, X } from "lucide-solid";
 import type { Component } from "solid-js";
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { Portal } from "solid-js/web";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { Project } from "~/adapters/types";
 import { TextField } from "~/components/forms/TextField";
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
-import { installDismiss } from "~/lib/dismiss";
 import { notifyError } from "~/lib/toast";
 import { setTags } from "~/stores/projects-store";
+import { AnchoredPopover } from "./AnchoredPopover";
 import { tagTint } from "./tints";
-
-const POPOVER_W = 240;
 
 interface TagEditorPopoverProps {
   project: Project;
@@ -31,41 +29,18 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
     ...(props.project.tags ?? []),
   ]);
   const [draft, setDraft] = createSignal("");
-  const [pos, setPos] = createSignal({ x: props.x, y: props.y });
-  let rootRef: HTMLDivElement | undefined;
-
-  installDismiss(() => rootRef, () => true, () => props.onClose());
-
-  onMount(() => {
-    const el = rootRef;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      const pad = 8;
-      let x = props.x;
-      let y = props.y;
-      if (x + r.width > window.innerWidth - pad)
-        x = Math.max(pad, window.innerWidth - r.width - pad);
-      if (y + r.height > window.innerHeight - pad)
-        y = Math.max(pad, window.innerHeight - r.height - pad);
-      if (x !== props.x || y !== props.y) setPos({ x, y });
-      el.querySelector("input")?.focus();
-    }
-    const onScroll = () => props.onClose();
-    window.addEventListener("scroll", onScroll, true);
-    onCleanup(() => window.removeEventListener("scroll", onScroll, true));
-  });
 
   const commit = (next: string[]) => {
     setLocalTags(next);
     void setTags(props.project.rootPath, next).catch((e) =>
-      notifyError("Couldn't save tags", describeIpcError(e)),
+      notifyError(t("Couldn't save tags"), describeIpcError(e)),
     );
   };
 
   const addTag = (raw: string) => {
     const tag = raw.trim();
     if (!tag) return;
-    const exists = tags().some((t) => t.toLowerCase() === tag.toLowerCase());
+    const exists = tags().some((own) => own.toLowerCase() === tag.toLowerCase());
     if (exists) {
       setDraft("");
       return;
@@ -75,12 +50,12 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
   };
 
   const removeTag = (tag: string) => {
-    commit(tags().filter((t) => t !== tag));
+    commit(tags().filter((own) => own !== tag));
   };
 
   const filteredSuggestions = createMemo(() => {
     const q = draft().trim().toLowerCase();
-    const current = new Set(tags().map((t) => t.toLowerCase()));
+    const current = new Set(tags().map((own) => own.toLowerCase()));
     return props.suggestions
       .filter((s) => !current.has(s.toLowerCase()))
       .filter((s) => (q ? s.toLowerCase().includes(q) : true))
@@ -88,24 +63,18 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
   });
 
   return (
-    <Portal>
-    <div
-      ref={rootRef}
-      class="glass fixed z-50 flex flex-col gap-2 rounded-lg"
-      style={{
-        left: `${pos().x}px`,
-        top: `${pos().y}px`,
-        width: `${POPOVER_W}px`,
-        padding: "var(--ui-pad-section)",
-        background: "var(--color-popover-bg)",
-      }}
-      onClick={(e) => e.stopPropagation()}
+    <AnchoredPopover
+      label={t("Tags of {name}", { name: props.project.name })}
+      x={props.x}
+      y={props.y}
+      width={240}
+      onClose={props.onClose}
     >
-      <span class="label-xs text-fg-3">Tags · {props.project.name}</span>
+      <span class="label-xs text-fg-3">{t("Tags · {name}", { name: props.project.name })}</span>
 
       <Show
         when={tags().length > 0}
-        fallback={<span class="text-xs text-fg-3">No tags yet.</span>}
+        fallback={<span class="text-xs text-fg-3">{t("No tags yet.")}</span>}
       >
         <div class="flex flex-wrap gap-1">
           <For each={tags()}>
@@ -122,7 +91,7 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => removeTag(tag)}
-                  aria-label={`Remove tag ${tag}`}
+                  aria-label={t("Remove tag {tag}", { tag })}
                   // 24px hit target (WCAG 2.5.8); negative margins keep the
                   // chip's visual footprint unchanged.
                   class="-my-1 -ml-1 -mr-1.5 flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
@@ -138,12 +107,12 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
       <div class="flex items-center gap-1.5">
         <div class="min-w-0 flex-1">
           <TextField
-            label="Add a tag"
+            label={t("Add a tag")}
             hideLabel
             size="sm"
             type="text"
             value={draft()}
-            placeholder="Add a tag…"
+            placeholder={t("Add a tag…")}
             onInput={(e) => setDraft(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.isComposing) {
@@ -160,8 +129,8 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
           type="button"
           onClick={() => addTag(draft())}
           disabled={!draft().trim()}
-          aria-label="Add tag"
-          class="lift flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-[var(--color-control-fill)] disabled:opacity-40"
+          aria-label={t("Add tag")}
+          class="lift flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-[var(--color-control-fill)] disabled:opacity-[var(--ui-disabled-opacity)]"
         >
           <Plus size={13} />
         </button>
@@ -169,7 +138,7 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
 
       <Show when={filteredSuggestions().length > 0}>
         <div class="flex flex-col gap-0.5">
-          <span class="label-xs text-fg-3">Suggestions</span>
+          <span class="label-xs text-fg-3">{t("Suggestions")}</span>
           <div class="flex flex-wrap gap-1">
             <For each={filteredSuggestions()}>
               {(s) => (
@@ -190,7 +159,6 @@ export const TagEditorPopover: Component<TagEditorPopoverProps> = (props) => {
           </div>
         </div>
       </Show>
-    </div>
-    </Portal>
+    </AnchoredPopover>
   );
 };

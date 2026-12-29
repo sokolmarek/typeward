@@ -1,9 +1,16 @@
-import os, io, json, shutil
+import os, io, json, shutil, sys, tempfile
 import cairosvg
 from PIL import Image
-import gen2 as G
 
-ROOT = '/home/claude/icon-kit'
+# Never the kit itself: a PNG from another version of the libraries has other
+# bytes for the same pixels, so only what really changed is copied over.
+if len(sys.argv) != 2 or os.path.exists(sys.argv[1]):
+    sys.exit('usage: python build_kit2.py <new folder for the output>')
+ROOT = os.path.abspath(sys.argv[1])
+TMP = tempfile.mkdtemp()
+# gen2 writes two drafts into the current folder as soon as it is imported.
+os.chdir(TMP)
+import gen2 as G
 K = 512 / 480.0
 
 LEFT, STEM, RIGHT = G.A_left.d(), G.A_stem.d(), G.A_right.d()
@@ -152,7 +159,7 @@ def build(theme_name, base):
     # web ──────────────────────────────────────────────
     w = mk('web')
     shutil.copy(S('icon'), os.path.join(w, 'favicon.svg'))
-    ico = [render(S(pick(s)), s, f'/tmp/{theme_name}f{s}.png') for s in (16, 32, 48)]
+    ico = [render(S(pick(s)), s, os.path.join(TMP, f'{theme_name}f{s}.png')) for s in (16, 32, 48)]
     ico[-1].save(os.path.join(w, 'favicon.ico'), sizes=[(16, 16), (32, 32), (48, 48)],
                  append_images=ico[:-1])
     render(S('icon'), 96, os.path.join(w, 'favicon-96x96.png'))
@@ -179,15 +186,22 @@ def build(theme_name, base):
     # windows ──────────────────────────────────────────
     win = mk('windows')
     sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
-    imgs = [render(S(pick(s)), s, f'/tmp/{theme_name}w{s}.png') for s in sizes]
+    imgs = [render(S(pick(s)), s, os.path.join(TMP, f'{theme_name}w{s}.png')) for s in sizes]
     imgs[-1].save(os.path.join(win, 'app.ico'), sizes=[(s, s) for s in sizes], append_images=imgs[:-1])
     tiles = mk('windows', 'msix')
     for name, box, inner in [('Square44x44Logo', (44, 44), 44), ('Square71x71Logo', (71, 71), 47),
                              ('Square150x150Logo', (150, 150), 100), ('Square310x310Logo', (310, 310), 205),
                              ('Wide310x150Logo', (310, 150), 100), ('StoreLogo', (50, 50), 50)]:
-        render(S(pick(inner)), inner, os.path.join(tiles, name + '.png'), canvas=box)
-    for s in (16, 24, 32, 48, 256):
-        render(S(pick(s)), s, os.path.join(tiles, f'Square44x44Logo.targetsize-{s}.png'))
+        for k in (1, 2, 4):
+            suffix = '' if k == 1 else f'.scale-{k * 100}'
+            render(S(pick(inner * k)), inner * k, os.path.join(tiles, f'{name}{suffix}.png'),
+                   canvas=(box[0] * k, box[1] * k))
+    # Windows puts a plate behind the icon wherever the file for the theme is
+    # missing, also when the picture in it would be the same.
+    for s in (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256):
+        for form in ('', '_altform-unplated', '_altform-lightunplated'):
+            render(S(pick(s)), s, os.path.join(tiles, f'Square44x44Logo.targetsize-{s}{form}.png'))
+    render(S('icon'), 300, os.path.join(win, 'store-tile-300.png'))
 
     # linux ────────────────────────────────────────────
     for s in (16, 22, 24, 32, 48, 64, 128, 256, 512):
@@ -261,7 +275,6 @@ def build(theme_name, base):
 
 
 # ═══════════════════════════ run ═══════════════════════════
-shutil.rmtree(ROOT, ignore_errors=True)
 build('dark',  ROOT)
 build('light', os.path.join(ROOT, 'light'))
 
@@ -322,4 +335,6 @@ adaptive = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width
             f'<g class="dk">{strip(dark_svg, "D")}</g>\n</svg>\n')
 open(os.path.join(ROOT, 'web', 'favicon-adaptive.svg'), 'w').write(adaptive)
 print('bbox', [round(v, 1) for v in BOX])
+os.chdir(ROOT)
+shutil.rmtree(TMP)
 print('done')

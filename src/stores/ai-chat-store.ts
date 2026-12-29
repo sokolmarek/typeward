@@ -2,13 +2,16 @@ import { createEffect, createRoot, createSignal, on } from "solid-js";
 
 import type { AiProvider } from "~/integrations/types";
 import type { ChatAttachment } from "~/integrations/types";
+import { t } from "~/i18n";
+import { bytes } from "~/i18n/format";
 import {
   MAX_REQUEST_BASE64_BYTES,
-  formatBytes,
   totalAttachmentBase64Bytes,
 } from "~/integrations/ai/attachments";
 import { activeProvider, type AiProviderId } from "~/integrations/ai/registry";
+import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { recordError } from "~/lib/telemetry";
 import * as ipc from "~/ipc";
 import { project } from "~/stores/editor-store";
@@ -16,6 +19,7 @@ import { integrationsSettings } from "~/stores/settings-store";
 import {
   type ChatTurn,
   type Conversation,
+  UNTITLED,
   deriveTitle,
   makeChatId,
   parseConversation,
@@ -49,6 +53,8 @@ const [streamingConversationId, setStreamingConversationId] = createSignal<strin
 const [chatError, setChatError] = createSignal<string | null>(null);
 /** Composer draft — in the store so "Ask about selection" can prefill it. */
 const [chatDraft, setChatDraft] = createSignal("");
+/** One-shot: the composer takes the focus and clears it. */
+const [chatFocusRequested, setChatFocusRequested] = createSignal(false);
 /** Composer attachments (full payloads; stubbed at persistence time). */
 const [pendingAttachments, setPendingAttachments] = createSignal<ChatAttachment[]>([]);
 
@@ -119,7 +125,7 @@ function newConversation(): Conversation {
   const now = Date.now();
   const conv: Conversation = {
     id: makeChatId(),
-    title: "New conversation",
+    title: UNTITLED,
     createdAt: now,
     updatedAt: now,
     turns: [],
@@ -162,7 +168,7 @@ function pruneOldConversations(): void {
   setConversations(sorted.slice(0, MAX_CONVERSATIONS));
   const proj = project();
   if (!proj) return;
-  void (async () => {
+  inBackground(async () => {
     try {
       const { remove } = await import("@tauri-apps/plugin-fs");
       for (const conv of pruned) {
@@ -172,7 +178,7 @@ function pruneOldConversations(): void {
     } catch {
       /* best-effort */
     }
-  })();
+  });
 }
 
 function appendTurn(conversationId: string, turn: ChatTurn): void {
@@ -181,7 +187,7 @@ function appendTurn(conversationId: string, turn: ChatTurn): void {
     if (!conv) return prev;
     const turns = [...conv.turns, turn];
     const title =
-      conv.title === "New conversation" && turn.role === "user"
+      conv.title === UNTITLED && turn.role === "user"
         ? deriveTitle(turn.content)
         : conv.title;
     const next: Conversation = { ...conv, title, turns, updatedAt: Date.now() };
@@ -214,7 +220,7 @@ function scheduleSave(conversationId: string): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void flushPendingAiChatSaves();
+    inBackground(flushPendingAiChatSaves());
   }, SAVE_DEBOUNCE_MS);
 }
 
@@ -289,9 +295,7 @@ async function runStream(conversationId: string): Promise<void> {
   if (!conv || conv.turns.length === 0) return;
   const prov = currentProvider();
   if (!prov) {
-    setChatError(
-      "No AI provider active. Pick one in Settings → Integrations → AI.",
-    );
+    setChatError(t("No AI provider active. Pick one in Settings → AI providers."));
     return;
   }
 
@@ -308,12 +312,13 @@ async function runStream(conversationId: string): Promise<void> {
   let model = "";
   let acc = "";
   let failed = false;
+  let cutOff = false;
   try {
-    model = await resolveSelectedModel(prov);
+    model = (await untilAborted(resolveSelectedModel(prov), controller.signal)) ?? "";
     if (controller.signal.aborted) return;
     if (!model) {
       setChatError(
-        "No model available; the provider may be unreachable. Check Settings → Integrations → AI.",
+        t("No model available; the provider may be unreachable. Check Settings → AI providers."),
       );
       return;
     }
@@ -321,7 +326,10 @@ async function runStream(conversationId: string): Promise<void> {
     const attachmentBytes = totalAttachmentBase64Bytes(messages);
     if (attachmentBytes > MAX_REQUEST_BASE64_BYTES) {
       setChatError(
-        `Attached images total ${formatBytes(attachmentBytes)}, over the ${formatBytes(MAX_REQUEST_BASE64_BYTES)} request limit. Remove an image or start a new conversation.`,
+        t(
+          "Attached images total {size}, over the {limit} request limit. Remove an image or start a new conversation.",
+          { size: bytes(attachmentBytes), limit: bytes(MAX_REQUEST_BASE64_BYTES) },
+        ),
       );
       return;
     }
@@ -333,6 +341,7 @@ async function runStream(conversationId: string): Promise<void> {
         acc += chunk.delta;
         setChatStreamingText(acc);
       }
+      if (chunk.cutOff) cutOff = true;
       if (chunk.done) break;
     }
   } catch (err) {
@@ -352,6 +361,7 @@ async function runStream(conversationId: string): Promise<void> {
         model,
         providerId: prov.id,
         ...(interrupted ? { interrupted: true } : {}),
+        ...(cutOff ? { cutOff: true } : {}),
       });
     }
     setChatStreaming(false);
@@ -430,7 +440,7 @@ createRoot(() => {
         abortActiveAiStream();
         // Flush captures payloads synchronously, so resetting right after is
         // safe — the writes still land in the previous project's sidecar.
-        void flushPendingAiChatSaves();
+        inBackground(flushPendingAiChatSaves());
         resetChatState();
       },
     ),
@@ -448,6 +458,7 @@ export {
   activeConversationId,
   abortActiveAiStream,
   chatDraft,
+  chatFocusRequested,
   chatError,
   chatStreaming,
   chatStreamingText,
@@ -461,6 +472,7 @@ export {
   selectConversation,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
   setPendingAttachments,
   stopChatStream,
   streamingConversationId,

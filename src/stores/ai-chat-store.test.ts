@@ -138,6 +138,16 @@ describe("sendChatMessage", () => {
     expect(chatStreaming()).toBe(false);
   });
 
+  it("marks a reply that hit the length limit of the model", async () => {
+    spies.chatImpl = async function* () {
+      yield { delta: "half an ans" };
+      yield { delta: "", cutOff: true };
+      yield { delta: "", done: true };
+    };
+    await sendChatMessage("explain");
+    expect(activeConversation()!.turns[1]).toMatchObject({ content: "half an ans", cutOff: true });
+  });
+
   it("ignores a second Send while the first is still resolving its model", async () => {
     spies.chatImpl = async function* () {
       yield { delta: "one", done: true };

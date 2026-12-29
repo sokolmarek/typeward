@@ -1,9 +1,12 @@
 import { History, Trash2 } from "lucide-solid";
 import type { Component } from "solid-js";
 import { For } from "solid-js";
+import { t, tn } from "~/i18n";
+import { date } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { inBackground } from "~/lib/in-background";
 
 interface RecoveryDialogProps {
   /** Project root absolute path. */
@@ -25,16 +28,20 @@ export const RecoveryDialog: Component<RecoveryDialogProps> = (props) => {
     try {
       const { ask } = await import("@tauri-apps/plugin-dialog");
       proceed = await ask(
-        `Delete ${props.orphans.length} recovered snapshot${props.orphans.length === 1 ? "" : "s"}? The unsaved edits they hold can't be restored afterwards.`,
+        tn(
+          props.orphans.length,
+          "Delete {n} recovered snapshot? The unsaved edits they hold can't be restored afterwards.",
+          "Delete {n} recovered snapshots? The unsaved edits they hold can't be restored afterwards.",
+        ),
         {
-          title: "Discard snapshots",
+          title: t("Discard snapshots"),
           kind: "warning",
-          okLabel: "Discard",
-          cancelLabel: "Keep",
+          okLabel: t("Discard"),
+          cancelLabel: t("Keep"),
         },
       );
     } catch {
-      proceed = window.confirm("Delete the recovered snapshots permanently?");
+      proceed = window.confirm(t("Delete the recovered snapshots permanently?"));
     }
     if (!proceed) return;
     for (const s of props.orphans) {
@@ -60,16 +67,16 @@ export const RecoveryDialog: Component<RecoveryDialogProps> = (props) => {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title="Recover unsaved changes?"
-      description="Typeward found buffered edits that were never saved to disk."
+      title={t("Recover unsaved changes?")}
+      description={t("Typeward found buffered edits that were never saved to disk.")}
       widthClass="w-[520px]"
       footer={
         <>
-          <Button variant="danger" onClick={() => void discardAll()} leadingIcon={<Trash2 size={14} />}>
-            Discard all
+          <Button variant="danger" onClick={() => inBackground(discardAll())} leadingIcon={<Trash2 size={14} />}>
+            {t("Discard all")}
           </Button>
-          <Button variant="primary" onClick={() => void restoreAll()} leadingIcon={<History size={14} />}>
-            Restore all
+          <Button variant="primary" onClick={() => inBackground(restoreAll())} leadingIcon={<History size={14} />}>
+            {t("Restore all")}
           </Button>
         </>
       }
@@ -92,8 +99,8 @@ export const RecoveryDialog: Component<RecoveryDialogProps> = (props) => {
 
 function formatRelative(ms: number): string {
   const delta = Date.now() - ms;
-  if (delta < 60_000) return `${Math.floor(delta / 1000)}s ago`;
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
-  if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
-  return new Date(ms).toLocaleString();
+  if (delta < 60_000) return tn(Math.floor(delta / 1000), "{n}s ago", "{n}s ago");
+  if (delta < 3_600_000) return tn(Math.floor(delta / 60_000), "{n}m ago", "{n}m ago");
+  if (delta < 86_400_000) return tn(Math.floor(delta / 3_600_000), "{n}h ago", "{n}h ago");
+  return date(ms, { dateStyle: "medium", timeStyle: "short" });
 }

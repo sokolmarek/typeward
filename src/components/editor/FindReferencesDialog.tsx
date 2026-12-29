@@ -4,12 +4,15 @@ import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { requestFindReferences_ } from "~/commands/palette-store";
+import { rich, t, tn } from "~/i18n";
 import { project, requestGotoSource } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { labelKeyAtCursor } from "~/lib/label-key";
 import * as ipc from "~/ipc";
 import { notifyError, notifyInfo } from "~/lib/toast";
 import { describeIpcError } from "~/lib/errors";
+
+const NOTHING: ipc.FoundReferences = { references: [], unread: [], truncated: false };
 
 /**
  * List every occurrence of the `\label`/`\ref` key under the cursor across the
@@ -21,7 +24,8 @@ import { describeIpcError } from "~/lib/errors";
 export const FindReferencesDialog: Component = () => {
   const [open, setOpen] = createSignal(false);
   const [key, setKey] = createSignal("");
-  const [refs, setRefs] = createSignal<ipc.ReferenceHit[]>([]);
+  const [found, setFound] = createSignal<ipc.FoundReferences>(NOTHING);
+  const refs = () => found().references;
   const [loading, setLoading] = createSignal(false);
 
   createEffect(
@@ -30,22 +34,22 @@ export const FindReferencesDialog: Component = () => {
       const p = project();
       const view = getActiveEditorView();
       if (!p || !view) {
-        notifyInfo("Open a LaTeX file to find references.");
+        notifyInfo(t("Open a LaTeX file to find references."));
         return;
       }
       const k = labelKeyAtCursor(view.state.doc.toString(), view.state.selection.main.head);
       if (!k) {
-        notifyInfo("Place the cursor on a \\label or \\ref to find its references.");
+        notifyInfo(t("Place the cursor on a \\label or \\ref to find its references."));
         return;
       }
       setKey(k);
-      setRefs([]);
+      setFound(NOTHING);
       setLoading(true);
       setOpen(true);
       ipc
         .findProjectReferences(p.rootPath, k)
-        .then((r) => setRefs(r))
-        .catch((e) => notifyError("Couldn't find references", describeIpcError(e)))
+        .then(setFound)
+        .catch((e) => notifyError(t("Couldn't find references"), describeIpcError(e)))
         .finally(() => setLoading(false));
     }),
     // Not deferred — see RenameLabelDialog: the nonce that mounts this dialog is
@@ -62,6 +66,7 @@ export const FindReferencesDialog: Component = () => {
     return [...byFile.entries()];
   };
 
+  const mono = (text: string) => <span class="font-mono text-fg-1">{text}</span>;
   const jump = (r: ipc.ReferenceHit) => {
     requestGotoSource(r.file, r.line);
     setOpen(false);
@@ -71,21 +76,25 @@ export const FindReferencesDialog: Component = () => {
     <Dialog
       open={open()}
       onOpenChange={setOpen}
-      title="References"
+      title={t("References##the uses of a label")}
       widthClass="w-[560px]"
       footer={
         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-          Close
+          {t("Close")}
         </Button>
       }
     >
       <div class="flex flex-col gap-2">
         <p class="text-xs text-fg-2">
-          <span class="font-mono text-fg-1">{key()}</span>
-          <Show when={loading()}>, scanning…</Show>
-          <Show when={!loading()}>
-            , {refs().length} occurrence{refs().length === 1 ? "" : "s"} in{" "}
-            {grouped().length} file{grouped().length === 1 ? "" : "s"}
+          <Show
+            when={loading()}
+            fallback={rich("<a>{label}</a>, {places} {files}", { a: mono }, {
+              label: key(),
+              places: tn(refs().length, "{n} occurrence", "{n} occurrences"),
+              files: tn(grouped().length, "in {n} file", "in {n} files"),
+            })}
+          >
+            {rich("<a>{label}</a>, looking for its uses…", { a: mono }, { label: key() })}
           </Show>
         </p>
         <div class="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
@@ -103,7 +112,7 @@ export const FindReferencesDialog: Component = () => {
                       <span class="tabular-nums text-fg-3">{r.line}</span>
                       <Show when={r.kind === "label"}>
                         <span class="text-[10px] uppercase text-[var(--color-accent-1)]">
-                          def
+                          {t("def##marks where a label is defined")}
                         </span>
                       </Show>
                       <span class="truncate font-mono text-fg-1">{r.context}</span>
@@ -114,9 +123,19 @@ export const FindReferencesDialog: Component = () => {
             )}
           </For>
           <Show when={!loading() && refs().length === 0}>
-            <div class="px-1 text-xs text-fg-3">No references found.</div>
+            <div class="px-1 text-xs text-fg-3">{t("No references found.")}</div>
           </Show>
         </div>
+        <Show when={found().unread.length > 0}>
+          <p class="text-xs text-fg-2">
+            {t("Not searched, because they could not be read: {files}.", {
+              files: found().unread.join(", "),
+            })}
+          </p>
+        </Show>
+        <Show when={found().truncated}>
+          <p class="text-xs text-fg-2">{t("There may be more. The project is too large to list all.")}</p>
+        </Show>
       </div>
     </Dialog>
   );

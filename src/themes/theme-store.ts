@@ -1,5 +1,6 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 
+import { t } from "~/i18n";
 import { isPreviewWindow } from "~/lib/window-role";
 
 export const THEMES = [
@@ -26,8 +27,8 @@ export type ThemeSetting = (typeof THEME_SETTINGS)[number];
 export type ThemeCategory = "basic" | "styled";
 
 export interface ThemeInfo {
-  /** Display label. */
-  label: string;
+  /** In the language of the user. The styled ones go by the same name everywhere. */
+  readonly label: string;
   /** Dark-surface theme — the single truth for every light/dark decision
    * (Markdown preview prose variant, Settings picker swatch). */
   dark: boolean;
@@ -37,29 +38,36 @@ export interface ThemeInfo {
 
 /**
  * Single TS-side source of truth for the built-in theme roster. `Record<Theme>`
- * makes a missing entry a compile error, so THEME_LABEL / LIGHT_THEMES / the
- * Settings picker all derive from here rather than restating the roster.
+ * makes a missing entry a compile error, so LIGHT_THEMES and the
+ * Settings picker both derive from here rather than restating the roster.
  *
  * Three artifacts live OUTSIDE the bundle graph and cannot import this — they
  * must be edited in lockstep when a theme is added: the `@import` list in
  * `src/styles.css`, the SPLASH table in `public/boot-theme.js`, and
- * `BUILTIN_BASES` in `src-tauri/src/themes.rs`. The "system" setting has a
+ * `BUILTIN_BASES` with `window_theme` in `src-tauri/src/themes.rs`. The "system" setting has a
  * fourth lockstep site: boot-theme.js re-implements resolveTheme's
  * daylight/lamplight mapping for the pre-bundle splash.
  */
 export const THEME_ROSTER: Record<Theme, ThemeInfo> = {
-  light: { label: "Light", dark: false, category: "basic" },
-  dark: { label: "Dark", dark: true, category: "basic" },
+  light: {
+    get label() {
+      return t("Light##the theme");
+    },
+    dark: false,
+    category: "basic",
+  },
+  dark: {
+    get label() {
+      return t("Dark##the theme");
+    },
+    dark: true,
+    category: "basic",
+  },
   daylight: { label: "Daylight", dark: false, category: "styled" },
   lamplight: { label: "Lamplight", dark: true, category: "styled" },
   aurora: { label: "Aurora", dark: true, category: "styled" },
   paper: { label: "Paper", dark: false, category: "styled" },
 };
-
-/** Display labels for each built-in theme. Derived from {@link THEME_ROSTER}. */
-export const THEME_LABEL: Record<Theme, string> = Object.fromEntries(
-  THEMES.map((t) => [t, THEME_ROSTER[t].label]),
-) as Record<Theme, string>;
 
 /**
  * Light-surface themes — consulted when an embedded surface needs a

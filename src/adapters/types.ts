@@ -1,3 +1,5 @@
+import type { Msg } from "~/i18n";
+
 export type ProjectFormat = "latex" | "typst";
 
 /**
@@ -48,6 +50,11 @@ export interface Project {
    * global compile settings. Persisted; validated on write.
    */
   build?: ProjectBuild;
+  /**
+   * Languages to check spelling in, as BCP-47 tags with the main one first.
+   * Absent reads them from the main file.
+   */
+  languages?: string[];
 }
 
 /** Per-project LaTeX build config; every field optional (unset = global default). */
@@ -55,7 +62,7 @@ export interface ProjectBuild {
   engine?: "pdflatex" | "xelatex" | "lualatex" | "tectonic";
   /**
    * Curated multi-pass build recipe. Unset defers to `latexmk`. Mirrors the
-   * strict `BuildRecipe` enum in `compile.rs`; never a free-form command.
+   * strict `BuildRecipe` enum in `compile/options.rs`; never a free-form command.
    */
   recipe?: "latexmk" | "engine-only" | "engine-bibtex" | "engine-biber";
   shellEscape?: boolean;
@@ -98,15 +105,21 @@ export interface Diagnostic {
   /**
    * How `file` was attributed (compile diagnostics only; absent elsewhere):
    * "project" = validated project-relative path, jumpable; "root-fallback" =
-   * attribution unknown, `file` is the entry file; "external" = a distro or
+   * no place known, `file` is the entry file; "external" = a distro or
    * package file outside the project — no jump target, collapsed by default.
    */
   scope?: "project" | "root-fallback" | "external";
+  /**
+   * The source text TeX was reading when it stopped, up to the place of the
+   * error. Its last command is the one an "Undefined control sequence" means.
+   */
+  context?: string;
 }
 
 export interface CompileResult {
   ok: boolean;
-  /** Absolute path to PDF/HTML/etc. when ok === true. */
+  /** Absolute path to PDF/HTML/etc. After a failed build, the one of the last
+   *  good build, which the preview still shows. */
   outputPath?: string;
   diagnostics: Diagnostic[];
   /** Raw compiler stdout/stderr; useful for the build log pane. */
@@ -125,6 +138,8 @@ export interface CompileResult {
    * which is most of a no-op recompile's cost.
    */
   pdfUnchanged?: boolean;
+  /** True when the PDF holds the drafted chapter and not the whole document. */
+  chapterOnly?: boolean;
 }
 
 /**
@@ -140,13 +155,16 @@ export type CommandScope = "global" | "editor";
 export interface EditorCommand {
   /** Namespaced, e.g. "latex.compile" or "core.savefile". */
   id: string;
-  title: string;
+  /** Shown through `tr`, compared and searched in English too. */
+  title: Msg;
   /** Optional one-line description shown in the palette under the title. */
-  subtitle?: string;
+  subtitle?: Msg;
   /** Platform-agnostic shortcut, e.g. "Mod+S" (Mod = Cmd on Mac, Ctrl elsewhere). */
   shortcut?: string;
+  /** Other words somebody may look for it by, in the palette and the settings. */
+  aliases?: string[];
   /** For grouping in the command palette. */
-  group?: string;
+  group?: Msg;
   scope?: CommandScope;
   /**
    * Gate that decides whether the command is currently runnable. The palette
@@ -154,13 +172,18 @@ export interface EditorCommand {
    * false. Reads stores directly — no args.
    */
   when?: () => boolean;
+  /**
+   * The macOS menu bar has another use for the shortcut while `when` is false. It
+   * gets a key only if the page leaves it alone.
+   */
+  elseMenuBar?: boolean;
   run(): void | Promise<void>;
 }
 
 export interface EditorAdapter {
   /**
    * The project's primary editor language. Consumed to pick the LSP server for
-   * a newly-opened project (see EditorScreen). Per-FILE language dispatch
+   * a newly-opened project (see `lib/open-project.ts`). Per-FILE language dispatch
    * (a Typst project holds .md/.bib files too) lives in `adapters/languages.ts`,
    * not here.
    */
@@ -174,12 +197,4 @@ export interface EditorAdapter {
    */
   compile(project: Project, opts?: { includeOnly?: string[] }): Promise<CompileResult>;
   commands: EditorCommand[];
-  /**
-   * Vestigial seam members. Preview kind is decided per-file
-   * (`languages.ts#previewKindForFile`) and CodeMirror extensions per-file in
-   * CodeMirror.tsx, so neither is a per-project adapter fact. Kept optional so
-   * older adapter shapes still typecheck; do not add new consumers.
-   */
-  previewKind?: "pdf";
-  cmExtensions?(): unknown[];
 }

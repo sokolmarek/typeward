@@ -1,4 +1,5 @@
 import { createEffect, createRoot, createSignal, untrack } from "solid-js";
+import { isTabletLayout } from "~/stores/layout-mode";
 
 /**
  * Responsive layout state. Desktop keeps the 3-pane corvu Resizable;
@@ -35,8 +36,13 @@ const [viewportWidth, setViewportWidth] = createSignal(readWidth());
 const [coarsePointer, setCoarsePointer] = createSignal(
   coarsePointerQuery?.matches ?? false,
 );
+const [keyboardSeen, setKeyboardSeen] = createSignal(false);
 const [activePane, setActivePaneSig] = createSignal<Pane>("editor");
 const [logsSheetOpen, setLogsSheetOpenSig] = createSignal(false);
+/** The sidebar over the panes, on the two-pane tier. */
+const [filesDrawerOpen, setFilesDrawerOpen] = createSignal(false);
+/** Whether a keyboard covers part of the screen. Reported by MainActivity.kt. */
+const [softKeyboardOpen, setSoftKeyboardOpen] = createSignal(false);
 
 export const viewportMode = (): ViewportMode =>
   viewportWidth() < TABLET_BREAKPOINT ? "tablet" : "desktop";
@@ -58,6 +64,12 @@ export const isCoarsePointer = (): boolean => coarsePointer();
 export const touchAffordances = (): boolean => isCoarsePointer();
 
 /**
+ * Whether shortcuts are of use here. A touch screen may have a keyboard, but
+ * nothing says so until one of its keys that no on-screen keyboard has is used.
+ */
+export const hasKeyboard = (): boolean => !isCoarsePointer() || keyboardSeen();
+
+/**
  * How many panes fit side by side — derived from the same width signal as
  * viewportMode. "one" is the single-pane stack activePane/cyclePane serve.
  */
@@ -66,6 +78,24 @@ export const paneTier = (): PaneTier => {
   if (w >= TABLET_BREAKPOINT) return "three";
   return w >= TWO_PANE_MIN ? "two" : "one";
 };
+
+/*
+ * What the layout does with the parts of the editor screen. The tablet layout
+ * mixes the answers of the three tiers, whatever its width: the sidebar is a
+ * drawer, the logs are a sheet, and the user chooses the panes.
+ */
+
+/** Only one of sidebar, editor and preview is on screen, and `activePane` says which. */
+export const onePaneAtATime = (): boolean => !isTabletLayout() && paneTier() === "one";
+
+/** The sidebar lies over the panes, and `filesDrawerOpen` brings it up. */
+export const sidebarIsDrawer = (): boolean => isTabletLayout() || paneTier() === "two";
+
+/** The logs lie over the panes, and `logsSheetOpen` brings them up. */
+export const logsAreSheet = (): boolean => isTabletLayout() || paneTier() === "one";
+
+/** `editorLayout` says which of editor and preview are on screen. */
+export const panesAreChosen = (): boolean => isTabletLayout() || paneTier() === "three";
 
 export const setActivePane = (p: Pane): void => {
   setActivePaneSig(p);
@@ -86,7 +116,15 @@ export const toggleLogsSheet = (): void => {
   setLogsSheetOpenSig(!logsSheetOpen());
 };
 
-export { activePane, logsSheetOpen, viewportWidth };
+export {
+  activePane,
+  filesDrawerOpen,
+  logsSheetOpen,
+  setFilesDrawerOpen,
+  setSoftKeyboardOpen,
+  softKeyboardOpen,
+  viewportWidth,
+};
 
 /**
  * Test-only helper to override the viewport width without resizing the
@@ -105,6 +143,14 @@ if (typeof window !== "undefined") {
   createRoot(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize, { passive: true });
+    // Android can announce the final width of a rotation only here.
+    window.visualViewport?.addEventListener("resize", onResize, { passive: true });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) return;
+      setKeyboardSeen(true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
 
     // Optional-chained like theme-store's dark-query listener — older
     // webviews/jsdom expose MediaQueryList without addEventListener.
@@ -116,9 +162,13 @@ if (typeof window !== "undefined") {
       // Track only viewport transitions; untrack the open state so the
       // effect doesn't fire when the user toggles the sheet itself.
       const mode = viewportMode();
-      if (mode === "desktop" && untrack(logsSheetOpen)) {
+      if (mode === "desktop" && !logsAreSheet() && untrack(logsSheetOpen)) {
         setLogsSheetOpenSig(false);
       }
+    });
+    // The same for the drawer.
+    createEffect(() => {
+      if (!sidebarIsDrawer()) setFilesDrawerOpen(false);
     });
   });
 }

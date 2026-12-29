@@ -19,10 +19,10 @@
 # Gatekeeper. On Windows, SmartScreen will warn; click "More info →
 # Run anyway."
 #
-# Secrets used at build time (all optional — the app degrades gracefully):
-#   - VITE_MENDELEY_CLIENT_ID
-# Set them under Settings → Secrets and variables → Actions when you
-# want sign-in / OAuth surfaces to work in the test build.
+# Build-time configuration, optional: the repository VARIABLE
+# VITE_MENDELEY_CLIENT_ID. It is a public OAuth client ID, not a secret. The
+# release workflow reads its own copy from the `release` environment, which this
+# workflow deliberately cannot reach.
 
 name: Build app
 
@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Comma-separated list (macos,windows,linux) or "all"'
+        description: 'Comma-separated list (macos,windows,linux,android) or "all"'
         required: false
         default: 'all'
         type: string
@@ -52,8 +52,9 @@ jobs:
     name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
     # A wedged bundling step would otherwise run to GitHub's 6h default on
-    # every matrix leg. Release-profile Tauri builds take ~5-15 min warm.
-    timeout-minutes: 60
+    # every matrix leg. A build without a cache takes 25 minutes on Windows and
+    # longer on the Intel Mac.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -135,41 +136,53 @@ jobs:
       - name: Skip if not in requested platform list
         id: gate
         shell: bash
+        env:
+          REQUESTED: ${{ inputs.platforms }}
         run: |
-          requested='${{ inputs.platforms }}'
-          if [ "$requested" = "all" ] || echo ",$requested," | grep -q ",${{ matrix.os }},"; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Skipping ${{ matrix.label }} — not in requested list ($requested)."
-          fi
+          set -euo pipefail
+          requested="$(printf '%s' "$REQUESTED" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          # An unknown name used to skip its platform with only a notice, so a
+          # typo looked like a green build.
+          for name in $(printf '%s' "$requested" | tr ',' ' '); do
+            case "$name" in
+              all|macos|windows|linux|android) ;;
+              *) echo "::error::Unknown platform '$name'. Use macos, windows, linux, android, or all."; exit 1 ;;
+            esac
+          done
+          case ",$requested," in
+            *,all,*|*,${{ matrix.os }},*) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Skipping ${{ matrix.label }}: not in the requested list ($requested)."
+              ;;
+          esac
 
       - name: Checkout app
         if: steps.gate.outputs.build == 'true'
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: app
 
       - name: Set up Node
         if: steps.gate.outputs.build == 'true'
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
 
       - name: Set up Rust
         if: steps.gate.outputs.build == 'true'
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           # Pinned to match rust-toolchain.toml (reproducible builds);
           # bump both together, deliberately.
-          toolchain: '1.96.0'
+          toolchain: '1.100.0'
           targets: ${{ matrix.target }}
 
       - name: Cargo cache
         if: steps.gate.outputs.build == 'true'
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri -> target
           # The Tectonic sidecar binary lives under src-tauri/binaries/
@@ -207,6 +220,13 @@ jobs:
           cd app/src-tauri/binaries
           ln -sf tectonic-x86_64-unknown-linux-musl tectonic-x86_64-unknown-linux-gnu
 
+      - name: Collect the license texts
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app
+        env:
+          TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+        run: npm run licenses
+
       # `tauri build` shells out to cargo WITHOUT --locked, so a stale Cargo.lock
       # is silently "repaired" mid-build and CI can ship dependency versions the
       # lockfile never pinned and no reviewer saw. Forwarding the flag through
@@ -222,21 +242,134 @@ jobs:
         if: steps.gate.outputs.build == 'true'
         working-directory: app
         env:
-          # Secrets propagate to the Vite build at compile time. Empty values
-          # are fine — the OAuth sign-in paths surface an actionable
-          # "register your app" error instead of failing the build.
-          VITE_MENDELEY_CLIENT_ID: ${{ secrets.VITE_MENDELEY_CLIENT_ID }}
+          # Read by the Vite build. Empty is fine: the sign-in path then says
+          # what is missing instead of failing the build.
+          VITE_MENDELEY_CLIENT_ID: ${{ vars.VITE_MENDELEY_CLIENT_ID }}
         # buildArgs is set only on the ARM64 legs: it merges the no-tectonic
         # overlay so the build neither validates nor bundles the sidecar.
         run: npm run tauri build ${{ matrix.buildArgs }}
 
       - name: Upload installers
         if: steps.gate.outputs.build == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.paths }}
           if-no-files-found: error
           # 14-day retention is enough for "build and try it" loops; we
           # don't want artifacts compounding storage costs forever.
+          retention-days: 14
+
+  # A separate job, because almost nothing is shared with the desktop legs: other
+  # toolchain, no Tectonic, and the LaTeX engine for tablets instead.
+  android:
+    name: Build (Android arm64)
+    # The host image does not limit where the APK runs, unlike the Linux legs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Skip if not in requested platform list
+        id: gate
+        env:
+          REQUESTED: ${{ inputs.platforms }}
+        run: |
+          requested="$(printf '%s' "$REQUESTED" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          case ",$requested," in
+            *,all,*|*,android,*) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::notice::Skipping Android: not in the requested list ($requested)." ;;
+          esac
+
+      - name: Checkout app
+        if: steps.gate.outputs.build == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Set up Node
+        if: steps.gate.outputs.build == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Set up Rust
+        if: steps.gate.outputs.build == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: '1.100.0'
+          targets: aarch64-linux-android
+
+      - name: Cargo cache
+        if: steps.gate.outputs.build == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri -> target
+
+      # The runner image carries an SDK and several JDKs. Only the versions this
+      # project is built and tested with are added.
+      - name: Set up the Android SDK
+        if: steps.gate.outputs.build == 'true'
+        env:
+          NDK_VERSION: 30.0.16248370
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: Install npm deps
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app
+        run: npm ci
+
+      - name: Fetch the LaTeX engine for tablets
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app
+        run: npm run fetch:texlive
+
+      - name: Verify Cargo.lock is current
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app/src-tauri
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Collect the license texts
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app
+        env:
+          TAURI_ENV_TARGET_TRIPLE: aarch64-linux-android
+        run: npm run licenses
+
+      # Android installs only signed apps. A test build gets a key that is thrown
+      # away with the runner, so it cannot update a copy signed with another key:
+      # that one has to be uninstalled first, which deletes its projects.
+      - name: Create a throwaway signing key
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app/src-tauri/gen/android
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$RUNNER_TEMP/test.jks" \
+            -storepass "$password" -keypass "$password" -alias test \
+            -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Typeward test build"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=test\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/test.jks" "$password" "$password" > keystore.properties
+
+      - name: Build the APK
+        if: steps.gate.outputs.build == 'true'
+        working-directory: app
+        env:
+          VITE_MENDELEY_CLIENT_ID: ${{ vars.VITE_MENDELEY_CLIENT_ID }}
+        run: npm run tauri android build -- --apk --target aarch64 --ci
+
+      - name: Upload the APK
+        if: steps.gate.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typeward-android-arm64
+          path: app/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          if-no-files-found: error
           retention-days: 14

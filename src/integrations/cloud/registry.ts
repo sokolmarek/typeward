@@ -18,6 +18,7 @@ import {
   createWebdavProvider,
   type WebdavAccount,
 } from "~/integrations/cloud/webdav";
+import { t } from "~/i18n";
 import type { CloudFsProvider } from "~/integrations/types";
 
 export type CloudProviderId = "webdav";
@@ -87,6 +88,30 @@ export function readCloudOrigin(project: Project): {
   };
 }
 
+/**
+ * The project on this device that already syncs with a server folder. Setting the
+ * folder up again would make a second working copy, and the edits in the first
+ * one would look lost. Of several copies, the one in use is preferred.
+ */
+export function findLocalCopy(
+  projects: Project[],
+  account: Pick<CloudAccountRef, "provider" | "accountId">,
+  remotePath: string,
+): Project | undefined {
+  const copies = projects.filter((p) => {
+    const origin = readCloudOrigin(p);
+    return (
+      origin?.provider === account.provider &&
+      origin.accountId === account.accountId &&
+      origin.remotePath === remotePath
+    );
+  });
+  const trashed = (p: Project) => Number(p.trashedAt != null);
+  return copies.sort(
+    (a, b) => trashed(a) - trashed(b) || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0),
+  )[0];
+}
+
 // Coerce the lightweight CloudAccountRef into the provider's richer account
 // type. WebDAV needs the server URL + username (the password is in the
 // keyring). The settings account ref carries them; if a pre-existing ref lost
@@ -95,7 +120,7 @@ export function readCloudOrigin(project: Project): {
 function asWebdav(ref: CloudAccountRef): WebdavAccount {
   if (!ref.baseUrl || !ref.username) {
     throw new Error(
-      "WebDAV account is missing its server URL or username. Reconnect it in Settings.",
+      t("WebDAV account is missing its server URL or username. Reconnect it in Settings."),
     );
   }
   return {

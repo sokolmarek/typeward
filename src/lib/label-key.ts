@@ -5,9 +5,19 @@
  * isolation.
  */
 const CMD_BEFORE =
-  /\\(?:labelcref|namecref|cpageref|Cpageref|vpageref|autoref|nameref|pageref|eqref|crefrange|Crefrange|label|cref|Cref|vref|Vref|ref)\*?(?:\[[^\]]*\])?$/;
+  /\\(?:labelcpageref|labelcref|lcnamecrefs?|name[cC]refs?|[cC]pageref|[vV]pageref|[aA]utoref|autopageref|[nN]ameref|pageref|eqref|subref|fullref|zcpageref|zcref|label|[cC]ref|[vV]ref|ref|[cC]refrange|[cC]pagerefrange|[vV]refrange|vpagerefrange)\*?(?:\[[^\]]*\]){0,2}$/;
+/** A range command with its first key, where the second one follows. */
+const RANGE_START =
+  /\\(?:[cC]refrange|[cC]pagerefrange|[vV]refrange|vpagerefrange)\*?(?:\[[^\]]*\]){0,2}\{[^{}]*\}$/;
+/** The one command whose key is in square brackets. */
+const HYPERREF = /\\hyperref\[([^[\]{}]*)$/;
 
 export function labelKeyAtCursor(doc: string, pos: number): string | null {
+  const lead = HYPERREF.exec(doc.slice(Math.max(0, pos - 400), pos));
+  if (lead) {
+    const rest = /^[^[\]{}]*(?=\])/.exec(doc.slice(pos, pos + 400));
+    return rest ? (lead[1] + rest[0]).trim() || null : null;
+  }
   const backStop = Math.max(0, pos - 400);
   let open = -1;
   for (let i = pos - 1; i >= backStop; i--) {
@@ -30,7 +40,12 @@ export function labelKeyAtCursor(doc: string, pos: number): string | null {
     if (c === "{") return null;
   }
   if (close === -1) return null;
-  if (!CMD_BEFORE.test(doc.slice(Math.max(0, open - 60), open))) return null;
+  if (
+    !CMD_BEFORE.test(doc.slice(Math.max(0, open - 60), open)) &&
+    !RANGE_START.test(doc.slice(Math.max(0, open - 200), open))
+  ) {
+    return null;
+  }
   const inner = doc.slice(open + 1, close);
   // The comma segment covering the cursor.
   const offset = pos - (open + 1);

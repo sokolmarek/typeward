@@ -1,7 +1,65 @@
-# Cloud sync engine — full contract
+# Cloud sync
 
-Moved from the root CLAUDE.md architecture seams; the root keeps a stub.
+Rules for the engine (`core/engine.ts`), the providers, and everything that touches the files of a cloud project. This code can delete someone's thesis: when a rule here is in the way, the rule is right until proven otherwise.
 
-- **Cloud sync engine** (`src/integrations/cloud/core/engine.ts`) — generic bidirectional orchestration. One `SyncEngine` per active cloud-backed project. Local cache layout: `<projectsRoot>/.remote-cache/<provider>/<projectId>/`; the cache *is* a normal Typeward project (same `.typeward/` sidecar, same watcher, same compile pipeline). Provider state under `<cache>/.typeward/integrations/<providerStateSegment(providerId)>/` (cursor + ID/path map + `sync-state.json`). **That segment must stay escaped (2026-08-28):** a provider id is an identifier, not a filename, and the WebDAV one is `webdav:<username>@<host>`, whose colon is illegal in a Win32 path component, so the raw id failed every cloud project create/open on Windows with os error 123 at the first cursor write. `providerStateSegment` percent-encodes the illegal characters (reversibly, so two account ids can never merge their baselines onto one directory), and `SyncEngine.adoptLegacyStateDir` renames a directory left under the raw id before either loader runs, because macOS and Linux accept that name and dropping its cursor plus manifest would read as a first run: exactly the destructive whole-project re-sync the two loaders refuse to perform. **Pull** drains every delta page in one pass; **push** is queued from the save path — `saveActiveFile`/`saveAllDirtyFiles` call `notifyLocalSave(rootPath, relPaths)` (`cloud/init.ts`), which feeds `engine.queuePush()`; uploads coalesce on a 1.5s debounce and retry on a 15s backoff. Pull and push are serialized through one promise chain (`runExclusive`) so they never interleave on the shared cursor/cache. **Failure semantics (2026-07-13):** an operational pull failure (download/disk/IPC) aborts the page WITHOUT advancing the cursor so the revision is never silently lost — only `normalizeRemoteRelPath` rejections are skipped per-entry; after 3 consecutive failed attempts of the same page it salvages instead of wedging: successful changes apply, failing entries persist as `pendingRetries` in sync-state.json (retried at the head of every pull pass, surfaced as a persistent error phase naming the files until drained), and the cursor advances. Push is per-item isolated: every batch item (upload or deletion) is attempted, only failures requeue, and one aggregate error arms the backoff — no head-of-line blocking behind an unuploadable file. `recordConflicts` merges by relPath (a clean pass can't erase unresolved conflicts; only resolution clears them), and the local-wins conflict branch records sync state (remote rev + local hash) and queues a push so a replayed page neither re-mints `.conflict-*` sidecars nor clobbers the local winner. **Conditional writes (2026-08-05):** `CloudFsProvider.uploadFile` takes an `expectedRev`, and `pushPass` passes `syncState.files[rel]?.rev`; the WebDAV provider forwards it as `If-Match` (and `deleteRemoteFile` sends the known rev too). This is load-bearing, not an optimization — an unconditional PUT is a **lost update**: another device's edit inside the poll window is replaced, and echo suppression then matches our own new rev on the next delta, so the loss is never detected and no `.conflict-*` sidecar is written, contradicting the preserve-the-loser guarantee below. A file with no recorded rev is a plain create; a 412 surfaces as a named skip rather than a blind overwrite. **Echo suppression:** each upload records its returned `rev` keyed by relPath; when the next delta replays our own write, the matching rev makes the engine skip it instead of minting a spurious `.conflict-*` sidecar. **Provider walks must be bounded:** remote listings are attacker-controlled, so the WebDAV `walk` keeps a visited set and a 20k-entry cap — a cycling listing would otherwise spin the pull pass forever, and because everything serializes through one promise chain that also means queued pushes never drain and `stop()` never resolves. The persisted sync state records provider id/rev plus local content hash/size/mtime for each synced file; conflict detection compares remote rev changes against local hash changes instead of relying on filesystem mtime alone, and remote-delete vs local-edit preserves the local file as a `.conflict-*` sibling before removing the canonical path. The snapshot autosave does NOT push (`.typeward/` is rejected in `normalizeRemoteRelPath`). Remote relative paths are normalized before cache IO; absolute paths, parent traversal, Windows drive prefixes, NULs, and `.typeward/` targets (case-insensitive, any depth) are rejected. Conflict resolution writes the loser to `<name>.conflict-<ISO>.<ext>`; `<ConflictResolverDialog>` (reachable by clicking `<SyncStatusBadge>` when conflicts > 0) resolves them. Engine lifecycle in `cloud/init.ts` — when a project with `integrations.cloudOrigin` becomes active, the matching provider instantiates from settings before the engine starts; a remembered account with no credentials on this machine yields a `DisconnectedTarget` (badge says sync is off) instead of a silent unmount. Provider factory `cloudProviderForAccount(ref)` in `cloud/registry.ts`.
+## The local copy
 
-- **Remote layout (2026-09-02):** every cloud project Typeward creates lives at `Typeward/<project name>` on the account, one shared folder at the account base (`core/remote-root.ts`: `CLOUD_PROJECTS_FOLDER`, `remoteFolderSegment`, `remoteProjectFolder`). Before this the New-project dialog listed every directory at the account root and made the user pick one, which meant a new project could not be created until they made a folder on the server by hand. `CloudFsProvider.ensureFolder(id)` (WebDAV: the `webdav_mkcol` IPC over `ensure_collection`, idempotent because an existing collection answers 405) plants both levels, and `createCloudBackedProject` calls it **before** `seedFromRemote`, whose PROPFIND would otherwise 404 on a folder nothing has been written into yet. `listRoots()` is rescoped to the contents of `Typeward/` and reads its absence as an empty list, not an error, so it doubles as "projects already on this server" — clicking one fills the name, and a name that matches an existing folder adopts its files (that is the second-machine flow, and the dialog says so rather than hiding it). `remoteFolderSegment` folds `\ / : * ? " < > |` to `-` and strips control characters plus leading/trailing dots and spaces, so one typed name can never become two path components or a folder Windows silently renames. **No migration:** a project bound under the old scheme keeps syncing against whatever `integrations.cloudOrigin.remotePath` it carries.
+- A cloud project is a normal project in `<projectsRoot>/.remote-cache/<provider>/<id>/`, or one folder deeper when it started from an empty server folder. Rust lists both shapes (`project.rs::cloud_project_folders`). Change the layout on both sides or the library loses the projects.
+- One server folder has at most one copy on a device. Anything that sets a folder up asks `findLocalCopy` first, trash included, because a second copy makes the edits in the first look lost.
+- No library action reaches the server. Trashing, deleting, renaming and duplicating change this device only, and the UI says so. `unsentFiles` answers what would be lost with the local copy, without a network request.
+- Creating a project: `ensureFolder`, then `seedFromRemote`, then the project metadata. Seeding a folder the server does not have fails, and metadata written before the download would conflict with it.
+- New projects go to `Typeward/<name>` (`core/remote-root.ts`), but sync always follows the stored `cloudOrigin.remotePath`, which can be any folder.
+- The state directory name must go through `providerStateSegment`: a provider id contains characters that Windows does not allow in a path. `adoptLegacyStateDir` runs before either state file is read.
+
+## Passes
+
+- Every pass runs through `runExclusive`. Never await a queued pass from inside one, it would wait for itself.
+- A cursor or `sync-state.json` that exists and cannot be read stops the engine. Starting from an empty baseline instead would bring deleted files back and lose every conflict.
+- After `stop()` nothing may write state or status (`dead`), and a pass ends between two files, so closing a project never waits for a whole queue.
+- A failed pull does not advance the cursor. After three attempts at the same page the entries that work are applied, and the others become `pendingRetries`, retried against the server's current state and not against the change that failed.
+- A failed upload never blocks the rest of the queue.
+- The resting phase is decided in `settlePhaseAfterPass` only. A failed pull is remembered until a pull succeeds, and the same for pushes, so success in one direction cannot hide a failure in the other. Changes that still have to be sent count as "pushing", not as synced.
+- Everything a server answers is untrusted. Listings are walked with a visited set and a limit, or a cycle would block every later pass and `stop()`.
+
+## The baseline
+
+- `files[rel]` pairs a server revision with the hash of the content at that revision, taken from the bytes that were transferred and never from a later read of the disk. It is never written ahead of a transfer. A local file with another hash is therefore always known to be unsent.
+- Its size and date are those of the local file, and the watcher path relies on them to recognize our own downloads and uploads.
+- A local file without a baseline is never overwritten or deleted by a pull.
+- A write that failed may have been carried out. Its result goes into `unconfirmed`, and until that is settled even a file equal to its baseline counts as edited (`isUnedited`).
+- `rev` and hash decide what changed. File dates only pick the version that stays in place.
+
+## Writing to the server
+
+- Every upload and deletion carries the state we last saw (`UploadPrecondition`, `rev`). An unconditional write is a lost update that nothing detects afterwards. A provider that cannot send a condition compares the current state right before the write, and throws `RemoteChangedError`.
+- A deletion waits for the uploads of the same change (`pendingDelete`), so the server never lacks both names of a renamed file.
+- "Removed" deletes a local file, so a provider reports it only after asking for that file by its id. Missing from a listing is not enough, and neither is an answer that does not mention it.
+
+## Changes on this device
+
+- Three ways in: `notifyLocalSave` after a save, `notifyLocalPathsChanged` after every file operation in the app (a rename is `removed` plus `changed`, a folder stands for its files), and `notifyDiskChange` from the file watcher for everything else.
+- The watcher also reports our own writes, half-written files, and links together with what is behind them. It only makes the engine look: a file is sent once it is in the project's own listing, differs from its baseline and stayed the same for several looks.
+- One file that cannot be looked at must not end a look. The others found in it would be dropped, and nothing reports them a second time.
+- A deletion that nobody asked for in the app may only be queued through `deletionsToSend`. It deletes nothing on an incomplete listing or when the project's own metadata is gone, and it asks when many files or all of them are missing.
+- What is never uploaded lives in `core/ignore.ts`. The PDFs a compile writes are not uploaded, and one that the server has anyway is compared only at project open and on Sync now.
+
+## Writing to the disk
+
+- Paths from the server go through `checkRemoteName` before any file access. A name it would have to rewrite is refused, because under another name the file would look deleted at the next poll.
+- Protected folders (`isProtectedName`) are refused at any depth, in the spellings Windows opens as the same folder too. A hook in `.git` is a program that git runs.
+- Downloads land in `staging/` and are renamed into place. Keep the last look at the local file and the rename adjacent, with no other IO between them: plugin-fs has no rename that refuses to replace.
+- Windows and macOS ignore letter case. A respelled file keeps its baseline (`recordOfRespelled`), and the second of two names that differ only in case is refused.
+- `onPulled` reports each file right after it changed on disk, so open tabs follow (`setCloudPullListener`). A conflict is on record before that, because the editor stays quiet about a file the conflict list asks about (`hasSyncConflict`).
+
+## Conflicts
+
+- Every path that replaces or removes differing local content records a conflict and keeps the content as a `.conflict-*` copy. A copy without a record is listed as `unknown`.
+- Which side the copy holds differs per conflict. Every label, question and action derives from `sidecarHolds` (`components/sync/conflict-view.ts`, `fileToKeep`).
+- A choice carries what the user was shown: the hash, and whether unsaved text would be lost. Sync goes on while the question is on screen, so anything else needs a new choice.
+- After a choice the open tab, the disk and the server agree. `resolveCloudConflict` runs in the file's save queue with autosave held, because a tab left behind would bring the discarded version back.
+- The copy is deleted only after the file was verified.
+
+## Modules
+
+- `init.ts` is imported by the save path, so it must not import `commands/actions.ts`. What needs both lives in `commands.ts`.
+- Engine code never imports a component. It opens a dialog through `core/prompts.ts`.

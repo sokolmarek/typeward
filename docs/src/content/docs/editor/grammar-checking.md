@@ -1,61 +1,95 @@
 ---
-title: Grammar and spell checking
-description: Turn on Harper, the on-device spelling, grammar, and style checker, then read its underlines, apply quick fixes, and keep a personal dictionary.
+title: Spelling and grammar
+description: Check spelling in the language of your document and grammar in English, all on your own machine, then fix what is found or teach it your words.
 ---
 
-This guide shows you how to turn on spelling and grammar checking, read what Harper reports, and fix what it finds. Typeward checks your writing with Harper, an English checker compiled into the app, so the text it checks never leaves your machine. The checker is off until you turn it on, and compiling, preview, and navigation do not depend on it.
+This guide shows you how to turn on the spelling and grammar check, get a dictionary for your language, and fix what it finds. The check runs inside the app and is off until you turn it on. For an AI rewrite of a whole selection instead of one problem at a time, see [AI assistant](/ai/overview/).
 
-For an AI rewrite of a whole selection instead of one issue at a time, see [AI assistant](/ai/overview/).
+| Check | Languages | Needs |
+| --- | --- | --- |
+| Spelling | English | Nothing, it is built in |
+| Spelling | Every other language | A dictionary, which you download or import once |
+| Grammar and style | English only | Nothing, it is built in |
 
-## Turn on the checker
+## Turn on the check
 
-Two switches control Harper, and both write the same setting. Turning on either one turns on the other.
+In **Settings → Spelling and grammar**, turn on **Check spelling and grammar**.
 
-- In the **Editing** card of **Settings → Editor**, turn on **Spell & grammar check**. Its hint reads **Powered by Harper. Configure it under Settings → Integrations → Grammar.**
-- In **Settings → Integrations → Grammar**, turn on the switch on the **Harper** row. The row's status chip reads **Ready** while the checker is on and **Not configured** while it is off.
+The status bar does the same in one step. While the check is off and a file with prose is open, it reads **Spelling off**, and selecting it turns the check on.
 
-While both switches are off, no grammar UI appears anywhere in the app and the engine never runs. Turning it on installs nothing, starts no background service, and starts no language server.
+While it is off, the check never runs and marks nothing in the editor, and the section hides its other settings.
 
-Harper is a set of Apache-2.0 licensed Rust crates, `harper-core` along with `harper-tex` and `harper-typst`, resolved from the crate registry at build time. Typeward compiles them into its own binary and runs the engine in the same process as the rest of the app. There is no grammar service, no cloud API, and no request of any kind, so checking behaves identically with the machine offline.
+## Get a dictionary
 
-The **Grammar** card holds the remaining options: the dialect, the personal dictionary, and the ignored suggestions. They appear under the **Harper** row once the switch is on.
+When Typeward finds that your document is in a language without a dictionary, it does not mark every word as wrong. The status bar offers the dictionary with its size, for example **Get Czech dictionary, 3.8 MB**. Hover over the offer to read the license of the dictionary, then select it to download.
 
-## Know what Harper checks
+Some languages leave you a choice, such as Serbian in Cyrillic or in Latin script. The status bar then reads **No Serbian dictionary**.
 
-Harper reads your prose, never your markup. A format-aware parser masks LaTeX commands and Typst code, so Harper never flags them as bad English. Typeward picks that parser from the file extension.
+1. In the status bar, select **No Serbian dictionary** to open the **Spelling** tab of the logs panel.
+2. In the notice, compare the dictionaries, each with its size and license.
+3. Select the download button of the one you want.
 
-| File | Parser |
+Typeward checks the open files again as soon as the dictionary is there. Nothing is downloaded until you select an offer, and the check itself never needs a connection.
+
+You can also add dictionaries ahead of time. In **Settings → Spelling and grammar**, select **Add** next to **Dictionaries** for the full list. The cross next to an installed dictionary removes it. The list holds 47 dictionaries:
+
+- **Western and Northern Europe**: Catalan, Danish, Dutch, English (American, Australian, British, Canadian), French, Galician, German (Germany, Austria, Switzerland), Icelandic, Italian, Norwegian (Bokmål and Nynorsk), Occitan, Portuguese (European and Brazilian), Spanish, and Swedish.
+- **Central and Eastern Europe**: Albanian, Belarusian, Bosnian, Bulgarian, Croatian, Czech, Greek, Hungarian, Latvian, Lithuanian, Polish, Romanian, Russian, Serbian (Cyrillic and Latin script), Slovak, Slovenian, and Ukrainian.
+- **Other languages**: Afrikaans, Arabic, Esperanto, Hebrew, Hindi, Indonesian, Persian, and Vietnamese.
+
+### Import a dictionary from disk
+
+For any other language, Typeward reads Hunspell dictionaries, the format that LibreOffice and Firefox use. Such a dictionary is a pair of files with the same name, one ending in `.aff` and one in `.dic`. The name is the language code, as in `eu.aff` and `eu.dic` for Basque.
+
+1. Put both files in one folder.
+2. In **Settings → Spelling and grammar**, select **Import from disk**.
+3. Select either file of the pair.
+
+Typeward copies the files, so you can delete the originals. A file that is not a working dictionary is refused with the reason. Import is not available on tablets.
+
+## Choose the languages of a project
+
+Typeward reads the language from the main file of the project. When that file names none, Typeward looks in the files that it loads. A project you create with a **Document language** names it from the start, as [Your first project](/getting-started/first-project/#create-a-project) shows.
+
+| Format | Where the language comes from |
 | --- | --- |
-| `.tex`, `.bib` | LaTeX |
-| `.typ` | Typst |
-| `.md` | Markdown |
-| Anything else that opens in the source pane | Plain text |
+| LaTeX | The options of `babel`, the language commands of `polyglossia`, or a language among the options of `\documentclass` |
+| Typst | `#set text(lang: "cs")` |
 
-Harper runs a pass about 400 ms after you stop typing, so results keep up without churning mid-word. It checks only the file open in the source pane. Typeward never scans the whole project, and Harper reports nothing for a file you have never opened.
+A document that names no language counts as English. When most of its words are not English, the status bar reads **Language not clear** and nothing is marked.
 
-## Set the English dialect
+To choose the languages yourself, do the following.
 
-Harper checks English only. In **Settings → Integrations → Grammar**, set **English dialect** to one of five varieties. The default is **American (en-US)**.
+1. In the sidebar footer, next to **Project**, select the gear button to open **Project settings**.
+2. Under **Languages**, select one language or several.
 
-- **American (en-US)**
-- **British (en-GB)**
-- **Canadian (en-CA)**
-- **Australian (en-AU)**
-- **Indian (en-IN)**
+With several languages, a word is right if any of them knows it. That suits a thesis with an English abstract, or one that quotes in another language. Select **Automatic** to go back to the language of the main file. The choice is saved with the project, so it travels with the project folder.
 
-The hint reads **Spelling and usage rules follow the selected variety.** The dialect applies app-wide, never per project and never per file.
+### English varieties
+
+A document that names its variety is checked in that one, for example with the `british` option of `babel`. For every other English document, set **English variety** in **Settings → Spelling and grammar** to American, British, Canadian, Australian, or Indian. American is the default.
+
+## Know what is checked
+
+The check reads your prose and leaves the markup out.
+
+- **Checked**: paragraphs, headings, captions, footnotes, list items, table cells, and the text inside commands such as `\emph` and `\textbf`.
+- **Left out**: commands, labels, references, citation keys, file names, math, code, comments, and web addresses.
+- **Left out among words**: abbreviations in capitals and words with digits.
+
+Typeward checks `.tex`, `.typ`, `.md`, `.markdown`, and `.txt` files. A paragraph in which most words are unknown counts as text in another language and is left alone. The grammar rules look only at paragraphs in English.
+
+The check runs about 400 ms after you stop typing, in the files you have open. A long English document takes a few seconds the first time, and the results appear bit by bit.
 
 ## Read the results
 
-Issues surface in three places:
+Problems show in three places:
 
-- **Source pane.** Harper underlines each issue where it occurs, in the color and line style of its family.
-- **Status bar.** While the checker is on and issues exist, an indicator shows the count, for example **3 problems**. Its tooltip reads **Show grammar problems**, and selecting it opens the **Grammar** tab of the logs panel.
-- **Grammar** tab. The logs panel has five tabs: **All logs**, **Errors**, **Warnings**, **Info**, and **Grammar**. The **Grammar** tab lists every collected issue as a card, and it reads **No grammar issues** when it has nothing to report.
+- **Source pane.** An underline marks each problem, in the color and line style of its family.
+- **Status bar.** The count of problems, for example **3 problems**. Select it to open the list.
+- **Spelling** tab of the logs panel. Every problem in the files you have opened, as a list of cards.
 
-The **Grammar** tab collects results from every file you have opened with the checker on, so it works as a cross-file list. The list clears when you switch the checker off or open a different project.
-
-Every issue belongs to one of four families. The line style repeats the information the color carries, so the families stay distinguishable without relying on hue.
+The line style repeats what the color says, so the families stay distinguishable without relying on hue.
 
 | Family | Color | Underline | Covers |
 | --- | --- | --- | --- |
@@ -64,63 +98,52 @@ Every issue belongs to one of four families. The line style repeats the informat
 | **Style** | Green | Dashed | Advisory polish: redundancy, repetition, readability |
 | **Miscellaneous** | Blue | Dotted | Word choice, usage, regionalisms |
 
-Typeward reports spelling and grammar issues as warnings, and style and miscellaneous ones as advisory info. Anything Harper reports that does not match a known kind falls into **Miscellaneous**.
+In the **Spelling** tab, select a card to jump to its problem. Select one of the family chips to see only that family, and select it again to see all of them.
 
-Harper's underlines are separate from the ones your language server produces. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
+These underlines are separate from the ones your language server draws. See [Autocomplete, snippets, and formatting](/editor/autocomplete-and-snippets/).
 
-## Fix an issue
+## Fix a problem
 
-Hover over an underline to open its tooltip. The tooltip shows a chip with the issue kind, for example **Spelling** or **Word Choice**, then the message, then the actions.
+Hover over an underline, or right-click it. Both offer the same actions, and so does an expanded card in the **Spelling** tab.
 
 | Action | Offered on | What it does |
 | --- | --- | --- |
-| A replacement button, up to three | Every issue | Replaces the underlined text with the text on the button |
-| **Add to dictionary** | Issues whose kind chip reads **Spelling** | Adds the underlined word to your personal dictionary, and Harper stops flagging that word anywhere |
-| **Ignore** | Every issue | Dismisses that exact suggestion everywhere it recurs |
+| A correction | Most problems | Replaces the underlined text. **Remove** takes it out. |
+| **Add to dictionary** | Unknown words | Adds the word to your personal dictionary. It is right everywhere from then on. |
+| **Ignore** | Every problem | Hides this problem wherever the same words occur around it |
 
-**Ignore** keys the dismissal to the text and its context rather than to a position, so it survives edits, files, and restarts.
+With the keyboard, place the cursor in the underlined text and open the [context menu](/editor/context-menu/).
 
-The cards in the **Grammar** tab carry the same actions plus **Open file**. Select a card to jump to the issue in the source pane. The header of the tab shows the total and a chip per family with its count. Select a chip to filter the list to that family, and select it again to remove the filter.
+A correction changes the text, so a card offers it only for the file open in the source pane. **Add to dictionary** and **Ignore** work for every file.
 
-Replacements and **Add to dictionary** act on the live text, so they work only for the file open in the source pane. On a card for another file they are disabled, with the hint **Open this file to apply**. **Ignore** is app-wide and always available.
+## Manage your words and ignored problems
 
-## Manage the dictionary and ignored suggestions
+Both lists are under **Settings → Spelling and grammar** and apply to all projects and all languages.
 
-Both lists live under **Settings → Integrations → Grammar** and apply app-wide, never per project.
+- To see the words you added, or to remove one, select **Manage** next to **Personal dictionary**.
+- To see the problems you dismissed with **Ignore** again, select **Restore** next to **Ignored problems**.
 
-The dictionary row counts the words you added, for example **Personal dictionary: 12 words**. Its hint notes that words you added with **Add to dictionary** are never flagged. Select **Manage** to open the list, where each word has its own remove button and the empty state reads **No custom words yet.** Each entry is a single word of at most 64 characters.
+The personal dictionary is a text file with one word per line, which you can edit or back up while the app is closed. See [Data locations, credentials, and uninstall](/reference/data-locations/).
 
-Under **Ignored suggestions**, select **Reset ignored lints** to restore every suggestion you dismissed with **Ignore**. Typeward confirms with the toast **Ignored lints cleared**.
+## Tell the check from the AI action
 
-Typeward writes both lists to its app data folder: the dictionary to `grammar/dictionary.txt`, one word per line, and the ignored set to `grammar/ignored.json`. The dictionary is plain text you can inspect, back up, or edit while the app is closed. See [Data locations, credentials, and uninstall](/reference/data-locations/).
+With the AI assistant turned on, Typeward also offers a **Fix grammar & style** action for a selection. It is a different tool.
 
-## Choose between Harper and the AI action
+- The check is local and predictable. It marks one problem at a time, and nothing is sent anywhere.
+- **Fix grammar & style** sends the selected text to the AI provider you set up. It proposes a rewrite, which you review before anything changes in the file.
 
-With the AI assistant turned on, Typeward also offers a **Fix grammar & style** action for a selection. It is a different tool, not a better one.
+Each one works without the other.
 
-- Harper is deterministic and local. It flags one issue at a time, you accept fixes individually, and nothing is sent anywhere.
-- **Fix grammar & style** sends the selected text to the AI provider you configured, using your own API key. It proposes a rewrite you review before anything changes in the file.
+## Solve problems with the check
 
-The two are independent. Harper works with the AI assistant off, and **Fix grammar & style** works with the checker off. Neither one replaces the other.
-
-## Check that it worked
-
-You should now see three signs that Harper is running:
-
-- The **Harper** row in **Settings → Integrations → Grammar** shows the status chip **Ready**.
-- Colored underlines appear in the source pane about 400 ms after you stop typing.
-- The status bar shows a count, for example **3 problems**, while the open file has issues.
-
-## If it does not work
-
-If no underlines appear, work down this ladder:
-
-1. Confirm that the **Harper** row shows **Ready** rather than **Not configured**.
-2. Confirm that the text you expect Harper to flag sits in the file open in the source pane, because Harper checks no other file.
-3. Confirm that the text is prose, because the format-aware parser masks LaTeX commands and Typst code.
-4. Confirm that the text is English, because Harper checks no other language.
-5. Confirm that you never dismissed the suggestion with **Ignore**, which suppresses it everywhere until you select **Reset ignored lints**.
-6. Confirm that the word is absent from your personal dictionary, because Harper stops flagging every word you add to it.
+| What you see | What to do |
+| --- | --- |
+| No underlines at all | Turn on **Check spelling and grammar**, and make sure that the file is a `.tex`, `.typ`, `.md`, `.markdown`, or `.txt` file. |
+| **Get Czech dictionary** or **No Serbian dictionary** in the status bar | Select it, then download the dictionary. |
+| Some words are never marked | The check leaves out words with more than 40 letters. |
+| **Language not clear** in the status bar | Select it, then select **Choose the language**. |
+| Right words of a second language are marked | Add that language under **Languages** in **Project settings**. |
+| A known problem is no longer marked | Look for the word in your personal dictionary, or restore the ignored problems. |
 
 ## See also
 

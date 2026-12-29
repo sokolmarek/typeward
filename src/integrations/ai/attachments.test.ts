@@ -5,7 +5,6 @@ import {
   MAX_IMAGE_BASE64_BYTES,
   MAX_REQUEST_BASE64_BYTES,
   encodeBase64,
-  formatBytes,
   sniffImageMime,
   totalAttachmentBase64Bytes,
 } from "./attachments";
@@ -42,7 +41,7 @@ describe("encodeBase64", () => {
   it("round-trips through atob", () => {
     const bytes = new Uint8Array([0, 1, 2, 250, 255]);
     const decoded = atob(encodeBase64(bytes));
-    expect([...decoded].map((c) => c.charCodeAt(0))).toEqual([0, 1, 2, 250, 255]);
+    expect(Array.from(decoded, (c) => c.charCodeAt(0))).toEqual([0, 1, 2, 250, 255]);
   });
 });
 
@@ -66,14 +65,6 @@ describe("caps", () => {
     expect(MAX_IMAGE_BASE64_BYTES).toBe(5 * 1024 * 1024);
     expect(MAX_REQUEST_BASE64_BYTES).toBe(15 * 1024 * 1024);
     expect(MAX_REQUEST_BASE64_BYTES).toBeLessThan(20 * 1024 * 1024);
-  });
-});
-
-describe("formatBytes", () => {
-  it("formats human-readable sizes", () => {
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(2048)).toBe("2 KB");
-    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
   });
 });
 

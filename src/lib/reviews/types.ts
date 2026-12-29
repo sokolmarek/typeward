@@ -33,12 +33,18 @@ export interface CommentThread {
    */
   authorId?: string;
   /**
-   * Clock for the mutable fields (status and anchor), bumped on every change.
-   * Two people editing one project through a folder-sync client resolve those
-   * fields last-write-wins, and this is the value they compare. Absent means
-   * "never changed since `createdAt`".
+   * Clock for the status, bumped when somebody resolves or reopens the thread.
+   * Two people editing one project through a folder-sync client resolve it
+   * last-write-wins, and this is the value they compare. Absent means "never
+   * changed since `createdAt`".
    */
   updatedAt?: string;
+  /**
+   * Clock for the anchor. It is separate because typing anywhere in the file
+   * moves the anchor: one shared clock let that undo a resolve made elsewhere.
+   * Absent in threads from older versions, which bumped `updatedAt` for both.
+   */
+  anchorAt?: string;
 }
 
 export interface Comment {
@@ -78,6 +84,7 @@ export function createThread(
     kind,
     authorId: author.id,
     updatedAt: now,
+    anchorAt: now,
   };
 }
 
@@ -102,14 +109,29 @@ export function addReply(
 }
 
 export function resolveThread(thread: CommentThread): CommentThread {
-  return { ...thread, status: "resolved", updatedAt: new Date().toISOString() };
+  return withStatus(thread, "resolved");
 }
 
 export function reopenThread(thread: CommentThread): CommentThread {
-  return { ...thread, status: "open", updatedAt: new Date().toISOString() };
+  return withStatus(thread, "open");
 }
 
-/** The clock a merge compares when resolving status and anchor across shards. */
-export function threadClock(thread: CommentThread): string {
+function withStatus(thread: CommentThread, status: CommentThread["status"]): CommentThread {
+  return {
+    ...thread,
+    status,
+    updatedAt: new Date().toISOString(),
+    // Pinned, or a thread without one would read as moved just now too.
+    anchorAt: anchorClock(thread),
+  };
+}
+
+/** The clock a merge compares when it resolves the status across shards. */
+export function statusClock(thread: CommentThread): string {
   return thread.updatedAt ?? thread.createdAt;
+}
+
+/** The clock a merge compares when it resolves the anchor across shards. */
+export function anchorClock(thread: CommentThread): string {
+  return thread.anchorAt ?? statusClock(thread);
 }

@@ -13,16 +13,16 @@ Focus mode hides the top bar, the sidebar, the file tabs, the format toolbar, an
 
 <Clip
   name="focus-mode"
-  label="Screencast of Ctrl+Shift+F hiding the editor chrome down to the source and preview panes, then restoring it."
+  label="Screencast of focus mode hiding the editor chrome down to the source and preview panes, then restoring it."
 />
 
 Three routes toggle focus mode.
 
-- Press `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS).
-- Run **Toggle Focus Mode** from the command palette, which opens with `Ctrl+K` (`Cmd+K` on macOS).
+- Press `Ctrl+Shift+D` (`Cmd+Shift+D` on macOS).
+- Run **Toggle focus mode** from the command palette, which opens with `Ctrl+K` (`Cmd+K` on macOS).
 - On macOS, select **View → Focus Mode** in the menu bar.
 
-In the palette, the command sits in the **View** group under the subtitle "Hide editor chrome: just source and page".
+In the palette, the command sits in the **View** group under the subtitle "Only the source and the page".
 
 To leave focus mode, press the shortcut again or select the **Exit focus** pill in the lower right of the window. `Escape` never leaves focus mode.
 
@@ -35,7 +35,7 @@ Every shortcut keeps working while the chrome is hidden. `Ctrl+B` (`Cmd+B` on ma
 Focus mode also hides the logs panel in the **Bottom drawer** position, so where a failed compile reports depends on your **Logs** setting.
 
 - With **In preview panel**, the default, the logs sit beside the PDF in the preview pane, and a failed compile switches that pane to the logs panel.
-- With **Bottom drawer**, a failed compile raises a **Compile failed** toast whose **View errors** button leaves focus mode and opens the logs panel at the **Errors** tab.
+- With **Bottom drawer**, or while the preview pane is not on screen, a failed compile raises a **Compile failed** toast. Its **View errors** button leaves focus mode and opens the logs panel at the **Errors** tab.
 
 ## Switch the source pane to Vim or Emacs
 
@@ -44,7 +44,7 @@ Vim and Emacs editing bindings are one setting.
 1. Open **Settings → Editor**.
 2. In the **Keybindings** row, select **Vim** or **Emacs**.
 
-The default is **None**, and the hint under the row reads "Vim or Emacs editing bindings for the source pane. None keeps the standard bindings."
+The default is **None**, and the hint under the row reads "Vim or Emacs keys for the source. Emacs keys win over the app's shortcuts there, except over Compile and the command palette, and C-x C-s saves."
 
 The **Keybindings** row carries three options.
 
@@ -54,7 +54,7 @@ The **Keybindings** row carries three options.
 | **Vim** | Normal, insert, and visual modes, motions, operators, registers, and the ex commands the library implements | `@replit/codemirror-vim` |
 | **Emacs** | The Emacs-style editing chords the library implements | `@replit/codemirror-emacs` |
 
-Typeward loads both libraries unmodified. Each one loads the first time you select it, and with **None** selected Typeward loads neither. Neither engine reaches the sidebar, the preview pane, or any dialog.
+Each library loads the first time you select it, and with **None** selected Typeward loads neither. Neither engine reaches the sidebar, the preview pane, or any dialog.
 
 Typeward stores your choice on this machine, in the same [local settings file](/reference/data-locations/) as the rest of your editor settings. Typeward also migrates older settings files, so an old **Vim mode** switch that was turned on arrives as **Vim**.
 
@@ -62,27 +62,31 @@ Typeward stores your choice on this machine, in the same [local settings file](/
 
 - Typeward pauses the Vim or Emacs engine while [visual editing](/editor/visual-editing/) renders a `.tex` file, because modal bindings and the rendered widgets conflict. The setting itself is untouched, and turning visual editing off resumes the engine.
 - Typeward adds no configuration layer on top of the libraries. There is no vimrc, no custom mappings, and no options beyond the three choices in the **Keybindings** row.
-- App shortcuts cannot be rebound. **Settings → Keyboard** lists every bound shortcut read-only and says so itself: `Remapping isn't supported yet.`
-- Emacs chords are Ctrl-based, and some share a key with an app shortcut such as `Ctrl+S`. Typeward runs the app command in every case, and the Emacs binding may also run.
+- The keys of the Vim and Emacs engines cannot be changed. The shortcuts of the app can, under **Settings → Keyboard**.
 
-## Keep app shortcuts working
+## Keys that the app also uses
 
-In the source pane, the Vim or Emacs keymap runs ahead of the other editor keymaps and wins the keys it binds. Typeward routes app shortcuts outside the editor keymaps, so these shortcuts keep working.
+In the source pane, Vim and Emacs take the keys they know, and a shortcut of the app gets the rest. Outside the source pane, every shortcut of the app works as usual. A key never does both.
 
-| Shortcut | What it does |
-| --- | --- |
-| `Ctrl+S` (`Cmd+S` on macOS) | Saves and compiles |
-| `Ctrl+Enter` (`Cmd+Enter` on macOS) | Compiles |
-| `Ctrl+K` (`Cmd+K` on macOS) | Opens the command palette |
-| `Ctrl+P` (`Cmd+P` on macOS) | Goes to a file |
-| `Ctrl+W` (`Cmd+W` on macOS) | Closes the tab |
-| `Ctrl+Tab` (literal `Ctrl` on macOS as well) | Cycles tabs |
+With **Emacs**, two commands stay with the app, on whatever keys you give them: **Compile**, `Ctrl+Enter` (`Cmd+Enter` on macOS), and the command palette, `Ctrl+K` (`Cmd+K` on macOS). On Windows and Linux, that means `Ctrl+K` does not delete to the end of the line, unless you move the palette to other keys. `C-x C-s` runs **Save and compile**.
 
-Vim takes two of these on Windows and Linux. Vim binds `Ctrl+P` as "line up" in normal and visual mode, and `Ctrl+W` as "delete word back" in insert mode and as an ignored key in normal mode. Vim swallows the key instead of passing it on, so **Go to file** and **Close tab** never fire. Run both from the command palette, which `Ctrl+K` still opens. On macOS the shortcuts are `Cmd+P` and `Cmd+W`, which Vim leaves alone. Emacs swallows nothing, so every row above works with Emacs on every platform.
+On Windows and Linux, these shortcuts of the app do something else in the source pane while Emacs is on:
+
+| Shortcut | In the app | With Emacs |
+| --- | --- | --- |
+| `Ctrl+S` | Saves and compiles | Searches |
+| `Ctrl+P` / `Ctrl+N` | Goes to a file / starts a new project | Moves up / down a line |
+| `Ctrl+W` | Closes the tab | Cuts the selection |
+| `Ctrl+B` / `Ctrl+U` | Bold / underline | Moves back / repeats the next key |
+| `Ctrl+D` | Selects the next occurrence | Deletes the next character |
+
+With **Vim**, `Ctrl+P` and `Ctrl+N` move up and down a line in normal and visual mode. There, `Ctrl+B` and `Ctrl+F` move by a page, `Ctrl+U` and `Ctrl+D` by half a page, and `Ctrl+I` through the jump list. In insert mode, `Ctrl+W` deletes the word before the cursor, and `Ctrl+U` the line up to the cursor. In normal mode, `Ctrl+W` does nothing. `Ctrl+S`, `Ctrl+Enter`, and `Ctrl+K` keep saving, compiling, and opening the palette.
+
+Every command that lost its keys still runs from the command palette. You can also give it other keys: see [Change a shortcut](/reference/keyboard-shortcuts/#change-a-shortcut). On macOS the app uses `Cmd`, so nearly nothing collides.
 
 ## Check that it worked
 
-Focus mode is on when the top bar, the sidebar, and the status bar are gone and the **Exit focus** pill is showing. Press `Ctrl+Shift+F` again to bring all of them back.
+Focus mode is on when the top bar, the sidebar, and the status bar are gone and the **Exit focus** pill is showing. Press `Ctrl+Shift+D` again to bring all of them back.
 
 The editing bindings are live when the source pane answers the engine's keys. The sidebar, the preview pane, and dialogs keep the standard bindings, so test inside the source pane.
 

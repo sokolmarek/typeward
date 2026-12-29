@@ -19,8 +19,10 @@ import {
   onCleanup,
 } from "solid-js";
 
+import { t, tn } from "~/i18n";
 import * as ipc from "~/ipc";
 import { project } from "~/stores/editor-store";
+import { gitStateVersion } from "~/stores/git-store";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -38,12 +40,13 @@ export const GitStatusBar: Component = () => {
   const refresh = () => {
     if (handle !== undefined) setTick((t) => t + 1);
   };
-  // Re-arm polling whenever the active project changes; a non-repo result
-  // halts it (see the fetcher) so we don't run libgit2 status walks
-  // forever on plain folders for the whole session.
+  // Re-arm polling whenever the active project changes, or a git action in the
+  // app may have made it a repository; a non-repo result halts it (see the
+  // fetcher) so we don't run libgit2 status walks forever on plain folders for
+  // the whole session.
   createEffect(
     on(
-      () => project()?.rootPath,
+      () => [project()?.rootPath, gitStateVersion()],
       () => {
         stopPolling();
         // Slow background cadence only catches external git activity while
@@ -68,7 +71,12 @@ export const GitStatusBar: Component = () => {
   });
 
   const [summary] = createResource(
-    () => [ipc.gitAvailable() ? project()?.rootPath : null, tick()] as const,
+    () =>
+      [
+        ipc.gitAvailable() ? project()?.rootPath : null,
+        tick(),
+        gitStateVersion(),
+      ] as const,
     async ([rootPath]) => {
       if (!rootPath) {
         stopPolling();
@@ -86,6 +94,18 @@ export const GitStatusBar: Component = () => {
     },
   );
 
+  const tooltip = () => {
+    const s = summary();
+    if (!s?.upstream) return t("No upstream configured");
+    return [
+      t("Tracking {branch}", { branch: s.upstream }),
+      s.ahead > 0 && tn(s.ahead, "ahead {n}", "ahead {n}"),
+      s.behind > 0 && tn(s.behind, "behind {n}", "behind {n}"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
   return (
     <Show when={summary()?.branch}>
       <div
@@ -94,13 +114,7 @@ export const GitStatusBar: Component = () => {
           background: "var(--color-control-fill)",
           color: "var(--color-fg-2)",
         }}
-        title={
-          summary()?.upstream
-            ? `Tracking ${summary()?.upstream}${
-                (summary()?.ahead ?? 0) > 0 ? ` · ahead ${summary()?.ahead}` : ""
-              }${(summary()?.behind ?? 0) > 0 ? ` · behind ${summary()?.behind}` : ""}`
-            : "No upstream configured"
-        }
+        title={tooltip()}
       >
         <GitBranch class="ui-icon-sm" />
         <span class="mono">{summary()?.branch}</span>

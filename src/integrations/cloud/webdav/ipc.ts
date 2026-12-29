@@ -7,7 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import { unframeMetaBody } from "~/integrations/ipc-frame";
+import { bytesBody, unframeMetaBody } from "~/integrations/ipc-frame";
 
 /** Mirrors the Rust `WebdavAccount`. The password is never carried here — it is
  * read from the keyring in Rust under service `webdav` / account `accountId`. */
@@ -49,6 +49,7 @@ export const webdavStatusProbe = (account: WebdavAccount): Promise<boolean> =>
 export const webdavEnrollProbe = (account: WebdavAccount): Promise<boolean> =>
   invoke("webdav_enroll_probe", { account });
 
+/** Depth 1 lists a folder without itself; depth 0 describes one file. */
 export const webdavPropfind = (
   account: WebdavAccount,
   relPath: string,
@@ -67,19 +68,28 @@ export const webdavGet = async (
   return { etag: meta.etag, body };
 };
 
+/** What the server must check before it accepts an upload. */
+export interface PutCondition {
+  /** Only replace the file while it still has this ETag. */
+  ifMatch?: string;
+  /** Only create the file: refuse when anything exists at the path. */
+  ifNoneMatch?: boolean;
+}
+
 export const webdavPut = (
   account: WebdavAccount,
   relPath: string,
   body: Uint8Array,
-  ifMatch?: string,
+  condition: PutCondition = {},
 ): Promise<{ etag?: string }> =>
-  // Upload bytes ride as the raw IPC body (no JSON number-array bloat); the
-  // account/path/if-match metadata travels as percent-encoded headers.
-  invoke("webdav_put", body, {
+  // The bytes are the request body (no JSON number-array bloat); the
+  // account, path and condition travel as percent-encoded headers.
+  invoke("webdav_put", bytesBody(body), {
     headers: {
       "x-webdav-account": encodeURIComponent(JSON.stringify(account)),
       "x-rel-path": encodeURIComponent(relPath),
-      ...(ifMatch ? { "x-if-match": encodeURIComponent(ifMatch) } : {}),
+      ...(condition.ifMatch ? { "x-if-match": encodeURIComponent(condition.ifMatch) } : {}),
+      ...(condition.ifNoneMatch ? { "x-if-none-match": "*" } : {}),
     },
   });
 

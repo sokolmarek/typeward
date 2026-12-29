@@ -18,7 +18,7 @@ use crate::settings;
 /// Generous for a picture that renders at ~64px, tight enough that a mistaken
 /// pick (a RAW photo, a video with a renamed extension) is refused instead of
 /// being copied into app data.
-const MAX_AVATAR_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_AVATAR_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Formats the webview can render as an `<img>` source. The stored file always
 /// uses the lowercased extension, so exactly one lookup name exists per format.
@@ -52,6 +52,16 @@ fn profile_dir(app: &tauri::AppHandle) -> Result<PathBuf, ProfileError> {
         .join("profile");
     fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// The capability names the folder of the picture as the app sees it, and the asset
+/// protocol compares the place where the file really is. In a copy from the
+/// Microsoft Store these differ.
+pub(crate) fn show_stored_avatar(app: &tauri::AppHandle, picture: &Path) {
+    let is_ours = || profile_dir(app).is_ok_and(|dir| picture.parent() == Some(dir.as_path()));
+    if crate::store_package::is_store_copy() && is_ours() {
+        let _ = app.asset_protocol_scope().allow_file(picture);
+    }
 }
 
 /// Extension the copy is stored under, or a rejection. Lexical only — matching
@@ -160,6 +170,7 @@ fn store_avatar(app: &tauri::AppHandle, source: &Path) -> Result<String, Profile
     }
     let dir = profile_dir(app)?;
     let dest = write_avatar_into(&dir, source)?;
+    show_stored_avatar(app, &dest);
     let dest = dest.to_string_lossy().into_owned();
     persist_avatar_path(app, Some(dest.clone()))?;
     Ok(dest)
@@ -203,7 +214,7 @@ mod portable_tests {
 
     fn temp_dir() -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let mut dir = std::env::temp_dir();
+        let mut dir = crate::test_files::root();
         dir.push(format!(
             "typeward-profile-portable-{}-{}",
             std::process::id(),
@@ -282,7 +293,7 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let mut dir = std::env::temp_dir();
+        let mut dir = crate::test_files::root();
         dir.push(format!("typeward-profile-{}-{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();

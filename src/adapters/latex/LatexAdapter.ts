@@ -4,6 +4,7 @@ import type {
   EditorCommand,
   Project,
 } from "~/adapters/types";
+import { msg } from "~/i18n";
 import * as ipc from "~/ipc";
 import {
   currentCompileId,
@@ -20,14 +21,16 @@ import { requestFindReferences, requestRenameLabel } from "~/commands/palette-st
  * (stored in Rust, outside the project). Returns whether the flag may be used.
  */
 export const ensureShellEscapeTrust = async (project: Project): Promise<boolean> => {
-  const current = await ipc.shellEscapeTrustGet(project.rootPath).catch(() => null);
+  const current = await ipc
+    .trustGet(project.rootPath, "shell-escape")
+    .catch(() => null);
   if (current === "granted") return true;
   if (current === "denied") return false;
-  // The confirmation is owned by Rust (shell_escape_trust_set raises a native
+  // The confirmation is owned by Rust (trust_set raises a native
   // dialog the renderer can't fabricate, then returns the effective decision) —
   // a renderer-side prompt here would double up and, worse, be forgeable.
   const decision = await ipc
-    .shellEscapeTrustSet(project.rootPath, "granted")
+    .trustSet(project.rootPath, "shell-escape", "granted")
     .catch(() => "denied" as const);
   return decision === "granted";
 };
@@ -38,20 +41,17 @@ const compile = async (
 ): Promise<CompileResult> => {
   const eff = effectiveBuild(project);
   if (eff.engine === "texlive-wasm") {
-    // The WASM engine has no \includeonly fast path; a draft request compiles
-    // the whole document there.
     const { compileWithTexliveWasm } = await import(
       "~/providers/compile/texlive-wasm-provider"
     );
-    return compileWithTexliveWasm(project);
+    return compileWithTexliveWasm(project, opts?.includeOnly);
   }
   const wire = buildOptionsWire(eff, opts?.includeOnly);
   // Prompt for shell-escape trust the first time; declining compiles without it
   // rather than erroring.
-  if (wire.shellEscape && !(await ensureShellEscapeTrust(project))) {
-    return ipc.compileLatex(project, { ...wire, shellEscape: false }, currentCompileId());
-  }
-  return ipc.compileLatex(project, wire, currentCompileId());
+  if (wire.shellEscape && !(await ensureShellEscapeTrust(project))) wire.shellEscape = false;
+  const result = await ipc.compileLatex(project, wire, currentCompileId());
+  return wire.includeOnly ? { ...result, chapterOnly: true } : result;
 };
 
 /**
@@ -66,10 +66,11 @@ const compile = async (
 const commands: EditorCommand[] = [
   {
     id: "latex.compile",
-    title: "Compile LaTeX",
-    subtitle: "latexmk / pdflatex via system TeX, Tectonic, or TeX Live WASM",
+    title: msg("Compile"),
+    subtitle: msg("Typeset the project"),
+    aliases: ["build", "recompile", "render", "make PDF", "latexmk"],
     shortcut: "Mod+Enter",
-    group: "Build",
+    group: msg("Build"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -78,10 +79,11 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.syncForward",
-    title: "Jump to PDF (forward search)",
-    subtitle: "Scroll the preview to the cursor's location (needs synctex)",
+    title: msg("Jump to PDF"),
+    subtitle: msg("Scroll the preview to the place of the cursor"),
+    aliases: ["forward search", "SyncTeX", "reveal in PDF"],
     shortcut: "Mod+J",
-    group: "Navigation",
+    group: msg("Navigation"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -90,9 +92,10 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.draftChapter",
-    title: "Draft this chapter",
-    subtitle: "Typeset only the current chapter (\\includeonly), reusing the last full build",
-    group: "Build",
+    title: msg("Draft this chapter"),
+    subtitle: msg("Typeset only the current chapter (\\includeonly), reusing the last full build"),
+    aliases: ["compile chapter", "quick preview"],
+    group: msg("Build"),
     scope: "editor",
     when: () => true,
     run: async () => {
@@ -101,9 +104,9 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.renameLabel",
-    title: "Rename label",
-    subtitle: "Rename the \\label under the cursor and every \\ref to it across the project",
-    group: "Refactor",
+    title: msg("Rename label"),
+    subtitle: msg("Rename the \\label under the cursor and every \\ref to it across the project"),
+    group: msg("Refactor"),
     scope: "editor",
     when: () => true,
     run: () => {
@@ -112,9 +115,10 @@ const commands: EditorCommand[] = [
   },
   {
     id: "latex.findReferences",
-    title: "Find references",
-    subtitle: "List every \\label / \\ref of the key under the cursor across the project",
-    group: "Refactor",
+    title: msg("Find references"),
+    subtitle: msg("List every \\label / \\ref of the key under the cursor across the project"),
+    aliases: ["usages", "cross-reference"],
+    group: msg("Refactor"),
     scope: "editor",
     when: () => true,
     run: () => {

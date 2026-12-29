@@ -9,6 +9,7 @@ import {
   type EditorMenuAction,
   type EditorMenuContext,
 } from "./registry";
+import { type Msg, msg } from "~/i18n";
 
 const Icon: Component<{ size?: number; class?: string }> = () => null;
 
@@ -21,6 +22,7 @@ const ctx = (over: Partial<EditorMenuContext> = {}): EditorMenuContext => ({
   selectionText: "",
   from: 0,
   to: 0,
+  at: 0,
   ...over,
 });
 
@@ -29,7 +31,7 @@ const action = (
   over: Partial<EditorMenuAction> = {},
 ): EditorMenuAction => ({
   id,
-  label: id,
+  label: id as Msg,
   icon: Icon,
   group: "clipboard",
   run: () => {},
@@ -99,9 +101,9 @@ describe("editor menu registry", () => {
   });
 
   it("replaces an action re-registered under the same id in place", () => {
-    registerEditorMenuAction(action("x", { label: "old" }));
+    registerEditorMenuAction(action("x", { label: msg("old") }));
     registerEditorMenuAction(action("y"));
-    registerEditorMenuAction(action("x", { label: "new" }));
+    registerEditorMenuAction(action("x", { label: msg("new") }));
 
     const [group] = editorMenuGroups(ctx());
     expect(group.map((a) => [a.id, a.label])).toEqual([
@@ -111,8 +113,8 @@ describe("editor menu registry", () => {
   });
 
   it("unregister removes the action, but not a later replacement", () => {
-    const unregister = registerEditorMenuAction(action("x", { label: "old" }));
-    registerEditorMenuAction(action("x", { label: "new" }));
+    const unregister = registerEditorMenuAction(action("x", { label: msg("old") }));
+    registerEditorMenuAction(action("x", { label: msg("new") }));
     unregister();
 
     expect(ids(editorMenuGroups(ctx()))).toEqual([["x"]]);

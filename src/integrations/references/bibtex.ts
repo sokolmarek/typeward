@@ -74,6 +74,22 @@ export function parseBibTex(input: string): ParsedEntry[] {
   return out;
 }
 
+/** The same entry under another key. */
+export function withKey(entrySource: string, key: string): string {
+  return entrySource.replace(/^(@\w+\s*\{\s*)[^,}\s]+/, (_, start: string) => start + key);
+}
+
+const BARE_MONTH =
+  /(,\s*month\s*=\s*)(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?=\s*[,}])/gi;
+
+/**
+ * BibTeX has names for the months, and they have three letters. Crossref writes
+ * June, July and Sept, for which Typst refuses the whole file and BibTeX leaves
+ * the month out.
+ */
+const withKnownMonth = (entrySource: string): string =>
+  entrySource.replace(BARE_MONTH, (_, start: string, month: string) => start + month.toLowerCase());
+
 interface Scan {
   value: string;
   end: number;
@@ -125,36 +141,64 @@ export interface DedupResult {
   duplicates: string[];
 }
 
+const sourceMark = (providerId: string) => `% Source: ${providerId}`;
+
 /**
  * Concat entries from multiple sources, keeping the first occurrence of
  * each citation key. Comment header records the per-source key counts so
- * a human reading the file can see where entries came from.
+ * a human reading the file can see where entries came from, and a comment
+ * before the entries of each source lets `entriesBySource` tell them apart.
  */
 export function dedupeBibTex(
   sources: Array<{ providerId: string; bibtex: string }>,
 ): DedupResult {
-  const seen = new Map<string, string>();
+  const seen = new Set<string>();
+  const blocks: string[] = [];
   const dups: string[] = [];
   const perProvider: Record<string, number> = {};
 
   for (const src of sources) {
     const parsed = parseBibTex(src.bibtex);
     perProvider[src.providerId] = parsed.length;
+    const kept: string[] = [];
     for (const entry of parsed) {
       if (seen.has(entry.key)) {
         dups.push(entry.key);
         continue;
       }
-      seen.set(entry.key, entry.source);
+      seen.add(entry.key);
+      kept.push(withKnownMonth(entry.source));
     }
+    if (kept.length > 0) blocks.push(sourceMark(src.providerId), ...kept);
   }
 
   const header = buildHeader(perProvider, dups.length);
-  const body = Array.from(seen.values()).join("\n\n");
+  const body = blocks.join("\n\n");
   return {
     bibtex: header + body + (body ? "\n" : ""),
     duplicates: dups,
   };
+}
+
+/**
+ * The entries of a `dedupeBibTex` result by the source they came from. Those
+ * without a source, from a file of an older version, are under "".
+ */
+export function entriesBySource(bibtex: string): Map<string, ParsedEntry[]> {
+  const out = new Map<string, ParsedEntry[]>();
+  let source = "";
+  let end = 0;
+  for (const entry of parseBibTex(bibtex)) {
+    const start = bibtex.indexOf(entry.source, end);
+    // Only between entries, because an abstract can hold such a line as well.
+    const marks = [...bibtex.slice(end, start).matchAll(/^% Source: (.+)$/gm)];
+    source = marks.at(-1)?.[1].trim() ?? source;
+    const entries = out.get(source);
+    if (entries) entries.push(entry);
+    else out.set(source, [entry]);
+    end = start + entry.source.length;
+  }
+  return out;
 }
 
 /**

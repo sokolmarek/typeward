@@ -24,6 +24,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 *.log
+# Recorded engine logs the parser tests read.
+!src-tauri/src/compile/fixtures/*.log
 
 # Env
 .env
@@ -33,8 +35,9 @@ pnpm-debug.log*
 # Typeward project sidecar (per-project; only ignored if it appears in dev workspace)
 # .typeward/
 
-# Test coverage
+# Test coverage and reporter output
 coverage/
+.vitest/
 
 # Benchmark corpus + results (regenerate with bench/generate.mjs; the
 # generator is committed, its multi-hundred-MB output never is)
@@ -80,17 +83,16 @@ CLAUDE.local.md
 src-tauri/binaries/*
 !src-tauri/binaries/.gitkeep
 
-# texlive-wasm assets (fetched per-host / per-CI, never checked in). Engines are
-# served from the app origin (public/ is copied verbatim into dist/); the TeX
-# Live tree ships as a Tauri resource on MOBILE ONLY (the glob lives in
-# tauri.{android,ios}.conf.json, not the base config — a desktop build must
-# never bundle a TeX tree the mobile-gated provider can't reach). Keep
-# placeholder.txt so that `bundle.resources` glob always matches.
-public/texlive-wasm/
-src-tauri/resources/texlive-wasm/*
-!src-tauri/resources/texlive-wasm/placeholder.txt
+# The LaTeX engines and basic TeX Live files of the tablet apps (fetched by
+# `npm run fetch:texlive`, never checked in). Not under public/, which would ship
+# them with the desktop apps; vite.config.ts adds them to a tablet build.
+mobile-assets/
 
 # Local auto-updater test harness output (scripts/updater-local-test.mjs):
 # signed placeholder payloads, real installers built for the loopback feed, the
 # generated latest.json, and the dev endpoint overlay. All machine-local.
 .updater-local-test/
+
+# Written by scripts/licenses.mjs for the installers.
+src-tauri/resources/licenses/*
+!src-tauri/resources/licenses/README.txt

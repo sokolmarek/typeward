@@ -21,7 +21,7 @@ vi.mock("~/stores/settings-store", () => ({
   editorSettings: () => ({ autosaveEnabled: h.enabled, autosaveDelayMs: 0 }),
 }));
 
-import { setupAutosave } from "./index";
+import { flushAutosave, setupAutosave } from "./index";
 import {
   openFile,
   renameOpenFile,
@@ -130,5 +130,53 @@ describe("captured state is revalidated before it is written", () => {
 
     const written = h.saveOpenFile.mock.calls.map(([, f]) => f.relPath);
     expect(written).toContain("first.tex");
+  });
+});
+
+describe("autosave while the project changes", () => {
+  const projectB: Project = { ...projectA, rootPath: "/B", name: "B" };
+
+  // The recovery dialog of B would otherwise offer A's text as B's main.tex.
+  it("never files one project's text under another project", async () => {
+    h.enabled = false;
+    openFile({ path: "/A/main.tex", relPath: "main.tex", content: "text of A", dirty: true });
+    await flush();
+    h.writeSnapshot.mockClear();
+
+    setProject(projectB);
+    resetTabs();
+    await flush();
+
+    expect(h.writeSnapshot.mock.calls.filter(([root]) => root === "/B")).toEqual([]);
+    expect(h.saveOpenFile).not.toHaveBeenCalled();
+  });
+
+  it("does not confuse a folder with a sibling that starts with the same name", async () => {
+    h.enabled = false;
+    setProject({ ...projectA, rootPath: "/Thesis" });
+    openFile({ path: "/Thesis 2/main.tex", relPath: "main.tex", content: "text", dirty: true });
+    await flush();
+    expect(h.writeSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("still saves a tab whose path uses the other kind of slash or letter case", async () => {
+    h.enabled = true;
+    setProject({ ...projectA, rootPath: "C:\\Work\\Thesis" });
+    openFile({ path: "c:/work/thesis/ch/one.tex", relPath: "ch/one.tex", content: "text", dirty: true });
+    await flush();
+    expect(h.saveOpenFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("flushing at once", () => {
+  it("saves every unsaved tab of the project without the delay", async () => {
+    h.enabled = true;
+    openFile({ path: "/A/one.tex", relPath: "one.tex", content: "1", dirty: true });
+    openFile({ path: "/A/two.tex", relPath: "two.tex", content: "2", dirty: true });
+    openFile({ path: "/A/saved.tex", relPath: "saved.tex", content: "3", dirty: false });
+    await flushAutosave();
+    const written = h.saveOpenFile.mock.calls.map(([, f]) => f.relPath);
+    expect(written).toEqual(expect.arrayContaining(["one.tex", "two.tex"]));
+    expect(written).not.toContain("saved.tex");
   });
 });

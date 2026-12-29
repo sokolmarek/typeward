@@ -1,0 +1,8 @@
+{
+  "id": "latex-sample",
+  "name": "LaTeX sample",
+  "description": "One page with a figure, an equation, a citation and a cross-reference, ready to change.",
+  "format": "latex",
+  "tags": ["sample"],
+  "rootFile": "main.tex"
+}

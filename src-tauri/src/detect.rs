@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-/// Result of probing the user's PATH for TeX-related binaries. Frontend
-/// onboarding renders one card per engine and shows the first version line.
+/// Result of probing the user's PATH for TeX-related binaries. The first run
+/// decides from it what compiles here, and lists each with its version line.
 #[cfg(desktop)]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,53 +72,73 @@ pub fn fix_gui_path() {
 
 /// Ask the user's login shell for its PATH, defensively: profile scripts are
 /// free to echo banners on stdout (only the text between the sentinels is
-/// trusted), fish joins `$PATH` with spaces unless told otherwise, and a hung
-/// profile (nvm network probe, mounted-volume wait) must not turn a Finder
-/// launch into a dead app with no window — hence the bounded wait + kill.
+/// trusted), and fish joins `$PATH` with spaces unless told otherwise.
 #[cfg(target_os = "macos")]
 fn capture_login_shell_path() -> Option<String> {
-    use std::io::Read;
-    use std::time::{Duration, Instant};
-
-    const START: &str = "__TYPEWARD_PATH_START__";
-    const END: &str = "__TYPEWARD_PATH_END__";
-
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    let script = if std::path::Path::new(&shell)
+    let path = if std::path::Path::new(&shell)
         .file_name()
         .is_some_and(|n| n == "fish")
     {
-        format!("printf '{START}%s{END}' (string join : $PATH)")
+        "(string join : $PATH)"
     } else {
-        format!("printf '{START}%s{END}' \"$PATH\"")
+        "\"$PATH\""
     };
-    let mut child = std::process::Command::new(&shell)
-        .args(["-l", "-c", &script])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+    let limit = std::time::Duration::from_secs(3);
+    ask_login_shell(&shell, path, limit).filter(|path| !path.is_empty())
+}
+
+/// Has a login shell print one word and returns it, or None after `limit`.
+///
+/// Nothing here may wait without a limit, or a Finder launch becomes a dead app
+/// with no window. A profile can hang (an nvm network probe, a mounted volume),
+/// and it can leave a program running that keeps the pipe open after the shell
+/// has gone, so the end of the output may never come.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn ask_login_shell(shell: &str, word: &str, limit: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    const START: &str = "__TYPEWARD_PATH_START__";
+    const END: &str = "__TYPEWARD_PATH_END__";
+    const MAX_BYTES: usize = 1024 * 1024;
+
+    let mut child = std::process::Command::new(shell)
+        .args(["-l", "-c", &format!("printf '{START}%s{END}' {word}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
+    let mut stdout = child.stdout.take()?;
+    let (found, answer) = std::sync::mpsc::channel();
+    // This thread may outlive the call when it is stuck in `read`. It never
+    // looks at the environment, so changing PATH meanwhile stays sound.
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 4096];
+        while let Ok(n @ 1..) = stdout.read(&mut chunk) {
+            out.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&out);
+            let word = text
+                .split_once(START)
+                .and_then(|(_, rest)| rest.split_once(END));
+            if let Some((word, _)) = word {
+                let _ = found.send(word.trim().to_string());
+                return;
             }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+            if out.len() > MAX_BYTES {
+                return;
             }
         }
+    });
+    let word = answer.recv_timeout(limit).ok();
+    if word.is_some() {
+        let _ = reader.join();
     }
-    let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    let start = out.find(START)? + START.len();
-    let end = out[start..].find(END)? + start;
-    let path = out[start..end].trim().to_string();
-    (!path.is_empty()).then_some(path)
+    let _ = child.kill();
+    let _ = child.wait();
+    word
 }
 
 /// Resolve a tool to its absolute path via `which`, so callers spawn the
@@ -144,25 +164,29 @@ pub fn resolve_program(name: &str) -> Result<PathBuf, String> {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Suppress the console window for a std subprocess. No-op off Windows.
-pub fn hide_console(cmd: &mut std::process::Command) {
+/// Tells Windows program lookup to skip the working directory. `resolve_program`
+/// covers what we spawn, but the children look up programs too: TeX runs
+/// `bibtex` and `makeindex` by bare name even with shell-escape off, and with
+/// the project as the working directory that would start a `bibtex.exe` planted
+/// there. Read by `cmd.exe` and by the Windows API behind most lookups.
+pub const NO_CWD_LOOKUP: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
+/// Windows safety settings every std subprocess needs: no console window, no
+/// program lookup in the working directory. No-op elsewhere.
+pub fn prepare_child(cmd: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.env(NO_CWD_LOOKUP.0, NO_CWD_LOOKUP.1);
     }
     #[cfg(not(windows))]
     let _ = cmd;
 }
 
-/// Suppress the console window for a tokio subprocess. No-op off Windows.
-pub fn hide_console_async(cmd: &mut tokio::process::Command) {
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = cmd;
+/// [`prepare_child`] for a tokio subprocess.
+pub fn prepare_child_async(cmd: &mut tokio::process::Command) {
+    prepare_child(cmd.as_std_mut());
 }
 
 #[cfg(desktop)]
@@ -170,9 +194,11 @@ const ENGINES: &[&str] = &[
     "pdflatex", "xelatex", "lualatex", "latexmk", "tectonic", "typst", "pandoc",
 ];
 
+/// All tools are asked at once, so one that hangs costs its own time limit and
+/// not the sum of them.
 #[cfg(desktop)]
-pub fn probe() -> EngineProbe {
-    let engines: Vec<TexEngine> = ENGINES.iter().map(|&name| probe_one(name)).collect();
+pub async fn probe() -> EngineProbe {
+    let engines = futures_util::future::join_all(ENGINES.iter().map(|&n| probe_one(n))).await;
     let any_latex_available = engines.iter().any(|e| {
         e.installed && (e.name == "pdflatex" || e.name == "xelatex" || e.name == "lualatex")
     });
@@ -184,12 +210,16 @@ pub fn probe() -> EngineProbe {
         // tauri.no-tectonic.conf.json overlay), and a dev tree before
         // `npm run fetch:tectonic` doesn't have it either. Onboarding copy
         // must not promise a bundled engine that isn't there.
-        tectonic_bundled: bundled_sidecar("tectonic").is_some(),
+        tectonic_bundled: tectonic_is_bundled(),
     }
 }
 
+pub(crate) fn tectonic_is_bundled() -> bool {
+    bundled_sidecar("tectonic").is_some()
+}
+
 #[cfg(desktop)]
-fn probe_one(name: &str) -> TexEngine {
+async fn probe_one(name: &str) -> TexEngine {
     // Tectonic ships as a Tauri sidecar next to the app executable; the compile
     // path tries it before PATH (`run_tectonic`), so detection must mirror that
     // order or onboarding reports the bundled engine as missing on machines
@@ -200,7 +230,10 @@ fn probe_one(name: &str) -> TexEngine {
         resolve_program(name).ok()
     };
     let path = resolved.as_ref().map(|p| p.to_string_lossy().into_owned());
-    let version = resolved.as_ref().and_then(|exe| run_version(name, exe));
+    let version = match &resolved {
+        Some(exe) => version_line(exe).await,
+        None => None,
+    };
     TexEngine {
         installed: path.is_some(),
         name: name.to_string(),
@@ -213,9 +246,8 @@ fn probe_one(name: &str) -> TexEngine {
 /// to the app executable with the target triple stripped, so the runtime name
 /// is just `<name>` (plus `.exe` on Windows) in the exe's directory —
 /// deliberately not on PATH, which is why the probe needs this leg at all:
-/// without it, onboarding reports the engine Typeward itself ships as "not on
-/// PATH" on exactly the machines that rely on it.
-#[cfg(desktop)]
+/// without it, the engine Typeward itself ships counts as missing on exactly the
+/// machines that rely on it.
 fn bundled_sidecar(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let candidate = exe
@@ -224,24 +256,102 @@ fn bundled_sidecar(name: &str) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
+/// The first line of `<tool> --version`, or None when the tool fails or does
+/// not answer in time.
 #[cfg(desktop)]
-fn run_version(name: &str, exe: &std::path::Path) -> Option<String> {
-    use std::process::Command;
+pub(crate) async fn version_line(exe: &std::path::Path) -> Option<String> {
+    // Generous, because MiKTeX refreshes its file database on a first run.
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+    const OUTPUT_CAP: usize = 64 * 1024;
 
-    let flag = match name {
-        "tectonic" => "--version",
-        "typst" => "--version",
-        "pandoc" => "--version",
-        // TeX engines support --version too; latexmk uses -v but accepts --version on modern installs
-        _ => "--version",
-    };
-    let mut cmd = Command::new(exe);
-    cmd.arg(flag);
-    hide_console(&mut cmd);
-    let output = cmd.output().ok()?;
-    if !output.status.success() && output.stdout.is_empty() {
+    let mut args = vec!["--version".to_string()];
+    // latexmk runs the configuration it finds in the working folder before it
+    // looks at the option, and anyone may write to a shared temp folder.
+    if exe.file_stem().is_some_and(|s| s == "latexmk") {
+        args.insert(0, "-norc".into());
+    }
+    let cwd = std::env::temp_dir();
+    let output = crate::compile::run_bounded(exe, &args, &cwd, LIMIT, OUTPUT_CAP, None, None)
+        .await
+        .ok()?;
+    if !output.success() && output.stdout.is_empty() {
         return None;
     }
-    let raw = String::from_utf8_lossy(&output.stdout);
-    raw.lines().next().map(|s| s.trim().to_string())
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().next().map(|line| line.trim().to_string())
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn latexmk_is_asked_for_its_version_without_reading_settings() {
+        let dir =
+            crate::test_files::root().join(format!("typeward-version-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Prints the options it was given.
+        let (name, body) = if cfg!(windows) {
+            ("latexmk.cmd", "@echo %*\r\n")
+        } else {
+            ("latexmk", "#!/bin/sh\necho \"$@\"\n")
+        };
+        let exe = dir.join(name);
+        std::fs::write(&exe, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(version_line(&exe).await.unwrap(), "-norc --version");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_left_running_by_the_profile_does_not_hold_up_the_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        let dir = crate::test_files::root().join(format!("typeward-shell-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&path, mode).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let started = Instant::now();
+        // Called like a login shell: `-l -c <command>`.
+        let noisy = script("noisy", "echo Welcome\nsleep 30 &\neval \"$3\"");
+        let limit = Duration::from_secs(5);
+        assert_eq!(
+            ask_login_shell(&noisy, "/usr/bin:/bin", limit).as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        let silent = script("silent", "sleep 30 &");
+        assert_eq!(
+            ask_login_shell(&silent, "x", Duration::from_millis(300)),
+            None
+        );
+        let stuck = script("stuck", "sleep 30");
+        assert_eq!(
+            ask_login_shell(&stuck, "x", Duration::from_millis(300)),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_tool_answers_with_its_first_line_or_not_at_all() {
+        // Every machine that runs these tests has cargo.
+        let cargo = resolve_program("cargo").unwrap();
+        assert!(version_line(&cargo).await.unwrap().starts_with("cargo "));
+        assert_eq!(
+            version_line(std::path::Path::new("/no/such/tool")).await,
+            None
+        );
+    }
 }

@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  CalendarClock,
   Check,
   ChevronRight,
   Copy,
@@ -19,7 +20,9 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "~/components/primitives/ContextMenu";
+import { t } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import { notifyError } from "~/lib/toast";
 import { setArchived, setSpace } from "~/stores/projects-store";
 import { tintColor } from "./tints";
@@ -41,8 +44,9 @@ interface ProjectMenuProps {
    *  from the trashed variant). */
   onDelete: () => void;
   onEditTags: () => void;
-  /** Soft-trash the project (normal variant). Owner runs the setProject(null)
-   *  engine-teardown guard when the trashed project is the one open. */
+  onDeadline: () => void;
+  /** Soft-trash the project (normal variant). The owner closes it first when it
+   *  is the open one. */
   onTrash: () => void;
   /** Restore from trash (trashed variant). */
   onRestore: () => void;
@@ -60,11 +64,11 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
     () => props.x + MENU_W + SUBMENU_W <= window.innerWidth - 8,
   );
 
-  const run = async (verb: string, fn: () => Promise<unknown>) => {
+  const run = async (failure: string, fn: () => Promise<unknown>) => {
     try {
       await fn();
     } catch (e) {
-      notifyError(`Couldn't ${verb} project`, describeIpcError(e));
+      notifyError(failure, describeIpcError(e));
     }
     props.onClose();
   };
@@ -77,12 +81,12 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
         when={p().trashedAt != null}
         fallback={
           <>
-            <ContextMenuItem icon={FolderOpen} label="Open" onClick={props.onOpen} />
+            <ContextMenuItem icon={FolderOpen} label={t("Open")} onClick={props.onOpen} />
 
             <div class="relative">
               <ContextMenuItem
                 icon={FolderInput}
-                label="Move to space"
+                label={t("Move to space")}
                 trailing={<ChevronRight size={12} style={{ opacity: 0.6 }} />}
                 expanded={showSpaces()}
                 onClick={() => setShowSpaces((v) => !v)}
@@ -100,9 +104,13 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
                   }}
                 >
                   <SpaceItem
-                    label="None"
+                    label={t("None##no space")}
                     active={!p().space}
-                    onClick={() => void run("move", () => setSpace(p().rootPath, null))}
+                    onClick={() =>
+                      inBackground(
+                        run(t("Couldn't move project"), () => setSpace(p().rootPath, null)),
+                      )
+                    }
                   />
                   <For each={props.spaces}>
                     {(s) => (
@@ -110,26 +118,38 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
                         label={s.name}
                         dot={tintColor(s.tint)}
                         active={p().space === s.id}
-                        onClick={() => void run("move", () => setSpace(p().rootPath, s.id))}
+                        onClick={() =>
+                          inBackground(
+                            run(t("Couldn't move project"), () => setSpace(p().rootPath, s.id)),
+                          )
+                        }
                       />
                     )}
                   </For>
                   <Show when={props.spaces.length === 0}>
-                    <div class="px-2 py-1.5 text-xs text-fg-3">No spaces yet</div>
+                    <div class="px-2 py-1.5 text-xs text-fg-3">{t("No spaces yet")}</div>
                   </Show>
                 </div>
               </Show>
             </div>
 
-            <ContextMenuItem icon={Tag} label="Edit tags…" onClick={props.onEditTags} />
-            <ContextMenuItem icon={Pencil} label="Rename…" onClick={props.onRename} />
-            <ContextMenuItem icon={Copy} label="Duplicate" onClick={props.onDuplicate} />
+            <ContextMenuItem icon={Tag} label={t("Edit tags…")} onClick={props.onEditTags} />
+            <ContextMenuItem
+              icon={CalendarClock}
+              label={p().deadline ? t("Change deadline…") : t("Set a deadline…")}
+              onClick={props.onDeadline}
+            />
+            <ContextMenuItem icon={Pencil} label={t("Rename…")} onClick={props.onRename} />
+            <ContextMenuItem icon={Copy} label={t("Duplicate")} onClick={props.onDuplicate} />
             <ContextMenuItem
               icon={p().archived ? ArchiveRestore : Archive}
-              label={p().archived ? "Unarchive" : "Archive"}
+              label={p().archived ? t("Unarchive") : t("Archive##put a project away")}
               onClick={() =>
-                void run(p().archived ? "unarchive" : "archive", () =>
-                  setArchived(p().rootPath, !p().archived),
+                inBackground(
+                  run(
+                    p().archived ? t("Couldn't unarchive project") : t("Couldn't archive project"),
+                    () => setArchived(p().rootPath, !p().archived),
+                  ),
                 )
               }
             />
@@ -138,20 +158,20 @@ export const ProjectMenu: Component<ProjectMenuProps> = (props) => {
 
             <ContextMenuItem
               icon={Trash2}
-              label="Move to trash"
+              label={t("Move to trash")}
               danger
               onClick={props.onTrash}
             />
           </>
         }
       >
-        <ContextMenuItem icon={ArchiveRestore} label="Restore" onClick={props.onRestore} />
+        <ContextMenuItem icon={ArchiveRestore} label={t("Restore")} onClick={props.onRestore} />
 
         <ContextMenuSeparator />
 
         <ContextMenuItem
           icon={Trash2}
-          label="Delete permanently…"
+          label={t("Delete permanently…")}
           danger
           onClick={props.onDelete}
         />

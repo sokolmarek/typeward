@@ -1,0 +1,104 @@
+---
+import { systems } from './downloads';
+---
+
+<div class="systems not-content">
+  {
+    systems.map((system) => (
+      <section id={`download-${system.id}`} aria-labelledby={`name-${system.id}`}>
+        <h3 id={`name-${system.id}`}>{system.name}</h3>
+        <p class="needs">{system.needs}</p>
+        <ul role="list">
+          {system.files.map(({ label, links }) => (
+            <li>
+              <span class="label">{label}</span>
+              <span class="links">
+                {links.map(({ text, href }) => (
+                  <a href={href}>
+                    {links.length > 1 && <span class="sr-only">{label.split(',')[0]} for </span>}
+                    {text}
+                  </a>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <a class="guide" href={system.guide}>
+          Install on {system.name}
+        </a>
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .systems {
+    display: grid;
+    gap: 1rem;
+    margin-block: 1.5rem;
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--tw-hairline);
+    border-radius: var(--tw-radius);
+    padding: 1.25rem;
+    background: var(--tw-card);
+    scroll-margin-top: calc(var(--sl-nav-height) + 1.5rem);
+  }
+  /* The download button leads a Mac and a Linux reader to their own box. */
+  section:target {
+    border-color: var(--sl-color-accent);
+    box-shadow: 0 0 0 1px var(--sl-color-accent);
+  }
+  h3 {
+    font-size: var(--sl-text-lg);
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--sl-color-white);
+  }
+  .needs {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  ul {
+    list-style: none;
+    margin: 0.875rem 0 0;
+    padding: 0;
+    font-size: var(--sl-text-sm);
+  }
+  li {
+    border-top: 1px solid var(--tw-hairline);
+    padding-block: 0.625rem;
+  }
+  .label {
+    display: block;
+    color: var(--sl-color-gray-2);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  a {
+    color: var(--sl-color-text-accent);
+    font-weight: 500;
+    text-underline-offset: 0.2em;
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+  .guide {
+    align-self: flex-start;
+    margin-top: auto;
+    padding-top: 0.625rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 400;
+  }
+
+  @media (min-width: 50rem) {
+    .systems {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>

@@ -1,6 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { Component } from "solid-js";
 import { languageForFile, type EditorLanguage } from "~/adapters/languages";
+import { type Msg } from "~/i18n";
 
 /**
  * Extensible action registry behind the editor's right-click menu. Base
@@ -29,6 +30,8 @@ export interface EditorMenuContext {
   selectionText: string;
   from: number;
   to: number;
+  /** Where in the document the menu was opened. */
+  at: number;
 }
 
 /**
@@ -46,7 +49,7 @@ export type EditorMenuGroup = (typeof EDITOR_MENU_GROUP_ORDER)[number];
 
 export interface EditorMenuAction {
   id: string;
-  label: string;
+  label: Msg;
   icon: Component<{ size?: number; class?: string }>;
   group: EditorMenuGroup | (string & {});
   /** Sort key within the group (ascending; ties keep registration order). */
@@ -115,11 +118,16 @@ export function editorMenuGroups(
   );
 }
 
+/** One action by its id, for a button outside of the menu. */
+export const editorMenuAction = (id: string): EditorMenuAction | undefined =>
+  entries.get(id)?.action;
+
 /** Snapshot the editor state the moment the menu opens. */
 export function buildEditorMenuContext(
   view: EditorView,
   path: string,
   relPath: string,
+  at: number = view.state.selection.main.head,
 ): EditorMenuContext {
   const sel = view.state.selection.main;
   return {
@@ -132,6 +140,7 @@ export function buildEditorMenuContext(
       sel.from === sel.to ? "" : view.state.doc.sliceString(sel.from, sel.to),
     from: sel.from,
     to: sel.to,
+    at,
   };
 }
 

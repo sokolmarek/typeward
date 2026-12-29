@@ -4,7 +4,7 @@ Multiplatform editor for LaTeX and Typst, in the spirit of Overleaf but fully lo
 
 **Fully local by design**: no account, no backend, no paid tier. Third-party services (Zotero, WebDAV, git remotes, AI providers) are optional integrations the user wires up with their own credentials. Real-time collaboration is a future phase.
 
-**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Nothing is vendored today, so every dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
+**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Only the build files of the Android project are vendored, and in `scripts/licenses/` the license texts that packages leave out; every other dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
 
 ## Commands
 
@@ -12,12 +12,17 @@ Multiplatform editor for LaTeX and Typst, in the spirit of Overleaf but fully lo
 npm run tauri dev            # full app (Vite + Rust + window)
 npm run build                # tsc + vite build (hermetic, no network)
 npm run tauri build          # native bundle
-npm test                     # vitest
-npm run typecheck            # tsc --noEmit
-cargo test --manifest-path src-tauri/Cargo.toml
+npm test                     # vitest; one file: npx vitest run <path>
+npm run typecheck            # app, then the benchmark and script tests
+npm run i18n                 # bring the translation catalogs in line with the code
+npm run lint                 # oxlint with type-aware and Solid rules (.oxlintrc.json)
+cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its name
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)
-npm run release -- <x.y.z>   # bump every version source, commit, tag. Add --dry-run to preview
+npm run fetch:texlive        # tablet builds only: LaTeX engines into mobile-assets/ (gitignored)
+npm run build:msix           # Microsoft Store package from a finished build, Windows only. Publishes nothing
+npm run licenses             # license texts for the installers into src-tauri/resources/licenses/ (gitignored)
+npm run release -- <x.y.z>   # needs .github/release-notes/v<x.y.z>.md. Bumps every version source, commits, tags. --dry-run previews
 
 npm --prefix docs run build  # docs site: its own npm project (npm ci there first); astro build + link validation
 ```
@@ -31,7 +36,7 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 - **No gating, ever.** There is no entitlement layer, tier check, sign-in, or billing surface. Do not add one, and do not write code that branches on "is this user allowed".
 - **No telemetry, crash reporting, error submission, or usage tracking of any kind.** All of it was removed deliberately, and the CSP has no external origins. Do not reintroduce any part of it. `recordError` is a local `console.error` wrapper, nothing more.
 - **No emojis** in code, files, or commit messages unless asked.
-- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Notes written before 2026-08-14 still carry them.
+- **No em dashes** in user-facing text: README, repo docs, UI strings, and Rust error messages shown to users. Use commas, colons, semicolons, or parentheses. Older private notes still carry them. `scripts/repo-rules.test.ts` checks this and the emoji rule, and that no CSS variable is used without a definition and no text shows a raw `Mod+` or calls the app open source.
 - **No `Co-Authored-By:` trailers** on commits. The local git identity is the user.
 - **No new docs or README files** unless requested.
 - **Comments explain why, not what**, and only when non-obvious. Do not reference tasks, PRs, or callers in comments.
@@ -46,7 +51,8 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | --- | --- |
 | `src/adapters/` | Per-format glue (`EditorAdapter`): LaTeX, Typst |
 | `src/commands/` | Command registry, keyboard router, save/compile orchestration |
-| `src/integrations/` | Third-party substrate: references, cloud, AI, grammar, templates |
+| `src/i18n/` | The texts of the interface in other languages |
+| `src/integrations/` | Third-party substrate: references, cloud, AI, sign-in |
 | `src/lib/` | Cross-cutting: LSP client, autosave, watcher, visual editor, errors |
 | `src/screens/`, `src/components/` | Screens and UI, including the editor shells |
 | `src/stores/` | Solid signal stores |
@@ -55,16 +61,16 @@ Two per-host gotchas. `fetch-tectonic.mjs` downloads the **musl** static binary 
 | `scripts/` | Build, release, and test-harness scripts |
 | `docs/` | User documentation site (Astro Starlight, its own npm project), deployed to typeward.com by `.github/workflows/docs-deploy.yml`. `docs/STYLE.md` is its writing guide |
 
-Deeper notes load automatically when you work in these directories: `src/CLAUDE.md`, `src-tauri/CLAUDE.md`, `src/integrations/cloud/`, `src/integrations/references/`, `src/lib/visual/`. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
+`src/`, `src-tauri/` and `docs/` have a `CLAUDE.md` of their own, and so do most areas inside `src/` and `src-tauri/src/` (`git ls-files '*CLAUDE.md'` lists them). They load by themselves when you read a file next to them. **Read the one for the area you are changing before changing it**; they carry the invariants that no test enforces.
 
-Maintainer-only skills (machine-local, absent from a fresh clone): `release` for cutting a version and the updater feed, `icons` for regenerating the icon kit, `project-history` for when and why something shipped or was removed.
+Maintainer-only skills (machine-local, absent from a fresh clone): `release` for cutting a version, `updater` for the update feed and what installing does on each OS, `icons` for regenerating the icon kit, `project-history` for when and why something shipped or was removed.
 
 Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-local). All three are read-only and report rather than edit:
 
 | Agent | Use it for |
 | --- | --- |
 | `release-verify` | Driving a built release bundle over CDP. Release-only breakage (CSP nonce injection, minification, chunk splitting) cannot reproduce under `tauri dev`, so this is the only check that catches it. Wraps `npm run verify:release`. |
-| `rust-security-audit` | Auditing a diff under `src-tauri/` against the invariants in `src-tauri/CLAUDE.md`. |
+| `rust-security-audit` | Auditing a diff under `src-tauri/` against the rules in the `CLAUDE.md` files there. |
 | `doc-drift` | Checking whether the claims in the `CLAUDE.md` files still match the code. |
 
 ## Local trees
@@ -75,12 +81,12 @@ Subagents in `.claude/agents/` (committed; the rest of `.claude/` is machine-loc
 
 ## Cross-cutting traps
 
-- **Sync Tauri commands run outside the tokio runtime.** Calling `tokio::spawn` from a sync `#[tauri::command]` panics and aborts the process. Mark anything touching tokio `pub async fn`.
+- **Sync Tauri commands run outside the tokio runtime.** Calling `tokio::spawn` from a sync `#[tauri::command]` panics, so the command always fails. Mark anything touching tokio `pub async fn`.
 - **The Linux CI runner is the BUILD BASE, not the support list.** `build.yml` and `release.yml` build on `ubuntu-22.04` on purpose: glibc is forward-compatible only, so building on the oldest viable image is what makes the artifacts run on the widest range of distros (glibc 2.35+), and 22.04 is also the Tauri v2 floor. **Never bump these legs to a newer image for tidiness**: that raises the floor and silently drops older distros, and no test catches it. GitHub removes the runner 2027-04-17; move to a pinned `ubuntu:22.04` container then.
-- **ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
-- **The auto-updater's install call does not return on Windows.** The plugin calls `std::process::exit(0)` inside `downloadAndInstall`, so anything that must survive the swap has to be flushed *before* it, on every platform. Releases publish to this repo, which must stay public for the feed to resolve. Full contract in the `release` skill.
-- **Engines are user-installed.** TeX distributions, Typst, and pandoc are detected on PATH, not bundled. Tectonic is the one historical exception, shipped as a sidecar on non-ARM desktop.
-- **Themes** swap via `<html data-theme>` and `<html data-accent>`. Exactly four ship: **Daylight** (default, light), **Lamplight** (dark), **Aurora**, **Paper**. Per-theme `--syntax-*` tokens drive CodeMirror colors. User custom themes are JSON validated in `themes.rs` and layered over a built-in base.
+- **Windows and Linux ARM64 builds ship without the Tectonic sidecar**, by decision, because upstream publishes no aarch64 Windows binary. Those legs pass `--config src-tauri/tauri.no-tectonic.conf.json`. `detect.rs::probe()` exposes `tectonic_bundled` and onboarding copy branches on it, so do not reintroduce an unconditional "bundled with Typeward" claim.
+- **The auto-updater's install call does not return on Windows.** The plugin calls `std::process::exit(0)` inside `downloadAndInstall`, so anything that must survive the swap has to be flushed *before* it, on every platform. Releases publish to this repo, which must stay public for the feed to resolve. Full contract in the `updater` skill.
+- **Engines are user-installed, with two exceptions.** TeX distributions, the `typst` CLI and pandoc are detected on PATH, not bundled. Tectonic ships as a sidecar on desktop, except on Windows and Linux ARM64. A Typst compiler is part of every desktop and Android build (`src-tauri/src/typst_engine/`), used when no `typst` is installed.
+- **Themes** swap via `<html data-theme>` and `<html data-accent>`. Six ship: **Light** and **Dark** (plain), **Daylight** (default), **Lamplight**, **Aurora** and **Paper** (styled), plus a **System** setting that follows the OS. `theme-store.ts` holds the roster. Per-theme `--syntax-*` tokens drive CodeMirror colors. User custom themes are JSON validated in `themes.rs` and layered over a built-in base.
 - **Out of scope**: Jupyter `.ipynb`, Quarto, R Markdown, and Markdown-as-project. Do not add them back.
 
 ## Known gaps, deliberately open
@@ -90,4 +96,4 @@ Do not re-flag these as findings.
 - Cloud sync: the two-sided-conflict winner is still mtime-based, though the loser is always preserved as a `.conflict-*` sidecar.
 - Renderer cloud/FileTree/PdfViewer IO still reaches plugin-fs with project-root breadth rather than routing through the registered-root-gated custom IPC. Mitigated structurally by the branded `NormalizedRelPath` funnel.
 - Struct-field-level TS/Rust type drift needs codegen; only command *names* are guarded, by `src/ipc/drift.test.ts`.
-- Duplicate `autocompletion()` config between the base editor config and the LSP extension.
+- Without texlab, a LaTeX file gets two `autocompletion()` configs: the base one and the one for labels and citations (`lib/lsp/ref-cite-completion.ts`).

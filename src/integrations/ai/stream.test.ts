@@ -10,7 +10,7 @@ const listenMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
-import { aiStream, type AiStreamRequest } from "./stream";
+import { aiStream, type AiStreamChunk, type AiStreamRequest } from "./stream";
 
 const REQ: AiStreamRequest = {
   method: "POST",
@@ -71,6 +71,52 @@ describe("aiStream abort semantics", () => {
       "ai_stream_start",
       expect.anything(),
     );
+  });
+
+  it("stops a request that Rust did not know yet when Stop was pressed", async () => {
+    let registered: () => void = () => {};
+    invokeMock.mockImplementation((command: string) =>
+      command === "ai_stream_start"
+        ? new Promise<void>((resolve) => {
+            registered = resolve;
+          })
+        : Promise.resolve(),
+    );
+    const aborts = () => invokeMock.mock.calls.filter(([c]) => c === "ai_stream_abort").length;
+    const controller = new AbortController();
+    const consume = (async () => {
+      for await (const _ of aiStream(REQ, controller.signal));
+    })();
+    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalled());
+
+    controller.abort();
+    // The consumer is free at once, although Rust is still at the start.
+    await consume;
+    const early = aborts();
+    registered();
+    await vi.waitFor(() => expect(aborts()).toBe(early + 1));
+  });
+
+  it("stops the request when the consumer leaves the loop", async () => {
+    const consume = (async () => {
+      for await (const _ of aiStream(REQ)) break;
+    })();
+    await vi.waitFor(() => expect(emit).not.toBeNull());
+    emit!({ streamId: "x", kind: "delta", delta: "a" });
+    await consume;
+    expect(invokeMock).toHaveBeenCalledWith("ai_stream_abort", { streamId: expect.any(String) });
+  });
+
+  it("passes on that the reply was cut off", async () => {
+    const chunks: AiStreamChunk[] = [];
+    const consume = (async () => {
+      for await (const chunk of aiStream(REQ)) chunks.push(chunk);
+    })();
+    await vi.waitFor(() => expect(emit).not.toBeNull());
+    emit!({ streamId: "x", kind: "delta", delta: "a" });
+    emit!({ streamId: "x", kind: "done", cutOff: true });
+    await consume;
+    expect(chunks).toEqual([{ delta: "a" }, { delta: "", cutOff: true }]);
   });
 
   it("completes on the terminal done event and stops listening", async () => {

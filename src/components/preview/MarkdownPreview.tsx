@@ -6,9 +6,9 @@ import mdAnchor from "markdown-it-anchor";
 import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from "markdown-it";
 import type { Accessor, Component } from "solid-js";
 import { createEffect, createMemo, onCleanup } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { t } from "~/i18n";
 import { fileUrlFromPath, safeRelativePath } from "~/lib/file-url";
-import { notifyInfo } from "~/lib/toast";
+import { openDocumentLink } from "~/lib/external-link";
 
 interface Props {
   content: Accessor<string>;
@@ -140,7 +140,8 @@ function buildMd(baseDir: string): MarkdownItInstance {
         // Unresolvable / remote image: swap in a text placeholder rather than
         // emit a src-less <img> (broken icon) or load a remote beacon. The
         // rejected URL itself is never echoed back into the document.
-        return `<span class="md-img-blocked">[image not shown: ${md.utils.escapeHtml(token.content || "")}]</span>`;
+        const description = md.utils.escapeHtml(token.content || "");
+        return `<span class="md-img-blocked">${t("[image not shown: {description}]", { description })}</span>`;
       }
     }
     return origImage
@@ -214,15 +215,16 @@ export const MarkdownPreview: Component<Props> = (props) => {
     // In-document anchors are the one kind that may resolve natively.
     if (href.startsWith("#")) return;
     e.preventDefault();
-    if (!/^https?:/i.test(href)) return;
-    void openUrl(href).catch(() => {
-      notifyInfo("Link not opened", href);
-    });
+    openDocumentLink(href);
   };
 
   return (
     <div
-      class="md-preview scroll h-full w-full overflow-auto px-8 py-6 text-fg-1"
+      // Focusable, so the keyboard can scroll it.
+      tabindex={0}
+      role="region"
+      aria-label={t("Markdown preview")}
+      class="md-preview scroll h-full w-full overflow-auto px-8 py-6 text-fg-1 focus-visible:-outline-offset-2"
       classList={{
         "md-preview-dark": props.theme() === "dark",
         "md-preview-light": props.theme() === "light",

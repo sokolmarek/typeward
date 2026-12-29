@@ -7,7 +7,7 @@ This guide shows you how to change Typeward's appearance: the theme, the accent 
 
 Open **Settings** with `Ctrl+,` (`Cmd+,` on macOS) and select **Appearance**. That screen holds every control in this guide.
 
-![Screenshot of the Appearance section of Settings, where the theme, accent, density, and custom-theme controls live.](../../../assets/screens/app/settings-appearance.png)
+![Screenshot of the Appearance section of Settings, where you choose the theme and the accent color.](../../../assets/screens/app/settings-appearance.png)
 
 ## Pick a built-in theme
 
@@ -22,9 +22,9 @@ The **Theme** card holds six built-in themes in two groups, and the default is *
 | **Aurora** | **Styled** | Dark |
 | **Paper** | **Styled** | Light |
 
-Select a tile to switch to that theme.
+Select a tile to switch to that theme. For dark mode, select **Dark**, **Lamplight**, or **Aurora**.
 
-The **Styled** group also holds a **System** tile that follows your operating system's appearance. A light operating system resolves to **Daylight**, and a dark one to **Lamplight**. Typeward re-tints the moment the operating system switches, with no restart.
+The first tile of the **Basic** group, **System**, follows your operating system's appearance. A light operating system resolves to **Daylight**, and a dark one to **Lamplight**. Typeward re-tints the moment the operating system switches, with no restart.
 
 ## Set the accent color
 
@@ -47,14 +47,14 @@ The **Density & motion** card holds four controls.
 | Control | Default | What it does |
 | --- | --- | --- |
 | **UI density** | **Cozy** | Sets padding and row heights across the app. The other choices are **Compact** and **Comfortable**. |
-| **Interface scale** | 100% | Scales text and controls together, from 90% to 150% in steps of 5. |
+| **Interface scale** | 100% | Scales text and controls together, from 90% to 150% in steps of 5 on a computer. |
 | **Animations** | On | Turns transitions, easings, and ambient motion on and off. |
 | **Ambient lights** | On | Shows the soft radial light blobs behind the glass surfaces. |
 
 Each of the four carries one condition:
 
 - **UI density**: on a touch device, the first launch starts at **Comfortable** instead. Picking any density yourself opts that device out of the automatic choice.
-- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom In**, **Zoom Out**, and **Reset Zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
+- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom in**, **Zoom out**, and **Reset zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/). On an Android tablet the choices are 100, 110, 125, 140, and 150%, and they scale the whole page, the text of your document and the PDF included.
 - **Animations**: when your system's Reduce Motion setting is on, animations stay off regardless of this toggle.
 - **Ambient lights**: the row appears only while a **Styled** theme is active, since the **Basic** themes have no blobs to dim.
 
@@ -65,7 +65,7 @@ A custom theme is one JSON file in the `themes/` folder of Typeward's app data f
 The **Custom themes** card carries a master toggle, **Enable custom themes**, which is off by default.
 
 1. On the **Custom themes** card, turn on **Enable custom themes**.
-2. Select **Create sample** to write `harbor.json`, a complete dark theme on the **Lamplight** base that uses every available token.
+2. Select **Create sample** to write `harbor.json`, a complete dark theme on the **Lamplight** base with tokens from every group.
 3. Select **Open folder** to open the `themes/` folder in your file manager.
 4. Copy `harbor.json` under a new file name and edit the copy.
 5. Back in Typeward, select **Reload**.
@@ -98,6 +98,10 @@ Token values are capped at 256 characters and may not contain `;`, `{`, `}`, `<`
 ### Reload after an edit
 
 **Reload** re-scans the `themes/` folder. If the theme you are editing is active, Typeward re-skins live with no restart. Reloading is manual, since Typeward never watches the folder for changes. If the active theme's file disappears from the folder, Typeward warns you and falls back to the theme's base.
+
+### Check the contrast
+
+Typeward measures the active custom theme. When a text color or a control is too close to its background, the **Custom themes** card says "Some of this theme is hard to see" and lists what is too low, such as **Secondary text**. The theme still applies. The limits are 4.5:1 for text and 3:1 for controls, the same ones the built-in themes keep.
 
 ### Switch back to a built-in theme
 

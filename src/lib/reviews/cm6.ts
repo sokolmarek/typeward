@@ -15,6 +15,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { t } from "~/i18n";
 import type { CommentThread } from "~/lib/reviews/types";
 import { recoverThreads } from "~/lib/reviews/recovery";
 
@@ -131,7 +132,7 @@ class CommentGutterMarker extends GutterMarker {
       ? "cm-review-gutter-marker cm-review-gutter-marker--todo"
       : "cm-review-gutter-marker";
     el.textContent = isTodo ? "◆" : "○";
-    el.title = isTodo ? "TODO" : "Review comment";
+    el.title = isTodo ? "TODO" : t("Review comment");
     return el;
   }
 }
@@ -356,7 +357,8 @@ export function getCurrentRanges(view: EditorView): Array<{
   status: "open" | "resolved";
   kind: ThreadKind;
 }> {
-  const ranges = view.state.field(commentField);
+  const ranges = view.state.field(commentField, false);
+  if (!ranges) return [];
   const result: Array<{
     id: string;
     from: number;

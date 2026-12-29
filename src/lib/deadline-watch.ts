@@ -12,6 +12,7 @@
 
 import { createEffect, onCleanup } from "solid-js";
 
+import { t } from "~/i18n";
 import { deadlineStatus } from "~/lib/deadlines";
 import type { Project } from "~/adapters/types";
 import { isTrashed, projects } from "~/stores/projects-store";
@@ -63,12 +64,12 @@ export function checkDeadlinesOnce(
       kind: step.kind,
       title:
         status.days < 0
-          ? `"${p.name}" is past its deadline`
-          : `"${p.name}" is due ${status.relative}`,
+          ? t('"{name}" is past its deadline', { name: p.name })
+          : t('"{name}" is due {when}', { name: p.name, when: status.relative }),
       body:
         status.days < 0
-          ? `The deadline was ${status.label}, ${status.relative}.`
-          : `Deadline: ${status.label}.`,
+          ? t("The deadline was {date}, {when}.", { date: status.label, when: status.relative })
+          : t("Deadline: {date}.", { date: status.label }),
       // The deadline date is in the key so moving the date re-arms every step,
       // which is what a user rescheduling a project expects.
       key: `deadline:${p.rootPath}:${p.deadline}:${step.id}`,

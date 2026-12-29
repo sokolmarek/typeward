@@ -1,3 +1,5 @@
+import { t } from "~/i18n";
+
 /**
  * Shared library/collection-tree primitives for the two Zotero providers
  * (local and web). The node-id scheme and resolver are identical across them;
@@ -17,6 +19,15 @@ export interface LibraryRef {
   name: string;
   kind: "user" | "group";
 }
+
+/** The library every account has. It is called what the interface calls it now. */
+export const personalLibrary = (): LibraryRef => ({
+  id: "user",
+  get name() {
+    return t("My Library");
+  },
+  kind: "user",
+});
 
 export interface CollectionRef {
   key: string;

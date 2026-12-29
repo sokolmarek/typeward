@@ -1,0 +1,230 @@
+# The signed bundle for Google Play. It publishes nothing: a person downloads the
+# bundle from the run and uploads it in the Play Console.
+#
+# Flow: `npm run release -- x.y.z` sets the version everywhere -> tag the same or
+# a later commit with android-v<x.y.z>-<build> -> push that tag -> download the
+# artifact -> Play Console. Google takes every version code once, so the next
+# upload of the same version gets the next build number, from 1 to 99
+# (scripts/android-version.mjs). To run it again by hand, choose the tag under
+# "Use workflow from"; a branch is refused.
+#
+# It is separate from release.yml, because a tablet build that fails must not
+# hold back the desktop apps, and a fix for tablets must not update them.
+#
+# THE UPLOAD KEY belongs in the environment `play`, never in the secrets of the
+# repository, which every workflow can read. Set the rule for "deployment
+# branches and tags" of that environment to the tags `android-v*` only. Its
+# secrets:
+#
+#   ANDROID_UPLOAD_KEYSTORE_BASE64    the keystore file (PKCS12) as base64
+#   ANDROID_UPLOAD_KEYSTORE_PASSWORD  its password, which is that of the key too
+#   ANDROID_UPLOAD_KEY_ALIAS          the name of the key in it
+#
+# Only the job `sign` can ask for the key. It has a runner of its own, because a
+# package or a build script could leave something behind that waits for the key.
+# Nothing from npm or Cargo runs there. It is not the key that signs what people
+# install: Google holds that one and can replace a lost upload key.
+#
+# This repository is public, and so are the logs and artifacts of its runs.
+
+name: Android release
+
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+
+concurrency:
+  group: android-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  # First, because the tests take a while and nobody wants to learn after them
+  # that the tag is wrong.
+  tag:
+    name: Tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Check that the tag fits the version of the app
+        working-directory: app
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Start this workflow from a tag like android-v0.2.0-1, not from a branch."
+            exit 1
+          fi
+          node scripts/android-version.mjs "$TAG"
+
+  tests:
+    name: Tests
+    needs: tag
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Unsigned bundle
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          # No cache in this job, for npm, cargo or Gradle: caches are shared
+          # with every other workflow, and what comes out here gets signed.
+          package-manager-cache: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: '1.100.0'
+          targets: aarch64-linux-android
+
+      # The same versions as in build.yml.
+      - name: Set up the Android SDK
+        env:
+          NDK_VERSION: 30.0.16248370
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: Install npm deps
+        working-directory: app
+        run: npm ci
+
+      - name: Fetch the LaTeX engine for tablets
+        working-directory: app
+        run: npm run fetch:texlive
+
+      - name: Verify Cargo.lock is current
+        working-directory: app/src-tauri
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Collect the license texts
+        working-directory: app
+        env:
+          TAURI_ENV_TARGET_TRIPLE: aarch64-linux-android
+        run: npm run licenses
+
+      - name: Build the bundle
+        working-directory: app
+        env:
+          VITE_MENDELEY_CLIENT_ID: ${{ vars.VITE_MENDELEY_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          node scripts/android-version.mjs "$TAG"
+          npm run tauri android build -- --aab --target aarch64 --ci \
+            --config src-tauri/gen/android/build/version.conf.json
+
+      # The `cp` of a file that the build did not make fails the job.
+      - name: Collect the results
+        working-directory: app/src-tauri/gen/android/app/build/outputs
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/release"
+          cp bundle/universalRelease/app-universal-release.aab "$RUNNER_TEMP/release/typeward-$TAG.aab"
+          cp mapping/universalRelease/mapping.txt "$RUNNER_TEMP/release/mapping.txt"
+          cp native-debug-symbols/universalRelease/native-debug-symbols.zip "$RUNNER_TEMP/release/"
+
+      - name: Hand the results over
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          # Long enough to add a missing secret and run only the next job again.
+          retention-days: 7
+
+  sign:
+    name: Signed bundle
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: play
+    timeout-minutes: 15
+    steps:
+      - name: Check that the upload key is there
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
+          PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD != '' }}
+          ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS != '' }}
+        run: |
+          if [ "$KEYSTORE $PASSWORD $ALIAS" != "true true true" ]; then
+            echo "::error::A secret of the environment 'play' is missing. Present: keystore $KEYSTORE, password $PASSWORD, alias $ALIAS. Add it and run the failed job again."
+            exit 1
+          fi
+
+      # For the check after the signature, which needs nothing but Node.
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Fetch the unsigned bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release
+
+      # The messages of jarsigner stay visible: without them a wrong password or
+      # alias is only an exit code.
+      - name: Sign the bundle
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.p12"
+          "$JAVA_HOME_21_X64/bin/jarsigner" -keystore "$RUNNER_TEMP/upload.p12" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
+            "$RUNNER_TEMP/release/typeward-$TAG.aab" "$KEY_ALIAS"
+
+      - name: Remove the upload key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
+
+      - name: Fetch bundletool
+        env:
+          VERSION: 1.18.3
+          SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$VERSION/bundletool-all-$VERSION.jar"
+          echo "$SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
+          echo "BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+
+      - name: Check the bundle
+        working-directory: app
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          node scripts/check-android-bundle.mjs "$RUNNER_TEMP/release/typeward-$TAG.aab" "$TAG"
+
+      - name: Upload the bundle, the mapping file and the native symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typeward-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 30

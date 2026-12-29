@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { PdfViewer } from "~/components/pdf/PdfViewer";
+import { languageSetting, setLanguage, t } from "~/i18n";
 import type { PdfAnnotation } from "~/lib/pdf-annotations/types";
 import {
   ACCENTS,
@@ -20,6 +21,8 @@ import {
   sendPreviewUp,
   type PreviewScroll,
 } from "~/lib/preview-window/bridge";
+import { inBackground } from "~/lib/in-background";
+import { recordError } from "~/lib/telemetry";
 
 // theme-store applies data-theme/data-accent from localStorage on import; the
 // bridge then keeps them in sync with the main window. Custom themes too.
@@ -35,6 +38,7 @@ export const PreviewWindowApp: Component = () => {
   const [pdfPath, setPdfPath] = createSignal<string | null>(null);
   const [pdfVersion, setPdfVersion] = createSignal(0);
   const [compiling, setCompiling] = createSignal(false);
+  const [stale, setStale] = createSignal(false);
   const [annotations, setAnnotations] = createSignal<PdfAnnotation[]>([]);
   const [scrollTarget, setScrollTarget] = createSignal<PreviewScroll | null>(null);
 
@@ -44,7 +48,9 @@ export const PreviewWindowApp: Component = () => {
         setPdfPath(s.pdfPath);
         setPdfVersion(s.pdfVersion);
         setCompiling(s.compiling);
+        setStale(s.stale);
         setAnnotations(s.annotations);
+        if (s.language !== languageSetting()) inBackground(setLanguage(s.language));
         if ((THEMES as readonly string[]).includes(s.theme)) setTheme(s.theme as Theme);
         if ((ACCENTS as readonly string[]).includes(s.accent)) setAccent(s.accent as Accent);
       }),
@@ -53,13 +59,17 @@ export const PreviewWindowApp: Component = () => {
     // Handshake: the main window replies to `ready` with the current state.
     sendPreviewUp({ type: "ready" });
     onCleanup(() => {
-      for (const d of disposers) void d.then((fn) => fn());
+      for (const d of disposers) void d.then((fn) => fn()).catch((e: unknown) =>
+        recordError("preview-window", "letting go of the main window failed", e),
+      );
     });
   });
 
   const reattach = () => {
     void import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) =>
       getCurrentWebviewWindow().close(),
+    ).catch((e: unknown) =>
+      recordError("preview-window", "closing the window failed", e),
     );
   };
 
@@ -69,6 +79,7 @@ export const PreviewWindowApp: Component = () => {
         path={pdfPath()}
         version={pdfVersion()}
         compiling={compiling()}
+        stale={stale()}
         embedded
         onCompile={() => sendPreviewUp({ type: "recompile" })}
         onPageClick={(page, x, y, selectedText) =>
@@ -76,17 +87,18 @@ export const PreviewWindowApp: Component = () => {
         }
         onCreateThread={(input) => sendPreviewUp({ type: "createThread", input })}
         onOpenThread={(threadId) => sendPreviewUp({ type: "openThread", threadId })}
+        onOpenLink={(url) => sendPreviewUp({ type: "openLink", url })}
         annotations={annotations()}
         scrollTarget={scrollTarget()}
       />
       <button
         type="button"
         onClick={reattach}
-        title="Reattach to the main window"
+        title={t("Reattach to the main window")}
         class="lift glass absolute bottom-3 right-4 z-20 flex h-7 items-center gap-1.5 rounded-full px-3 text-xs text-fg-2 hover:text-fg-1"
         style={{ background: "var(--color-popover-bg)" }}
       >
-        Reattach
+        {t("Reattach")}
       </button>
     </div>
   );

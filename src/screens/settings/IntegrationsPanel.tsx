@@ -1,11 +1,13 @@
 /**
- * Integrations settings panel: References / Cloud / AI / Grammar cards.
- * (Git has no card — it rides the user's own git setup and auto-enables on
- * repo detection.) One scrollable panel rather than sub-routing, so users
- * can see what's wired up in one place.
+ * The Integrations sections of Settings: references, cloud storage and AI.
+ * Git has no card: it rides the user's own git setup and turns itself on when
+ * a project is a repository.
  */
 
+import { type Msg, msg, rich, t, tn, tr } from "~/i18n";
 import { describeIpcError } from "~/lib/errors";
+import { openAppLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import {
   Check,
   ExternalLink,
@@ -25,9 +27,10 @@ import {
   setCredential,
 } from "~/integrations/auth/credentials";
 import { httpRequest } from "~/integrations/http";
-import { createOllamaProvider } from "~/integrations/ai/ollama";
+import { createOllamaProvider, parseOllamaUrl } from "~/integrations/ai/ollama";
 import { type AiProviderId, getProvider } from "~/integrations/ai/registry";
 import {
+  builtInMendeleyClientId,
   connectMendeley,
   disconnectMendeley,
   hasMendeleyClientSecret,
@@ -41,50 +44,34 @@ import {
 import { refreshAvailability } from "~/integrations/references/availability";
 import { citationProviders } from "~/integrations/references/registry";
 import { connectWebdav, disconnectWebdav } from "~/integrations/cloud/webdav";
-import { integrationsSettings, setIntegrationsSettings } from "~/stores/settings-store";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { notifySuccess } from "~/lib/toast";
+import {
+  flushSettings,
+  integrationsSettings,
+  setIntegrationsSettings,
+} from "~/stores/settings-store";
+import { isTauriAndroid } from "~/lib/platform";
 import * as ipc from "~/ipc";
-
-export type IntegrationsSection = "references" | "cloud" | "ai" | "grammar";
-
-/**
- * One card per integration category. The Settings nav exposes each as its
- * own subcategory under "Integrations"; without `section` (legacy/all)
- * every card stacks like the original single panel.
- */
-export const IntegrationsPanel: Component<{ section?: IntegrationsSection }> = (
-  props,
-) => {
-  return (
-    <div class="flex flex-col gap-3">
-      <Show when={!props.section || props.section === "references"}>
-        <ReferencesCard />
-      </Show>
-      <Show when={!props.section || props.section === "cloud"}>
-        <CloudStorageCard />
-      </Show>
-      <Show when={!props.section || props.section === "ai"}>
-        <AiCard />
-      </Show>
-      <Show when={!props.section || props.section === "grammar"}>
-        <GrammarCard />
-      </Show>
-    </div>
-  );
-};
+import { Card } from "./panel-parts";
+import { SETTINGS, type SettingId } from "./settings-index";
 
 // =================================================================
 // References card
 // =================================================================
 
-const ReferencesCard: Component = () => {
+export const ReferencesCard: Component = () => {
   return (
     <Card
-      title="References"
-      subtitle="Connect a reference manager to autocomplete \\cite{…} keys and append the aggregated library to the project's .bib."
+      title={t("References")}
+      subtitle={
+        t("Connect a reference manager to autocomplete {command} keys and append the aggregated library to the project's .bib.", {
+          command: "\\cite{…}",
+        })
+      }
     >
-      <BetterBibTexRow />
+      {/* It asks the Zotero program on the same machine. */}
+      <Show when={ipc.isDesktop()}>
+        <BetterBibTexRow />
+      </Show>
       <ZoteroWebRow />
       <MendeleyRow />
     </Card>
@@ -103,20 +90,18 @@ const BetterBibTexRow: Component = () => {
       probeZoteroLocalApi(),
       probeBetterBibTexPlugin(),
     ]);
-    return { reachable: server || localApi, bbt };
+    // Both caches outlive this row: the provider holds a 60s library/entry TTL
+    // and `readyProviders` is probed once per session. Without clearing them,
+    // this badge says Ready for a Zotero that was started in the meantime while
+    // the References panel and the sidebar's Refs tab stay empty.
+    if (settings().enabled) {
+      citationProviders()
+        .find((p) => p.id === ZOTERO_LOCAL_PROVIDER_ID)
+        ?.invalidate?.();
+      refreshAvailability();
+    }
+    return { reachable: server || localApi, readable: localApi || bbt, bbt };
   });
-
-  // Both caches outlive this row: the provider holds a 60s library/entry TTL
-  // and `readyProviders` is probed once per session. Without clearing them,
-  // starting Zotero and re-checking here flipped this badge to Ready while the
-  // References panel and the sidebar's Refs tab stayed empty.
-  const recheck = async () => {
-    await refetch();
-    citationProviders()
-      .find((p) => p.id === ZOTERO_LOCAL_PROVIDER_ID)
-      ?.invalidate?.();
-    refreshAvailability();
-  };
 
   const settings = () => integrationsSettings().references.betterBibTex;
 
@@ -132,8 +117,8 @@ const BetterBibTexRow: Component = () => {
 
   return (
     <ProviderRow
-      name="Zotero (local)"
-      hint="Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically."
+      setting="zotero-local"
+      hint={t("Talks to the Zotero app on this machine; no login needed. Works with plain Zotero 7 (enable 'Allow other applications…' under Settings → Advanced); the Better BibTeX plugin is optional and adds nicer citation keys. Your libraries (personal + groups) are discovered automatically.")}
       status={
         probe() === undefined
           ? "checking"
@@ -143,18 +128,19 @@ const BetterBibTexRow: Component = () => {
       }
       controls={
         <div class="flex items-center gap-1.5">
-          <Show when={!probe()?.reachable}>
+          <Show when={!probe()?.readable}>
             <Button
               variant="ghost"
               size="sm"
               class="h-8"
-              disabled={probe.loading}
-              onClick={() => void recheck()}
+              loading={probe.loading}
+              onClick={() => inBackground(async () => void (await refetch()))}
             >
-              {probe.loading ? "Checking…" : "Re-check"}
+              {probe.loading ? t("Checking…") : t("Re-check")}
             </Button>
           </Show>
           <Switch
+            aria-label={SETTINGS["zotero-local"].label}
             checked={settings().enabled}
             onChange={(checked) => toggle(checked)}
             disabled={!settings().enabled && !probe()?.reachable}
@@ -164,8 +150,15 @@ const BetterBibTexRow: Component = () => {
     >
       <Show when={settings().enabled && probe()?.reachable && !probe()?.bbt}>
         <div class="mt-3 text-sm text-fg-3">
-          Using Zotero's built-in API. Install Better BibTeX for stable,
-          human-readable citation keys.
+          <Show
+            when={probe()?.readable}
+            fallback={t(
+              'Zotero is running, but it does not let other apps read your library. Turn on "Allow other applications…" under Settings → Advanced in Zotero, then select {button}.',
+              { button: t("Re-check") },
+            )}
+          >
+            {t("Using Zotero's built-in API. Install Better BibTeX for stable, human-readable citation keys.")}
+          </Show>
         </div>
       </Show>
     </ProviderRow>
@@ -186,7 +179,7 @@ const ZoteroWebRow: Component = () => {
     const userId = userIdInput().trim();
     const apiKey = apiKeyInput().trim();
     if (!userId || !apiKey) {
-      setError("Both the user id and API key are required.");
+      setError(t("Both the user id and API key are required."));
       return;
     }
 
@@ -206,7 +199,9 @@ const ZoteroWebRow: Component = () => {
       });
       if (probe.status < 200 || probe.status >= 300) {
         await deleteCredential({ service: "zotero-web", account: userId });
-        throw new Error(`Zotero rejected the credentials (status ${probe.status}).`);
+        throw new Error(
+          t("Zotero rejected the credentials (status {status}).", { status: probe.status }),
+        );
       }
 
       setIntegrationsSettings({
@@ -230,7 +225,7 @@ const ZoteroWebRow: Component = () => {
     try {
       await deleteCredential({ service: "zotero-web", account: userId });
     } catch (e) {
-      notifyError("Couldn't disconnect Zotero", errorText(e));
+      notifyError(t("Couldn't disconnect Zotero"), errorText(e));
       return;
     }
     setIntegrationsSettings({
@@ -245,11 +240,11 @@ const ZoteroWebRow: Component = () => {
 
   return (
     <ProviderRow
-      name="Zotero Web API"
+      setting="zotero-web"
       hint={
         isConnected()
-          ? `Connected as user ${settings().userId}.`
-          : "Create a read-only key at zotero.org/settings/keys, then paste it along with your numeric user id."
+          ? t("Connected as user {user}.", { user: settings().userId ?? "" })
+          : t("Create a read-only key at zotero.org/settings/keys, then paste it along with your numeric user id.")
       }
       status={isConnected() ? "ready" : "unconfigured"}
       controls={
@@ -264,17 +259,17 @@ const ZoteroWebRow: Component = () => {
                 // wry swallows new-window requests — route to the system
                 // browser via the opener plugin instead.
                 e.preventDefault();
-                void openUrl("https://www.zotero.org/settings/keys");
+                openAppLink("https://www.zotero.org/settings/keys");
               }}
-              class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
+              class="lift flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
-              Get key
+              {t("Get key")}
               <ExternalLink class="ui-icon-sm" />
             </a>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
-            Disconnect
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
+            {t("Disconnect")}
           </Button>
         </Show>
       }
@@ -284,17 +279,17 @@ const ZoteroWebRow: Component = () => {
           <div class="flex items-end gap-2">
             <div class="min-w-0 flex-1">
               <TextField
-                label="User id"
+                label={t("User id")}
                 size="sm"
                 type="text"
-                placeholder="e.g. 1234567"
+                placeholder={t("e.g. {example}", { example: "1234567" })}
                 value={userIdInput()}
                 onInput={(e) => setUserIdInput(e.currentTarget.value)}
               />
             </div>
             <div class="min-w-0 flex-[2]">
               <TextField
-                label="API key"
+                label={t("API key")}
                 size="sm"
                 mono
                 type="password"
@@ -302,8 +297,8 @@ const ZoteroWebRow: Component = () => {
                 onInput={(e) => setApiKeyInput(e.currentTarget.value)}
               />
             </div>
-            <Button variant="primary" size="sm" class="h-8" onClick={handleConnect} disabled={busy()}>
-              {busy() ? "Testing…" : "Connect"}
+            <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(handleConnect())} loading={busy()}>
+              {busy() ? t("Testing…") : t("Connect")}
             </Button>
           </div>
           <Show when={error()}>
@@ -319,6 +314,7 @@ const MendeleyRow: Component = () => {
   const settings = () => integrationsSettings().references.mendeley;
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [clientIdInput, setClientIdInput] = createSignal(settings().clientId ?? "");
   const [secretInput, setSecretInput] = createSignal("");
   const [secretSaved, { refetch: refetchSecret }] = createResource(
     // Read unguarded in JSX below, so a keyring failure must not reject — an
@@ -330,6 +326,14 @@ const MendeleyRow: Component = () => {
     settings().redirectUri ?? "http://localhost:5000/callback",
   );
   const isConnected = () => Boolean(settings().profileId);
+  const missing = (): string | null => {
+    const hasId = Boolean(clientIdInput().trim() || builtInMendeleyClientId());
+    if (hasId && secretSaved()) return null;
+    if (hasId) return t("To sign in, save the client secret.");
+    return secretSaved()
+      ? t("To sign in, enter the client ID.")
+      : t("To sign in, enter the client ID and save the client secret.");
+  };
 
   const persistMendeley = (
     extra: { profileId?: string; displayName?: string } = {},
@@ -338,7 +342,11 @@ const MendeleyRow: Component = () => {
       ...integrationsSettings(),
       references: {
         ...integrationsSettings().references,
-        mendeley: { ...extra, redirectUri: redirectInput().trim() },
+        mendeley: {
+          ...extra,
+          redirectUri: redirectInput().trim(),
+          clientId: clientIdInput().trim() || undefined,
+        },
       },
     });
   };
@@ -360,7 +368,7 @@ const MendeleyRow: Component = () => {
     setError(null);
     setBusy(true);
     try {
-      persistMendeley(); // keep the redirect URL even if sign-in fails
+      persistMendeley(); // keep the app's details even if sign-in fails
       const account = await connectMendeley(redirectInput().trim());
       persistMendeley({
         profileId: account.profileId,
@@ -379,38 +387,40 @@ const MendeleyRow: Component = () => {
     try {
       await disconnectMendeley(profileId);
     } catch (e) {
-      notifyError("Couldn't disconnect Mendeley", errorText(e));
+      notifyError(t("Couldn't disconnect Mendeley"), errorText(e));
       return;
     }
-    persistMendeley(); // drop the account but keep the redirect URL for reconnect
+    persistMendeley(); // drop the account but keep the app's details for reconnect
   };
 
   return (
     <ProviderRow
-      name="Mendeley"
+      setting="mendeley"
       hint={
         isConnected()
-          ? `Connected as ${settings().displayName}.`
-          : "Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration."
+          ? t("Connected as {name}.", { name: settings().displayName ?? "" })
+          : t("Mendeley Desktop was discontinued in 2022 and the API is in maintenance mode. Use Zotero for new workflows; this exists for migration.")
       }
       status={isConnected() ? "ready" : "unconfigured"}
       controls={
         <Show
           when={isConnected()}
           fallback={
-            <Button
-              variant="primary"
-              size="sm"
-              class="h-8"
-              onClick={handleConnect}
-              disabled={busy() || !secretSaved()}
-            >
-              {busy() ? "Connecting…" : "Sign in"}
-            </Button>
+            <Show when={!missing()}>
+              <Button
+                variant="primary"
+                size="sm"
+                class="h-8"
+                onClick={() => inBackground(handleConnect())}
+                loading={busy()}
+              >
+                {busy() ? t("Connecting…") : t("Sign in")}
+              </Button>
+            </Show>
           }
         >
-          <Button variant="ghost" size="sm" class="h-8" onClick={handleDisconnect}>
-            Disconnect
+          <Button variant="ghost" size="sm" class="h-8" onClick={() => inBackground(handleDisconnect())}>
+            {t("Disconnect")}
           </Button>
         </Show>
       }
@@ -418,38 +428,56 @@ const MendeleyRow: Component = () => {
       <Show when={!isConnected()}>
         <div class="mt-3 flex flex-col gap-2">
           <div class="text-xs text-fg-3">
-            Mendeley is a confidential OAuth client. The Redirect URL below must match the
-            one registered in your app at dev.mendeley.com{" "}
-            <strong>character-for-character</strong> (host, port, path, and any trailing
-            slash). Set both to the same value (e.g.{" "}
-            <span class="mono">http://localhost:5000/callback</span>), then paste the app
-            secret (stored in your OS keyring).
+            {rich(
+              "Mendeley lets a program in only through an app that is registered with it. Register your own at dev.mendeley.com, then enter its ID and secret here. The redirect URL must match the one in your app <b>character for character</b> (host, port, path, and any trailing slash). The secret goes to your system keyring.",
+              { b: (text) => <strong>{text}</strong> },
+            )}
           </div>
+          <Show when={missing()}>
+            <div role="status" class="text-sm text-fg-2">
+              {missing()}
+            </div>
+          </Show>
           <TextField
-            label="Redirect URL"
+            label={t("Client ID")}
             size="sm"
             mono
             type="text"
-            placeholder="e.g. http://localhost:5000/callback"
+            placeholder={builtInMendeleyClientId() ? t("Built in##the client ID") : ""}
+            description={
+              builtInMendeleyClientId()
+                ? t("The built-in ID works only with the secret of the same app. Enter the ID of your own app to use its secret.")
+                : undefined
+            }
+            value={clientIdInput()}
+            onInput={(e) => setClientIdInput(e.currentTarget.value)}
+            onChange={() => persistMendeley()}
+          />
+          <TextField
+            label={t("Redirect URL")}
+            size="sm"
+            mono
+            type="text"
+            placeholder={t("e.g. {example}", { example: "http://localhost:5000/callback" })}
             value={redirectInput()}
             onInput={(e) => setRedirectInput(e.currentTarget.value)}
             onChange={() => persistMendeley()}
           />
           <div class="text-xs text-fg-3">
-            App will send:{" "}
-            <span class="mono select-text text-fg-2">
-              {redirectInput().trim() || "http://localhost:5000/callback"}
-            </span>
-            . This is what Mendeley must have registered.
+            {rich(
+              "App will send: <a>{url}</a>. This is what Mendeley must have registered.",
+              { a: (text) => <span class="mono select-text text-fg-2">{text}</span> },
+              { url: redirectInput().trim() || "http://localhost:5000/callback" },
+            )}
           </div>
           <div class="flex items-end gap-2">
             <div class="min-w-0 flex-1">
               <TextField
-                label="Client secret"
+                label={t("Client secret")}
                 size="sm"
                 mono
                 type="password"
-                placeholder={secretSaved() ? "Saved (paste to replace)" : ""}
+                placeholder={secretSaved() ? t("Saved (paste to replace)") : ""}
                 value={secretInput()}
                 onInput={(e) => setSecretInput(e.currentTarget.value)}
               />
@@ -458,12 +486,19 @@ const MendeleyRow: Component = () => {
               variant="secondary"
               size="sm"
               class="h-8"
-              onClick={handleSaveSecret}
+              onClick={() => inBackground(handleSaveSecret())}
               disabled={!secretInput().trim()}
             >
-              {secretSaved() ? "Update" : "Save secret"}
+              {secretSaved() ? t("Update##the saved secret") : t("Save secret")}
             </Button>
           </div>
+        </div>
+      </Show>
+      {/* Android stops an app that is out of sight after about a minute, and the
+          browser's request then waits until the app is in front again. */}
+      <Show when={busy() && isTauriAndroid()}>
+        <div role="status" class="mt-3 text-xs text-fg-2">
+          {t("Allow access in the browser, then come back to Typeward to finish.")}
         </div>
       </Show>
       <Show when={error()}>
@@ -477,11 +512,11 @@ const MendeleyRow: Component = () => {
 // Cloud storage card
 // =================================================================
 
-const CloudStorageCard: Component = () => {
+export const CloudStorageCard: Component = () => {
   return (
     <Card
-      title="Cloud storage"
-      subtitle="Open a project from a WebDAV server. Files stay local-first; the engine polls for remote changes and pushes on autosave."
+      title={t("Cloud storage")}
+      subtitle={t("Open a project from a WebDAV server. Files stay local-first; the engine polls for remote changes and pushes on autosave.")}
     >
       <WebdavRow />
     </Card>
@@ -512,7 +547,7 @@ const WebdavRow: Component = () => {
     setError(null);
     const user = username().trim();
     if (!url().trim() || !user || !password()) {
-      setError("Server URL, username, and app password are all required.");
+      setError(t("Server URL, username, and app password are all required."));
       return;
     }
     setBusy(true);
@@ -557,7 +592,7 @@ const WebdavRow: Component = () => {
     try {
       await disconnectWebdav(accountId);
     } catch (e) {
-      notifyError("Couldn't disconnect WebDAV", errorText(e));
+      notifyError(t("Couldn't disconnect WebDAV"), errorText(e));
       return;
     }
     setIntegrationsSettings({
@@ -572,8 +607,8 @@ const WebdavRow: Component = () => {
 
   return (
     <ProviderRow
-      name="WebDAV"
-      hint="Self-hosted or hosted WebDAV: Nextcloud, ownCloud, Fastmail, mailbox.org, a NAS. Use an app password (not your account password); it's required when 2FA is on. Files sync through a local cache, so edits work offline and conflicts surface as `.conflict-*` files."
+      setting="webdav"
+      hint={t("Self-hosted or hosted WebDAV: Nextcloud, ownCloud, Fastmail, mailbox.org, a NAS. Use an app password (not your account password); it's required when 2FA is on. Files sync through a local cache, so edits work offline and conflicts surface as `.conflict-*` files.")}
       status={accounts().length > 0 ? "ready" : "unconfigured"}
       controls={
         <Button
@@ -582,7 +617,7 @@ const WebdavRow: Component = () => {
           class="h-8"
           onClick={() => setAdding(!adding())}
         >
-          {adding() ? "Cancel" : "Add server"}
+          {adding() ? t("Cancel") : t("Add server")}
         </Button>
       }
     >
@@ -596,9 +631,9 @@ const WebdavRow: Component = () => {
                   variant="ghost"
                   size="sm"
                   class="h-8"
-                  onClick={() => void handleDisconnect(acc.accountId)}
+                  onClick={() => inBackground(handleDisconnect(acc.accountId))}
                 >
-                  Disconnect
+                  {t("Disconnect")}
                 </Button>
               </div>
             )}
@@ -606,17 +641,19 @@ const WebdavRow: Component = () => {
           <Show when={adding()}>
             <div class="flex flex-col gap-2">
               <TextField
-                label="Server URL"
+                label={t("Server URL")}
                 size="sm"
                 type="text"
-                placeholder="e.g. https://cloud.example.com/remote.php/dav/files/you/"
+                placeholder={t("e.g. {example}", {
+                  example: "https://cloud.example.com/remote.php/dav/files/you/",
+                })}
                 value={url()}
                 onInput={(e) => setUrl(e.currentTarget.value)}
               />
               <div class="flex gap-2">
                 <div class="min-w-0 flex-1">
                   <TextField
-                    label="Username"
+                    label={t("Username")}
                     size="sm"
                     type="text"
                     value={username()}
@@ -625,7 +662,7 @@ const WebdavRow: Component = () => {
                 </div>
                 <div class="min-w-0 flex-[2]">
                   <TextField
-                    label="App password"
+                    label={t("App password")}
                     size="sm"
                     mono
                     type="password"
@@ -641,12 +678,11 @@ const WebdavRow: Component = () => {
                   onInput={(e) => setAllowPrivate(e.currentTarget.checked)}
                   class="h-3 w-3 rounded accent-[var(--color-accent-1)]"
                 />
-                Allow a private / LAN server (10.x, 172.16.x, 192.168.x). Loopback and
-                cloud-metadata addresses stay blocked.
+                {t("Allow a private / LAN server (10.x, 172.16.x, 192.168.x). Loopback and cloud-metadata addresses stay blocked.")}
               </label>
               <div>
-                <Button variant="primary" size="sm" class="h-8" onClick={handleAdd} disabled={busy()}>
-                  {busy() ? "Connecting…" : "Connect"}
+                <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(handleAdd())} loading={busy()}>
+                  {busy() ? t("Connecting…") : t("Connect")}
                 </Button>
               </div>
               <Show when={error()}>
@@ -666,8 +702,8 @@ const WebdavRow: Component = () => {
 
 interface AiKnownProvider {
   id: AiProviderId;
-  name: string;
-  hint: string;
+  readonly name: string;
+  hint: Msg;
   /** Keyring service for the API key. Ollama has no auth. */
   keyringService?: string;
   /** URL to drop the user at when they need a key. */
@@ -681,28 +717,30 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
   anthropic: {
     id: "anthropic",
     name: "Claude (Anthropic)",
-    hint: "Paste a key from console.anthropic.com → API Keys. Streaming via the Messages API; the key never leaves the keyring.",
+    hint: msg("Paste a key from console.anthropic.com → API Keys. Streaming via the Messages API; the key never leaves the keyring."),
     keyringService: "anthropic",
     keyUrl: "https://console.anthropic.com/settings/keys",
   },
   openai: {
     id: "openai",
     name: "ChatGPT (OpenAI)",
-    hint: "Paste a key from platform.openai.com → API keys. Chat Completions endpoint with bearer auth.",
+    hint: msg("Paste a key from platform.openai.com → API keys. Chat Completions endpoint with bearer auth."),
     keyringService: "openai",
     keyUrl: "https://platform.openai.com/api-keys",
   },
   gemini: {
     id: "gemini",
     name: "Gemini (Google)",
-    hint: "Paste an API key from aistudio.google.com. The key attaches as a request header inside the Rust layer; it never leaves the keyring on the frontend side.",
+    hint: msg("Paste an API key from aistudio.google.com. The key attaches as a request header inside the Rust layer; it never leaves the keyring on the frontend side."),
     keyringService: "gemini",
     keyUrl: "https://aistudio.google.com/apikey",
   },
   ollama: {
     id: "ollama",
-    name: "Ollama (local)",
-    hint: "Local models via the Ollama app. Auto-detected, nothing to configure: install from ollama.com, pull a model, and it shows up here.",
+    get name() {
+      return SETTINGS.ollama.label;
+    },
+    hint: msg("Models that run through the Ollama app on this computer. No account and no key."),
   },
 };
 
@@ -713,10 +751,14 @@ const AI_PROVIDERS: Record<AiProviderId, AiKnownProvider> = {
 // provider keeps working, it just can't be (re)configured from Settings.
 const AI_PROVIDER_LIST: AiKnownProvider[] = [AI_PROVIDERS.ollama];
 
-const AiCard: Component = () => {
+export const AiCard: Component = () => {
   const ai = () => integrationsSettings().ai;
+  // Set by a user who is setting the assistant up right now. Opening this page
+  // is no such moment, or it would undo a click on "Active".
+  let settingUp = false;
 
   const setActive = (id: string | undefined) => {
+    settingUp = false;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), activeProvider: id },
@@ -724,6 +766,7 @@ const AiCard: Component = () => {
   };
 
   const setEnabled = (enabled: boolean) => {
+    settingUp = enabled;
     setIntegrationsSettings({
       ...integrationsSettings(),
       ai: { ...ai(), enabled },
@@ -733,17 +776,30 @@ const AiCard: Component = () => {
   return (
     <Card
       title="AI"
-      subtitle="Optional assistant chat in the editor, routed through the provider you pick. Turn it off to hide every AI surface: no provider runs, nothing leaves the machine."
+      subtitle={t("Optional assistant chat in the editor, routed through the provider you pick. Turn it off to hide every AI surface: no provider runs, nothing leaves the machine.")}
     >
       <ProviderRow
-        name="AI assistant"
-        hint="Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below."
+        setting="ai-assistant"
+        hint={t("Master switch. Off removes the chat panel and its toolbar button from the editor and deactivates the provider below.")}
         status={ai().enabled ? "ready" : "unconfigured"}
-        controls={<Switch checked={ai().enabled} onChange={setEnabled} />}
+        controls={
+          <Switch aria-label={SETTINGS["ai-assistant"].label} checked={ai().enabled} onChange={setEnabled} />
+        }
       />
       <Show when={ai().enabled}>
         <For each={AI_PROVIDER_LIST}>
-          {(p) => <AiProviderRow provider={p} onActivate={setActive} />}
+          {(p) => (
+            <AiProviderRow
+              provider={p}
+              onActivate={setActive}
+              onSetUp={() => {
+                settingUp = true;
+              }}
+              onReady={() => {
+                if (settingUp && ai().enabled && !ai().activeProvider) setActive(p.id);
+              }}
+            />
+          )}
         </For>
       </Show>
     </Card>
@@ -753,10 +809,15 @@ const AiCard: Component = () => {
 const AiProviderRow: Component<{
   provider: AiKnownProvider;
   onActivate: (id: string | undefined) => void;
+  /** The user asked to look for the provider again. */
+  onSetUp: () => void;
+  /** The provider answered and has a model to talk to. */
+  onReady: () => void;
 }> = (props) => {
   const ai = () => integrationsSettings().ai;
   const [apiKeyInput, setApiKeyInput] = createSignal("");
   const [baseUrlInput, setBaseUrlInput] = createSignal(ai().ollamaBaseUrl ?? "");
+  const [baseUrlError, setBaseUrlError] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -782,7 +843,12 @@ const AiProviderRow: Component<{
       if (base === null) return null;
       const provider = createOllamaProvider(base || undefined);
       try {
+        // Rust lets a request through to a new port once the setting is saved.
+        // The effect that notices the change runs after this function starts.
+        await Promise.resolve();
+        await flushSettings();
         const models = await provider.models();
+        if (models.length > 0) props.onReady();
         return { ok: true as const, models: models.map((m) => m.id) };
       } catch {
         return { ok: false as const, models: [] as string[] };
@@ -807,7 +873,7 @@ const AiProviderRow: Component<{
     if (!service) return;
     const value = apiKeyInput().trim();
     if (!value) {
-      setError("Paste a key first.");
+      setError(t("Paste a key first."));
       return;
     }
     setBusy(true);
@@ -839,7 +905,7 @@ const AiProviderRow: Component<{
       const { deleteCredential } = await import("~/integrations/auth/credentials");
       await deleteCredential({ service, account: "default" });
     } catch (e) {
-      notifyError("Couldn't remove API key", errorText(e));
+      notifyError(t("Couldn't remove API key"), errorText(e));
       return;
     }
     if (ai().activeProvider === props.provider.id) {
@@ -848,17 +914,24 @@ const AiProviderRow: Component<{
     await refetchKey();
   };
 
-  const persistOllamaBaseUrl = () => {
+  const persistOllamaBaseUrl = (typed: string) => {
+    const { url, error } = parseOllamaUrl(typed);
+    setBaseUrlError(error);
+    if (error) return;
+    setBaseUrlInput(url ?? "");
+    if (url === ai().ollamaBaseUrl) return;
+    props.onSetUp();
     setIntegrationsSettings({
       ...integrationsSettings(),
-      ai: { ...ai(), ollamaBaseUrl: baseUrlInput().trim() || undefined },
+      ai: { ...ai(), ollamaBaseUrl: url },
     });
   };
 
   return (
     <ProviderRow
       name={props.provider.name}
-      hint={props.provider.hint}
+      setting={props.provider.id === "ollama" ? "ollama" : undefined}
+      hint={tr(props.provider.hint)}
       status={status()}
       controls={
         <div class="flex items-center gap-1.5">
@@ -871,7 +944,7 @@ const AiProviderRow: Component<{
                 props.onActivate(isActive() ? undefined : props.provider.id);
               }}
             >
-              {isActive() ? "Active" : "Use this"}
+              {isActive() ? t("Active") : t("Use this")}
             </Button>
           </Show>
           <Show when={props.provider.keyUrl && !hasKey()}>
@@ -881,11 +954,11 @@ const AiProviderRow: Component<{
               rel="noopener noreferrer"
               onClick={(e) => {
                 e.preventDefault();
-                if (props.provider.keyUrl) void openUrl(props.provider.keyUrl);
+                if (props.provider.keyUrl) openAppLink(props.provider.keyUrl);
               }}
-              class="lift flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
+              class="lift flex h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg-2 hover:text-fg-1 hover:bg-[var(--color-control-fill)]"
             >
-              Get key
+              {t("Get key")}
               <ExternalLink class="ui-icon-sm" />
             </a>
           </Show>
@@ -896,7 +969,7 @@ const AiProviderRow: Component<{
         <div class="mt-3 flex items-end gap-2">
           <div class="min-w-0 flex-1">
             <TextField
-              label="API key"
+              label={t("API key")}
               size="sm"
               mono
               type="password"
@@ -904,91 +977,118 @@ const AiProviderRow: Component<{
               onInput={(e) => setApiKeyInput(e.currentTarget.value)}
             />
           </div>
-          <Button variant="primary" size="sm" class="h-8" onClick={saveKey} disabled={busy()}>
-            {busy() ? "Testing…" : "Save"}
+          <Button variant="primary" size="sm" class="h-8" onClick={() => inBackground(saveKey())} loading={busy()}>
+            {busy() ? t("Testing…") : t("Save")}
           </Button>
         </div>
       </Show>
       <Show when={props.provider.keyringService && hasKey()}>
         <div class="mt-3 text-xs text-fg-3">
-          Key stored in keyring as <span class="mono">{props.provider.keyringService}</span>.
+          {rich(
+            "Key stored in keyring as <a>{service}</a>.",
+            { a: (text) => <span class="mono">{text}</span> },
+            { service: props.provider.keyringService ?? "" },
+          )}
           <button
             type="button"
-            onClick={removeKey}
+            onClick={() => inBackground(removeKey())}
             class="ml-2 text-[var(--color-err)] hover:underline"
           >
-            Remove
+            {t("Remove")}
           </button>
         </div>
       </Show>
-      <Show when={props.provider.id === "ollama"}>
-        <Show
-          when={ollamaProbe()?.ok}
-          fallback={
-            <div class="mt-3 flex flex-col gap-2 text-sm text-fg-2">
-              <Show when={ollamaProbe() && !ollamaProbe()!.ok}>
-                <div class="text-fg-3">
-                  Ollama isn't running. Install it from{" "}
-                  <span class="mono text-fg-2">ollama.com</span>, pull a model
-                  (e.g. <span class="mono text-fg-2">ollama pull gemma3</span>),
-                  and it's detected automatically; no setup needed.
-                </div>
-                {/* Only useful when the daemon runs somewhere non-default. */}
-                <div class="flex items-end gap-2">
-                  <div class="min-w-0 flex-1">
-                    <TextField
-                      label="Custom URL (optional)"
-                      size="sm"
-                      mono
-                      type="text"
-                      value={baseUrlInput()}
-                      onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
-                      onBlur={persistOllamaBaseUrl}
-                      placeholder="e.g. http://localhost:11434"
-                    />
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void refetchOllama()}
+      <Show when={props.provider.id === "ollama" && ollamaProbe()}>
+        {(probe) => (
+          <div class="mt-3 flex flex-col gap-3 text-sm text-fg-3">
+            <div class="flex items-center gap-2">
+              <div role="status" class="min-w-0 flex-1">
+                <Show
+                  when={probe().ok}
+                  fallback={
+                    <Show
+                      when={ai().ollamaBaseUrl}
+                      fallback={rich(
+                        "Ollama is not running. Install it from <a>{site}</a> and start it, then check again.",
+                        { a: (text) => <span class="mono text-fg-2">{text}</span> },
+                        { site: "ollama.com" },
+                      )}
+                    >
+                      {rich(
+                        "Nothing answers at <a>{address}</a>. Start Ollama there or change the address.",
+                        { a: (text) => <span class="mono text-fg-2">{text}</span> },
+                        { address: ai().ollamaBaseUrl ?? "" },
+                      )}
+                    </Show>
+                  }
+                >
+                  <Show
+                    when={probe().models.length > 0}
+                    fallback={rich(
+                      "Ollama is running but has no models. Get one with a command such as <a>{command}</a>, then check again.",
+                      { a: (text) => <span class="mono select-text text-fg-2">{text}</span> },
+                      { command: "ollama pull gemma3" },
+                    )}
                   >
-                    Re-check
-                  </Button>
-                </div>
+                    <span class="text-fg-2">
+                      {tn(probe().models.length, "{n} model", "{n} models")}
+                    </span>{" "}
+                    <span class="mono">
+                      ({probe().models.slice(0, 3).join(", ")}
+                      {probe().models.length > 3 ? ", …" : ""})
+                    </span>
+                    <Show when={!ai().activeProvider}>
+                      {" "}
+                      {rich(
+                        "Choose <b>{button}</b> to answer with Ollama.",
+                        { b: (text) => <strong>{text}</strong> },
+                        { button: t("Use this") },
+                      )}
+                    </Show>
+                  </Show>
+                </Show>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 flex-shrink-0"
+                loading={ollamaProbe.loading}
+                onClick={() => {
+                  if (probe().models.length === 0) props.onSetUp();
+                  inBackground(refetchOllama());
+                }}
+              >
+                {ollamaProbe.loading ? t("Checking…") : t("Re-check")}
+              </Button>
+            </div>
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <TextField
+                  label={t("Address##of a server")}
+                  size="sm"
+                  mono
+                  type="text"
+                  value={baseUrlInput()}
+                  error={baseUrlError()}
+                  description={t("Leave this empty unless you start Ollama on another port.")}
+                  onInput={(e) => setBaseUrlInput(e.currentTarget.value)}
+                  onChange={(e) => persistOllamaBaseUrl(e.currentTarget.value)}
+                  placeholder={t("e.g. {example}", { example: "http://localhost:9999" })}
+                />
+              </div>
+              <Show when={baseUrlInput()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="mt-6 h-8 flex-shrink-0"
+                  onClick={() => persistOllamaBaseUrl("")}
+                >
+                  {t("Use default")}
+                </Button>
               </Show>
             </div>
-          }
-        >
-          <div class="mt-3 flex items-center gap-2 text-sm text-fg-3">
-            <span>
-              Detected
-              <Show when={ai().ollamaBaseUrl}>
-                {" "}at <span class="mono">{ai().ollamaBaseUrl}</span>
-              </Show>
-              {" "}·{" "}
-              <span class="text-fg-2">
-                {ollamaProbe()!.models.length} model
-                {ollamaProbe()!.models.length === 1 ? "" : "s"}
-              </span>
-              <Show when={ollamaProbe()!.models.length > 0}>
-                {" "}
-                <span class="mono">
-                  ({ollamaProbe()!.models.slice(0, 3).join(", ")}
-                  {ollamaProbe()!.models.length > 3 ? ", …" : ""})
-                </span>
-              </Show>
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="ml-auto"
-              aria-label="Refresh models"
-              onClick={() => void refetchOllama()}
-            >
-              <RefreshCw class="ui-icon-sm" />
-            </Button>
           </div>
-        </Show>
+        )}
       </Show>
       <Show when={error()}>
         <div class="mt-3 select-text text-xs text-[var(--color-err)]">{error()}</div>
@@ -1007,194 +1107,29 @@ async function probeProvider(
     const status = await getProvider(id).status();
     if (status === "ready") return { ok: true };
     const name = AI_PROVIDERS[id].name;
-    return { ok: false, message: `${name} rejected the key or is unreachable (status: ${status}).` };
+    return {
+      ok: false,
+      message: t("{provider} rejected the key or is unreachable (status: {status}).", {
+        provider: name,
+        status,
+      }),
+    };
   } catch (err) {
     return { ok: false, message: describeIpcError(err) };
   }
 }
 
 // =================================================================
-// Grammar card
-// =================================================================
-
-const DIALECT_LABELS: Record<ipc.GrammarDialect, string> = {
-  "en-US": "American",
-  "en-GB": "British",
-  "en-CA": "Canadian",
-  "en-AU": "Australian",
-  "en-IN": "Indian",
-};
-
-const GrammarCard: Component = () => {
-  const grammar = () => integrationsSettings().grammar;
-
-  const toggle = (enabled: boolean) => {
-    setIntegrationsSettings({
-      ...integrationsSettings(),
-      grammar: { ...grammar(), enabled },
-    });
-  };
-
-  const setDialect = (language: string) => {
-    setIntegrationsSettings({
-      ...integrationsSettings(),
-      grammar: { ...grammar(), language },
-    });
-  };
-
-  const [words, { refetch: refetchWords }] = createResource(async () => {
-    try {
-      return await ipc.grammarListWords();
-    } catch {
-      return [] as string[];
-    }
-  });
-  const [managing, setManaging] = createSignal(false);
-  const [clearing, setClearing] = createSignal(false);
-
-  const removeWord = async (word: string) => {
-    try {
-      await ipc.grammarRemoveWord(word);
-      await refetchWords();
-    } catch (e) {
-      notifyError("Couldn't remove word", errorText(e));
-    }
-  };
-
-  const resetIgnored = async () => {
-    setClearing(true);
-    try {
-      await ipc.grammarClearIgnored();
-      notifySuccess("Ignored lints cleared", "Previously dismissed suggestions will show again.");
-    } catch (e) {
-      notifyError("Couldn't reset ignored lints", errorText(e));
-    } finally {
-      setClearing(false);
-    }
-  };
-
-  return (
-    <Card
-      title="Grammar"
-      subtitle="Local Harper grammar + spell check. Runs in-process via the Rust crate: zero network, all on-device. LaTeX commands and Typst code are skipped automatically; diagnostics surface as squiggles with one-click fixes."
-    >
-      <ProviderRow
-        name="Harper"
-        hint="Rust-native English grammar engine. Underlines spelling, grammar, and style issues with quick-fix suggestions."
-        status={grammar().enabled ? "ready" : "unconfigured"}
-        controls={<Switch checked={grammar().enabled} onChange={toggle} />}
-      >
-        <Show when={grammar().enabled}>
-          <div class="mt-4 flex flex-col gap-3">
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">English dialect</div>
-                <div class="text-xs text-fg-3">
-                  Spelling and usage rules follow the selected variety.
-                </div>
-              </div>
-              <select
-                value={grammar().language ?? "en-US"}
-                onChange={(e) => setDialect(e.currentTarget.value)}
-                class="glass-inset h-8 rounded-md px-2.5 text-sm text-fg-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
-              >
-                <For each={ipc.GRAMMAR_DIALECTS}>
-                  {(d) => (
-                    <option value={d}>
-                      {DIALECT_LABELS[d]} ({d})
-                    </option>
-                  )}
-                </For>
-              </select>
-            </div>
-
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">
-                  Personal dictionary: {words()?.length ?? 0}{" "}
-                  {(words()?.length ?? 0) === 1 ? "word" : "words"}
-                </div>
-                <div class="text-xs text-fg-3">
-                  Words you added via "Add to dictionary" are never flagged.
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                class="h-8"
-                onClick={() => setManaging((v) => !v)}
-              >
-                {managing() ? "Done" : "Manage"}
-              </Button>
-            </div>
-
-            <Show when={managing()}>
-              <div class="glass-inset rounded-md p-1">
-                <Show
-                  when={(words()?.length ?? 0) > 0}
-                  fallback={
-                    <div class="px-2 py-3 text-center text-xs text-fg-3">
-                      No custom words yet.
-                    </div>
-                  }
-                >
-                  <div class="max-h-48 overflow-y-auto">
-                    <For each={words()}>
-                      {(word) => (
-                        <div class="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-[var(--color-control-fill)]">
-                          <span class="mono truncate text-sm text-fg-1">{word}</span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${word}`}
-                            class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:text-[var(--color-err)]"
-                            onClick={() => void removeWord(word)}
-                          >
-                            <X class="ui-icon-sm" />
-                          </button>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </Show>
-
-            <div class="flex items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-fg-1">Ignored suggestions</div>
-                <div class="text-xs text-fg-3">
-                  Restore every lint you dismissed with "Ignore".
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-8"
-                onClick={() => void resetIgnored()}
-                disabled={clearing()}
-              >
-                Reset ignored lints
-              </Button>
-            </div>
-          </div>
-        </Show>
-      </ProviderRow>
-    </Card>
-  );
-};
-
-// =================================================================
 // Shared layout
 // =================================================================
 
-type ProviderStatus = "ready" | "unconfigured" | "unreachable" | "checking" | "error";
+type ProviderStatus = "ready" | "unconfigured" | "unreachable" | "checking";
 
-const STATUS_TEXT: Record<ProviderStatus, string> = {
-  ready: "Ready",
-  unconfigured: "Not configured",
-  unreachable: "Not reachable",
-  checking: "Checking…",
-  error: "Error",
+const STATUS_TEXT: Record<ProviderStatus, Msg> = {
+  ready: msg("Ready##a connection"),
+  unconfigured: msg("Not configured"),
+  unreachable: msg("Not reachable"),
+  checking: msg("Checking…"),
 };
 
 const STATUS_BG: Record<ProviderStatus, string> = {
@@ -1202,7 +1137,6 @@ const STATUS_BG: Record<ProviderStatus, string> = {
   unconfigured: "var(--color-control-fill)",
   unreachable: "color-mix(in srgb, var(--color-err) 18%, transparent)",
   checking: "var(--color-control-fill)",
-  error: "color-mix(in srgb, var(--color-err) 18%, transparent)",
 };
 
 const STATUS_FG: Record<ProviderStatus, string> = {
@@ -1210,21 +1144,27 @@ const STATUS_FG: Record<ProviderStatus, string> = {
   unconfigured: "var(--color-fg-3)",
   unreachable: "color-mix(in srgb, var(--color-err) 65%, var(--color-fg-1))",
   checking: "var(--color-fg-3)",
-  error: "color-mix(in srgb, var(--color-err) 65%, var(--color-fg-1))",
 };
 
 const ProviderRow: Component<{
-  name: string;
+  setting?: SettingId;
+  /** For a provider that is not a setting of its own. */
+  name?: string;
   hint: string;
   status: ProviderStatus;
   controls: JSX.Element;
   children?: JSX.Element;
 }> = (props) => (
-  <div class="border-t border-glass-stroke px-5 py-4 first:border-t-0">
+  <div
+    class="border-t border-glass-stroke px-5 py-4 first:border-t-0"
+    data-setting={props.setting}
+  >
     <div class="flex items-start gap-4">
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
-          <span class="text-base font-medium text-fg-1">{props.name}</span>
+          <span class="text-base font-medium text-fg-1">
+            {props.name ?? SETTINGS[props.setting!].label}
+          </span>
           <span
             class="mono inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider"
             style={{ background: STATUS_BG[props.status], color: STATUS_FG[props.status] }}
@@ -1232,13 +1172,13 @@ const ProviderRow: Component<{
             <Show when={props.status === "ready"}>
               <Check class="ui-icon-sm" />
             </Show>
-            <Show when={props.status === "unreachable" || props.status === "error"}>
+            <Show when={props.status === "unreachable"}>
               <X class="ui-icon-sm" />
             </Show>
             <Show when={props.status === "checking"}>
               <RefreshCw class="ui-icon-sm animate-spin" />
             </Show>
-            {STATUS_TEXT[props.status]}
+            {tr(STATUS_TEXT[props.status])}
           </span>
         </div>
         <div class="mt-0.5 text-sm leading-relaxed text-fg-3">{props.hint}</div>
@@ -1246,24 +1186,5 @@ const ProviderRow: Component<{
       <div class="flex-shrink-0">{props.controls}</div>
     </div>
     {props.children}
-  </div>
-);
-
-// Local Card kept inline so this panel doesn't depend on
-// SettingsScreen's internal primitives (those aren't exported).
-
-const Card: Component<{
-  title: string;
-  subtitle?: string;
-  children: JSX.Element;
-}> = (props) => (
-  <div class="glass overflow-hidden rounded-xl">
-    <div class="border-b border-glass-stroke px-5 py-4">
-      <div class="text-base font-semibold tracking-tight text-fg-1">{props.title}</div>
-      <Show when={props.subtitle}>
-        <div class="mt-0.5 text-sm leading-relaxed text-fg-2">{props.subtitle}</div>
-      </Show>
-    </div>
-    <div>{props.children}</div>
   </div>
 );

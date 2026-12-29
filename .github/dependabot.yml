@@ -1,0 +1,80 @@
+# Security updates open on their own once "Dependabot security updates" is on in
+# the repository settings. This file covers routine version updates: monthly and
+# grouped, so a solo maintainer reviews a few pull requests rather than dozens,
+# and delayed a week so a bad or hijacked release has time to be pulled.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      frontend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Exact pin, bumped by hand together with its engine assets.
+      - dependency-name: "@typeward/texlive-wasm"
+      # Exact pin: later releases drop a fallback that WebKit before 17.4 needs.
+      - dependency-name: "pdfjs-dist"
+      # These move together, once corvu supports Solid 2.
+      - dependency-name: "solid-js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@kobalte/core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@solidjs/router"
+        update-types: ["version-update:semver-major"]
+      # The Tauri packages must match the crate versions, so they are bumped
+      # together by hand.
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: npm
+    directory: /docs
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      docs:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(docs)"
+    ignore:
+      # Astro's checker does not support TypeScript 7 yet.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Bumped by hand together with the npm side, see above.
+      - dependency-name: "tauri"
+      - dependency-name: "tauri-*"

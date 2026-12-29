@@ -1,7 +1,7 @@
 [package]
 name = "typeward"
-version = "0.1.1"
-description = "Typeward — multiplatform editor for LaTeX and Typst"
+version = "0.2.0"
+description = "Typeward, a multiplatform editor for LaTeX and Typst"
 authors = ["Typeward"]
 edition = "2024"
 # Commons Clause has no SPDX identifier, so point at the file instead.
@@ -13,29 +13,20 @@ name = "typeward_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 # protocol-asset backs app.security.assetProtocol (convertFileSrc) — the only
 # cross-platform way to load local figures as webview subresources.
-tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-shell = "2"
-tauri-plugin-fs = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-opener = "2"
-tauri-plugin-clipboard-manager = "2"
-# Auto-updater. Dormant until an updater keypair exists: the pubkey in
-# tauri.conf.json is a "" placeholder and `bundle.createUpdaterArtifacts`
-# stays false in the checked-in config, so a keyless `tauri build` never signs
-# anything and the runtime check is a no-op (see src/lib/updater.ts). The
-# plugin only reads/parses the pubkey at check time, not at init, so an empty
-# pubkey doesn't break app startup or a local build. tauri-plugin-process backs
-# the post-install relaunch.
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+tauri = { version = "2.13.1", features = ["protocol-asset"] }
+tauri-plugin-shell = "2.6"
+tauri-plugin-fs = "2.8"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+tauri-plugin-clipboard-manager = "2.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-notify = "8"
+notify = "9"
 which = "8"
 thiserror = "2"
 # Cross-file \label rename + find-references match the ref/label command
@@ -43,48 +34,56 @@ thiserror = "2"
 regex = "1"
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }
-dirs = "6"
+dirs = "7"
 
 # Integrations foundation (Phase 0): outbound HTTP, OS keyring, OAuth PKCE,
 # loopback redirect server. Kept behind project-scoped IPC commands so the
 # capability surface stays minimal.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "stream", "gzip", "brotli"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.10"
 url = "2"
 sha2 = "0.11"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 # Project history (history.rs): gzip for the content-addressed version blobs.
 # Already compiled transitively through zip's `deflate` feature, so promoting
 # it to a direct dep adds zero compile weight.
 flate2 = "1"
+# Reads package archives: Typst Universe (typst_engine/packages.rs) and the full
+# LaTeX set (tablet_latex/packages.rs). Already in the graph through the updater.
+tar = { version = "0.4", default-features = false }
 
 # PDF annotation export (E7). `lopdf` edits existing PDFs (appends `/Annot`
 # objects to a page's `/Annots`); `pdf-writer` is create-only and can't reopen a
 # compiled PDF. Trimmed to just the parser — the date/rayon default features
 # aren't used for load → append-annotation → save.
-lopdf = { version = "0.44", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 
-# Grammar — Phase 5 (upgraded to Harper 2.x for E6). Rust-native, runs
-# in-process, zero network. `harper-tex` / `harper-typst` are Harper's
-# first-party format parsers so LaTeX/Typst markup is skipped, not linted.
-# 2.8.0 compiles clean on the pinned toolchain, so the vendored [patch] copy
-# that 2.5 and 2.7 needed for the rustc E0308 fn-item-array break is gone.
-harper-core = "2.8"
-harper-tex = "2.8"
-harper-typst = "2.8"
+# Grammar rules and the English dictionary. Rust-native, runs in-process, zero
+# network. What is prose in a file is decided by integrations/spell/prose, for
+# every language alike.
+harper-core = "3.2"
+
+# Spelling in every other language: a Hunspell-compatible checker, and the legacy
+# encodings its dictionaries come in.
+spellbook = "0.4"
+encoding_rs = "0.8"
+unicode-normalization = "0.1"
+# Find the prose in Typst and Markdown files. The Typst parser is the one the
+# built-in compiler brings along on desktop, so the two versions move together.
+typst-syntax = "=0.15.1"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 # WebDAV cloud provider. quick-xml is non-validating (immune to XXE /
 # entity-expansion by construction) so it can parse attacker-controlled
 # PROPFIND multistatus bodies safely; percent-encoding builds WebDAV hrefs.
 # bytes is already in reqwest's tree; promoting it lets the WebDAV PUT retry
 # clone its upload buffer by refcount instead of deep copy.
-quick-xml = "0.41"
+quick-xml = "0.43"
 percent-encoding = "2"
 bytes = "1"
 
@@ -93,31 +92,99 @@ bytes = "1"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # Single-instance guard: a second launch focuses the running window rather than
 # starting a rival process over the same project data.
-tauri-plugin-single-instance = "2"
+tauri-plugin-single-instance = "2.5"
 # Window geometry persistence across launches. Restore/save are automatic
 # Rust-side hooks — no JS API is used, so no capability entry exists for it.
 # Mobile windows are OS-managed fullscreen surfaces with nothing to persist.
-tauri-plugin-window-state = "2"
+tauri-plugin-window-state = "2.5"
+# Auto-updater, plus the process plugin for the post-install relaunch. Mobile
+# updates outside the app, so neither is compiled there. Artifact signing is
+# switched on only by the release workflow, so a local build needs no key.
+tauri-plugin-updater = "2.14"
+tauri-plugin-process = "2.4"
 # VCS — Phase 3. libgit2 bindings; the "https" feature uses the OS-native TLS
 # stack (WinHTTP/SChannel) on Windows and Security.framework on macOS, but
 # OpenSSL on every other unix — including aarch64-linux-android, where
 # openssl-sys has no NDK-buildable source and kills the whole Android build.
 # Git is a desktop feature, so the dependency (and `integrations::vcs`, and the
 # git IPC commands in lib.rs) is gated off mobile entirely.
-git2 = { version = "0.21", default-features = false, features = ["https"] }
+git2 = { version = "0.22", default-features = false, features = ["https"] }
 # Move-to-trash for project delete (Recycle Bin / Trash / freedesktop). Desktop
 # only — mobile has no trash concept, so project.rs falls back to a hard delete.
-trash = "5"
+trash = "5.4"
 
-# Compile-timeout tree kill (compile.rs): each compiler child is setsid'd into
+# Everywhere the engine can run as a process of its own, which iOS forbids.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+# Built-in Typst compiler (typst_engine/): the official crates, pinned exactly
+# because they are released together and make no stability promise between
+# versions. typst-kit's own package loader stays off; typst_engine/packages.rs
+# downloads through the shared outbound client instead.
+typst = "=0.15.1"
+typst-ide = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+
+# Compile-timeout tree kill (compile/process.rs): each compiler child is setsid'd into
 # its own process group so the deadline can SIGKILL latexmk together with the
 # engine grandchild it spawned — Windows uses `taskkill /T` instead. Already
 # in the transitive graph, so this adds no new compile weight.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The OS keyring. Version 3 has no backend for Android and would keep a secret in
+# memory there, so it is not even compiled for that target.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Only for the Typst program (examples/typst_worker.rs), which reads documents
+# of strangers. Hence the checks of the secure mode.
+mimalloc = { version = "0.1", default-features = false, features = ["secure"] }
+# Mozilla's root certificates (see `outbound_client_builder`). Already in the
+# transitive graph.
+webpki-root-certs = "1"
+# Secrets on Android: AES-GCM with a key that never leaves the Android Keystore,
+# and the ciphertext in the app's private preferences (credentials.rs).
+keyring-core = "1"
+android-native-keyring-store = "2"
+
+# Job object that ends running compilers with the app (child_guard.rs), short
+# (8.3) path lookup and the system code page for tools that cannot open every path,
+# and the question whether this is a copy from the Microsoft Store. Already in the
+# transitive graph.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+# The Typst engine as a program for Android, where the app itself is a library
+# and cannot be started a second time (scripts/build-android-worker.mjs). An
+# example rather than a binary, because the bundler ships every binary.
+[[example]]
+name = "typst_worker"
+
+[dev-dependencies]
+# Mock runtime, to send a command through the real dispatch in a test.
+tauri = { version = "2.13.1", features = ["test"] }
+
+# Hungarian subtracts syllables from an unsigned count, which is right after it
+# wraps around. A debug build would stop there.
+[profile.dev.package.spellbook]
+overflow-checks = false
+
 [profile.release]
-panic = "abort"
+# Unwinding contains a panic in a parser (PDF, zip, grammar) to the command
+# that hit it. With "abort" it closes the editor together with whatever was typed
+# since the last snapshot. The price on Windows is a 33.0 MB executable instead of
+# 22.6 MB, and about 1.6 MB of extra download.
+panic = "unwind"
 codegen-units = 1
 lto = true
 opt-level = "s"

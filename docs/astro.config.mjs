@@ -1,11 +1,18 @@
 // @ts-check
-import { defineConfig } from 'astro/config';
+import { defineConfig, fontProviders } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import starlightImageZoom from 'starlight-image-zoom';
 import starlightLinksValidator from 'starlight-links-validator';
+import starlightLlmsTxt from 'starlight-llms-txt';
+
+const PITCH = 'A local LaTeX and Typst editor for Windows, macOS, and Linux';
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://typeward.com',
+	// Keeps component styles at zero added specificity, so the overrides in
+	// src/styles/custom.css win without having to match Starlight's selectors.
+	scopedStyleStrategy: 'where',
 	// Pages removed in the open-source overhaul: settings sync via account no
 	// longer exists (cloud sync replaced it) and there are no tiers to compare.
 	// The licensing page moved with the v0.1.0 relicense (GPL-3.0-or-later to
@@ -22,9 +29,62 @@ export default defineConfig({
 		layout: 'constrained',
 		responsiveStyles: true,
 	},
+	// Only the Latin files, named one by one. The stylesheets of these packages
+	// also offer the extended ones, and the arrow in "Settings → Editor" alone
+	// made 36 pages load another 103 KB; the system font draws it well enough.
+	// Astro adds a fallback with the measurements of each font, so nothing moves
+	// when the font arrives.
+	fonts: [
+		{
+			provider: fontProviders.local(),
+			name: 'Inter',
+			cssVariable: '--font-inter',
+			fallbacks: ['system-ui', 'sans-serif'],
+			options: {
+				variants: [
+					{
+						src: ['@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],
+						weight: '100 900',
+						style: 'normal',
+					},
+				],
+			},
+		},
+		{
+			provider: fontProviders.local(),
+			name: 'JetBrains Mono',
+			cssVariable: '--font-jetbrains',
+			fallbacks: ['ui-monospace', 'monospace'],
+			options: {
+				variants: [
+					{
+						src: ['@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2'],
+						weight: '100 800',
+						style: 'normal',
+					},
+				],
+			},
+		},
+		{
+			provider: fontProviders.local(),
+			name: 'Source Serif 4',
+			cssVariable: '--font-serif',
+			fallbacks: ['Georgia', 'serif'],
+			options: {
+				variants: [
+					{
+						src: ['@fontsource/source-serif-4/files/source-serif-4-latin-500-normal.woff2'],
+						weight: 500,
+						style: 'normal',
+					},
+				],
+			},
+		},
+	],
 	integrations: [
 		starlight({
-			title: 'Typeward Docs',
+			title: 'Typeward',
+			description: `${PITCH}. Plain folders, local compiling, no account.`,
 			// The brand mark from typeward/design_files/icon-kit, background-free: the
 			// header has a background of its own, and the tiled build would sit a
 			// second surface on top of it. Light and dark are separate artworks
@@ -44,7 +104,17 @@ export default defineConfig({
 			editLink: {
 				baseUrl: 'https://github.com/sokolmarek/typeward/edit/main/docs/',
 			},
+			expressiveCode: { styleOverrides: { borderRadius: '8px' } },
+			// The date comes from git, so the deploy workflow checks out the whole
+			// history.
+			lastUpdated: true,
 			customCss: ['./src/styles/custom.css'],
+			components: {
+				Head: './src/components/Head.astro',
+				Hero: './src/components/Hero.astro',
+				SocialIcons: './src/components/SocialIcons.astro',
+				Footer: './src/components/Footer.astro',
+			},
 			// Starlight emits twitter:card summary_large_image on every page but
 			// provides no image itself; URLs must be absolute for scrapers.
 			head: [
@@ -54,7 +124,23 @@ export default defineConfig({
 				},
 				{
 					tag: 'meta',
+					attrs: { property: 'og:image:width', content: '1200' },
+				},
+				{
+					tag: 'meta',
+					attrs: { property: 'og:image:height', content: '630' },
+				},
+				{
+					tag: 'meta',
+					attrs: { property: 'og:image:alt', content: `Typeward. ${PITCH}.` },
+				},
+				{
+					tag: 'meta',
 					attrs: { name: 'twitter:image', content: 'https://typeward.com/og.png' },
+				},
+				{
+					tag: 'meta',
+					attrs: { name: 'twitter:image:alt', content: `Typeward. ${PITCH}.` },
 				},
 				// Starlight's `favicon` option emits one link; the rest of the icon
 				// kit is declared here. The .ico is the fallback for anything that
@@ -108,10 +194,27 @@ export default defineConfig({
 						"new MutationObserver(p).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});p();})()",
 				},
 			],
-			plugins: [starlightLinksValidator()],
+			plugins: [
+				starlightLinksValidator(),
+				// The caption would be the alt text, which is not written for people who
+				// see the picture, and it covers the bottom of it.
+				starlightImageZoom({ showCaptions: false }),
+				// Plain text of the pages at /llms.txt, for people who ask an AI
+				// assistant about Typeward. It is written at build time and no page
+				// loads it.
+				starlightLlmsTxt({
+					projectName: 'Typeward',
+					description: `${PITCH}. Projects are plain folders, everything compiles on the machine of the user, and no account exists.`,
+					// The formulas in the margins of the start page, the second copy of
+					// its picture, and the recordings say nothing as text.
+					customSelectors: { all: ['.math-field', '.parts', '.app-clip'] },
+				}),
+			],
 			// Publish finished pages only. The full information architecture
 			// lives in the plan; groups and pages join the sidebar as their
-			// content lands -- no "coming soon" stubs.
+			// content lands -- no "coming soon" stubs. Starlight opens the group of
+			// the current page by itself. The others stay closed, so that all the
+			// headings, Troubleshooting included, fit on one laptop screen.
 			sidebar: [
 				{
 					label: 'Getting started',
@@ -132,13 +235,14 @@ export default defineConfig({
 				},
 				{
 					label: 'Editor',
+					collapsed: true,
 					items: [
 						{ label: 'Editor overview', slug: 'editor/overview' },
 						{ label: 'Visual editing for LaTeX', slug: 'editor/visual-editing' },
 						{ label: 'Autocomplete, snippets, and formatting', slug: 'editor/autocomplete-and-snippets' },
 						{ label: 'Labels, references, and navigation', slug: 'editor/latex-navigation' },
 						{ label: 'Search, replace, and navigation', slug: 'editor/search-and-navigation' },
-						{ label: 'Grammar and spell checking', slug: 'editor/grammar-checking' },
+						{ label: 'Spelling and grammar', slug: 'editor/grammar-checking' },
 						{ label: 'Focus mode and keybindings', slug: 'editor/focus-and-vim' },
 						{ label: 'Editor context menu', slug: 'editor/context-menu' },
 						{ label: 'Review comments and TODOs', slug: 'editor/review-comments' },
@@ -147,6 +251,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Compiling',
+					collapsed: true,
 					items: [
 						{ label: 'Compiling LaTeX and reading errors', slug: 'compiling/compiling-latex' },
 						{ label: 'Chapter drafts', slug: 'compiling/chapter-drafts' },
@@ -155,6 +260,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Preview',
+					collapsed: true,
 					items: [
 						{ label: 'PDF preview', slug: 'preview/pdf-preview' },
 						{ label: 'Markdown preview', slug: 'preview/markdown-preview' },
@@ -162,6 +268,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Projects & templates',
+					collapsed: true,
 					items: [
 						{ label: 'The projects library', slug: 'projects/library' },
 						{ label: 'Files and folders', slug: 'projects/files-and-folders' },
@@ -176,6 +283,7 @@ export default defineConfig({
 				// sitting under a heading named for sync.
 				{
 					label: 'Citations & references',
+					collapsed: true,
 					items: [
 						{ label: 'How references work', slug: 'references/how-references-work' },
 						{ label: 'Connecting Zotero, Mendeley, and DOI lookup', slug: 'references/connecting-reference-managers' },
@@ -183,6 +291,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Sync & integrations',
+					collapsed: true,
 					items: [
 						{ label: 'Git in Typeward', slug: 'projects/git' },
 						{ label: 'Cloud sync with WebDAV', slug: 'projects/cloud-sync' },
@@ -191,11 +300,14 @@ export default defineConfig({
 				},
 				{
 					label: 'Reference',
+					collapsed: true,
 					items: [
+						{ label: 'What is new', slug: 'reference/whats-new' },
 						{ label: 'Keyboard shortcuts', slug: 'reference/keyboard-shortcuts' },
 						{ label: 'Settings reference', slug: 'reference/settings' },
 						{ label: 'Data locations, credentials, and uninstall', slug: 'reference/data-locations' },
 						{ label: 'Privacy and network behavior', slug: 'reference/privacy-and-network' },
+						{ label: 'Privacy policy', slug: 'privacy' },
 						{ label: 'How updates work', slug: 'reference/updates' },
 						{ label: 'License and third-party components', slug: 'reference/license' },
 						{ label: 'Glossary', slug: 'reference/glossary' },
@@ -203,6 +315,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Troubleshooting & FAQ',
+					collapsed: true,
 					items: [
 						{ label: 'Troubleshooting', slug: 'troubleshooting/troubleshooting' },
 						{ label: 'FAQ', slug: 'troubleshooting/faq' },

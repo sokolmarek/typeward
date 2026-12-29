@@ -10,7 +10,8 @@ import {
   onCleanup,
 } from "solid-js";
 import { languageForFile, lspLanguageForFile } from "~/adapters/languages";
-import { pathToFileUri } from "~/lib/lsp/cm6";
+import { t } from "~/i18n";
+import { pathToFileUri } from "~/lib/lsp/protocol";
 import { perfMeasure } from "~/lib/perf-marks";
 import { requestDocumentSymbols } from "~/lib/lsp/symbols";
 import {
@@ -18,11 +19,14 @@ import {
   type OutlineLanguage,
   parseOutline,
 } from "~/lib/outline/parse";
-import { activeFile } from "~/stores/editor-store";
-import { cursorLine, setCursorLine } from "~/stores/editor-view-store";
+import { activeFile, requestGotoSource } from "~/stores/editor-store";
+import { cursorLine } from "~/stores/editor-view-store";
 import { findSession, sessions } from "~/stores/lsp-store";
+import { touchAffordances } from "~/stores/viewport-store";
 
 function outlineLangFor(relPath: string): OutlineLanguage | null {
+  // Shares the language of LaTeX, but has no headings.
+  if (relPath.toLowerCase().endsWith(".bib")) return null;
   const lang = languageForFile(relPath);
   return lang === "latex" || lang === "typst" || lang === "markdown" ? lang : null;
 }
@@ -65,8 +69,12 @@ export const OutlinePanel: Component<{
     if (timer !== undefined) clearTimeout(timer);
   });
 
+  // Every keystroke makes a new file object. Read in the source itself, it would
+  // parse the file each time, whatever the pause above says.
+  const activePath = createMemo(() => activeFile()?.path);
+  const sessionCount = createMemo(() => sessions().length);
   const [outlineRes] = createResource(
-    () => [activeFile()?.path, debounced(), sessions().length] as const,
+    () => [activePath(), debounced(), sessionCount()] as const,
     async (): Promise<OutlineItem[]> => {
       const f = activeFile();
       if (!f) return [];
@@ -116,15 +124,18 @@ export const OutlinePanel: Component<{
     Boolean(activeFile() && outlineLangFor(activeFile()!.relPath));
 
   return (
-    <div class="flex-shrink-0 border-t border-glass-stroke">
+    <div data-outline class="flex-shrink-0 border-t border-glass-stroke">
       <button
         type="button"
         onClick={props.onToggle}
-        class="lift flex h-9 w-full items-center gap-2 px-3 hover:bg-[var(--color-control-fill)]"
+        aria-expanded={!props.collapsed}
+        class={`lift flex w-full items-center gap-2 px-3 hover:bg-[var(--color-control-fill)] ${
+          touchAffordances() ? "h-11" : "h-9"
+        }`}
       >
         <ListTree size={12} style={{ opacity: 0.65 }} />
-        <span class="text-sm font-medium text-fg-2">Outline</span>
-        <span class="mono text-[10px] text-fg-3">document structure</span>
+        <span class="text-sm font-medium text-fg-2">{t("Outline")}</span>
+        <span class="mono text-[10px] text-fg-3">{t("document structure")}</span>
         <Show
           when={props.collapsed}
           fallback={<ChevronDown size={12} class="ml-auto opacity-55" />}
@@ -139,8 +150,8 @@ export const OutlinePanel: Component<{
             fallback={
               <div class="px-3 py-1.5 text-xs italic text-fg-3">
                 {canOutline()
-                  ? "No headings in this file."
-                  : "Outline unavailable for this file type."}
+                  ? t("No headings in this file.")
+                  : t("Outline unavailable for this file type.")}
               </div>
             }
           >
@@ -152,7 +163,7 @@ export const OutlinePanel: Component<{
                   collapsed={collapsedNodes()}
                   toggle={toggleNode}
                   activeKey={activeKey()}
-                  onJump={setCursorLine}
+                  onJump={(line) => requestGotoSource(activeFile()!.relPath, line)}
                 />
               )}
             </For>
@@ -179,7 +190,7 @@ const OutlineNode: Component<{
     <div>
       <div
         class="group flex items-center gap-1 rounded pr-2 hover:bg-[var(--color-control-fill)]"
-        style={{ "padding-left": `${8 + props.depth * 12}px` }}
+        style={{ "padding-left": `${(touchAffordances() ? 20 : 8) + props.depth * 12}px` }}
       >
         <Show
           when={hasChildren()}
@@ -187,12 +198,14 @@ const OutlineNode: Component<{
         >
           <button
             type="button"
-            aria-label={isCollapsed() ? "Expand" : "Collapse"}
+            aria-label={isCollapsed() ? t("Expand") : t("Collapse")}
             onClick={() => props.toggle(key())}
-            // box-content padding grows the hit box to 24px (upward into the
-            // row, leftward into the indent) without moving the 14px chevron
+            // The padding grows the hit box to 24px, and to 44px high for a
+            // finger, leftward into the indent, without moving the 14px chevron
             // or colliding with the jump button to its right.
-            class="box-content -my-1 -ml-2.5 flex h-4 w-3.5 flex-shrink-0 items-center justify-center py-1 pl-2.5 text-fg-3"
+            class={`box-content flex w-3.5 flex-shrink-0 items-center justify-center text-fg-3 ${
+              touchAffordances() ? "-ml-5 h-11 pl-5" : "-my-1 -ml-2.5 h-4 py-1 pl-2.5"
+            }`}
           >
             <Show when={isCollapsed()} fallback={<ChevronDown size={11} />}>
               <ChevronRight size={11} />
@@ -202,7 +215,7 @@ const OutlineNode: Component<{
         <button
           type="button"
           onClick={() => props.onJump(props.item.line)}
-          class="min-w-0 flex-1 truncate py-1 text-left text-xs"
+          class={`min-w-0 flex-1 truncate text-left text-xs ${touchAffordances() ? "h-11" : "h-6"}`}
           classList={{
             "font-medium text-fg-1": active(),
             "text-fg-2": !active(),

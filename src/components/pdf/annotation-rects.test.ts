@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { locateAnchorRects } from "./annotation-rects";
+import { locateAnchorRects, textLineRect } from "./annotation-rects";
 
 const PAGE_H = 792;
 
@@ -57,6 +57,23 @@ describe("locateAnchorRects", () => {
     expect(rects!.length).toBe(1);
   });
 
+  it("keeps to one column when an anchor wraps next to another column", () => {
+    const items = [
+      item("the left column says", 72, 100, 100),
+      item("something else here", 72, 112, 95),
+      item("the marked words go", 300, 98, 95),
+      item("on below", 300, 110, 40),
+    ];
+    const rects = locateAnchorRects(items, PAGE_H, {
+      y: 98,
+      anchorText: "the marked words go on below",
+    });
+    expect(rects!.map((r) => [r.left, r.top, r.width])).toEqual([
+      [300, 88, 95],
+      [300, 100, 40],
+    ]);
+  });
+
   it("returns null below the match threshold instead of guessing", () => {
     const items = [item("the quick brown fox", 72, 100, 95)];
     const rects = locateAnchorRects(items, PAGE_H, {
@@ -91,5 +108,34 @@ describe("locateAnchorRects", () => {
     });
     expect(rects).not.toBeNull();
     expect(rects![0].top).toBeCloseTo(125);
+  });
+});
+
+describe("textLineRect", () => {
+  const items = [
+    item("The first line of the paragraph", 72, 100, 160),
+    item("continues", 72, 112, 50),
+    item(" ", 122, 112, 3),
+    item("here.", 125, 112, 25),
+    item("Second column", 300, 112, 80),
+  ];
+
+  it("covers the line at the position, and only its column", () => {
+    const rect = textLineRect(items, PAGE_H, { x: 130, y: 112 });
+    expect(rect).toMatchObject({ left: 72, width: 78, height: 10 });
+    expect(rect!.top).toBeCloseTo(104);
+    expect(textLineRect(items, PAGE_H, { x: 310, y: 112 })).toMatchObject({
+      left: 300,
+      width: 80,
+    });
+  });
+
+  it("covers the whole line when the horizontal position is unknown", () => {
+    expect(textLineRect(items, PAGE_H, { y: 113 })).toMatchObject({ left: 72, width: 308 });
+  });
+
+  it("has no answer where no text is near", () => {
+    expect(textLineRect(items, PAGE_H, { y: 300 })).toBeNull();
+    expect(textLineRect([], PAGE_H, { y: 100 })).toBeNull();
   });
 });

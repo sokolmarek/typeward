@@ -1,5 +1,5 @@
 import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
-import { Command, FileText, Sparkles } from "lucide-solid";
+import { Command, FileText, Search, Settings, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import {
   For,
@@ -10,8 +10,9 @@ import {
   createSignal,
   on,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { EditorCommand, Project } from "~/adapters/types";
-import { closePalette } from "~/commands/actions";
+import { closePalette, openSettings } from "~/commands/actions";
 import {
   navigateTo,
   noteRecentCommand,
@@ -23,15 +24,23 @@ import {
 import { commands as registryCommands } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
 import { BrandMark } from "~/components/primitives/BrandMark";
-import { scoreFields } from "~/lib/fuzzy";
+import { IconButton } from "~/components/primitives/IconButton";
+import { type Msg, english, msg, t, tr } from "~/i18n";
+import { editorOnScreen } from "~/lib/editor-screen";
+import { isTextFile } from "~/lib/file-kinds";
+import { type FuzzyField, scoreFields } from "~/lib/fuzzy";
 import { shortcutTokens } from "~/lib/shortcuts";
 import {
-  activateFileByRelPath,
-  project,
-  requestGotoSource,
-} from "~/stores/editor-store";
+  SECTIONS,
+  type SettingsHit,
+  isSection,
+  searchSettings,
+  sectionsHere,
+} from "~/screens/settings/settings-index";
+import { project, requestOpenFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
-import { isTrashed, projects } from "~/stores/projects-store";
+import { isTrashed, projects, recentProjects } from "~/stores/projects-store";
+import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 import { fsVersion } from "~/stores/watcher-store";
 
 /**
@@ -40,31 +49,44 @@ import { fsVersion } from "~/stores/watcher-store";
  * from projects-store, and (when a project is open) the project's text files
  * for quick-open — a "file:" query prefix (what Mod+P seeds) narrows to files
  * only. Matching is the scored fuzzy matcher in lib/fuzzy; with a query the
- * results flatten into one rank-ordered list, without one the grouped view
- * returns with a "Recently used" section on top. Arrow keys navigate; Enter
+ * results flatten into one rank-ordered list, with the settings in a group of
+ * their own. Without one the grouped view returns with a "Recently used"
+ * section on top. Arrow keys navigate; Enter
  * runs the highlighted row. Esc dismissal goes through `core.closePalette`
  * from the keyboard router.
  */
 
 interface PaletteRow {
-  kind: "command" | "project" | "file";
+  kind: "command" | "project" | "file" | "setting";
   /** Stable id used for selection state. */
   id: string;
-  /** Display title. */
+  /** Display title, in the language of the user like the subtitle. */
   title: string;
   /** Secondary line under the title. */
   subtitle?: string;
   /** Tokens rendered as <kbd> chips on the right. */
   shortcut?: string;
-  /** Group label shown above the first row of each group. */
-  group: string;
+  /** Shown above the first row of each group, and compared in English. */
+  group: Msg;
   run: () => void;
 }
 
+const ROW_ICON = { command: Command, project: Command, file: FileText, setting: Settings };
+
 // Per-field fuzzy weights: title hits outrank subtitle hits outrank id/group.
 const W_TITLE = 1;
+const W_ALIAS = 0.9;
 const W_SUBTITLE = 0.7;
 const W_META = 0.4;
+
+/** Both languages are searched: somebody may know a command from an English guide. */
+const inBoth = (text: Msg | undefined, weight: number): FuzzyField[] =>
+  text === undefined
+    ? []
+    : [
+        { text: tr(text), weight },
+        { text: english(text), weight },
+      ];
 
 /** Hard cap on rendered rows in ranked/file mode — the listbox scrolls, but
  *  thousands of buttons would make every keystroke re-render sluggish. */
@@ -78,10 +100,6 @@ interface FileHit {
 const FILE_INDEX_CAP = 2000;
 const FILE_INDEX_MAX_DEPTH = 12;
 
-// Quick-open targets are files the editor can actually open as text — the
-// same families the compile walkers and FileTree care about.
-const TEXT_FILE_RE =
-  /\.(tex|typ|md|bib|cls|sty|bst|def|ldf|fd|clo|cnf|txt|csv|json|ya?ml|toml)$/i;
 
 // Mirrors FileTree's shouldHide pruning (dotfiles cover .git/.typeward) plus
 // the junk directories the walker must not descend into.
@@ -114,7 +132,7 @@ async function walkProjectFiles(root: string): Promise<FileHit[]> {
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory) {
         await walk(joinPath(abs, e.name), childRel, depth + 1);
-      } else if (TEXT_FILE_RE.test(e.name)) {
+      } else if (isTextFile(e.name)) {
         out.push({ name: e.name, relPath: childRel });
       }
     }
@@ -197,17 +215,21 @@ export const CommandPalette: Component = () => {
   );
 
   const rows = createMemo<PaletteRow[]>(() => {
+    // Whether a command can run depends on the text of the open file, which
+    // changes with every key, and on the page, which nothing here follows. So
+    // it is asked while the palette is open, and again each time it opens.
+    if (!paletteOpen_()) return [];
     const raw = query().trim();
     // "file:" prefix = quick-open mode (what Mod+P seeds): files only,
     // matched against the remainder of the query.
     const fileMode = raw.toLowerCase().startsWith("file:");
     const q = fileMode ? raw.slice("file:".length).trim() : raw;
 
-    const toCommandRow = (c: EditorCommand, group: string): PaletteRow => ({
+    const toCommandRow = (c: EditorCommand, group: Msg): PaletteRow => ({
       kind: "command",
       id: c.id,
-      title: c.title,
-      subtitle: c.subtitle,
+      title: tr(c.title),
+      subtitle: c.subtitle && tr(c.subtitle),
       shortcut: c.shortcut,
       group,
       run: () => {
@@ -216,28 +238,41 @@ export const CommandPalette: Component = () => {
         dispatchCommand(c);
       },
     });
-    const toProjectRow = (p: Project, group: string): PaletteRow => ({
+    const toProjectRow = (p: Project, group: Msg): PaletteRow => ({
       kind: "project",
       id: `project:${p.rootPath}`,
       title: p.name,
-      subtitle: `${p.format} · ${p.rootFile}`,
+      subtitle: `${p.format === "latex" ? "LaTeX" : "Typst"} · ${p.rootFile}`,
       group,
       run: () => {
         closePalette();
         openProject(p);
       },
     });
-    const toFileRow = (f: FileHit, group: string): PaletteRow => ({
+    const toFileRow = (f: FileHit, group: Msg): PaletteRow => ({
       kind: "file",
       id: `file:${f.relPath}`,
       title: f.name,
       subtitle: f.relPath,
       group,
       run: () => {
+        // The file takes the focus, not the button that the palette came from.
+        if (!restoreFocusTo?.closest(".cm-content")) restoreFocusTo = null;
         closePalette();
-        // Already-open tabs activate in place (keeps cursor/scroll); the goto
-        // intent — which force-moves the caret — is only for unopened files.
-        if (!activateFileByRelPath(f.relPath)) requestGotoSource(f.relPath, 1);
+        const root = project()?.rootPath;
+        if (root) requestOpenFile(root, f.relPath);
+      },
+    });
+
+    const toSettingRow = ({ id, label, section }: Omit<SettingsHit, "score">): PaletteRow => ({
+      kind: "setting",
+      id: `setting:${id}`,
+      title: label,
+      subtitle: isSection(id) ? undefined : SECTIONS[section].label,
+      group: msg("Settings"),
+      run: () => {
+        closePalette();
+        openSettings(id);
       },
     });
 
@@ -245,7 +280,7 @@ export const CommandPalette: Component = () => {
     // File rows only make sense with the editor mounted — from the Projects/
     // Settings screens their goto intent has no consumer (same gate as the
     // core.quickOpen command).
-    if (document.querySelector("[data-editor-shell]") !== null) {
+    if (editorOnScreen()) {
       try {
         fileHits = fileIndex() ?? [];
       } catch {
@@ -266,7 +301,7 @@ export const CommandPalette: Component = () => {
         .filter((s): s is { f: FileHit; score: number } => s.score !== null)
         .sort((a, b) => b.score - a.score || a.f.relPath.length - b.f.relPath.length)
         .slice(0, RANKED_ROW_CAP)
-        .map((s) => toFileRow(s.f, "Files"));
+        .map((s) => toFileRow(s.f, msg("Files")));
     }
 
     const visibleCommands = registryCommands()
@@ -283,27 +318,43 @@ export const CommandPalette: Component = () => {
       const recentRows = recentCommandIds_()
         .map((id) => byId.get(id))
         .filter((c): c is EditorCommand => c !== undefined)
-        .map((c) => toCommandRow(c, "Recently used"));
-      const projectRows = openProjects
-        .slice(0, 5)
-        .map((p) => toProjectRow(p, "Recent projects"));
-      const cmdRows = visibleCommands.map((c) =>
-        toCommandRow(c, c.group ?? "Commands"),
+        .map((c) => toCommandRow(c, msg("Recently used")));
+      const projectRows = recentProjects(5).map((p) => toProjectRow(p, msg("Recent projects")));
+      const groups = new Map<Msg, PaletteRow[]>();
+      for (const c of visibleCommands) {
+        const group = c.group ?? msg("Commands");
+        groups.set(group, [...(groups.get(group) ?? []), toCommandRow(c, group)]);
+      }
+      const settingRows = sectionsHere().map((id) =>
+        toSettingRow({ id, label: SECTIONS[id].label, section: id }),
       );
-      return [...recentRows, ...projectRows, ...cmdRows];
+      // As many as somebody has, and found by their names.
+      const snippetGroup = msg("Snippets");
+      const snippets = groups.get(snippetGroup) ?? [];
+      groups.delete(snippetGroup);
+      return [
+        ...recentRows,
+        ...projectRows,
+        ...[...groups.values()].flat(),
+        ...settingRows,
+        ...snippets,
+      ];
     }
 
     // Ranked mode: one flat list across commands, projects, and files,
-    // highest score first; ties break toward shorter titles.
+    // highest score first; ties break toward shorter titles. Settings stay
+    // together, above that list only when one of them is the best match.
     const scored: Array<{ row: PaletteRow; score: number }> = [];
+    const found = msg("Results");
     for (const c of visibleCommands) {
       const score = scoreFields(q, [
-        { text: c.title, weight: W_TITLE },
-        { text: c.subtitle, weight: W_SUBTITLE },
+        ...inBoth(c.title, W_TITLE),
+        ...(c.aliases ?? []).map((text) => ({ text, weight: W_ALIAS })),
+        ...inBoth(c.subtitle, W_SUBTITLE),
         { text: c.id, weight: W_META },
-        { text: c.group, weight: W_META },
+        ...inBoth(c.group, W_META),
       ]);
-      if (score !== null) scored.push({ row: toCommandRow(c, "Results"), score });
+      if (score !== null) scored.push({ row: toCommandRow(c, found), score });
     }
     for (const p of openProjects) {
       const score = scoreFields(q, [
@@ -311,28 +362,33 @@ export const CommandPalette: Component = () => {
         { text: p.rootFile, weight: W_SUBTITLE },
         { text: p.format, weight: W_META },
       ]);
-      if (score !== null) scored.push({ row: toProjectRow(p, "Results"), score });
+      if (score !== null) scored.push({ row: toProjectRow(p, found), score });
     }
     for (const f of fileHits) {
       const score = scoreFields(q, [
         { text: f.name, weight: W_TITLE },
         { text: f.relPath, weight: W_META },
       ]);
-      if (score !== null) scored.push({ row: toFileRow(f, "Results"), score });
+      if (score !== null) scored.push({ row: toFileRow(f, found), score });
     }
-    return scored
+    const results = scored
       .sort((a, b) => b.score - a.score || a.row.title.length - b.row.title.length)
       .slice(0, RANKED_ROW_CAP)
       .map((s) => s.row);
+    const settings = searchSettings(q);
+    const settingRows = settings.map(toSettingRow);
+    return (settings[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [...settingRows, ...results]
+      : [...results, ...settingRows];
   });
 
-  // Group rows by their `group` field while preserving order — render
-  // sections with the group label as a header. The absolute index rides
-  // along so rows don't need an O(n) indexOf per render.
+  // Render sections with the group label as a header. `rows` has the rows of a
+  // group next to each other. The absolute index rides along so rows don't need
+  // an O(n) indexOf per render.
   const groupedRows = createMemo(() => {
     const list = rows();
     const groups: Array<{
-      label: string;
+      label: Msg;
       rows: Array<{ row: PaletteRow; idx: number }>;
     }> = [];
     list.forEach((row, idx) => {
@@ -389,11 +445,11 @@ export const CommandPalette: Component = () => {
   return (
     <Show when={paletteOpen_()}>
       <div
-        class="fixed inset-0 z-50 flex items-start justify-center pt-[120px]"
+        class="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[max(var(--safe-top),min(120px,14vh))]"
         // Dim only, no blur: the palette card is this scrim's child, and a
         // backdrop-filtered ancestor is a backdrop-root boundary Chromium and
         // WebKit resolve differently (nested backdrop-filters are a WebKit
-        // flicker/no-op zone). The card's near-opaque popover-bg carries the
+        // flicker/no-op zone). The card's opaque popover-bg carries the
         // legibility either way.
         style={{ background: "var(--color-overlay-scrim)" }}
         onClick={() => closePalette()}
@@ -401,20 +457,20 @@ export const CommandPalette: Component = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Command palette"
-          class="glass glow-accent w-[560px] overflow-hidden rounded-2xl"
+          aria-label={t("Command palette")}
+          class="glass glow-accent w-[560px] max-w-full overflow-hidden rounded-2xl"
           onClick={(e) => e.stopPropagation()}
           style={{ background: "var(--color-popover-bg)" }}
           onKeyDown={handleKey}
         >
           <div class="flex h-[52px] items-center gap-3 border-b border-glass-stroke px-4">
-            <Sparkles size={14} style={{ opacity: 0.6 }} />
+            <Search size={14} class="flex-shrink-0" style={{ opacity: 0.6 }} />
             <input
               ref={(el) => (inputRef = el)}
-              placeholder="Search commands, files, and projects…"
+              placeholder={t("Search commands, files, projects, and settings…")}
               value={query()}
               role="combobox"
-              aria-label="Search commands, files, and projects"
+              aria-label={t("Search commands, files, projects, and settings")}
               aria-expanded="true"
               aria-controls="palette-listbox"
               aria-activedescendant={
@@ -424,37 +480,51 @@ export const CommandPalette: Component = () => {
                 setQuery(e.currentTarget.value);
                 setSelectedIdx(0);
               }}
-              class="flex-1 rounded-md bg-transparent text-base text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
+              class="-ml-1.5 h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-base text-fg-1 placeholder:text-fg-2 outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent-1)]"
             />
-            <kbd
-              class="mono rounded px-1.5 py-0.5 text-[10px] text-fg-2"
-              style={{
-                background: "var(--color-control-fill)",
-                border: "1px solid var(--color-control-stroke)",
-              }}
+            <Show
+              when={!touchAffordances()}
+              fallback={
+                <IconButton
+                  label={t("Close command palette")}
+                  touchTarget
+                  class="-mr-2.5"
+                  onClick={() => closePalette()}
+                >
+                  <X size={16} />
+                </IconButton>
+              }
             >
-              esc
-            </kbd>
+              <kbd
+                class="mono rounded px-1.5 py-0.5 text-[10px] text-fg-2"
+                style={{
+                  background: "var(--color-control-fill)",
+                  border: "1px solid var(--color-control-stroke)",
+                }}
+              >
+                esc
+              </kbd>
+            </Show>
           </div>
 
           <div
             id="palette-listbox"
             role="listbox"
-            aria-label="Results"
-            class="max-h-[360px] overflow-auto scroll p-2"
+            aria-label={t("Results")}
+            class="max-h-[min(360px,60vh)] overflow-auto scroll p-2"
           >
             <Show
               when={rows().length > 0}
               fallback={
                 <div class="px-3 py-8 text-center text-sm text-fg-3">
-                  No matches for "{query()}"
+                  {t('No matches for "{query}"', { query: query() })}
                 </div>
               }
             >
               <For each={groupedRows()}>
                 {(g) => (
                   <div>
-                    <div class="label-xs px-2.5 pb-1.5 pt-2 text-fg-3">{g.label}</div>
+                    <div class="label-xs px-2.5 pb-1.5 pt-2 text-fg-3">{tr(g.label)}</div>
                     <For each={g.rows}>
                       {({ row, idx }) => {
                         const active = () => idx === selectedIdx();
@@ -465,23 +535,26 @@ export const CommandPalette: Component = () => {
                             role="option"
                             aria-selected={active()}
                             onClick={() => row.run()}
-                            onMouseEnter={() => setSelectedIdx(idx)}
-                            class={`flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left ${
+                            // Not on entering a row: a list that opens or
+                            // scrolls under a resting pointer would change what
+                            // Enter runs.
+                            onPointerMove={(e) => {
+                              // WebKit also reports a move, by nothing, when
+                              // the row under the pointer is another one.
+                              const still = e.movementX === 0 && e.movementY === 0;
+                              if (e.pointerType !== "touch" && !still) setSelectedIdx(idx);
+                            }}
+                            class={`flex ${touchAffordances() ? "h-12" : "h-10"} w-full items-center gap-3 rounded-lg px-2.5 text-left ${
                               active()
                                 ? "bg-[var(--color-control-fill-hover)]"
-                                : "hover:bg-[var(--color-control-fill)]"
+                                : ""
                             }`}
                           >
                             <div
                               class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-fg-2"
                               style={{ background: "var(--color-control-fill)" }}
                             >
-                              <Show
-                                when={row.kind === "file"}
-                                fallback={<Command size={12} />}
-                              >
-                                <FileText size={12} />
-                              </Show>
+                              <Dynamic component={ROW_ICON[row.kind]} size={12} />
                             </div>
                             <div class="min-w-0 flex-1">
                               <div class="truncate text-base text-fg-1">
@@ -493,7 +566,7 @@ export const CommandPalette: Component = () => {
                                 </div>
                               </Show>
                             </div>
-                            <Show when={row.shortcut}>
+                            <Show when={hasKeyboard() && row.shortcut}>
                               <div class="flex items-center gap-0.5">
                                 <For each={shortcutTokens(row.shortcut!)}>
                                   {(tok) => (
@@ -520,31 +593,59 @@ export const CommandPalette: Component = () => {
             </Show>
           </div>
 
-          <div class="mono flex h-[34px] items-center gap-3 border-t border-glass-stroke px-3 text-xs text-fg-3">
-            <span class="flex items-center gap-1">
-              <kbd
-                class="rounded px-1 py-0.5 text-[10px]"
-                style={{
-                  background: "var(--color-control-fill)",
-                  border: "1px solid var(--color-control-stroke)",
+          <div class="mono flex min-h-[34px] items-center gap-3 border-t border-glass-stroke px-3 text-xs text-fg-3">
+            <Show when={!touchAffordances()}>
+              <span class="flex items-center gap-1">
+                <kbd
+                  class="rounded px-1 py-0.5 text-[10px]"
+                  style={{
+                    background: "var(--color-control-fill)",
+                    border: "1px solid var(--color-control-stroke)",
+                  }}
+                >
+                  ↑↓
+                </kbd>
+                {t("navigate##what the arrow keys do in a list")}
+              </span>
+              <span class="flex items-center gap-1">
+                <kbd
+                  class="rounded px-1 py-0.5 text-[10px]"
+                  style={{
+                    background: "var(--color-control-fill)",
+                    border: "1px solid var(--color-control-stroke)",
+                  }}
+                >
+                  ↵
+                </kbd>
+                {t("run##what Enter does with a command")}
+              </span>
+            </Show>
+            <Show when={editorOnScreen()}>
+              <button
+                type="button"
+                // The keyboard stays in the field.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery("file:");
+                  setSelectedIdx(0);
+                  inputRef?.focus();
                 }}
+                class={`lift flex items-center gap-1 rounded px-1 hover:text-fg-1 ${
+                  touchAffordances() ? "h-11" : "h-6"
+                }`}
               >
-                ↑↓
-              </kbd>
-              navigate
-            </span>
-            <span class="flex items-center gap-1">
-              <kbd
-                class="rounded px-1 py-0.5 text-[10px]"
-                style={{
-                  background: "var(--color-control-fill)",
-                  border: "1px solid var(--color-control-stroke)",
-                }}
-              >
-                ↵
-              </kbd>
-              run
-            </span>
+                <span
+                  class="rounded px-1 py-0.5 text-[10px]"
+                  style={{
+                    background: "var(--color-control-fill)",
+                    border: "1px solid var(--color-control-stroke)",
+                  }}
+                >
+                  file:
+                </span>{" "}
+                {t("only files")}
+              </button>
+            </Show>
             <span class="ml-auto flex items-center gap-1.5">
               <BrandMark size={12} class="flex-shrink-0" />
               Typeward

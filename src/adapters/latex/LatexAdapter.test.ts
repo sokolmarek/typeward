@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Project } from "~/adapters/types";
+
+const compileLatex = vi.hoisted(() => vi.fn(async () => ({ ok: true, diagnostics: [], log: "", durationMs: 1 })));
+vi.mock("~/ipc", async () => (await import("~/test/ipc-mock")).ipcMock({ compileLatex }));
+
 import { LatexAdapter } from "./LatexAdapter";
 
 describe("LatexAdapter", () => {
@@ -26,6 +31,18 @@ describe("LatexAdapter", () => {
     expect(rename).toBeDefined();
     expect(rename?.group).toBe("Refactor");
     expect(rename?.scope).toBe("editor");
+  });
+
+  it("says when a result holds only the drafted chapter", async () => {
+    const p = {
+      name: "thesis",
+      rootPath: "/work/thesis",
+      rootFile: "main.tex",
+      format: "latex",
+      build: { engine: "pdflatex" },
+    } as Project;
+    expect((await LatexAdapter.compile(p)).chapterOnly).toBeUndefined();
+    expect((await LatexAdapter.compile(p, { includeOnly: ["ch02"] })).chapterOnly).toBe(true);
   });
 
   it("publishes a chapter-draft command in the Build group", () => {

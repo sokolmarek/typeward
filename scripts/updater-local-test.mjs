@@ -14,14 +14,10 @@
 //       platform key matched, download completed, SIGNATURE VERIFIED. This is
 //       the fast loop.
 //
-//       PRESSING INSTALL IS ONLY SAFE ON WINDOWS. There the plugin sniffs the
-//       payload (`infer::app::is_exe`) and rejects a non-installer with
-//       "invalid updater binary format" before running anything, so the app
-//       survives with an error toast. macOS and Linux have no such check: the
-//       macOS path moves the extracted archive over the .app bundle, and the
-//       Linux path writes the downloaded bytes straight over the running
-//       executable. On those platforms use `fake` to exercise check + download
-//       + verify, and `bundle` when you want to test the install itself.
+//       Pressing Install ends in an error, and the app stays as it was: the
+//       plugin refuses a file that is no installer before it touches anything.
+//       The exception is an AppImage OLDER THAN 0.2.0. Its plugin (2.10) writes
+//       the placeholder over the app, so use `bundle` there.
 //
 //   node scripts/updater-local-test.mjs bundle --version 9.9.9
 //       Build a real signed installer at that version and put it in the feed.
@@ -104,15 +100,24 @@ function keyEnv() {
   return env;
 }
 
+const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+
+/**
+ * The name of a macOS payload in the feed. Tauri calls every one of them
+ * `Typeward.app.tar.gz`, but the platform key needs the target in the name, as in
+ * release.yml, and `serve` the version: the signature names the version it was made
+ * for, and the plugin refuses a feed that announces another one.
+ */
+const macBundleName = (version) => `Typeward_${version}_${arch}-apple-darwin.app.tar.gz`;
+
 /** Name a placeholder payload so platformKeysFor classifies it like the real
  *  bundle this platform ships. */
 function fakeBundleName(version) {
-  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
   if (process.platform === "win32") {
     return `Typeward_${version}_${arch === "aarch64" ? "arm64" : "x64"}-setup.exe`;
   }
   if (process.platform === "darwin") {
-    return `Typeward_${arch}-apple-darwin.app.tar.gz`;
+    return macBundleName(version);
   }
   return `Typeward_${version}_${arch === "aarch64" ? "aarch64" : "amd64"}.AppImage`;
 }
@@ -127,8 +132,8 @@ function shellRun(parts, opts) {
   return spawnSync(command, { cwd: repoRoot, env: keyEnv(), shell: true, ...opts });
 }
 
-function sign(filePath) {
-  const res = shellRun(["npx", "tauri", "signer", "sign", filePath], {
+function sign(filePath, version) {
+  const res = shellRun(["npx", "tauri", "signer", "sign", "--app-version", version, filePath], {
     encoding: "utf8",
   });
   if (res.status !== 0) {
@@ -153,6 +158,10 @@ function writeManifest(version, port) {
   const platforms = {};
   for (const sigName of files) {
     const bundleName = sigName.replace(/\.sig$/i, "");
+    if (!bundleName.includes(version)) {
+      console.warn(`updater-local-test: skipping ${bundleName}, which is not version ${version}`);
+      continue;
+    }
     const keys = platformKeysFor(bundleName);
     if (keys.length === 0) {
       console.warn(`updater-local-test: skipping unrecognized bundle ${bundleName}`);
@@ -164,6 +173,7 @@ function writeManifest(version, port) {
     };
     for (const key of keys) platforms[key] ??= entry;
   }
+  if (Object.keys(platforms).length === 0) fail(`nothing of version ${version} in ${feedDir}.`);
   const manifest = {
     version,
     notes:
@@ -204,16 +214,14 @@ function cmdFake() {
     `Typeward updater local test payload for ${version}.\n` +
       "Not a real installer: the download and signature check succeed, the OS install step fails.\n",
   );
-  sign(target);
+  sign(target, version);
   console.log(`updater-local-test: signed placeholder ${name}`);
-  if (process.platform !== "win32") {
+  if (process.platform === "linux") {
     console.log("");
     console.log(
-      "  WARNING: do NOT press Install with this placeholder on " +
-        `${process.platform}. Only Windows validates the payload format before ` +
-        "running it; here the plugin would overwrite the app bundle or the " +
-        "running executable with this file. Use it to test check, download and " +
-        "signature verification, and use `bundle` mode to test installing.",
+      "  WARNING: do NOT press Install with this placeholder in an AppImage older " +
+        "than 0.2.0. Such a copy does not look at the file and writes it over the " +
+        "app. Use `bundle` mode to test installing.",
     );
     console.log("");
   }
@@ -279,9 +287,12 @@ function cmdBundle() {
     const full = join(bundleRoot, dir);
     if (!existsSync(full)) continue;
     for (const name of readdirSync(full)) {
-      if (!name.includes(version)) continue;
+      // The one payload without a version in its name. The build has just replaced it.
+      const mac = /\.app\.tar\.gz(\.sig)?$/.exec(name);
+      if (!mac && !name.includes(version)) continue;
       if (platformKeysFor(name).length === 0 && !name.endsWith(".sig")) continue;
-      writeFileSync(join(outDir, name), readFileSync(join(full, name)));
+      const feedName = mac ? macBundleName(version) + (mac[1] ?? "") : name;
+      writeFileSync(join(outDir, feedName), readFileSync(join(full, name)));
       copied++;
     }
   }

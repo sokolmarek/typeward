@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bootCoreCommands, registerAdapterCommands, unregisterAdapterCommands } from "./boot";
 import { _resetForTests, commands, getCommand } from "./registry";
 import type { EditorAdapter, Project } from "~/adapters/types";
+import { msg } from "~/i18n";
 import { openFile, resetTabs, setProject } from "~/stores/editor-store";
+
+const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
 // bootCoreCommands is idempotent across the entire app lifetime — calling
 // it many times must register each command exactly once. We can't reset its
@@ -64,6 +68,48 @@ describe("bootCoreCommands", () => {
     setProject(null);
   });
 
+  it("opens the documentation in the browser, on every screen", () => {
+    bootCoreCommands();
+    const docs = getCommand("core.openDocumentation")!;
+    expect([docs.scope, docs.when, docs.shortcut]).toEqual(["global", undefined, undefined]);
+    expect(openUrl).not.toHaveBeenCalled();
+    void docs.run();
+    expect(openUrl.mock.calls).toEqual([["https://typeward.com/"]]);
+  });
+
+  it("offers the way to the library everywhere but there", () => {
+    bootCoreCommands();
+    const offeredAt = (path: string) => {
+      window.history.replaceState(null, "", path);
+      return getCommand("core.openLibrary")!.when!();
+    };
+    // The app starts on the library without going to its address.
+    expect(["/", "/projects", "/settings", "/editor?path=x"].map(offeredAt)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("offers what shows itself in the editor only while that is on screen", () => {
+    bootCoreCommands();
+    // The library and the settings keep the project that was open last.
+    setProject({ rootPath: "/p", rootFile: "main.tex", format: "latex", name: "p" } as Project);
+    openFile({ path: "/p/main.tex", relPath: "main.tex", content: "a", dirty: false });
+    const ids = ["core.fileHistory", "core.toggleFocusMode", "review.togglePanel"];
+    const offered = () => ids.filter((id) => getCommand(id)!.when!());
+    expect(offered()).toEqual([]);
+    const shell = document.createElement("div");
+    shell.dataset.editorShell = "";
+    document.body.append(shell);
+    expect(offered()).toEqual(ids);
+    shell.remove();
+    resetTabs();
+    setProject(null);
+  });
+
   it("core.saveTemplate needs an active project", () => {
     bootCoreCommands();
     const cmd = getCommand("core.saveTemplate");
@@ -83,8 +129,6 @@ describe("adapter command (un)registration", () => {
   const fakeAdapter: EditorAdapter = {
     languageId: "fake",
     format: "latex",
-    previewKind: "pdf",
-    cmExtensions: () => [],
     compile: async () => ({
       ok: true,
       diagnostics: [],
@@ -94,7 +138,7 @@ describe("adapter command (un)registration", () => {
     commands: [
       {
         id: "fake.runner",
-        title: "Fake runner",
+        title: msg("Fake runner"),
         run: () => {},
       },
     ],

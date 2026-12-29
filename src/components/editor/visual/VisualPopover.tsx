@@ -4,7 +4,9 @@ import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { Button } from "~/components/primitives/Button";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
+import { formatShortcutForDisplay } from "~/lib/shortcuts";
 import { notifyError } from "~/lib/toast";
 import { activeFile } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
@@ -35,11 +37,11 @@ import { MiniLatexEditor } from "./MiniLatexEditor";
  * clobbering unknown text.
  */
 
-const HEADER: Record<string, string> = {
-  newMath: "Insert math",
-  widget: "Edit LaTeX",
-  doc: "Document settings (preamble)",
-  glyph: "Edit LaTeX",
+const HEADER: Record<string, Msg> = {
+  newMath: msg("Insert math"),
+  widget: msg("Edit LaTeX"),
+  doc: msg("Document settings (preamble)"),
+  glyph: msg("Edit LaTeX"),
 };
 
 const MATHY_PREFIXES = ["$", "\\[", "\\begin{align", "\\begin{equation", "\\begin{gather", "\\begin{multline", "\\begin{eqnarray"];
@@ -96,6 +98,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
     }
   });
 
+  const header = () => tr(HEADER[props.intent.kind] ?? HEADER.widget);
   const close = (): void => {
     clearVisualPopover();
     view?.focus();
@@ -164,8 +167,8 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
       }
       if (snapshot === "" || best === -1) {
         notifyError(
-          "Couldn't apply the edit",
-          "The document changed while the editor was open; the construct moved or was removed.",
+          t("Couldn't apply the edit"),
+          t("The document changed while the editor was open; the construct moved or was removed."),
         );
         return close();
       }
@@ -196,7 +199,7 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={HEADER[props.intent.kind] ?? "Edit LaTeX"}
+      aria-label={header()}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -206,10 +209,10 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
     >
       <div class="flex items-center justify-between">
         <span class="text-xs font-medium" style={{ color: "var(--color-fg-3)" }}>
-          {HEADER[props.intent.kind] ?? "Edit LaTeX"}
+          {header()}
         </span>
-        <span class="text-[10px]" style={{ color: "var(--color-fg-4)" }}>
-          Mod+Enter to apply
+        <span class="text-[10px]" style={{ color: "var(--color-fg-3)" }}>
+          {t("{shortcut} to apply", { shortcut: formatShortcutForDisplay("Mod+Enter") })}
         </span>
       </div>
       <MiniLatexEditor initial={snapshot} onChange={setDraft} onSubmit={apply} />
@@ -218,20 +221,18 @@ const PopoverBody: Component<{ intent: VisualPopoverIntent }> = (props) => {
           <div
             class="scroll max-h-40 overflow-auto rounded-md px-3 py-2"
             style={{ background: "var(--color-control-fill)" }}
-            // eslint-disable-next-line solid/no-innerhtml -- KaTeX output for
-            // a math-only string with trust:false; the .md preview pipes the
-            // same renderer through its sanitizer because there the INPUT is
-            // arbitrary HTML — here it is TeX that KaTeX fully controls.
+            // Safe without the sanitizer of the Markdown preview: this is what
+            // KaTeX made of TeX with trust:false, never HTML that was typed.
             innerHTML={html()}
           />
         )}
       </Show>
       <div class="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={close}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button size="sm" onClick={apply}>
-          Apply
+          {t("Apply")}
         </Button>
       </div>
       </div>

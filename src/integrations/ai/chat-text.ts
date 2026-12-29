@@ -2,6 +2,8 @@
  * Small pure text helpers shared by the chat pane and the editor actions.
  */
 
+import { bareReply } from "./apply";
+
 const FENCE_RE = /```[^\n]*\n([\s\S]*?)```/g;
 
 /**
@@ -14,7 +16,7 @@ export function extractInsertText(content: string): string {
   if (matches.length === 1) {
     return matches[0][1].replace(/\n$/, "");
   }
-  return content;
+  return bareReply(content);
 }
 
 /** Quote a selection into the chat draft (the "Ask about selection" seed). */

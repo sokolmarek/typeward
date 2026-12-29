@@ -10,8 +10,19 @@
  */
 import type { EditorCommand } from "~/adapters/types";
 import { cancelActiveCompile } from "~/commands/actions";
-import { getCommand } from "~/commands/registry";
+import { createEffect, createRoot } from "solid-js";
+import { chosenShortcut, commandCatalog } from "~/commands/catalog";
+import { COMPILE_COMMAND_IDS, SYNC_FORWARD_COMMAND_IDS, getCommand } from "~/commands/registry";
 import { dispatchCommand } from "~/commands/run";
+import * as ipc from "~/ipc";
+import { editorOnScreen } from "~/lib/editor-screen";
+import { inBackground } from "~/lib/in-background";
+import { isTauriMobile } from "~/lib/platform";
+import { isMac } from "~/lib/shortcuts";
+import { recordError } from "~/lib/telemetry";
+import { activeFile } from "~/stores/editor-store";
+import { recordingShortcut, shortcutOverrides } from "~/stores/shortcut-store";
+import { requestTabAction } from "~/stores/ui-store";
 
 /**
  * "Compile" menu alias. Compile commands register per-format
@@ -21,15 +32,17 @@ import { dispatchCommand } from "~/commands/run";
  */
 export const MENU_COMPILE_ID = "editor.compile";
 
-/** Registry ids MENU_COMPILE_ID resolves to — at most one is live at a time. */
-export const COMPILE_COMMAND_IDS: readonly string[] = ["latex.compile", "typst.compile"];
-
 /**
- * "Stop Compile" menu alias. Cancel is deliberately not a registry command
- * (it's the compile-loop UI's stop button, not a palette entry), so the
- * bridge special-cases it straight to `cancelActiveCompile()`.
+ * "Stop Compile". The command `build.stop` is there only while the editor is on
+ * screen, but a build goes on behind Settings, so the bridge stops it itself.
  */
 export const MENU_STOP_COMPILE_ID = "editor.stopCompile";
+
+/** What stands behind the ids that are not, or not always, a command's own. */
+const MENU_ALIASES: Record<string, readonly string[]> = {
+  [MENU_COMPILE_ID]: COMPILE_COMMAND_IDS,
+  "latex.syncForward": SYNC_FORWARD_COMMAND_IDS,
+};
 
 /**
  * Every id `install_macos_menu` (src-tauri/src/lib.rs) can emit. Mirrors the
@@ -46,21 +59,18 @@ export const MENU_COMMAND_IDS: string[] = [
   "core.toggleFocusMode",
 ];
 
-const resolveMenuCommand = (id: string): EditorCommand | undefined => {
-  if (id === MENU_COMPILE_ID) {
-    for (const candidate of COMPILE_COMMAND_IDS) {
-      const cmd = getCommand(candidate);
-      if (cmd) return cmd;
-    }
-    return undefined;
+export const resolveMenuCommand = (id: string): EditorCommand | undefined => {
+  for (const candidate of MENU_ALIASES[id] ?? [id]) {
+    const cmd = getCommand(candidate);
+    if (cmd) return cmd;
   }
-  return getCommand(id);
+  return undefined;
 };
 
 /**
- * Run one menu activation. An unregistered id (Jump to PDF in a Typst
- * project) or a failed when-gate is a silent no-op — the correct menu
- * behavior for an inapplicable action. Scope is deliberately NOT checked:
+ * Run one menu activation. An unregistered id (Compile with no project open)
+ * or a failed when-gate is a silent no-op — the correct menu behavior for an
+ * inapplicable action. Scope is deliberately NOT checked:
  * the keyboard router's editor-focus gate keeps shortcuts from firing while
  * the user types in unrelated inputs, but a menu activation is an explicit
  * app-level intent (and on macOS the NSMenu accelerator swallowed the
@@ -72,7 +82,7 @@ export function dispatchMenuCommand(id: string): void {
   // preview window could emit an arbitrary registry id into the main window.
   if (!MENU_COMMAND_IDS.includes(id)) return;
   if (id === MENU_STOP_COMPILE_ID) {
-    void cancelActiveCompile();
+    inBackground(cancelActiveCompile());
     return;
   }
   const cmd = resolveMenuCommand(id);
@@ -82,29 +92,86 @@ export function dispatchMenuCommand(id: string): void {
 }
 
 /**
- * Mounts the "menu:command" listener. Returns a teardown. Same
- * disposed-flag + dynamic-import pattern as the menu:close-tab listeners in
- * App.tsx / EditorScreen — the async listen can resolve after the caller
- * already tore down.
+ * File > Close Tab. With no tab to close it closes the window, on every screen.
+ * Cmd+W comes here only from there: the webview sees it first, and closes the tab.
+ */
+export async function closeTabOrWindow(): Promise<void> {
+  if (editorOnScreen() && activeFile()) {
+    requestTabAction("close");
+    return;
+  }
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  // Not destroy(): the question about unsaved text comes with the request.
+  await getCurrentWindow().close();
+}
+
+/** The menu items that show a shortcut, with the command each stands for. */
+const MENU_SHORTCUTS: Record<string, string> = {
+  "core.newProject": "core.newProject",
+  "core.save": "core.save",
+  "close-tab": "editor.closeTab",
+  "core.toggleFocusMode": "core.toggleFocusMode",
+  [MENU_COMPILE_ID]: "latex.compile",
+  "latex.syncForward": "latex.syncForward",
+};
+
+/** What the menu bar has to show for the shortcuts chosen now. */
+export function menuShortcuts(): Record<string, string> {
+  const byId = new Map(commandCatalog().map((entry) => [entry.id, chosenShortcut(entry)]));
+  const shown: Record<string, string> = {};
+  for (const [item, id] of Object.entries(MENU_SHORTCUTS)) {
+    const shortcut = byId.get(id);
+    if (shortcut) shown[item] = shortcut;
+  }
+  return shown;
+}
+
+/**
+ * The menu bar gets a key before the webview does, so it has to know the user's
+ * shortcuts, and has to let go of its own while the settings wait for new keys.
+ */
+function followShortcuts(): () => void {
+  if (!isMac || isTauriMobile()) return () => {};
+  // The menu starts with the shortcuts commands come with.
+  let changed = false;
+  return createRoot((dispose) => {
+    createEffect(() => {
+      const recording = recordingShortcut();
+      changed ||= recording || Object.keys(shortcutOverrides()).length > 0;
+      if (!changed) return;
+      ipc.setMenuShortcuts(recording ? {} : menuShortcuts()).catch((e) => {
+        recordError("menu-shortcuts", "updating the menu bar failed", e);
+      });
+    });
+    return dispose;
+  });
+}
+
+/**
+ * Listens to the menu bar. Returns a teardown, which can run before the
+ * listeners are there.
  */
 export function installMenuBridge(): () => void {
+  const unfollow = followShortcuts();
   let disposed = false;
-  let unlisten: (() => void) | undefined;
-  void (async () => {
+  const unlisten: (() => void)[] = [];
+  inBackground(async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
-      const un = await listen<string>("menu:command", (e) => {
-        if (typeof e.payload === "string") dispatchMenuCommand(e.payload);
-      });
-      if (disposed) un();
-      else unlisten = un;
+      unlisten.push(
+        await listen<string>("menu:command", (e) => {
+          if (typeof e.payload === "string") dispatchMenuCommand(e.payload);
+        }),
+        await listen("menu:close-tab", () => inBackground(closeTabOrWindow())),
+      );
+      if (disposed) unlisten.forEach((stop) => stop());
     } catch {
       /* non-Tauri context (vitest / plain-browser dev) — no native menu to bridge */
     }
-  })();
+  });
   return () => {
     disposed = true;
-    unlisten?.();
-    unlisten = undefined;
+    unfollow();
+    unlisten.forEach((stop) => stop());
   };
 }

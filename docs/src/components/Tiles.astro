@@ -1,0 +1,30 @@
+---
+interface Props {
+  /** `plain` puts the texts next to each other without boxes. */
+  plain?: boolean;
+}
+const { plain = false } = Astro.props;
+---
+
+<div class:list={['tiles', { plain }]}><slot /></div>
+
+<style>
+  .tiles {
+    display: grid;
+    gap: 1rem;
+    margin-block: 1.5rem;
+  }
+  .tiles > :global(*) {
+    margin-top: 0;
+  }
+  .plain {
+    gap: 1.5rem 3rem;
+    margin-block: 2.5rem;
+  }
+
+  @media (min-width: 50rem) {
+    .tiles {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>

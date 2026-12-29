@@ -1,201 +1,287 @@
+import type { RunResult } from "@typeward/texlive-wasm";
+import { gunzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "~/adapters/types";
+import { COMPILE_CANCELLED, beginCompileAttempt, cancelCompile } from "~/commands/compile-runner";
 
 const mocks = vi.hoisted(() => ({
-  readProjectTextFile: vi.fn(),
-  readProjectBinaryFile: vi.fn(),
+  latexProjectFiles: vi.fn(),
+  latexPackagesStatus: vi.fn(),
+  latexPackagesNeeded: vi.fn(),
+  latexPackagesRead: vi.fn(),
   writeProjectBinaryFile: vi.fn(),
   parseLatexLog: vi.fn(),
-  readDir: vi.fn(),
-  exists: vi.fn(),
-  createEngine: vi.fn(),
-  latexmk: vi.fn(),
-  willRunBibtex: vi.fn(),
-  willRunBiber: vi.fn(),
-  createTauriFs: vi.fn(),
-  fetch: vi.fn(),
+  compileCancel: vi.fn(),
+  runTex: vi.fn(),
+  runTool: vi.fn(),
+  offerLatexPackages: vi.fn(),
 }));
 
-vi.mock("~/ipc", () => ({
-  readProjectTextFile: mocks.readProjectTextFile,
-  readProjectBinaryFile: mocks.readProjectBinaryFile,
-  writeProjectBinaryFile: mocks.writeProjectBinaryFile,
-  parseLatexLog: mocks.parseLatexLog,
+vi.mock("~/ipc", () => mocks);
+vi.mock("~/stores/latex-packages-store", () => ({ offerLatexPackages: mocks.offerLatexPackages }));
+vi.mock("./texlive-wasm-engine", () => ({
+  runTex: mocks.runTex,
+  runTool: mocks.runTool,
+  dropEngine: vi.fn(),
 }));
 
-vi.mock("~/stores/editor-store", () => ({
-  activeFile: vi.fn(() => null),
-  project: vi.fn(() => null),
-}));
+const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
 
-vi.mock("@typeward/texlive-wasm/worker?url", () => ({
-  default: "/assets/texlive-wasm-worker.js",
-}));
+const bytes = (s: string) => new TextEncoder().encode(s);
+const run = (outputs: Record<string, string>, over: Partial<RunResult> = {}): RunResult => ({
+  exitCode: 0,
+  stdout: "",
+  stderr: "",
+  outputs: new Map(Object.entries(outputs).map(([path, s]) => [path, bytes(s)])),
+  log: "",
+  durationMs: 1,
+  lazyTds: false,
+  ...over,
+});
 
-vi.mock("@tauri-apps/plugin-fs", () => ({
-  readDir: mocks.readDir,
-  exists: mocks.exists,
-  BaseDirectory: { Resource: 11 },
-}));
+let counter = 0;
+/** A project of its own per test, because the provider remembers the last one. */
+const project = (build?: Project["build"]): Project =>
+  ({
+    name: "thesis",
+    rootPath: `/projects/${counter++}`,
+    rootFile: "main.tex",
+    format: "latex",
+    build,
+  }) as Project;
 
-vi.mock("@typeward/texlive-wasm", () => ({
-  createEngine: mocks.createEngine,
-  latexmk: mocks.latexmk,
-  willRunBibtex: mocks.willRunBibtex,
-  willRunBiber: mocks.willRunBiber,
-}));
-
-vi.mock("@typeward/texlive-wasm/tauri", () => ({
-  createTauriFs: mocks.createTauriFs,
-}));
-
-const PROJECT = {
-  name: "demo",
-  rootPath: "/tmp/demo",
-  rootFile: "main.tex",
-  format: "latex",
-} as const;
-
-/** Engine glue+wasm live on the app origin; the TDS lives in the resource dir.
- * `present` lists the engines whose URLs resolve. */
-function serveAssets(present: string[]) {
-  mocks.fetch.mockImplementation(async (url: string) => {
-    const engine = /\/texlive-wasm\/([^/]+)\//.exec(String(url))?.[1];
-    const ok = !!engine && present.includes(engine);
-    return { ok, status: ok ? 200 : 404 };
+beforeEach(() => {
+  vi.resetAllMocks();
+  beginCompileAttempt();
+  mocks.latexProjectFiles.mockResolvedValue({
+    files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+    leftOut: [],
   });
-}
+  mocks.latexPackagesStatus.mockResolvedValue({ installed: false });
+  mocks.latexPackagesNeeded.mockResolvedValue([]);
+  mocks.parseLatexLog.mockResolvedValue([]);
+  mocks.runTex.mockResolvedValue(run({ "main.pdf": "%PDF", "main.synctex": "sync" }));
+});
 
-describe("texlive-wasm-provider", () => {
-  beforeEach(async () => {
-    vi.resetModules();
-    vi.stubGlobal("fetch", mocks.fetch);
-    mocks.readProjectTextFile.mockReset().mockResolvedValue(
-      "\\documentclass{article}\\begin{document}Hi\\end{document}",
+describe("compileWithTexliveWasm", () => {
+  it("saves the PDF and its SyncTeX file where the desktop puts them", async () => {
+    const p = project();
+    const result = await compileWithTexliveWasm(p);
+    expect(result).toMatchObject({ ok: true, outputPath: `${p.rootPath}/main.pdf` });
+    expect(mocks.writeProjectBinaryFile.mock.calls.map(([, path]) => path)).toEqual([
+      "main.pdf",
+      "main.synctex.gz",
+    ]);
+    const saved = mocks.writeProjectBinaryFile.mock.calls[1][2] as Uint8Array;
+    expect(gunzipSync(saved).toString()).toBe("sync");
+  });
+
+  it("does not pass on a PDF that would close the app", async () => {
+    const done = run({ "main.pdf": "" });
+    done.outputs.set("main.pdf", new Uint8Array(65 * 1024 * 1024));
+    mocks.runTex.mockResolvedValue(done);
+    const result = await compileWithTexliveWasm(project());
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.at(-1)?.message).toContain("The PDF has 68\u00a0MB");
+    expect(mocks.writeProjectBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it("ends when it is stopped while the backend still looks for packages", async () => {
+    mocks.latexPackagesStatus.mockResolvedValue({ installed: true });
+    mocks.latexPackagesNeeded.mockReturnValue(new Promise(() => {}));
+    const compiling = compileWithTexliveWasm(project());
+    await vi.waitFor(() => expect(mocks.latexPackagesNeeded).toHaveBeenCalled());
+    void cancelCompile();
+    await expect(compiling).rejects.toBeDefined();
+  });
+
+  it("names a file that is too large to compile with", async () => {
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+      leftOut: [{ path: "scan.pdf", size: 80_000_000, tooMany: false }],
+    });
+    const { diagnostics } = await compileWithTexliveWasm(project());
+    expect(diagnostics[0].message).toContain("scan.pdf (80\u00a0MB)");
+    expect(diagnostics[0].severity).toBe("warning");
+  });
+
+  it("says why instead of calling a file missing that it left out itself", async () => {
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+      leftOut: ["pics/huge.csv", "pics/huge.jpg"].map((path) => ({
+        path,
+        size: 70_000_000,
+        tooMany: false,
+      })),
+    });
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    mocks.parseLatexLog.mockResolvedValue([
+      {
+        severity: "error",
+        message: "Package pdftex.def Error: File `pics/huge' not found: using draft setting.",
+        file: "main.tex",
+        line: 3,
+      },
+    ]);
+    const { diagnostics } = await compileWithTexliveWasm(project());
+    expect(diagnostics.map((d) => d.severity)).toEqual(["error", "warning"]);
+    expect(diagnostics[0].line).toBe(3);
+    expect(diagnostics[0].message).toContain("pics/huge.jpg (70\u00a0MB) was left out");
+  });
+
+  it("gives too many files as the cause when TeX names none", async () => {
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+      leftOut: ["a.csv", "b.csv"].map((path) => ({ path, size: 1, tooMany: true })),
+    });
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    const { diagnostics } = await compileWithTexliveWasm(project());
+    expect(diagnostics.map((d) => d.severity)).toEqual(["error", "warning"]);
+    expect(diagnostics[0].message).toContain("a.csv was left out, because a tablet can compile with at most 5,000 files");
+  });
+
+  it("fetches a large project in several answers", async () => {
+    mocks.latexProjectFiles
+      .mockResolvedValueOnce({
+        files: [{ path: "main.tex", stamp: "1", bytes: bytes("text") }],
+        leftOut: [],
+        more: true,
+      })
+      .mockResolvedValueOnce({
+        files: [
+          { path: "main.tex", stamp: "1" },
+          { path: "a.png", stamp: "2", bytes: bytes("image") },
+        ],
+        leftOut: [],
+        more: false,
+      });
+    await compileWithTexliveWasm(project());
+    expect(mocks.latexProjectFiles.mock.calls[1][2]).toEqual({ "main.tex": "1" });
+    const files = mocks.runTex.mock.lastCall?.[1] as Map<string, Uint8Array>;
+    expect([...files.keys()]).toEqual(["main.tex", "a.png"]);
+    expect(mocks.runTex.mock.lastCall?.[0]).toContain("-8bit");
+  });
+
+  it("keeps the last PDF when a compile fails", async () => {
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    const result = await compileWithTexliveWasm(project());
+    expect(result).toMatchObject({ ok: false, outputPath: undefined });
+    expect(mocks.writeProjectBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it("gives Biber a name without accents and puts the list where LaTeX looks", async () => {
+    mocks.runTex.mockImplementation(async (_args, files: Map<string, Uint8Array>) =>
+      run({ "práce.pdf": "%PDF", "práce.bcf": "<bcf/>" }, { log: [...files.keys()].join() }),
     );
-    mocks.readProjectBinaryFile.mockReset().mockResolvedValue(
-      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    mocks.runTool.mockResolvedValue(run({ "biber.bbl": "entries" }));
+    const { log } = await compileWithTexliveWasm({ ...project(), rootFile: "práce.tex" });
+    const [id, args, files] = mocks.runTool.mock.calls[0] as [string, string[], Map<string, Uint8Array>];
+    expect([id, args.at(-1)]).toEqual(["biber", "biber"]);
+    expect(files.has("biber.bcf")).toBe(true);
+    expect(log).toContain("práce.bbl");
+  });
+
+  it("offers the packages when a document needs one", async () => {
+    mocks.runTex.mockResolvedValue(run({}, { exitCode: 1 }));
+    mocks.parseLatexLog.mockResolvedValue([
+      {
+        severity: "error",
+        message: "LaTeX Error: File `beamer.cls' not found.",
+        file: "main.tex",
+        line: 1,
+        source: "compile",
+      },
+    ]);
+    const p = project();
+    await compileWithTexliveWasm(p);
+    await compileWithTexliveWasm(p);
+    expect(mocks.offerLatexPackages).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks missing files up in the packages and runs again", async () => {
+    mocks.latexPackagesStatus.mockResolvedValue({ installed: true });
+    mocks.latexPackagesNeeded.mockImplementation(async (_root, _main, missing: string[]) =>
+      missing.includes("ptmr7t") ? ["tex/a.sty", "fonts/ptmr7t.tfm"] : ["tex/a.sty"],
     );
-    mocks.writeProjectBinaryFile.mockReset().mockResolvedValue(undefined);
-    mocks.parseLatexLog.mockReset().mockResolvedValue([]);
-    // Resource-dir reads are the TDS probe (texmf holds a `tex` tree); reads
-    // without a baseDir are the project walker, which sees an empty project.
-    mocks.readDir
-      .mockReset()
-      .mockImplementation(async (_path: string, opts?: { baseDir?: number }) =>
-        opts?.baseDir ? [{ name: "tex", isDirectory: true }] : [],
-      );
-    mocks.exists.mockReset().mockResolvedValue(true);
-    mocks.createEngine.mockReset().mockResolvedValue({ id: "pdflatex" });
-    mocks.createTauriFs.mockReset().mockResolvedValue({ id: "taurifs" });
-    mocks.willRunBibtex.mockReset().mockReturnValue(false);
-    mocks.willRunBiber.mockReset().mockReturnValue(false);
-    mocks.fetch.mockReset();
-    serveAssets(["pdflatex", "bibtexu", "makeindex", "biber"]);
-    mocks.latexmk.mockReset().mockResolvedValue({
-      success: true,
-      pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-      log: "",
-      logs: [],
-      exitCode: 0,
+    mocks.runTex
+      .mockResolvedValueOnce(run({}, { exitCode: 1, log: "! Font OT1=ptmr7t at 10pt not loadable: Metric" }))
+      .mockResolvedValue(run({ "main.pdf": "%PDF" }));
+    expect((await compileWithTexliveWasm(project())).ok).toBe(true);
+    expect(mocks.runTex.mock.calls[0][2]).toEqual(["tex/a.sty"]);
+    expect(mocks.runTex.mock.calls[1][2]).toEqual(["tex/a.sty", "fonts/ptmr7t.tfm"]);
+  });
+
+  it("sends only changed files over the bridge again", async () => {
+    const p = project();
+    await compileWithTexliveWasm(p);
+    mocks.latexProjectFiles.mockResolvedValue({
+      files: [{ path: "main.tex", stamp: "1" }],
+      leftOut: [],
+    });
+    await compileWithTexliveWasm(p);
+    expect(mocks.latexProjectFiles.mock.lastCall?.[2]).toEqual({ "main.tex": "1" });
+    const files = mocks.runTex.mock.lastCall?.[1] as Map<string, Uint8Array>;
+    expect(new TextDecoder().decode(files.get("main.tex"))).toBe("text");
+  });
+
+  describe("for one chapter", () => {
+    const argsOfRun = (n: number): string[] => mocks.runTex.mock.calls.at(n)![0];
+
+    it("runs TeX once with the numbers of the last full compile, and keeps those", async () => {
+      const p = project();
+      const pdf = { "main.pdf": "%PDF" };
+      mocks.runTex.mockResolvedValue(run({ ...pdf, "main.aux": "whole", "main.toc": "whole" }));
+      expect((await compileWithTexliveWasm(p)).chapterOnly).toBeUndefined();
+      const full = mocks.runTex.mock.calls.length;
+
+      mocks.runTex.mockResolvedValue(run({ ...pdf, "main.aux": "part", "main.toc": "part" }));
+      const draft = await compileWithTexliveWasm(p, ["chapters/ch02"]);
+      expect(draft).toMatchObject({ ok: true, chapterOnly: true });
+      expect(mocks.runTex).toHaveBeenCalledTimes(full + 1);
+      expect(argsOfRun(-1).slice(-2)).toEqual([
+        "-jobname=main",
+        "\\includeonly{chapters/ch02}\\input{main.tex}",
+      ]);
+
+      await compileWithTexliveWasm(p);
+      const read = mocks.runTex.mock.calls[full + 1][1] as Map<string, Uint8Array>;
+      expect(new TextDecoder().decode(read.get("main.toc"))).toBe("whole");
+    });
+
+    it("compiles the whole document while there is nothing to take numbers from", async () => {
+      const result = await compileWithTexliveWasm(project(), ["chapters/ch02"]);
+      expect(result.chapterOnly).toBeUndefined();
+      expect(argsOfRun(0).at(-1)).toBe("main.tex");
+    });
+
+    it("puts no name into TeX code that would be more than a name there", async () => {
+      const p = project();
+      mocks.runTex.mockResolvedValue(run({ "main.pdf": "%PDF", "main.aux": "whole" }));
+      await compileWithTexliveWasm(p);
+      const result = await compileWithTexliveWasm(p, ["a}\\input{secret"]);
+      expect(result.chapterOnly).toBeUndefined();
+      expect(argsOfRun(-1).at(-1)).toBe("main.tex");
     });
   });
 
-  it("reports every missing asset class, not just the wasm", async () => {
-    serveAssets([]);
-    mocks.exists.mockResolvedValue(false);
-
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    const result = await compileWithTexliveWasm(PROJECT);
-
-    expect(result.ok).toBe(false);
-    expect(result.diagnostics).toHaveLength(1);
-    const msg = result.diagnostics[0]?.message ?? "";
-    expect(msg).toMatch(/texlive-wasm assets not found/);
-    expect(msg).toMatch(/pdflatex engine/);
-    expect(msg).toMatch(/TeX Live tree/);
-    expect(msg).toMatch(/npx texlive-wasm download-assets/);
-    expect(result.diagnostics[0]?.file).toBe("main.tex");
+  it("says that a XeLaTeX project was compiled with pdfLaTeX", async () => {
+    const { diagnostics } = await compileWithTexliveWasm(project({ engine: "xelatex" }));
+    expect(diagnostics[0]).toMatchObject({ severity: "warning" });
+    expect(diagnostics[0].message).toContain("XeLaTeX");
   });
 
-  it("is unavailable when the engine wasm is there but the glue JS is not", async () => {
-    mocks.fetch.mockImplementation(async (url: string) => {
-      const ok = String(url).endsWith(".wasm");
-      return { ok, status: ok ? 200 : 404 };
-    });
-
-    const { texliveWasmUnavailableReason } = await import("./texlive-wasm-assets");
-    expect(await texliveWasmUnavailableReason()).toMatch(/pdflatex engine \(glue \+ wasm\)/);
-  });
-
-  it("is unavailable when the TDS is present but empty", async () => {
-    mocks.readDir.mockImplementation(async () => []);
-
-    const { texliveWasmUnavailableReason } = await import("./texlive-wasm-assets");
-    expect(await texliveWasmUnavailableReason()).toMatch(/TeX Live tree/);
-  });
-
-  it("passes a real enginePath for the tex engine and the helper engines", async () => {
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    await compileWithTexliveWasm(PROJECT);
-
-    expect(mocks.createEngine).toHaveBeenCalledWith(
-      "pdflatex",
-      expect.objectContaining({
-        enginePath: "/texlive-wasm/pdflatex/emscripten/pdflatex.wasm",
-        vfs: [{ id: "taurifs" }],
-      }),
+  it("ends as a stopped compile when the user stops it", async () => {
+    // Older versions of iPadOS do not have it.
+    vi.stubGlobal("AbortSignal", { any: undefined });
+    beginCompileAttempt();
+    mocks.runTex.mockImplementation(
+      (_args, _files, _paths, _read, signal: AbortSignal) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
     );
-
-    const call = mocks.latexmk.mock.calls[0][0];
-    expect(call.handles.tex).toEqual({ id: "pdflatex" });
-    expect(call.engineConfig("bibtexu")).toEqual({
-      enginePath: "/texlive-wasm/bibtexu/emscripten/bibtexu.wasm",
-      vfs: [{ id: "taurifs" }],
-    });
-  });
-
-  it("refuses to compile a document whose helper engine is not bundled", async () => {
-    serveAssets(["pdflatex"]);
-    mocks.willRunBibtex.mockReturnValue(true);
-
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    const result = await compileWithTexliveWasm(PROJECT);
-
-    expect(result.ok).toBe(false);
-    expect(result.diagnostics[0]?.message).toMatch(/needs the bibtexu engine/);
-    expect(mocks.latexmk).not.toHaveBeenCalled();
-  });
-
-  it("skips helper passes whose engine is absent when the document doesn't need it", async () => {
-    serveAssets(["pdflatex"]);
-
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    const result = await compileWithTexliveWasm(PROJECT);
-
-    expect(result.ok).toBe(true);
-    const call = mocks.latexmk.mock.calls[0][0];
-    expect(call.bibtex).toBe(false);
-    expect(call.biber).toBe(false);
-    expect(call.makeindex).toBe(false);
-  });
-
-  it("returns a structured error when the root file cannot be read", async () => {
-    mocks.readProjectTextFile.mockRejectedValue(new Error("ENOENT"));
-
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    const result = await compileWithTexliveWasm({ ...PROJECT, rootFile: "missing.tex" });
-
-    expect(result.ok).toBe(false);
-    expect(result.diagnostics[0]?.message).toMatch(/failed to read missing\.tex/);
-  });
-
-  it("returns a structured error when latexmk throws", async () => {
-    mocks.latexmk.mockRejectedValue(new Error("WASM OOM"));
-
-    const { compileWithTexliveWasm } = await import("./texlive-wasm-provider");
-    const result = await compileWithTexliveWasm(PROJECT);
-
-    expect(result.ok).toBe(false);
-    expect(result.diagnostics[0]?.message).toMatch(/texlive-wasm threw.*WASM OOM/);
+    const compiling = compileWithTexliveWasm(project());
+    await vi.waitFor(() => expect(mocks.runTex).toHaveBeenCalled());
+    await cancelCompile();
+    await expect(compiling).rejects.toBe(COMPILE_CANCELLED);
+    vi.unstubAllGlobals();
   });
 });

@@ -8,25 +8,30 @@
  */
 
 import { languageForFile } from "~/adapters/languages";
+import { type Msg, msg, t, tr } from "~/i18n";
 import { quoteForDraft } from "~/integrations/ai/chat-text";
 import {
   type AssembledContext,
   type ActionPromptSpec,
+  SELECTION_CAP,
   assembleContext,
   buildActionMessages,
   languageLabel,
 } from "~/integrations/ai/context";
 import { setRequestAiAction } from "~/commands/palette-store";
-import { notifyError } from "~/lib/toast";
+import { number } from "~/i18n/format";
+import { describeIpcError } from "~/lib/errors";
+import { notifyError, notifyInfo } from "~/lib/toast";
 import {
+  chatStreaming,
   sendChatMessage,
   setChatDraft,
+  setChatFocusRequested,
 } from "~/stores/ai-chat-store";
 import { activeFile, lastResult } from "~/stores/editor-store";
 import { getActiveEditorView } from "~/stores/editor-view-store";
 import { integrationsSettings } from "~/stores/settings-store";
-import { setPreviewMode } from "~/stores/ui-store";
-import { isTabletViewport, setActivePane } from "~/stores/viewport-store";
+import { revealPreview } from "~/stores/ui-store";
 
 export type AiActionId =
   | "ai.rewrite"
@@ -41,10 +46,10 @@ export type AiActionKind = "transform" | "continue" | "answer";
 
 export interface AiActionDef extends ActionPromptSpec {
   id: AiActionId;
-  label: string;
+  label: Msg;
   /** Palette title (imperative, matches the command-palette voice). */
-  title: string;
-  subtitle?: string;
+  title: Msg;
+  subtitle?: Msg;
   needsSelection: boolean;
   kind: AiActionKind;
 }
@@ -61,9 +66,9 @@ export function aiAssistantEnabled(): boolean {
 export const AI_ACTIONS: AiActionDef[] = [
   {
     id: "ai.rewrite",
-    label: "Rewrite",
-    title: "Rewrite selection",
-    subtitle: "Rewrite the selected text for clarity and flow",
+    label: msg("Rewrite"),
+    title: msg("Rewrite selection"),
+    subtitle: msg("Rewrite the selected text for clarity and flow"),
     needsSelection: true,
     kind: "transform",
     buildPrompt: () =>
@@ -71,11 +76,11 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.fixGrammar",
-    label: "Fix grammar & style",
-    title: "Fix grammar & style in selection",
+    label: msg("Fix grammar & style"),
+    title: msg("Fix grammar & style in selection"),
     // Complementary to Harper: Harper is deterministic on-device lints; this
     // is an LLM rewrite through the user's provider. Neither replaces the other.
-    subtitle: "LLM rewrite via your AI provider, complementing Harper's on-device lints",
+    subtitle: msg("LLM rewrite via your AI provider, complementing Harper's on-device lints"),
     needsSelection: true,
     kind: "transform",
     buildPrompt: () =>
@@ -83,9 +88,9 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.makeConcise",
-    label: "Make concise",
-    title: "Make selection concise",
-    subtitle: "Tighten the selected text without losing information",
+    label: msg("Make concise"),
+    title: msg("Make selection concise"),
+    subtitle: msg("Tighten the selected text without losing information"),
     needsSelection: true,
     kind: "transform",
     buildPrompt: () =>
@@ -93,9 +98,9 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.expand",
-    label: "Expand",
-    title: "Expand selection",
-    subtitle: "Elaborate on the selected text in the surrounding tone",
+    label: msg("Expand##make the text longer"),
+    title: msg("Expand selection##make the text longer"),
+    subtitle: msg("Elaborate on the selected text in the surrounding tone"),
     needsSelection: true,
     kind: "transform",
     buildPrompt: () =>
@@ -103,9 +108,9 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.continueWriting",
-    label: "Continue writing",
-    title: "Continue writing from cursor",
-    subtitle: "Draft the next passage from the cursor position",
+    label: msg("Continue writing"),
+    title: msg("Continue writing from cursor"),
+    subtitle: msg("Draft the next passage from the cursor position"),
     needsSelection: false,
     kind: "continue",
     buildPrompt: () =>
@@ -113,9 +118,9 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.explain",
-    label: "Explain this",
-    title: "Explain selection",
-    subtitle: "Explain the selected construct (and any compile error under it)",
+    label: msg("Explain this"),
+    title: msg("Explain selection"),
+    subtitle: msg("Explain the selected construct (and any compile error under it)"),
     needsSelection: true,
     kind: "answer",
     buildPrompt: (ctx: AssembledContext) =>
@@ -125,9 +130,9 @@ export const AI_ACTIONS: AiActionDef[] = [
   },
   {
     id: "ai.askSelection",
-    label: "Ask about selection",
-    title: "Ask about selection",
-    subtitle: "Open the chat with the selection quoted, ready for your question",
+    label: msg("Ask about selection"),
+    title: msg("Ask about selection"),
+    subtitle: msg("Open the chat with the selection quoted, ready for your question"),
     needsSelection: true,
     kind: "answer",
     // Never sent as-is — the run handler quotes the selection into the chat
@@ -140,10 +145,6 @@ export function aiActionById(id: AiActionId): AiActionDef {
   return AI_ACTIONS.find((a) => a.id === id)!;
 }
 
-function openChatPane(): void {
-  setPreviewMode("ai");
-  if (isTabletViewport()) setActivePane("preview");
-}
 
 let requestGen = 0;
 
@@ -162,12 +163,30 @@ export function runAiAction(id: AiActionId): void {
   if (!view || !file) return;
   const sel = view.state.selection.main;
   if (def.needsSelection && sel.from === sel.to) return;
-
+  // The model would see the start of it only, and Replace would delete the rest.
+  if (def.needsSelection && sel.to - sel.from > SELECTION_CAP) {
+    notifyInfo(
+      t("The selection is too long"),
+      t(
+        "The assistant takes up to {characters} characters at a time, about {words} words. Select a shorter passage.",
+        { characters: number(16_000), words: number(2_500) },
+      ),
+    );
+    return;
+  }
   const isExplain = def.id === "ai.explain";
+  if (isExplain && chatStreaming()) {
+    notifyInfo(t("The assistant is still answering"), t("Stop the reply or wait for it to finish."));
+    return;
+  }
+
+  const doc = view.state.doc.toString();
+  // A continuation follows the selection and does not replace it.
+  const from = def.kind === "continue" ? sel.to : sel.from;
   const compile = isExplain ? lastResult() : null;
   const ctx = assembleContext({
-    doc: view.state.doc.toString(),
-    from: sel.from,
+    doc,
+    from,
     to: sel.to,
     language: languageForFile(file.relPath),
     diagnostics: isExplain
@@ -177,14 +196,17 @@ export function runAiAction(id: AiActionId): void {
   });
 
   if (def.kind === "answer") {
-    openChatPane();
+    revealPreview("ai");
     if (def.id === "ai.askSelection") {
-      setChatDraft(quoteForDraft(ctx.selection));
+      setChatDraft((draft) =>
+        [draft.trimEnd(), quoteForDraft(ctx.selection)].filter(Boolean).join("\n\n"),
+      );
+      setChatFocusRequested(true);
       return;
     }
     const [user] = buildActionMessages(def, ctx);
     void sendChatMessage(user.content).catch((e) => {
-      notifyError("AI request failed", e instanceof Error ? e.message : String(e));
+      notifyError(t("AI request failed"), describeIpcError(e));
     });
     return;
   }
@@ -192,13 +214,9 @@ export function runAiAction(id: AiActionId): void {
   setRequestAiAction({
     actionId: def.id,
     kind: def.kind,
-    label: def.label,
+    label: tr(def.label),
     messages: buildActionMessages(def, ctx),
-    snapshot: {
-      from: sel.from,
-      to: sel.to,
-      text: view.state.doc.sliceString(sel.from, sel.to),
-    },
+    snapshot: { path: file.path, doc, from, to: sel.to, text: ctx.selection },
     generation: ++requestGen,
   });
 }
@@ -210,19 +228,17 @@ export function runAiAction(id: AiActionId): void {
  */
 export function applyChatTextToSelection(text: string): boolean {
   const view = getActiveEditorView();
-  if (!view) return false;
-  const sel = view.state.selection.main;
-  if (sel.from === sel.to) return false;
+  const file = activeFile();
+  if (!view || !file) return false;
+  const { from, to } = view.state.selection.main;
+  if (from === to) return false;
+  const doc = view.state.doc.toString();
   setRequestAiAction({
     actionId: "ai.applyFromChat",
     kind: "transform",
-    label: "Apply to selection",
+    label: t("Apply to selection"),
     messages: [],
-    snapshot: {
-      from: sel.from,
-      to: sel.to,
-      text: view.state.doc.sliceString(sel.from, sel.to),
-    },
+    snapshot: { path: file.path, doc, from, to, text: doc.slice(from, to) },
     presetResult: text,
     generation: ++requestGen,
   });

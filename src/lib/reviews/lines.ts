@@ -18,6 +18,28 @@ export function offsetToLine(content: string, offset: number): number {
   return line;
 }
 
+/** {@link offsetToLine} for many offsets in one text, which it scans once. */
+export function lineLookup(content: string): (offset: number) => number {
+  let starts: number[] | null = null;
+  return (offset) => {
+    if (starts === null) {
+      starts = [0];
+      for (let i = content.indexOf("\n"); i >= 0; i = content.indexOf("\n", i + 1)) {
+        starts.push(i + 1);
+      }
+    }
+    // The last line that starts at or before the offset.
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (starts[mid] <= offset) low = mid;
+      else high = mid - 1;
+    }
+    return low + 1;
+  };
+}
+
 /** Offset range [from, to) of a 1-based line, excluding its trailing newline.
  * Used as the fallback anchor when a PDF selection can't be matched to specific
  * words (E10b). Clamps a past-EOF line to the last line. Allocation-free. */

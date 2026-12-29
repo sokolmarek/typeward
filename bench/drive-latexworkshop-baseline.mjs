@@ -258,8 +258,6 @@ const gotoLine = async (line) => {
   await key("Enter", "Enter", 13, 0);
   await sleep(300);
 };
-const activeTab = () =>
-  wb.evaluate(`document.querySelector('.tabs-container .tab.active')?.getAttribute('data-resource-name') ?? ''`);
 const quickOpen = async (name) => {
   await key("p", "KeyP", 80, 2);
   await wb.waitFor(`!!document.querySelector('.quick-input-widget') && document.querySelector('.quick-input-widget').style.display !== 'none'`, 8_000, 50);

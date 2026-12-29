@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-export const TECTONIC_VERSION = "0.15.0";
+export const TECTONIC_VERSION = "0.17.0";
 
 // Release assets are served from github.com and redirect to GitHub's asset
 // CDN. A redirect to anything else is an attack, not a mirror.
@@ -31,8 +31,8 @@ export const PLATFORMS = {
     archive: `tectonic-${TECTONIC_VERSION}-x86_64-pc-windows-msvc.zip`,
     ext: "zip",
     exe: "tectonic.exe",
-    archiveSha256: "1d6bb76f049c8a3774f6e9d66e4b04e1a8c3dcb37527b6b41b7e894328e7bf29",
-    exeSha256: "6760c6368d3219c687eb1811e55379af9526fbd97e97fa954968267f5241deb9",
+    archiveSha256: "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f",
+    exeSha256: "99ffcfdbf1ebf8bdda9e791942e3d06aedb12463fddc33f07de6f5211c8bf08d",
   },
   // No native Windows/arm64 Tectonic exists upstream — ship the x86_64 build
   // under the aarch64 triple name and let Windows-on-ARM emulation run it. See
@@ -42,32 +42,32 @@ export const PLATFORMS = {
     archive: `tectonic-${TECTONIC_VERSION}-x86_64-pc-windows-msvc.zip`,
     ext: "zip",
     exe: "tectonic.exe",
-    archiveSha256: "1d6bb76f049c8a3774f6e9d66e4b04e1a8c3dcb37527b6b41b7e894328e7bf29",
-    exeSha256: "6760c6368d3219c687eb1811e55379af9526fbd97e97fa954968267f5241deb9",
+    archiveSha256: "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f",
+    exeSha256: "99ffcfdbf1ebf8bdda9e791942e3d06aedb12463fddc33f07de6f5211c8bf08d",
   },
   "darwin:x64": {
     triple: "x86_64-apple-darwin",
     archive: `tectonic-${TECTONIC_VERSION}-x86_64-apple-darwin.tar.gz`,
     ext: "tar.gz",
     exe: "tectonic",
-    archiveSha256: "dd42576eaa4c0df58c243dd78b7b864d9deb405ffdfcdadd1b79a31faceab747",
-    exeSha256: "c53331a1c6e1a0bbc9a14bb7fa605ffbd2e379388df8d8b07c801642530b22cf",
+    archiveSha256: "7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80",
+    exeSha256: "0d888b4cb5607830f33e4ede37e613c1d0b9251644c209ce78ae807c976637e4",
   },
   "darwin:arm64": {
     triple: "aarch64-apple-darwin",
     archive: `tectonic-${TECTONIC_VERSION}-aarch64-apple-darwin.tar.gz`,
     ext: "tar.gz",
     exe: "tectonic",
-    archiveSha256: "24bd46566fa30d41101848405e9cbc4645edb92d8f857c9d21262174fb70cd33",
-    exeSha256: "7b8efd258bf04fcd4d200e3e64faa47abc82671285a35c3af2018d2f03ecc890",
+    archiveSha256: "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667",
+    exeSha256: "b52b5a730e2b0b33087304f7720f649603953f270a6b1c88bb031e1ae01f7f9c",
   },
   "linux:x64": {
     triple: "x86_64-unknown-linux-musl",
     archive: `tectonic-${TECTONIC_VERSION}-x86_64-unknown-linux-musl.tar.gz`,
     ext: "tar.gz",
     exe: "tectonic",
-    archiveSha256: "dfb82876f2986862996e564fa507a9e576e0c1e3bee63c2c1bd677c2543e6407",
-    exeSha256: "4df19452c202c5bef9f7c7e4a01a3f2b9d5199f0a1f73b70b4fe1bffbc9837f6",
+    archiveSha256: "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7",
+    exeSha256: "a98aa59ad5c1df39a6c9e56cbfc5088f2b11d6c179c0130b97998e4bd46a46da",
   },
 };
 

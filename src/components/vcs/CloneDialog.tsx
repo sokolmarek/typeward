@@ -10,15 +10,17 @@
  */
 
 import { describeIpcError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 import type { Component } from "solid-js";
 import { Show, createMemo, createSignal } from "solid-js";
 
 import { TextField } from "~/components/forms/TextField";
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
+import { t, tr } from "~/i18n";
 import * as ipc from "~/ipc";
 import { refresh as refreshProjects } from "~/stores/projects-store";
-import { projectsRoot } from "~/stores/settings-store";
+import { SETTINGS_NOT_LOADED, projectsRoot } from "~/stores/settings-store";
 
 interface CloneDialogProps {
   open: boolean;
@@ -50,13 +52,14 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
     setError(null);
     const u = url().trim();
     const projRoot = projectsRoot();
-    if (!u || !projRoot) {
-      setError("Paste a repository URL first.");
+    if (!u) return;
+    if (!projRoot) {
+      setError(tr(SETTINGS_NOT_LOADED));
       return;
     }
     const destName = inferredName();
     if (!destName) {
-      setError("Could not derive a project name from the URL. Fill in Name.");
+      setError(t("Could not derive a project name from the URL. Fill in Project name."));
       return;
     }
     setBusy(true);
@@ -71,7 +74,10 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
       } catch {
         await refreshProjects();
         setError(
-          `Cloned to ${destPath}, but no LaTeX/Typst entry was found. Add a main.tex/main.typ, then open the folder.`,
+          t(
+            "Cloned to {path}, but no LaTeX/Typst entry was found. Add a main.tex/main.typ, then open the folder.",
+            { path: destPath },
+          ),
         );
         setBusy(false);
         return;
@@ -94,48 +100,54 @@ export const CloneDialog: Component<CloneDialogProps> = (props) => {
         if (!open) reset();
         props.onOpenChange(open);
       }}
-      title="Clone repository"
-      description="Paste an HTTPS git URL: GitHub, Overleaf git-bridge, GitLab, any host."
+      title={t("Clone repository")}
+      description={t("Paste an HTTPS git URL: GitHub, Overleaf git-bridge, GitLab, any host.")}
       widthClass="w-[560px]"
       footer={
         <>
           <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
-          <Button variant="primary" disabled={busy() || !url().trim()} onClick={handleClone}>
-            {busy() ? "Cloning…" : "Clone"}
+          <Button
+            variant="primary"
+            loading={busy()}
+            disabled={!url().trim()}
+            onClick={() => inBackground(handleClone())}
+          >
+            {busy() ? t("Cloning…") : t("Clone")}
           </Button>
         </>
       }
     >
       <div class="flex flex-col gap-3">
         <TextField
-          label="URL"
+          label={t("URL")}
           type="text"
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) void handleClone();
+            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) inBackground(handleClone());
           }}
           placeholder="https://github.com/sokolmarek/typeward.git"
           autofocus
         />
 
         <TextField
-          label="Project name"
+          label={t("Project name")}
           type="text"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) void handleClone();
+            if (e.key === "Enter" && !e.isComposing && !busy() && url().trim()) inBackground(handleClone());
           }}
           placeholder={inferredName() || "my-thesis"}
         />
 
         <div class="text-xs text-fg-3">
-          Private repos authenticate through your git credential helper (Git
-          Credential Manager, osxkeychain, …), or embed a token in the URL,
-          e.g. Overleaf's git bridge: https://git:TOKEN@git.overleaf.com/…
+          {t(
+            "Private repos authenticate through your git credential helper (Git Credential Manager, osxkeychain, …), or embed a token in the URL, e.g. Overleaf's git bridge: {example}",
+            { example: "https://git:TOKEN@git.overleaf.com/…" },
+          )}
         </div>
 
         <Show when={error()}>
@@ -152,7 +164,7 @@ function sanitize(name: string): string {
   return (
     name
       .split("")
-      .map((c) => (/[A-Za-z0-9_\-]/.test(c) ? c : "-"))
+      .map((c) => (/[A-Za-z0-9_-]/.test(c) ? c : "-"))
       .join("")
       .replace(/-+/g, "-")
       .replace(/^-+|-+$/g, "") || "project"

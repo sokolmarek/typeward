@@ -1,6 +1,8 @@
 import type { EditorCommand } from "~/adapters/types";
+import { t, tr } from "~/i18n";
 import { notifyError } from "~/lib/toast";
 import { describeIpcError as errorText } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
 
 /**
  * Single execution path for command `run()` from both the keyboard router and
@@ -11,11 +13,11 @@ import { describeIpcError as errorText } from "~/lib/errors";
  * resolve normally and never toast.
  */
 export function dispatchCommand(cmd: EditorCommand): void {
-  void (async () => {
+  inBackground(async () => {
     try {
       await cmd.run();
     } catch (e) {
-      notifyError(`"${cmd.title}" failed`, errorText(e));
+      notifyError(t('"{command}" failed', { command: tr(cmd.title) }), errorText(e));
     }
-  })();
+  });
 }

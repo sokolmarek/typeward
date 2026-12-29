@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   formatShortcutForDisplay,
+  isCommandKey,
   matches,
+  normalizeShortcut,
+  sameShortcut,
+  shortcutFromEvent,
   shortcutTokens,
 } from "./shortcuts";
 
@@ -35,6 +39,26 @@ describe("shortcuts.matches", () => {
     expect(matches(event({ key: "Enter", ctrlKey: true }), "Mod+Enter")).toBe(
       true,
     );
+  });
+
+  it("finds a bracket by its place where the layout has none on it", () => {
+    // Shift changes the character, and a Czech keyboard has "ú" there.
+    for (const key of ["{", "ú", "/"]) {
+      const e = event({ key, code: "BracketLeft", ctrlKey: true, shiftKey: true });
+      expect(matches(e, "Mod+Shift+[")).toBe(true);
+      expect(matches(e, "Mod+Shift+]")).toBe(false);
+    }
+  });
+
+  it("leaves a character typed with AltGr alone", () => {
+    const e = event({
+      key: "[",
+      code: "KeyF",
+      ctrlKey: true,
+      altKey: true,
+      modifierAltGraph: true,
+    });
+    expect(matches(e, "Mod+Alt+[")).toBe(false);
   });
 
   it("returns false when no key is in the shortcut", () => {
@@ -122,5 +146,56 @@ describe("shortcuts on Mac", () => {
       configurable: true,
       get: () => "Win32",
     });
+  });
+});
+
+describe("a shortcut someone presses", () => {
+  const pressed: [string, KeyboardEventInit][] = [
+    ["Mod+B", { key: "b", code: "KeyB", ctrlKey: true }],
+    ["Mod+Shift+S", { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true }],
+    ["Mod+Shift+1", { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true }],
+    ["Mod+Alt+[", { key: "[", code: "BracketLeft", ctrlKey: true, altKey: true }],
+    ["Mod+Plus", { key: "+", code: "NumpadAdd", ctrlKey: true }],
+    ["Alt+Space", { key: " ", code: "Space", altKey: true }],
+    ["Alt+ArrowUp", { key: "ArrowUp", code: "ArrowUp", altKey: true }],
+    ["Shift+F8", { key: "F8", code: "F8", shiftKey: true }],
+  ];
+
+  it("is written so that the same keys match it again", () => {
+    for (const [shortcut, init] of pressed) {
+      expect(shortcutFromEvent(event(init))).toBe(shortcut);
+      expect(matches(event(init), shortcut)).toBe(true);
+      expect(normalizeShortcut(shortcut)).toBe(shortcut);
+    }
+  });
+
+  it("is not there yet while only modifiers are down", () => {
+    for (const key of ["Control", "Shift", "Alt", "AltGraph", "Dead", "Process"]) {
+      expect(shortcutFromEvent(event({ key, ctrlKey: true }))).toBeNull();
+    }
+  });
+
+  it("leaves AltGr and the Windows key alone", () => {
+    const altGr = { key: "đ", ctrlKey: true, altKey: true, modifierAltGraph: true };
+    expect(shortcutFromEvent(event(altGr))).toBeNull();
+    expect(shortcutFromEvent(event({ key: "e", metaKey: true }))).toBeNull();
+  });
+});
+
+describe("comparing shortcuts", () => {
+  it("does not depend on the way they are written", () => {
+    expect(sameShortcut("Shift+Mod+k", "Mod+Shift+K")).toBe(true);
+    expect(sameShortcut("Ctrl+Tab", "Mod+Tab")).toBe(true);
+    expect(sameShortcut("Mod+K", "Mod+Shift+K")).toBe(false);
+    expect(sameShortcut("", "")).toBe(false);
+  });
+
+  it("knows which keys are typing", () => {
+    for (const key of ["A", "Shift+A", "Enter", "Shift+Tab", "ArrowUp", "Mod"]) {
+      expect(isCommandKey(key)).toBe(false);
+    }
+    for (const key of ["Mod+A", "Alt+Shift+F", "F8", "Shift+F12", "Ctrl+Tab"]) {
+      expect(isCommandKey(key)).toBe(true);
+    }
   });
 });

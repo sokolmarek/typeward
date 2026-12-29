@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  __setCoarsePointerForTest,
   __setViewportWidthForTest,
   activePane,
   cyclePane,
+  hasKeyboard,
   isTabletViewport,
   logsSheetOpen,
   setActivePane,
@@ -41,6 +43,21 @@ describe("viewport-store", () => {
     expect(activePane()).toBe("sidebar");
     cyclePane(-1);
     expect(activePane()).toBe("sidebar");
+  });
+
+  it("counts on a keyboard at a touch screen once one was used", () => {
+    __setCoarsePointerForTest(true);
+    try {
+      expect(hasKeyboard()).toBe(false);
+      // What an on-screen keyboard sends.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(hasKeyboard()).toBe(false);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+      expect(hasKeyboard()).toBe(true);
+    } finally {
+      __setCoarsePointerForTest(false);
+    }
   });
 
   it("toggles the logs sheet", () => {

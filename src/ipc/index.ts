@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "~/i18n";
+import { bytesBody, unframeMetaBody } from "~/integrations/ipc-frame";
 import { isTauriMobile } from "~/lib/platform";
 import type {
   CompileResult,
@@ -16,13 +18,15 @@ export function isDesktop(): boolean {
 
 /**
  * Guard for wrappers whose Rust command is cfg-gated off mobile builds
- * (TeX detection, SyncTeX, LSP — see `src-tauri/src/lib.rs`). Calling one on
+ * (TeX detection, LSP — see `src-tauri/src/lib.rs`). Calling one on
  * mobile would otherwise reject with Tauri's opaque unknown-command error;
  * fail fast with an actionable message at the single wrapper chokepoint.
  */
 export function assertDesktopCommand(command: string): void {
   if (isTauriMobile()) {
-    throw new Error(`"${command}" is a desktop-only feature, unavailable on this device.`);
+    throw new Error(
+      t('"{command}" is a desktop-only feature, unavailable on this device.', { command }),
+    );
   }
 }
 
@@ -56,13 +60,16 @@ export const createProject = (params: {
   name: string;
   format: ProjectFormat;
   parent?: string;
+  /** One of `lib/document-language.ts`. English without it. */
+  language?: string;
 }): Promise<Project> => invoke("create_project", params);
 
 export const openProject = (path: string): Promise<Project> =>
   invoke("open_project", { path });
 
-export const importProjectFolder = (path: string): Promise<Project> =>
-  invoke("import_project_folder", { path });
+/** `name` is the display name; without it the folder's name is used. */
+export const importProjectFolder = (path: string, name?: string): Promise<Project> =>
+  invoke("import_project_folder", { path, name: name ?? null });
 
 export const setProjectIntegrations = (
   projectRoot: string,
@@ -141,6 +148,31 @@ export const readProjectTextFile = (
 ): Promise<string> =>
   invoke("read_project_text_file", { projectRoot, relPath });
 
+/** How a file that is not UTF-8 reads in one encoding. */
+export interface EncodingPreview {
+  /** WHATWG name in lower case, for example `windows-1252`. */
+  encoding: string;
+  /** The first lines with more than ASCII in them. */
+  lines: string[];
+  /** Whether every byte has a meaning in this encoding. */
+  fits: boolean;
+}
+
+/** Without an encoding, the most likely one is used. */
+export const previewTextEncoding = (
+  projectRoot: string,
+  relPath: string,
+  encoding?: string,
+): Promise<EncodingPreview> =>
+  invoke("preview_text_encoding", { projectRoot, relPath, encoding: encoding ?? null });
+
+/** Save a UTF-8 copy beside the file. Resolves to the path of the copy. */
+export const convertTextCopy = (
+  projectRoot: string,
+  relPath: string,
+  encoding: string,
+): Promise<string> => invoke("convert_text_copy", { projectRoot, relPath, encoding });
+
 /**
  * Read raw bytes for a project-relative file. The WASM compile provider
  * pulls figure assets (`.png`/`.jpg`/`.pdf`) through this so
@@ -178,9 +210,8 @@ export const listReviewShards = (projectRoot: string): Promise<string[]> =>
   invoke("list_review_shards", { projectRoot });
 
 /**
- * Persist arbitrary binary bytes. Used by the WASM compile provider to
- * write the engine-emitted PDF into `<project>/.typeward/build/<base>.pdf`
- * so the file-backed PdfViewer can render it without changes.
+ * Persist arbitrary binary bytes. Used by the LaTeX engine of the tablets to
+ * save the PDF beside the main file, where every other engine puts it.
  *
  * The bytes ride as the raw IPC request body (ArrayBuffer) rather than a JSON
  * number array; the path metadata travels as percent-encoded headers (the JSON
@@ -191,7 +222,7 @@ export const writeProjectBinaryFile = (
   relPath: string,
   bytes: Uint8Array,
 ): Promise<void> =>
-  invoke("write_project_binary_file", bytes, {
+  invoke("write_project_binary_file", bytesBody(bytes), {
     headers: {
       "x-project-root": encodeURIComponent(projectRoot),
       "x-rel-path": encodeURIComponent(relPath),
@@ -318,6 +349,88 @@ export interface BuildOptionsWire {
 export const compileClean = (project: Project): Promise<number> =>
   invoke<number>("compile_clean", { project });
 
+// ----- LaTeX on tablets ------------------------------------------------------
+
+/** Cuts the body of a framed answer into the files its header lists. */
+function* framedFiles<T extends { size: number }>(
+  files: T[],
+  body: Uint8Array,
+  isSent: (file: T) => boolean = () => true,
+): Generator<[T, Uint8Array | undefined]> {
+  let at = 0;
+  for (const file of files) {
+    if (!isSent(file)) yield [file, undefined];
+    // A copy, because a view would keep the whole answer in memory.
+    else yield [file, body.slice(at, (at += file.size))];
+  }
+}
+
+export interface LatexProjectFiles {
+  /** `bytes` is absent for a file that still has the stamp in `known`. */
+  files: { path: string; stamp: string; bytes?: Uint8Array }[];
+  /** Files the engine does not get: they are too large, or there are too many. */
+  leftOut: { path: string; size: number; tooMany: boolean }[];
+  /** Changed files did not fit into this answer. Ask again with the new stamps. */
+  more: boolean;
+}
+
+export const latexProjectFiles = async (
+  projectRoot: string,
+  mainFile: string,
+  known: Record<string, string>,
+): Promise<LatexProjectFiles> => {
+  const { meta, body } = unframeMetaBody<{
+    files: { path: string; size: number; stamp: string; sent: boolean }[];
+    leftOut: LatexProjectFiles["leftOut"];
+    more: boolean;
+  }>(await invoke<ArrayBuffer>("latex_project_files", { projectRoot, mainFile, known }));
+  const files = [...framedFiles(meta.files, body, (f) => f.sent)];
+  return {
+    files: files.map(([{ path, stamp }, bytes]) => ({ path, stamp, bytes })),
+    leftOut: meta.leftOut,
+    more: meta.more,
+  };
+};
+
+export interface LatexPackagesStatus {
+  installed: boolean;
+  installing: boolean;
+  /** Bytes of an unfinished download that the next one continues from. */
+  downloaded: number;
+  downloadBytes: number;
+  installedBytes: number;
+}
+
+export interface LatexPackagesProgress {
+  step: "download" | "unpack";
+  done: number;
+  total: number;
+}
+
+export const latexPackagesStatus = (): Promise<LatexPackagesStatus> =>
+  invoke("latex_packages_status");
+
+/** Resolves to false when the user stopped the download. */
+export const latexPackagesInstall = (): Promise<boolean> => invoke("latex_packages_install");
+
+export const latexPackagesCancel = (): Promise<void> => invoke("latex_packages_cancel");
+
+export const latexPackagesDelete = (): Promise<void> => invoke("latex_packages_delete");
+
+/** Paths of the package files a document can need beyond the ones in the app. */
+export const latexPackagesNeeded = (
+  projectRoot: string,
+  mainFile: string,
+  missing: string[],
+): Promise<string[]> => invoke("latex_packages_needed", { projectRoot, mainFile, missing });
+
+export const latexPackagesRead = async (paths: string[]): Promise<Map<string, Uint8Array>> => {
+  const { meta, body } = unframeMetaBody<{ path: string; size: number }[]>(
+    await invoke<ArrayBuffer>("latex_packages_read", { paths }),
+  );
+  return new Map([...framedFiles(meta, body)].map(([file, bytes]) => [file.path, bytes!]));
+};
+
 /** Absolute path of a previous build's PDF still on disk, or null. */
 export const probeLastBuildOutput = (project: Project): Promise<string | null> =>
   invoke<string | null>("probe_last_build_output", { project });
@@ -357,12 +470,16 @@ export interface RenameResult {
   /** Project-relative paths of the files that were rewritten. */
   filesChanged: string[];
   totalOccurrences: number;
+  /** Files that may still use the old key, because they could not be read. */
+  unread: string[];
+  /** The project has more TeX files than the limit, and the rest was skipped. */
+  truncated: boolean;
 }
 
 /**
  * Rename a `\label` and every `\ref`-family reference to it across the
- * project's `.tex` files. Only changed files are rewritten (atomically). The
- * caller must save dirty buffers first and reload the affected open files after.
+ * project's `.tex` files. Either every file that uses the key is rewritten, or
+ * none. The caller must save dirty buffers first and reload the affected open files after.
  */
 export const renameProjectLabel = (
   projectRoot: string,
@@ -379,11 +496,18 @@ export interface ReferenceHit {
   context: string;
 }
 
+export interface FoundReferences {
+  references: ReferenceHit[];
+  /** TeX files that were not searched. */
+  unread: string[];
+  truncated: boolean;
+}
+
 /** Every occurrence of a label key (definition + uses) across the project. */
 export const findProjectReferences = (
   projectRoot: string,
   key: string,
-): Promise<ReferenceHit[]> =>
+): Promise<FoundReferences> =>
   invoke("find_project_references", { projectRoot, key });
 
 export const compileLatex = async (
@@ -412,30 +536,77 @@ export const setProjectBuild = (
   build: ProjectBuild | null,
 ): Promise<Project> => invoke("set_project_build", { projectRoot, build });
 
-/** Read the per-machine shell-escape trust for a project (`null` = unset). */
-export const shellEscapeTrustGet = (
+/**
+ * Set the languages a project is checked in, as BCP-47 tags with the main one
+ * first. An empty list goes back to reading them from the main file.
+ */
+export const setProjectLanguages = (
   projectRoot: string,
-): Promise<string | null> => invoke("shell_escape_trust_get", { projectRoot });
+  languages: string[],
+): Promise<Project> => invoke("set_project_languages", { projectRoot, languages });
 
 /**
- * Record shell-escape trust. Denials/revocations apply as asked; a `"granted"`
- * request triggers a NATIVE confirmation dialog in Rust the renderer can't
- * fabricate, so the returned string is the EFFECTIVE decision (`"granted"` only
- * if the user confirmed, else `"denied"`).
+ * The two ways a project can run programs of its own choosing during a compile,
+ * each approved separately: `\write18` in the document, and the Perl in a
+ * `latexmkrc`. Mirrors `TrustKind` in trust.rs.
  */
-export const shellEscapeTrustSet = (
+export type TrustKind = "shell-escape" | "latexmkrc";
+export type TrustDecision = "granted" | "denied";
+
+/**
+ * Read a per-machine approval for a project (`null` = never decided).
+ * `"changed"` is an approval of a `latexmkrc` that has other content now; it
+ * allows nothing.
+ */
+export const trustGet = (
   projectRoot: string,
-  grant: "granted" | "denied",
-): Promise<"granted" | "denied"> =>
-  invoke("shell_escape_trust_set", { projectRoot, grant });
+  kind: TrustKind,
+): Promise<TrustDecision | "changed" | null> => invoke("trust_get", { projectRoot, kind });
+
+/**
+ * Record an approval. Denials/revocations apply as asked; a `"granted"` request
+ * raises a NATIVE confirmation dialog in Rust the renderer can't fabricate, so
+ * the returned value is the EFFECTIVE decision (`"granted"` only if the user
+ * confirmed). A stored denial answers without a dialog: `trustClearDenial`
+ * first to ask again.
+ */
+export const trustSet = (
+  projectRoot: string,
+  kind: TrustKind,
+  grant: TrustDecision,
+): Promise<TrustDecision> => invoke("trust_set", { projectRoot, kind, grant });
+
+/**
+ * Open a web or mail address that came out of a document. Rust shows it in a
+ * native question first. Resolves to whether it was opened; rejects for any
+ * other kind of address.
+ */
+export const openExternalLink = (url: string): Promise<boolean> =>
+  invoke("open_external_link", { url });
+
+/**
+ * Clear a stored DENIAL so the trust prompt can run again, the reverse path for
+ * "Blocked on this machine". A stored grant is untouched.
+ */
+export const trustClearDenial = (projectRoot: string, kind: TrustKind): Promise<void> =>
+  invoke("trust_clear_denial", { projectRoot, kind });
+
+/** The latexmkrc files the project carries, project-relative (usually none). */
+export const listProjectLatexmkrc = (project: Project): Promise<string[]> =>
+  invoke("list_project_latexmkrc", { project });
+
+/** "auto" uses an installed `typst` tool, else the engine built into the app. */
+export type TypstEngine = "auto" | "builtin" | "cli";
 
 export const compileTypst = async (
   project: Project,
   compileId?: string,
+  engine: TypstEngine = "auto",
 ): Promise<CompileResult> => {
   const result = await invoke<BackendCompileResult>("compile_typst", {
     project,
     compileId,
+    engine,
   });
   return {
     ok: result.ok,
@@ -471,7 +642,7 @@ export interface SyncTexForwardLocation {
 }
 
 export interface SyncTexInverseLocation {
-  /** Absolute source path as returned by `synctex edit`. */
+  /** Absolute source path. */
   file: string;
   line: number;
 }
@@ -483,7 +654,6 @@ export const synctexForward = (args: {
   sourceFile: string;
   line: number;
 }): Promise<SyncTexForwardLocation | null> => {
-  assertDesktopCommand("synctex_forward");
   return invoke("synctex_forward", { args });
 };
 
@@ -494,8 +664,28 @@ export const synctexInverse = (args: {
   x: number;
   y: number;
 }): Promise<SyncTexInverseLocation | null> => {
-  assertDesktopCommand("synctex_inverse");
   return invoke("synctex_inverse", { args });
+};
+
+/** Source line to a place in the PDF, for the last document the built-in Typst
+ *  engine compiled. Null when it did not compile this project. Points from the
+ *  top left of the page. */
+export const typstForward = (
+  projectRoot: string,
+  sourceFile: string,
+  line: number,
+): Promise<{ page: number; x: number; y: number } | null> => {
+  return invoke("typst_forward", { projectRoot, sourceFile, line });
+};
+
+/** The reverse of {@link typstForward}. `file` is project-relative. */
+export const typstInverse = (
+  projectRoot: string,
+  page: number,
+  x: number,
+  y: number,
+): Promise<{ file: string; line: number } | null> => {
+  return invoke("typst_inverse", { projectRoot, page, x, y });
 };
 
 // ----- Settings ------------------------------------------------------------
@@ -515,17 +705,20 @@ export interface AppSettings {
     highlightActiveLine: boolean;
     autocomplete: boolean;
     bracketMatching: boolean;
+    mathPreview: boolean;
     autoCloseBrackets: boolean;
     tabSize: number;
     lineHeight: string;
     autosaveEnabled: boolean;
     autosaveDelayMs: number;
-    pdfDefaultZoom: number;
+    pdfDefaultZoom: number | string;
     pdfInvertDark: boolean;
     visualModeLatex: boolean;
   };
   projectsRoot: string;
   compileEngine: string;
+  // Optional: settings.json files predating the built-in engine lack it.
+  typstEngine?: string;
   onboarded: boolean;
   ui: UiSettings;
   workspace: WorkspaceSettings;
@@ -536,6 +729,10 @@ export interface AppSettings {
   updates?: UpdatesSettings;
   // Optional: settings.json files predating the history section lack it.
   history?: HistorySettings;
+  // Optional: absent until the offline switch was first used.
+  compile?: { strictOffline?: boolean };
+  // Optional: settings.json files predating it lack it. "" is no shortcut.
+  shortcuts?: Record<string, string>;
 }
 
 /** Local file-history retention (versions kept per file, clamped 10–200). */
@@ -566,6 +763,8 @@ export interface ProfileSettings {
 }
 
 export interface UiSettings {
+  /** "system", or an id of `i18n/languages.ts`. Missing in older files. */
+  language?: string;
   density: string; // "compact" | "cozy" | "comfortable"
   /** Interface scale in percent (90–150, step 5). Optional: settings.json
    *  files predating the field lack it; absent = 100. */
@@ -605,6 +804,8 @@ export interface WorkspaceSettings {
   /** Editor panel's fraction of the editor/preview split. Optional; absent
    *  = 0.55. */
   centerSplit?: number;
+  /** Dot files and LaTeX auxiliary files in the file tree. Absent = off. */
+  showHiddenFiles?: boolean;
 }
 
 /** A library "space" — a named, tinted grouping. `tint` is a palette id. */
@@ -646,7 +847,12 @@ export interface ReferencesProvidersSettings {
   activeProvider?: string;
   betterBibTex: { enabled: boolean };
   zoteroWeb: { userId?: string };
-  mendeley: { profileId?: string; displayName?: string; redirectUri?: string };
+  mendeley: {
+    profileId?: string;
+    displayName?: string;
+    redirectUri?: string;
+    clientId?: string;
+  };
 }
 
 export const loadSettings = (): Promise<AppSettings> => invoke("load_settings");
@@ -661,9 +867,43 @@ export const loadSettings = (): Promise<AppSettings> => invoke("load_settings");
 export const takePendingOpen = (): Promise<string | null> =>
   invoke("take_pending_open");
 
+// ----- Files outside the app, Android only (src-tauri/src/android.rs) ------
+
+export type PickKind = "any" | "image" | "zip";
+
+/** Open the system picker. Resolves to paths that the import commands accept. */
+export const pickFiles = (kind: PickKind, multiple: boolean): Promise<string[]> =>
+  invoke("pick_files", { kind, multiple });
+
+/**
+ * Ask where to save a copy of a project file and write it there. Resolves to
+ * false when the user picked no place.
+ */
+export const exportFile = (
+  projectRoot: string,
+  relPath: string,
+  name: string,
+): Promise<boolean> => invoke("export_file", { projectRoot, relPath, name });
+
+/** The same for text that no file holds, such as the log of a compile. */
+export const exportText = (text: string, name: string): Promise<boolean> =>
+  invoke("export_text", { text, name });
+
+/** Open the share sheet with a copy of a compiled PDF. */
+export const sharePdf = (
+  projectRoot: string,
+  relPath: string,
+  name: string,
+): Promise<void> => invoke("share_pdf", { projectRoot, relPath, name });
+
+/** Make a project out of one file that another app handed over. */
+export const importFileAsProject = (sourcePath: string): Promise<Project> =>
+  invoke("import_file_as_project", { sourcePath });
+
 /**
  * How this build was installed, in the updater plugin's own vocabulary:
- * `deb` | `rpm` | `appimage` | `nsis` | `msi` | `app` | `unknown`.
+ * `deb` | `rpm` | `appimage` | `nsis` | `msi` | `app` | `unknown`. One is not from
+ * there: `msix` is a copy that the Microsoft Store installs and updates.
  *
  * The value comes from a string the bundler patches into each binary, and it is
  * what the updater uses to pick a manifest entry (`{os}-{arch}-{installer}`
@@ -674,7 +914,7 @@ export const takePendingOpen = (): Promise<string | null> =>
 export const updaterInstallKind = (): Promise<string> =>
   invoke("updater_install_kind");
 
-/** Overwrite settings.json with the defaults (Settings → Security → Reset). */
+/** Overwrite settings.json with the defaults (Settings → Reset app data). */
 export const resetSettings = (): Promise<void> => invoke("reset_settings");
 
 /**
@@ -764,6 +1004,48 @@ export const setProfileAvatar = (sourcePath: string): Promise<string> =>
 export const clearProfileAvatar = (): Promise<void> =>
   invoke("clear_profile_avatar");
 
+// ----- texts of Rust ---------------------------------------------------------
+
+/** The language of the native questions and the menu bar: an id of `i18n/languages.ts`. */
+export const setInterfaceLanguage = (id: string): Promise<void> =>
+  invoke("set_interface_language", { id });
+
+// ----- macOS menu bar --------------------------------------------------------
+
+/** Give the menu items their shortcuts. An item left out has none. */
+export const setMenuShortcuts = (shortcuts: Record<string, string>): Promise<void> =>
+  invoke("set_menu_shortcuts", { shortcuts });
+
+// ----- Snippets -----------------------------------------------------------
+
+export type SnippetFormat = "latex" | "typst" | "markdown" | "any";
+
+export interface Snippet {
+  id: string;
+  name: string;
+  /** What to type to get it. Empty for one that is only picked by name. */
+  trigger: string;
+  /** With `${1:hint}` for the places to fill in, see `~/lib/snippets/template`. */
+  body: string;
+  format: SnippetFormat;
+}
+
+export interface SnippetsResult {
+  snippets: Snippet[];
+  /** One line for each entry that could not be used. */
+  problems: string[];
+}
+
+export const snippetsLoad = (): Promise<SnippetsResult> => invoke("snippets_load");
+
+/** Replace all snippets. Returns them as they were stored. */
+export const snippetsSave = (snippets: Snippet[]): Promise<Snippet[]> =>
+  invoke("snippets_save", { snippets });
+
+/** What is in a file that the user picked. Its snippets have no ids of use. */
+export const snippetsReadFile = (path: string): Promise<SnippetsResult> =>
+  invoke("snippets_read_file", { path });
+
 // ----- Custom themes -------------------------------------------------------
 
 export interface CustomTheme {
@@ -813,7 +1095,11 @@ export interface GitStatusSummary {
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** The commit the branch is at, or null before the first one. */
+  head: string | null;
   files: GitFileStatus[];
+  /** Changed files left out of `files`, which has a limit. */
+  more: number;
 }
 
 export interface GitCommit {
@@ -826,12 +1112,52 @@ export interface GitCommit {
   timestamp: number;
 }
 
+export interface GitCommitFile {
+  path: string;
+  /** The earlier name of a renamed file. */
+  oldPath: string | null;
+  kind: GitChangeKind;
+}
+
+export interface GitCommitDetail {
+  /** The whole message. */
+  message: string;
+  /** The commit before this one, or null for the very first. */
+  parent: string | null;
+  files: GitCommitFile[];
+  /** Changed files left out of `files`, which has a limit. */
+  more: number;
+}
+
+/**
+ * One side of a comparison. "other" is a link, a folder or a submodule. `lossy`
+ * text is in another encoding than UTF-8, with characters replaced. A "large"
+ * file on disk is text, and one in a commit can be anything.
+ */
+export type GitFileSide =
+  | { kind: "text"; text: string; lossy: boolean }
+  | { kind: "large"; text: null; lossy: boolean }
+  | { kind: "binary" | "other"; text: null };
+
+/** A side is null when the file does not exist there. */
+export interface GitFileDiff {
+  before: GitFileSide | null;
+  after: GitFileSide | null;
+}
+
 export interface GitBranch {
   name: string;
   isHead: boolean;
-  upstream: string | null;
-  ahead: number;
-  behind: number;
+  /** Set for a branch that is on a remote only, for example "origin/review". */
+  remote: string | null;
+  /** Unix epoch seconds. */
+  lastCommit: number | null;
+}
+
+/** Files a git command wrote and deleted, relative to the project. */
+export interface GitChangedFiles {
+  changed: string[];
+  removed: string[];
 }
 
 /** libgit2 (git2/OpenSSL) is desktop-only — the git commands are cfg-gated out
@@ -850,6 +1176,7 @@ export const gitStatus = (repoPath: string): Promise<GitStatusSummary> => {
   return invoke("git_status", { repoPath });
 };
 
+/** An empty `paths` stages every change. */
 export const gitStage = (repoPath: string, paths: string[]): Promise<void> => {
   assertDesktopCommand("git_stage");
   return invoke("git_stage", { repoPath, paths });
@@ -867,9 +1194,50 @@ export const gitCommit = (repoPath: string, message: string): Promise<string> =>
   return invoke("git_commit", { repoPath, message });
 };
 
-export const gitLog = (repoPath: string, limit?: number): Promise<GitCommit[]> => {
+/**
+ * Commits from `start` (the current one when left out) backwards, newest first.
+ * Name the same `start` for every page, so a new commit does not shift them.
+ */
+export const gitLog = (
+  repoPath: string,
+  page: { start?: string; skip?: number; limit?: number },
+): Promise<GitCommit[]> => {
   assertDesktopCommand("git_log");
-  return invoke("git_log", { repoPath, limit });
+  return invoke("git_log", { repoPath, ...page });
+};
+
+export const gitCommitDetail = (
+  repoPath: string,
+  commit: string,
+): Promise<GitCommitDetail> => {
+  assertDesktopCommand("git_commit_detail");
+  return invoke("git_commit_detail", { repoPath, commit });
+};
+
+/**
+ * The two texts behind a change: of `commit`, of what is staged, or of what is
+ * on disk and not staged. `oldPath` is where a renamed file was before.
+ */
+export const gitFileDiff = (
+  repoPath: string,
+  file: { path: string; oldPath?: string | null; commit?: string; staged?: boolean },
+): Promise<GitFileDiff> => {
+  assertDesktopCommand("git_file_diff");
+  return invoke("git_file_diff", { repoPath, staged: false, ...file });
+};
+
+/**
+ * Overwrite one file with how `commit` has it, or with null with how it is
+ * staged or was last committed. Go through `restoreFile` in git-actions, which
+ * keeps what is replaced.
+ */
+export const gitRestoreFile = (
+  repoPath: string,
+  path: string,
+  commit: string | null,
+): Promise<void> => {
+  assertDesktopCommand("git_restore_file");
+  return invoke("git_restore_file", { repoPath, path, commit });
 };
 
 export const gitBranchList = (repoPath: string): Promise<GitBranch[]> => {
@@ -886,17 +1254,47 @@ export const gitBranchCreate = (
   return invoke("git_branch_create", { repoPath, name, checkout });
 };
 
-export const gitBranchCheckout = (repoPath: string, name: string): Promise<void> => {
+/** `track` names the branch on the remote when there is no local one yet. */
+export const gitBranchCheckout = (
+  repoPath: string,
+  name: string,
+  track: string | null,
+): Promise<GitChangedFiles> => {
   assertDesktopCommand("git_branch_checkout");
-  return invoke("git_branch_checkout", { repoPath, name });
+  return invoke("git_branch_checkout", { repoPath, name, track });
 };
 
-export const gitFetch = (repoPath: string, remote?: string): Promise<void> => {
+export interface GitFetchResult {
+  remote: string;
+  /** Branches and tags that moved or appeared. */
+  updated: number;
+}
+
+export interface GitPullResult extends GitChangedFiles {
+  /** The branch pulled from, for example "origin/main". */
+  upstream: string;
+  /** 0 means the branch was already up to date. */
+  commits: number;
+}
+
+export interface GitPushResult {
+  /** The branch pushed to, for example "origin/main". */
+  upstream: string;
+  /** True when the push created the branch on the remote. */
+  created: boolean;
+  /** Commits sent to an existing branch; 0 means it was already up to date. */
+  commits: number;
+}
+
+export const gitFetch = (
+  repoPath: string,
+  remote?: string,
+): Promise<GitFetchResult> => {
   assertDesktopCommand("git_fetch");
   return invoke("git_fetch", { repoPath, remote });
 };
 
-export const gitPull = (repoPath: string, remote?: string): Promise<void> => {
+export const gitPull = (repoPath: string, remote?: string): Promise<GitPullResult> => {
   assertDesktopCommand("git_pull");
   return invoke("git_pull", { repoPath, remote });
 };
@@ -905,7 +1303,7 @@ export const gitPush = (
   repoPath: string,
   remote?: string,
   branch?: string,
-): Promise<void> => {
+): Promise<GitPushResult> => {
   assertDesktopCommand("git_push");
   return invoke("git_push", { repoPath, remote, branch });
 };
@@ -921,7 +1319,7 @@ export const overleafImportZip = (
   name: string,
 ): Promise<Project> => invoke("overleaf_import_zip", { zipPath, parentDir, name });
 
-// ----- Grammar -----------------------------------------------------------
+// ----- Spelling and grammar ----------------------------------------------
 
 export type GrammarSyntax = "plain" | "markdown" | "latex" | "typst";
 
@@ -954,20 +1352,38 @@ export interface GrammarDiagnostic {
   endLine: number;
   endCol: number;
   source: string;
+  /** What to put in place of the text. An empty one removes it. */
   replacements: string[];
   /** Harper `LintKind` key, e.g. "Spelling", "WordChoice". */
   kind: string;
+  /** The word that is not in the dictionary, for a spelling issue. */
+  word: string | null;
   /** Position-agnostic lint hash (decimal string) for `grammarIgnoreLint`. */
   contextHash: string;
 }
 
+/** The findings in one file, and what they can be relied on for. */
+export interface GrammarReport {
+  diagnostics: GrammarDiagnostic[];
+  /** Languages of the document as BCP-47 tags, the main one first. */
+  languages: string[];
+  /** Those of them that need a dictionary first. */
+  missing: string[];
+  /** Most words are in none of the languages, so nothing is reported. */
+  unclear: boolean;
+  /** False when time ran out. The next check goes on from there. */
+  complete: boolean;
+}
+
+/** `file` is relative to the project, whose languages decide what is right. */
 export const grammarCheck = (
+  projectRoot: string | null,
   text: string,
   file: string,
-  syntax: GrammarSyntax = "plain",
+  syntax: GrammarSyntax,
   dialect?: GrammarDialect,
-): Promise<GrammarDiagnostic[]> =>
-  invoke("grammar_check", { text, file, syntax, dialect: dialect ?? null });
+): Promise<GrammarReport> =>
+  invoke("grammar_check", { projectRoot, text, file, syntax, dialect: dialect ?? null });
 
 /** Add a word to the app-global personal dictionary (Harper stops flagging it). */
 export const grammarAddWord = (word: string): Promise<void> =>
@@ -985,6 +1401,36 @@ export const grammarIgnoreLint = (contextHash: string): Promise<void> =>
 
 export const grammarClearIgnored = (): Promise<void> =>
   invoke("grammar_clear_ignored");
+
+/** A dictionary on this device, or one of those on offer. */
+export interface SpellDictionary {
+  /** BCP-47 tag of its language. */
+  id: string;
+  name: string;
+  license: string | null;
+  source: string;
+  /** Bytes on disk, or to download. */
+  size: number;
+  installed: boolean;
+}
+
+export const spellDictionaries = (): Promise<SpellDictionary[]> =>
+  invoke("spell_dictionaries");
+
+export const spellDownloadDictionary = (id: string): Promise<void> =>
+  invoke("spell_download_dictionary", { id });
+
+/** Import by the path of either file, as the file dialog gave it. Resolves to
+ *  the tag of the language it is for. */
+export const spellImportDictionary = (path: string): Promise<string> =>
+  invoke("spell_import_dictionary", { path });
+
+export const spellRemoveDictionary = (id: string): Promise<void> =>
+  invoke("spell_remove_dictionary", { id });
+
+/** Corrections for a word the last check flagged, the best one first. */
+export const spellSuggest = (word: string): Promise<string[]> =>
+  invoke("spell_suggest", { word });
 
 // ----- Templates --------------------------------------------------------
 
@@ -1008,6 +1454,8 @@ export interface TemplateManifest {
   tags: string[];
   thumbnail: string | null;
   rootFile: string;
+  /** Whether to ask which language the document is in. */
+  language: boolean;
   variables: TemplateVariable[];
   files: TemplateFile[];
   source: "builtin" | "custom";
@@ -1021,8 +1469,9 @@ export const templateInstantiate = (
   destParent: string,
   name: string,
   vars: Record<string, string>,
+  language?: string,
 ): Promise<Project> =>
-  invoke("template_instantiate", { templateId, destParent, name, vars });
+  invoke("template_instantiate", { templateId, destParent, name, vars, language });
 
 export const templateSave = (
   project: Project,
@@ -1076,21 +1525,19 @@ export const historyRecord = (
   forced = false,
 ): Promise<boolean> => invoke("history_record", { projectRoot, relPath, forced });
 
-/** One file's recorded versions, newest first. */
-export const historyList = (
-  projectRoot: string,
-  relPath: string,
-): Promise<HistoryVersion[]> => invoke("history_list", { projectRoot, relPath });
-
 /** One recorded version anywhere in the project (a HistoryVersion + its file). */
 export interface ProjectHistoryVersion extends HistoryVersion {
   relPath: string;
 }
 
-/** Every tracked file's versions, newest first across the whole project. */
-export const historyListProject = (
-  projectRoot: string,
-): Promise<ProjectHistoryVersion[]> =>
+export interface ProjectHistory {
+  /** Every tracked file's versions, newest first across the whole project. */
+  versions: ProjectHistoryVersion[];
+  /** Folder with the versions of an earlier history that could not be read. */
+  setAside: string | null;
+}
+
+export const historyListProject = (projectRoot: string): Promise<ProjectHistory> =>
   invoke("history_list_project", { projectRoot });
 
 /** Decompress one recorded version. The hash must belong to this file's history. */
@@ -1115,9 +1562,86 @@ export const historyRestore = (
 export const historyClear = (projectRoot: string): Promise<void> =>
   invoke("history_clear", { projectRoot });
 
+// ----- Find and replace in the project -----------------------------------------
+
+export interface SearchQuery {
+  text: string;
+  regex: boolean;
+  matchCase: boolean;
+  wholeWord: boolean;
+  /** Names, parts of paths or patterns such as `*.tex`, separated by commas. */
+  files: string;
+  /** What a match of a regular expression becomes, when that is wanted. */
+  replacement: string | null;
+}
+
+/** Offsets are those of the editor: into the text with "\n" line endings. */
+export interface SearchMatch {
+  from: number;
+  to: number;
+  line: number;
+  before: string;
+  /** The match, cut when it is very long. */
+  found: string;
+  after: string;
+  /** Set when the query has a replacement. */
+  replacement?: string;
+}
+
+export interface SearchedFile {
+  relPath: string;
+  /** SHA-256 of the text the matches were found in. */
+  hash: string;
+  matches: SearchMatch[];
+}
+
+export interface SearchSummary {
+  moreMatches: boolean;
+  moreFiles: boolean;
+  /** Text files that are too large or not UTF-8. */
+  unread: string[];
+}
+
+/** Payload of the `project-search` event. `done` is null until the last one. */
+export interface SearchEvent {
+  searchId: string;
+  files: SearchedFile[];
+  done: SearchSummary | null;
+}
+
 /**
- * Clear a stored shell-escape DENIAL so the trust prompt can run again — the
- * reverse path for "Blocked on this machine". A stored grant is untouched.
+ * Search every file of a project, and stop the search that is running. Results
+ * arrive as `project-search` events. `openFiles` is the text of the tabs that
+ * differ from their file.
  */
-export const trustClearShellEscape = (projectRoot: string): Promise<void> =>
-  invoke("trust_clear_shell_escape", { projectRoot });
+export const searchProject = (
+  searchId: string,
+  projectRoot: string,
+  query: SearchQuery,
+  openFiles: { relPath: string; text: string }[],
+): Promise<void> => invoke("search_project", { searchId, projectRoot, query, openFiles });
+
+export const searchStop = (searchId: string): Promise<void> =>
+  invoke("search_stop", { searchId });
+
+export interface FileEdits {
+  relPath: string;
+  /** The `hash` of the search result. A file with another text is not changed. */
+  hash: string;
+  edits: { from: number; to: number; text: string }[];
+}
+
+export interface ReplaceResult {
+  /** `hash` is that of the new text. */
+  changed: { relPath: string; hash: string }[];
+  failed: { relPath: string; reason: string }[];
+}
+
+/**
+ * Change files that are not open in a tab. The version history gets the text of
+ * every one of them first; when it cannot, no file is changed.
+ */
+export const replaceInProject = (
+  projectRoot: string,
+  files: FileEdits[],
+): Promise<ReplaceResult> => invoke("replace_in_project", { projectRoot, files });

@@ -1,20 +1,18 @@
-import {
-  Bell,
-  Search,
-  Settings as SettingsIcon,
-  X,
-} from "lucide-solid";
+import { Bell, Search, Settings as SettingsIcon, SquareChevronRight, X } from "lucide-solid";
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
 import { openPalette } from "~/commands/actions";
+import { shortcutOf, withShortcut } from "~/commands/registry";
+import { PaletteButton } from "~/components/layout/PaletteButton";
 import { IconButton } from "~/components/primitives/IconButton";
 import { KbdHint } from "~/components/primitives/KbdHint";
 import { SyncStatusBadge } from "~/components/sync/SyncStatusBadge";
 import { GitStatusBar } from "~/components/vcs/GitStatusBar";
+import { t } from "~/i18n";
+import { notifOpen } from "~/stores/notifications-store";
+import { hasKeyboard, touchAffordances } from "~/stores/viewport-store";
 
 interface TopBarProps {
-  /** Triggered when the user clicks the centered search button or presses Cmd+K. */
-  onOpenPalette?: () => void;
   /** Triggered when the user clicks the gear. */
   onOpenSettings?: () => void;
   /** Triggered when the user clicks the bell. The Projects screen wires
@@ -23,8 +21,7 @@ interface TopBarProps {
   /** Optional unread notification count badge. */
   notifications?: number;
   /** When present, the center slot becomes a real library-search input (Projects
-   *  screen) instead of the palette button. The palette stays one click away via
-   *  the Mod+K chip. */
+   *  screen) instead of the palette button, which then sits at its right end. */
   search?: { value: string; onInput: (v: string) => void };
 }
 
@@ -40,40 +37,32 @@ interface TopBarProps {
 export const TopBar: Component<TopBarProps> = (props) => {
   return (
     <div
-      class="glass relative flex h-[52px] items-center border-b border-glass-stroke px-4"
+      // The field is in the middle as long as there is room beside it for the
+      // buttons, and gives way to them in a narrow window.
+      class="glass safe-bar relative grid h-[52px] grid-cols-[minmax(0,1fr)_minmax(0,640px)_minmax(max-content,1fr)] items-center gap-2 border-b border-glass-stroke px-4"
       style={{ background: "var(--color-topbar-bg)" }}
     >
       {/* Centered slot. On the Projects screen (search prop present) this is the
         live library-search input; elsewhere it's the palette button. Both share
         the same shell size so window chrome stays stable across screens. */}
-      <div class="flex flex-1 justify-center">
+      <div class="col-start-2">
         <Show
           when={props.search}
           fallback={
-            <button
-              type="button"
-              // Falls back to the registry action so the button can never be
-              // a silent no-op on screens that don't wire the prop (Settings
-              // shipped exactly that dead control).
-              onClick={() => (props.onOpenPalette ?? openPalette)()}
-              class="lift glass-soft flex h-9 w-full max-w-[640px] items-center gap-2.5 rounded-lg px-3 text-sm text-fg-3 hover:text-fg-2"
-            >
-              <Search class="ui-icon-chrome" style={{ opacity: 0.6 }} />
-              <span>Search commands and projects…</span>
-              <span class="ml-auto">
-                <KbdHint shortcut="Mod+K" />
-              </span>
-            </button>
+            <PaletteButton
+              label={t("Search commands and projects…")}
+              class="h-9 w-full rounded-lg"
+            />
           }
         >
           {(search) => (
-            <div class="glass-soft flex h-9 w-full max-w-[640px] items-center gap-2.5 rounded-lg px-3 text-sm focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
+            <div class="glass-soft flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
               <Search class="ui-icon-chrome flex-shrink-0 text-fg-3" style={{ opacity: 0.6 }} />
               <input
                 type="text"
                 value={search().value}
-                placeholder="Search projects…"
-                aria-label="Search projects"
+                placeholder={t("Search projects…")}
+                aria-label={t("Search projects")}
                 onInput={(e) => search().onInput(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
@@ -91,7 +80,7 @@ export const TopBar: Component<TopBarProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => search().onInput("")}
-                  aria-label="Clear search"
+                  aria-label={t("Clear search")}
                   class="lift flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
                 >
                   <X size={12} />
@@ -99,30 +88,37 @@ export const TopBar: Component<TopBarProps> = (props) => {
               </Show>
               <button
                 type="button"
-                onClick={() => props.onOpenPalette?.()}
-                aria-label="Open command palette"
-                class="lift flex-shrink-0 rounded"
+                onClick={() => openPalette()}
+                aria-label={t("Open command palette")}
+                title={withShortcut(t("Command palette"), "core.togglePalette")}
+                class={`lift -mr-1.5 flex flex-shrink-0 items-center justify-center gap-1.5 rounded px-1.5 text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
+                  touchAffordances() ? "h-9 min-w-11" : "h-6 min-w-6"
+                }`}
               >
-                <KbdHint shortcut="Mod+K" />
+                <Show
+                  when={hasKeyboard() && shortcutOf("core.togglePalette")}
+                  fallback={<SquareChevronRight class="ui-icon-menu" style={{ opacity: 0.8 }} />}
+                >
+                  {(keys) => <KbdHint shortcut={keys()} />}
+                </Show>
               </button>
             </div>
           )}
         </Show>
       </div>
 
-      {/* Right cluster — density-sized icons. pointer-events-none on the
-          container: it's absolutely positioned over the bar's full height, so
-          its invisible box otherwise swallows clicks on the search field's
-          right end at narrower window widths; children re-enable. */}
-      <div class="pointer-events-none absolute right-4 top-0 flex h-full items-center gap-2 [&>*]:pointer-events-auto">
+      {/* Right cluster, density-sized icons. */}
+      <div class={`flex items-center justify-end ${touchAffordances() ? "" : "gap-2"}`}>
         <GitStatusBar />
         <SyncStatusBadge />
         {/* Inline fg-2 keeps the chrome tint the ghost variant's text
             utilities would otherwise override. */}
         <IconButton
-          label="Notifications"
+          label={t("Notifications")}
           size="lg"
+          touchTarget
           data-notif-toggle
+          aria-expanded={notifOpen()}
           onClick={() => props.onToggleNotifications?.()}
           class="relative"
           style={{ color: "var(--color-fg-2)" }}
@@ -141,8 +137,9 @@ export const TopBar: Component<TopBarProps> = (props) => {
           </Show>
         </IconButton>
         <IconButton
-          label="Settings"
+          label={t("Settings")}
           size="lg"
+          touchTarget
           onClick={() => props.onOpenSettings?.()}
           style={{ color: "var(--color-fg-2)" }}
         >

@@ -38,19 +38,24 @@ export const runDraftChapter = (): Promise<void> | void => draftChapter();
 
 /**
  * Stable marker a cancelled `compile_latex`/`compile_typst` rejects with.
- * Mirrors `COMPILE_CANCELLED` in `src-tauri/src/compile.rs` (cross-referenced
+ * Mirrors `COMPILE_CANCELLED` in `src-tauri/src/compile/cancel.rs` (cross-referenced
  * there); commands reject with the plain Display string, so the rejection
- * message equals this constant verbatim. Lives here — not in `~/ipc` — so the
+ * message starts with this constant. A warning can follow on the next line. Lives here — not in `~/ipc` — so the
  * orchestration can compare against it even when tests mock the IPC module.
  */
 export const COMPILE_CANCELLED = "compile-cancelled";
 
 let activeCompileId: string | undefined;
 let cancelledCompileId: string | undefined;
+let activeStop: AbortController | undefined;
 
 /** Mint and record the id for the compile attempt about to run. */
 export function beginCompileAttempt(): string {
   activeCompileId = crypto.randomUUID();
+  // An attempt whose project was left has nobody waiting for it, and the engine
+  // in the webview runs one document at a time.
+  activeStop?.abort(COMPILE_CANCELLED);
+  activeStop = new AbortController();
   if (cancelledCompileId !== activeCompileId) cancelledCompileId = undefined;
   return activeCompileId;
 }
@@ -61,6 +66,10 @@ export function endCompileAttempt(id: string): void {
   if (activeCompileId === id) activeCompileId = undefined;
   if (cancelledCompileId === id) cancelledCompileId = undefined;
 }
+
+/** Fires when the user stops the compile. For an engine that runs in the webview,
+ *  where Rust has no process to kill. */
+export const currentCompileSignal = (): AbortSignal | undefined => activeStop?.signal;
 
 /** The in-flight compile id, for adapters to attach to the compile IPC. */
 export const currentCompileId = (): string | undefined => activeCompileId;
@@ -86,5 +95,6 @@ export async function cancelCompile(): Promise<void> {
   const id = activeCompileId;
   if (id === undefined) return;
   cancelledCompileId = id;
+  activeStop?.abort(COMPILE_CANCELLED);
   await ipc.compileCancel(id);
 }

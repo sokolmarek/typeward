@@ -8,11 +8,11 @@ This guide installs Typeward on Linux from the AppImage, the `.deb`, or the `.rp
 ## Requirements
 
 - **glibc 2.35 or newer.** The Linux packages are built on Ubuntu 22.04, which sets that floor. It matters most for the AppImage, which carries no dependency metadata and fails to start on an older system.
-- **WebKitGTK 4.1.** The `.deb` declares `libwebkit2gtk-4.1-0`, `libgtk-3-0`, and `libdbus-1-3`, so your distribution has to package WebKitGTK 4.1 for the install to resolve.
+- **WebKitGTK 4.1 and OpenSSL 3.** The `.deb` and the `.rpm` declare both, so your distribution has to package them for the install to resolve. `apt` and `dnf` fetch what is missing.
 - **An X11 or a Wayland session.** Both work.
 - **No TeX distribution on x86_64.** Those packages bundle the Tectonic engine, so LaTeX compiles without one. Typeward uses a TeX distribution instead when you have one installed.
 - **A TeX distribution on ARM64.** The ARM64 packages ship without the Tectonic engine that the x86_64 packages carry, because upstream Tectonic has no build for every ARM target. A `tectonic` command you install yourself works too. See [Choosing a compile engine](/getting-started/compile-engines/).
-- **The `typst` command for Typst projects.** No Linux package bundles it. See [Typst projects](/getting-started/typst/).
+- **Nothing for Typst projects.** Every package contains a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Download and install
 
@@ -22,9 +22,9 @@ Every release attaches three package formats, each built for x86_64 and for ARM6
 | --- | --- | --- | --- |
 | AppImage | Anything at or above the glibc floor, with nothing to install, Arch and other rolling releases included | `Typeward_<version>_amd64.AppImage` | `Typeward_<version>_aarch64.AppImage` |
 | `.deb` | The Debian family: Debian 12 and newer, Ubuntu 22.04 and newer, Mint, Pop!_OS, elementary | `Typeward_<version>_amd64.deb` | `Typeward_<version>_arm64.deb` |
-| `.rpm` | The RPM family: Fedora 36 and newer, openSUSE, the RHEL derivatives | `Typeward-<version>-1.x86_64.rpm` | `Typeward-<version>-1.aarch64.rpm` |
+| `.rpm` | Fedora 36 and newer, openSUSE | `Typeward-<version>-1.x86_64.rpm` | `Typeward-<version>-1.aarch64.rpm` |
 
-Every asset carries the release number in its file name, so `<version>` throughout this page stands for that number, for example `0.1.0`. Linux is one build per architecture rather than one per distribution, and the `.rpm` name uses hyphens and a release suffix where the other two use underscores.
+Every asset carries the release number in its file name, so `<version>` throughout this page stands for that number, for example `0.2.0`. Linux is one build per architecture rather than one per distribution, and the `.rpm` name uses hyphens and a release suffix where the other two use underscores.
 
 1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download the package for your distribution and architecture.
 2. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
@@ -53,7 +53,7 @@ Install the `.rpm` with your package manager:
 sudo dnf install ./Typeward-<version>-1.x86_64.rpm
 ```
 
-On openSUSE, use `sudo zypper install` with the same file name. If your package manager reports a missing WebKitGTK, install your distribution's WebKitGTK 4.1 package and run the command again.
+On openSUSE, use `sudo zypper install` with the same file name. If your package manager reports a missing WebKitGTK, install your distribution's WebKitGTK 4.1 package and run the command again. RHEL 10 and its derivatives, such as AlmaLinux 10, do not carry that package in their default repositories; use the AppImage there.
 
 ### Set Typeward as the default editor
 
@@ -78,7 +78,7 @@ gh attestation verify Typeward_<version>_amd64.AppImage --repo sokolmarek/typewa
 
 ## Unsigned packages
 
-Typeward packages are not signed, so the checksum and the attestation are what establish that a file is the one that was released. [License and third-party components](/reference/license/) explains why the builds are unsigned. Every release repeats both checks in a "Verify your download" section of its release notes, alongside a section on code signing. The updater signature is a separate mechanism, and every release does carry that. See [How updates work](/reference/updates/).
+Typeward packages are not signed, so the checksum and the attestation are what establish that a file is the one that was released. [License and third-party components](/reference/license/) explains why the builds are unsigned. Every release repeats both checks in a "Verify your download" section of its release notes. The updater signature is a separate mechanism, and every release does carry that. See [How updates work](/reference/updates/).
 
 ## Check that it worked
 
@@ -97,7 +97,6 @@ Typeward has no account and no sign-in, so nothing about the app itself needs a 
 
 - A WebDAV password for [cloud sync](/projects/cloud-sync/)
 - A Zotero Web API key, or a Mendeley client secret and token, for [reference managers](/references/connecting-reference-managers/)
-- An API key for a cloud [AI provider](/ai/overview/)
 
 GNOME desktops get Secret Service from `gnome-keyring`, and KDE Plasma gets it from KWallet, so nothing needs setting up there. Minimal and window-manager setups (i3, Sway, and similar) often run no keyring service at all. To store integration credentials on one of those, install and start `gnome-keyring` or KWallet.
 

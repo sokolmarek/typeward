@@ -1,5 +1,22 @@
-import { describe, it, expect } from "vitest";
-import { unframeMetaBody } from "./ipc-frame";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { bytesBody, unframeMetaBody } from "./ipc-frame";
+
+describe("bytesBody", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the bytes as they are on desktop", () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    expect(bytesBody(bytes)).toBe(bytes);
+  });
+
+  it("sends every byte as base64 on Android, also from a view and across chunks", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 17; wv)" });
+    const all = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
+    const body = bytesBody(all.subarray(3)) as { base64: string };
+    const back = Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0));
+    expect(back).toEqual(all.slice(3));
+  });
+});
 
 // Build a frame byte-for-byte the way the Rust `frame_meta_body` does:
 // [u32 LE meta-len][meta JSON][body]. Cross-checks that both sides agree on

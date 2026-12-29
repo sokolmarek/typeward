@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::project;
+use crate::tex::split_comment;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,7 +26,7 @@ const MAX_FILES: usize = 500;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_ITEMS: usize = 1000;
 const MAX_TEXT_CHARS: usize = 200;
-const SCAN_EXTS: &[&str] = &["tex", "typ", "md", "bib", "txt"];
+const SCAN_EXTS: &[&str] = &["tex", "typ", "md", "markdown", "bib", "txt"];
 const KEYWORDS: &[(&str, &str)] = &[("TODO", "todo"), ("FIXME", "fixme"), ("NOTE", "note")];
 
 #[tauri::command]
@@ -62,7 +63,7 @@ fn scan(root: &Path) -> Vec<TodoItem> {
             Ok(meta) if meta.len() <= MAX_FILE_BYTES => {}
             _ => continue,
         }
-        let content = match std::fs::read_to_string(&path) {
+        let content = match crate::text_encoding::read_for_scan(&path) {
             Ok(c) => c,
             Err(_) => continue,
         };
@@ -101,35 +102,16 @@ fn scan_line(ext: &str, line: &str) -> Option<(&'static str, String)> {
                     ));
                 }
             }
-            keyword_in(tex_comment(line)?)
+            keyword_in(split_comment(line).1?)
         }
         "typ" => keyword_in(line.split_once("//").map(|(_, c)| c)?),
-        "md" => {
+        "md" | "markdown" => {
             let after = line.split_once("<!--").map(|(_, c)| c)?;
             let body = after.split_once("-->").map(|(b, _)| b).unwrap_or(after);
             keyword_in(body)
         }
         _ => None,
     }
-}
-
-/// The text after the first *unescaped* `%` (a LaTeX line comment), or None.
-fn tex_comment(line: &str) -> Option<&str> {
-    let bytes = line.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'%' {
-            let mut backslashes = 0;
-            let mut j = i;
-            while j > 0 && bytes[j - 1] == b'\\' {
-                backslashes += 1;
-                j -= 1;
-            }
-            if backslashes % 2 == 0 {
-                return Some(&line[i + 1..]);
-            }
-        }
-    }
-    None
 }
 
 /// Find the earliest TODO/FIXME/NOTE (word-boundary, case-sensitive) in `text`
@@ -191,12 +173,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tex_comment_respects_escaped_percent() {
-        assert_eq!(tex_comment(r"50\% done % TODO: fix"), Some(" TODO: fix"));
-        assert_eq!(tex_comment(r"no comment here"), None);
-    }
-
-    #[test]
     fn scans_tex_comment_and_todonotes() {
         assert_eq!(
             scan_line("tex", "  % TODO: write intro"),
@@ -211,13 +187,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_in_an_older_encoding_is_scanned_too() {
+        let root = crate::test_files::root().join(format!("typeward-todo-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("old.tex"), b"% TODO v\xe9rifier").unwrap();
+        let found = scan(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "v\u{e9}rifier");
+    }
+
+    #[test]
     fn scans_typst_and_markdown() {
         assert_eq!(
             scan_line("typ", "  // FIXME broken"),
             Some(("fixme", "broken".to_string()))
         );
         assert_eq!(
-            scan_line("md", "text <!-- NOTE: check later --> more"),
+            scan_line("markdown", "text <!-- NOTE: check later --> more"),
             Some(("note", "check later".to_string()))
         );
     }

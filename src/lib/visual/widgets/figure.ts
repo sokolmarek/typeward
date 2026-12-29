@@ -6,6 +6,8 @@
 
 import { WidgetType } from "@codemirror/view";
 
+import { t } from "~/i18n";
+
 export interface ParsedFigure {
   /** Project-relative image path from \includegraphics, if present. */
   imagePath: string | null;
@@ -51,11 +53,11 @@ export class FigureWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "cm-vis-figure";
-    wrap.title = "Click to edit";
+    wrap.title = t("Click to edit");
     if (this.src) {
       const img = document.createElement("img");
       img.src = this.src;
-      img.alt = this.figure.caption ?? this.figure.imagePath ?? "figure";
+      img.alt = this.figure.caption ?? this.figure.imagePath ?? t("figure");
       img.draggable = false;
       if (this.figure.widthFraction !== null) {
         img.style.width = `${Math.round(this.figure.widthFraction * 100)}%`;
@@ -89,6 +91,6 @@ export function isRenderableImage(path: string): boolean {
 function placeholder(path: string | null): HTMLElement {
   const box = document.createElement("div");
   box.className = "cm-vis-figure-placeholder";
-  box.textContent = path === null ? "🖼 figure" : `🖼 ${path}`;
+  box.textContent = path === null ? t("Figure") : t("Figure: {path}", { path });
   return box;
 }

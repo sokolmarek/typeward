@@ -1,8 +1,12 @@
 import { Bell, CheckCircle2, Info, AlertTriangle, X as XIcon } from "lucide-solid";
 import type { Component, JSX } from "solid-js";
 import { For, Show } from "solid-js";
+import { t, tn } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
+import { usePopoverFocus } from "~/lib/popover-focus";
+import { isTabletLayout } from "~/stores/layout-mode";
 import type { Notification } from "~/stores/notifications-store";
+import { touchAffordances } from "~/stores/viewport-store";
 import {
   clearNotifications,
   closeNotifications,
@@ -24,28 +28,43 @@ import {
 /** Coarse relative stamp. The drawer is history, so minute precision is noise. */
 function ago(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("just now");
+  if (mins < 60) return tn(mins, "{n}m ago", "{n}m ago");
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return tn(hours, "{n}h ago", "{n}h ago");
   const days = Math.floor(hours / 24);
-  return days === 1 ? "yesterday" : `${days}d ago`;
+  return days === 1 ? t("yesterday") : tn(days, "{n}d ago", "{n}d ago");
 }
+
+const HEADER_ACTION =
+  "rounded px-1.5 py-1 text-xs text-fg-2 pointer-coarse:min-h-11 hover:bg-[var(--color-control-fill)] hover:text-fg-1";
 
 export const NotificationsPanel: Component = () => {
   let panelRef: HTMLDivElement | undefined;
   // Close when clicking anywhere outside the drawer, except the bell toggle
-  // (its own handler closes it — otherwise the two would fight and reopen).
+  // (its own handler closes it, otherwise the two would fight and reopen).
   installDismiss(() => panelRef, () => notifOpen(), () => closeNotifications(), {
     ignoreSelector: "[data-notif-toggle]",
   });
+  usePopoverFocus(notifOpen, () => panelRef, (panel) => panel);
+
+  /** The button that was pressed goes away with what it removes. */
+  const keepFocus = () => panelRef?.focus();
 
   return (
     <div
       ref={panelRef}
-      class="glass fixed right-2 top-[60px] bottom-2 z-40 flex flex-col overflow-hidden rounded-xl"
+      role="region"
+      aria-label={t("Notifications")}
+      tabindex={-1}
+      class="glass outline-none fixed right-2 z-40 flex flex-col overflow-hidden rounded-xl"
       style={{
-        width: "320px",
+        // Below the bar at the top, or above the one at the bottom.
+        top: isTabletLayout() ? "calc(8px + var(--safe-top))" : "calc(60px + var(--safe-top))",
+        bottom: isTabletLayout()
+          ? "calc(64px + var(--safe-bottom))"
+          : "max(0.5rem, var(--safe-bottom))",
+        width: "min(26rem, calc(100vw - 1rem))",
         // Near-opaque like the other floating surfaces: a floating bare-glass
         // panel over live page content depends on backdrop-filter sampling
         // WebKit does not do reliably under transformed/faded ancestors.
@@ -69,34 +88,36 @@ export const NotificationsPanel: Component = () => {
       <div class="flex h-[44px] flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-3">
         <Bell size={14} style={{ color: "var(--color-accent-1)" }} />
         <span class="text-sm font-semibold text-fg-1">
-          Notifications
+          {t("Notifications")}
         </span>
         <span class="mono ml-1 rounded-full px-1.5 text-[10px] text-fg-3"
           style={{ background: "var(--color-control-fill)" }}>
           {notifications().length}
         </span>
-        <button
-          type="button"
-          onClick={markAllNotificationsRead}
-          class="mono ml-auto text-xs text-fg-2 hover:text-fg-1"
-        >
-          mark all read
-        </button>
-        <Show when={notifications().length > 0}>
-          <span class="mono text-xs text-fg-3">·</span>
-          <button
-            type="button"
-            onClick={clearNotifications}
-            class="mono text-xs text-fg-2 hover:text-fg-1"
-          >
-            clear
-          </button>
-        </Show>
+        <div class="ml-auto flex items-center gap-0.5">
+          <Show when={notifications().length > 0}>
+            <button type="button" onClick={markAllNotificationsRead} class={HEADER_ACTION}>
+              {t("Mark all read")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearNotifications();
+                keepFocus();
+              }}
+              class={HEADER_ACTION}
+            >
+              {t("Clear##all notifications")}
+            </button>
+          </Show>
+        </div>
         <button
           type="button"
           onClick={closeNotifications}
-          aria-label="Close notifications"
-          class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
+          aria-label={t("Close notifications")}
+          class={`lift flex items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)] ${
+            touchAffordances() ? "h-11 w-11" : "h-6 w-6"
+          }`}
         >
           <XIcon size={12} class="text-fg-2" />
         </button>
@@ -107,7 +128,7 @@ export const NotificationsPanel: Component = () => {
           when={notifications().length > 0}
           fallback={
             <div class="grid h-full place-items-center text-sm text-fg-3">
-              nothing here yet
+              {t("Nothing here yet")}
             </div>
           }
         >
@@ -136,9 +157,12 @@ export const NotificationsPanel: Component = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => dismissNotification(n.id)}
-                  aria-label="Dismiss"
-                  class="lift flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
+                  onClick={() => {
+                    dismissNotification(n.id);
+                    keepFocus();
+                  }}
+                  aria-label={t('Dismiss "{title}"', { title: n.title })}
+                  class="lift flex h-6 w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded hover:bg-[var(--color-control-fill-hover)]"
                 >
                   <XIcon size={10} class="text-fg-3" />
                 </button>

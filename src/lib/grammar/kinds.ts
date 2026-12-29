@@ -13,11 +13,13 @@
  * isn't listed degrades to `misc` (the blue, lowest-urgency bucket).
  */
 
+import { type Msg, msg, t, tr } from "~/i18n";
+
 export type GrammarFamily = "spelling" | "grammar" | "style" | "misc";
 
 export interface GrammarFamilyMeta {
-  /** Human-facing chip label. */
-  label: string;
+  /** In the language of the user. */
+  readonly label: string;
   /** Theme token as a ready-to-use `var(--…)` reference. */
   cssVar: string;
 }
@@ -30,47 +32,68 @@ export const GRAMMAR_FAMILIES: readonly GrammarFamily[] = [
 ];
 
 export const GRAMMAR_FAMILY_META: Record<GrammarFamily, GrammarFamilyMeta> = {
-  spelling: { label: "Spelling", cssVar: "var(--color-err)" },
-  grammar: { label: "Grammar", cssVar: "var(--color-warn)" },
-  style: { label: "Style", cssVar: "var(--color-ok)" },
-  misc: { label: "Miscellaneous", cssVar: "var(--color-info)" },
+  spelling: {
+    get label() {
+      return t("Spelling");
+    },
+    cssVar: "var(--color-err)",
+  },
+  grammar: {
+    get label() {
+      return t("Grammar");
+    },
+    cssVar: "var(--color-warn)",
+  },
+  style: {
+    get label() {
+      return t("Style");
+    },
+    cssVar: "var(--color-ok)",
+  },
+  misc: {
+    get label() {
+      return t("Miscellaneous");
+    },
+    cssVar: "var(--color-info)",
+  },
 };
 
-const KIND_TO_FAMILY: Record<string, GrammarFamily> = {
-  Spelling: "spelling",
-  Typo: "spelling",
-  Malapropism: "spelling",
-  Eggcorn: "spelling",
+const KINDS: Record<string, { family: GrammarFamily; name: Msg } | undefined> = {
+  Spelling: { family: "spelling", name: msg("Spelling") },
+  Typo: { family: "spelling", name: msg("Typo") },
+  Malapropism: { family: "spelling", name: msg("Malapropism") },
+  Eggcorn: { family: "spelling", name: msg("Eggcorn") },
 
-  Grammar: "grammar",
-  Agreement: "grammar",
-  BoundaryError: "grammar",
-  Capitalization: "grammar",
-  Punctuation: "grammar",
+  Grammar: { family: "grammar", name: msg("Grammar") },
+  Agreement: { family: "grammar", name: msg("Agreement") },
+  BoundaryError: { family: "grammar", name: msg("Boundary Error") },
+  Capitalization: { family: "grammar", name: msg("Capitalization") },
+  Punctuation: { family: "grammar", name: msg("Punctuation") },
 
-  Style: "style",
-  Enhancement: "style",
-  Readability: "style",
-  Redundancy: "style",
-  Repetition: "style",
-  Formatting: "style",
+  Style: { family: "style", name: msg("Style") },
+  Enhancement: { family: "style", name: msg("Enhancement") },
+  Readability: { family: "style", name: msg("Readability") },
+  Redundancy: { family: "style", name: msg("Redundancy") },
+  Repetition: { family: "style", name: msg("Repetition") },
+  Formatting: { family: "style", name: msg("Formatting") },
 
-  WordChoice: "misc",
-  Miscellaneous: "misc",
-  Nonstandard: "misc",
-  Regionalism: "misc",
-  Usage: "misc",
+  WordChoice: { family: "misc", name: msg("Word Choice") },
+  Miscellaneous: { family: "misc", name: msg("Miscellaneous") },
+  Nonstandard: { family: "misc", name: msg("Nonstandard") },
+  Regionalism: { family: "misc", name: msg("Regionalism") },
+  Usage: { family: "misc", name: msg("Usage") },
 };
 
 export function familyForKind(kind: string): GrammarFamily {
-  return KIND_TO_FAMILY[kind] ?? "misc";
+  return KINDS[kind]?.family ?? "misc";
 }
 
 export function familyMetaForKind(kind: string): GrammarFamilyMeta {
   return GRAMMAR_FAMILY_META[familyForKind(kind)];
 }
 
-/** "WordChoice" -> "Word Choice"; a bare word passes through unchanged. */
+/** "WordChoice" -> "Word Choice", in the language of the user where Harper's name is known. */
 export function humanizeKind(kind: string): string {
-  return kind.replace(/([a-z])([A-Z])/g, "$1 $2");
+  const known = KINDS[kind];
+  return known ? tr(known.name) : kind.replace(/([a-z])([A-Z])/g, "$1 $2");
 }

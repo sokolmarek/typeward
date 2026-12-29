@@ -12,10 +12,13 @@
  * gaps emerge.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 
+import { extractFields, withKey } from "../bibtex";
+
 const DOI_URL_RE = /^(?:https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,}\/[^\s]+)$/i;
-const ARXIV_URL_RE = /^(?:https?:\/\/arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+(?:[.\-][a-z]+)*\/\d{7}(?:v\d+)?)$/i;
+const ARXIV_URL_RE = /^(?:https?:\/\/arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+(?:[.-][a-z]+)*\/\d{7}(?:v\d+)?)$/i;
 
 export type LookupInputKind = "doi" | "arxiv" | "unknown";
 
@@ -26,7 +29,8 @@ export interface ClassifiedInput {
 }
 
 export function classifyLookupInput(raw: string): ClassifiedInput {
-  const trimmed = raw.trim();
+  // arXiv and many publishers print the id with its name in front.
+  const trimmed = raw.trim().replace(/^(?:doi|arxiv):\s*/i, "");
   const doi = trimmed.match(DOI_URL_RE);
   if (doi) return { kind: "doi", id: doi[1] };
   const arxiv = trimmed.match(ARXIV_URL_RE);
@@ -54,7 +58,10 @@ export async function lookupCitation(input: string): Promise<LookupResult> {
       return lookupArxiv(classified.id);
     default:
       throw new Error(
-        `Could not parse '${input}' as a DOI or arXiv id. Examples: "10.1145/3290605.3300479", "2403.04132".`,
+        t(
+          "Could not parse '{input}' as a DOI or arXiv id. Examples: \"10.1145/3290605.3300479\", \"2403.04132\".",
+          { input },
+        ),
       );
   }
 }
@@ -68,16 +75,41 @@ async function lookupViaDoi(doi: string): Promise<LookupResult> {
   });
 
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`DOI lookup failed (status ${res.status}): ${doi}`);
+    throw new Error(
+      t("DOI lookup failed (status {status}): {doi}", { status: res.status, doi }),
+    );
   }
   const bibtex = res.body.trim();
   if (!bibtex.startsWith("@")) {
     throw new Error(
-      `DOI lookup returned non-BibTeX content for ${doi}. Check that the DOI is registered with the DOI Foundation.`,
+      t(
+        "DOI lookup returned non-BibTeX content for {doi}. Check that the DOI is registered with the DOI Foundation.",
+        { doi },
+      ),
     );
   }
-  return { bibtex, key: extractKey(bibtex) ?? doi };
+  const key = extractKey(bibtex) ?? doi;
+  return key.includes("/") ? withShortKey(bibtex, doi) : { bibtex, key };
 }
+
+/**
+ * DataCite, which answers for arXiv and Zenodo, uses the whole address of a work
+ * as its key. Nobody can type that, and a Typst reference ends at its first slash.
+ * The form that Crossref uses instead: the first author and the year.
+ */
+function withShortKey(bibtex: string, doi: string): LookupResult {
+  const { authors, year } = extractFields(bibtex);
+  const author = plainWords(authors[0]?.split(",")[0] ?? "");
+  const key = author ? [author, year].filter(Boolean).join("_") : plainWords(doi);
+  return { bibtex: withKey(bibtex, key), key };
+}
+
+const plainWords = (text: string): string =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
 
 async function lookupArxiv(arxivId: string): Promise<LookupResult> {
   // arXiv papers since 2022 carry an auto-minted DOI; try the DOI path
@@ -95,7 +127,9 @@ async function lookupArxivAtom(arxivId: string): Promise<LookupResult> {
   const url = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`;
   const res = await httpRequest({ method: "GET", url, headers: { Accept: "application/atom+xml" } });
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`arXiv lookup failed (status ${res.status}): ${arxivId}`);
+    throw new Error(
+      t("arXiv lookup failed (status {status}): {id}", { status: res.status, id: arxivId }),
+    );
   }
   return atomEntryToBibTex(arxivId, res.body);
 }

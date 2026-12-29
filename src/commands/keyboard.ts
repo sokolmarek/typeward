@@ -1,13 +1,15 @@
 import { commands } from "./registry";
 import { dispatchCommand } from "./run";
-import { matches } from "~/lib/shortcuts";
+import { editorOnScreen } from "~/lib/editor-screen";
+import { isMac, matches } from "~/lib/shortcuts";
 import type { EditorCommand } from "~/adapters/types";
 
 /**
  * Decides whether an "editor"-scoped shortcut should fire. The user has the
  * editor focused if either:
  *   - the active element is inside a CodeMirror surface (`.cm-content`), OR
- *   - the active element is inside the editor screen layout (`[data-editor-shell]`)
+ *   - the active element is inside the editor screen layout (`[data-editor-shell]`), OR
+ *   - nothing has the focus while that layout is on screen
  *
  * We don't want Mod+Enter compiling while the user types in a Settings
  * field, so editor-scoped commands check this gate.
@@ -16,14 +18,12 @@ const editorHasFocus = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) return false;
   if (target.closest(".cm-content")) return true;
   if (target.closest("[data-editor-shell]")) return true;
-  // Fallback for keys hitting the body when no input is focused (e.g.,
-  // right after a click on the editor pane).
   const active = document.activeElement;
-  if (active instanceof Element) {
-    if (active.closest(".cm-content")) return true;
-    if (active.closest("[data-editor-shell]")) return true;
+  // A click on a page of the PDF, or whatever had the focus is gone.
+  if (!active || active === document.body) {
+    return editorOnScreen();
   }
-  return false;
+  return !!active.closest(".cm-content, [data-editor-shell]");
 };
 
 /**
@@ -42,22 +42,27 @@ const isTypingInNonEditorInput = (target: EventTarget | null): boolean => {
 };
 
 /**
- * Pure dispatch decision, factored out of the window listener so the routing
- * rules (scope/when gating, matched-but-gated preventDefault, first-match-wins)
- * are testable against a synthesized event and an explicit command list.
+ * What a key press means to the app: the command to run, "held" when the key
+ * belongs to a command that cannot run now, or null when it is not the app's.
+ * The first command that can run wins.
+ *
+ * A held key still must not do anything else: the webview's own default for it
+ * (the save dialog of Ctrl+S) would fall through on a key the app owns.
  */
-export const handleKeydown = (
+export const claimedBy = (
   event: KeyboardEvent,
   cmds: readonly EditorCommand[],
-): void => {
-  // Tracks "a registered Mod-shortcut matched the key but its when()/scope
-  // gate failed". Without preventDefault in that case the webview's native
-  // default (e.g. Ctrl+S save dialog) falls through on a key the app owns.
-  let matchedButGated = false;
+): EditorCommand | "held" | null => {
+  // A field that used the key is done with it: Mod+Enter in the chat sends the
+  // message and must not compile as well.
+  if (event.defaultPrevented && isTypingInNonEditorInput(event.target)) return null;
+
+  let held = false;
 
   for (const cmd of cmds) {
     if (!cmd.shortcut) continue;
     if (!matches(event, cmd.shortcut)) continue;
+    if (isMac && cmd.elseMenuBar && cmd.when && !cmd.when()) continue;
 
     const gated =
       (cmd.when && !cmd.when()) ||
@@ -66,21 +71,26 @@ export const handleKeydown = (
         isTypingInNonEditorInput(event.target) &&
         // Mod+K should still fire from form fields — it's how users escape
         // typing back to navigation. Treat any Mod-combo as "wants to break
-        // out of typing" and let it through.
-        !(event.metaKey || event.ctrlKey));
+        // out of typing" and let it through. A function key types nothing.
+        !(event.metaKey || event.ctrlKey || /^F\d+$/.test(event.key)));
 
-    if (gated) {
-      if (event.metaKey || event.ctrlKey) matchedButGated = true;
-      continue;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    dispatchCommand(cmd);
-    return;
+    if (!gated) return cmd;
+    if (event.metaKey || event.ctrlKey) held = true;
   }
 
-  if (matchedButGated) event.preventDefault();
+  return held ? "held" : null;
+};
+
+export const handleKeydown = (
+  event: KeyboardEvent,
+  cmds: readonly EditorCommand[],
+): void => {
+  const claim = claimedBy(event, cmds);
+  if (!claim) return;
+  event.preventDefault();
+  if (claim === "held") return;
+  event.stopPropagation();
+  dispatchCommand(claim);
 };
 
 const handler = (event: KeyboardEvent) => handleKeydown(event, commands());

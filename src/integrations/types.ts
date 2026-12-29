@@ -1,24 +1,17 @@
 /**
  * Integration provider interfaces (Phase 0 of the integrations program).
  *
- * Every integration — reference managers, cloud storage, VCS, AI providers,
- * grammar checkers, template sources — implements one of these. The seam
- * lets the rest of the app stay format-agnostic and provider-agnostic; UI
- * code talks to interfaces, not Zotero / WebDAV / Anthropic by name.
+ * Reference managers, cloud storage and AI providers each implement one of
+ * these. The seam lets the rest of the app stay format-agnostic and
+ * provider-agnostic; UI code talks to interfaces, not Zotero / WebDAV /
+ * Anthropic by name.
  *
  * Providers are registered through per-category registries (see
  * src/integrations/<category>/registry.ts files added in later phases) and
  * surface in settings + the command palette.
  */
 
-import type { Diagnostic, Project } from "~/adapters/types";
-
-export type IntegrationCategory =
-  | "references"
-  | "cloud"
-  | "ai"
-  | "grammar"
-  | "templates";
+export type IntegrationCategory = "references" | "cloud" | "ai";
 
 export type ProviderStatus = "unconfigured" | "ready" | "error";
 
@@ -151,6 +144,13 @@ export type DeltaChange =
   | { kind: "added" | "modified"; file: RemoteFile }
   | { kind: "removed"; relPath: string; id?: string };
 
+/** What must still be true on the server for an upload to go through. */
+export type UploadPrecondition =
+  /** Nothing exists at the path yet. */
+  | { kind: "create" }
+  /** The file is still at the revision the engine last synced. */
+  | { kind: "unchanged"; rev: string };
+
 export interface DeltaResult {
   changes: DeltaChange[];
   /** Opaque cursor to pass into the next `delta()` call. */
@@ -182,24 +182,40 @@ export interface CloudFsProvider extends IntegrationProvider {
   /** Download one file's bytes to the given absolute local path. */
   downloadFile(file: RemoteFile, destAbsPath: string): Promise<void>;
   /**
-   * Upload local bytes to a remote relative path under a root folder.
+   * Current metadata of one remote file, or null when the server has no such
+   * file. Its `rev` must equal what `delta` would report for the same state.
+   */
+  statFile(rootId: string, relPath: string): Promise<RemoteFile | null>;
+  /**
+   * Upload `bytes` to a remote relative path under a root folder.
    *
-   * `expectedRev` is the revision the engine last synced for this path, when it
-   * has one. A provider that can express conditional writes MUST send it (and
-   * surface the precondition failure) so a concurrent remote edit is detected
-   * instead of silently overwritten — an unconditional PUT is a lost update
-   * that echo suppression then hides from the next delta.
+   * The write must not go through when `precondition` no longer holds: throw
+   * `RemoteChangedError` instead, so the engine can keep both versions. An
+   * unconditional write is a lost update that echo suppression then hides from
+   * the next delta.
    */
   uploadFile(
     rootId: string,
     relPath: string,
-    sourceAbsPath: string,
-    expectedRev?: string,
+    bytes: Uint8Array,
+    precondition: UploadPrecondition,
   ): Promise<RemoteFile>;
-  /** Delete a remote file. */
+  /**
+   * Delete a remote file. Throws `RemoteChangedError` when the file is no
+   * longer at `file.rev`.
+   */
   deleteRemoteFile(rootId: string, file: RemoteFile): Promise<void>;
-  /** Pull changes since `cursor`. */
-  delta(rootId: string, cursor: string | undefined): Promise<DeltaResult>;
+  /**
+   * Pull changes since `cursor`. `tracked` are the files the caller believes the
+   * server has. A provider that finds removals by comparing listings has to check
+   * them too: one uploaded after `cursor` and deleted since is in neither listing.
+   * Look them up by `id`: `relPath` is the name on this device.
+   */
+  delta(
+    rootId: string,
+    cursor: string | undefined,
+    tracked?: readonly Pick<RemoteFile, "id" | "relPath">[],
+  ): Promise<DeltaResult>;
 }
 
 export type SyncPhase =
@@ -214,14 +230,45 @@ export type SyncPhase =
    *  persistent until the user reconnects. */
   | "disconnected";
 
+/** A file both sides changed, with the version that lost kept beside it. */
+export interface SyncConflict {
+  /** Project-relative path of the file both sides changed. */
+  relPath: string;
+  /** Project-relative path of the `.conflict-*` copy. Unique per conflict. */
+  sidecarRelPath: string;
+  /**
+   * Whose version the copy holds: this device's (`local`) or the server's
+   * (`remote`). `unknown` for a copy found on disk without a record, and once
+   * the file and the copy both hold versions from the server.
+   */
+  sidecarHolds: "local" | "remote" | "unknown";
+  /** No file was left at `relPath`, because the server had deleted it. */
+  originalMissing: boolean;
+  /**
+   * SHA-256 of the server's version, when that is what the conflict left at
+   * `relPath`. A different hash later means the user has edited the file since,
+   * for example to merge by hand, so it is no longer simply "theirs".
+   */
+  originalHash?: string;
+  /** When that server version was made. Valid together with `originalHash`. */
+  originalModifiedAt?: number;
+  /** When the version in the copy was made; the copy's own date is newer. */
+  copyModifiedAt?: number;
+}
+
 export interface SyncStatus {
   phase: SyncPhase;
   /** Last full sync completion, when known. */
   lastSyncAt?: number;
   /** Free-form message for the badge tooltip. */
   message?: string;
-  /** Project-relative paths that hit conflicts on the most recent pass. */
-  conflicts: string[];
+  /** Every conflict the user has not resolved yet. */
+  conflicts: SyncConflict[];
+  /**
+   * Synced files that are gone from this device, too many to be sure that the
+   * user deleted them. They stay on the server until the user answers.
+   */
+  heldDeletions: string[];
 }
 
 // ----- AI ----------------------------------------------------------------
@@ -258,6 +305,8 @@ export interface ChatChunk {
   delta: string;
   /** Set on the final chunk. */
   done?: boolean;
+  /** The provider hit a length limit, so the reply is not complete. */
+  cutOff?: boolean;
 }
 
 export interface ChatOptions {
@@ -272,46 +321,4 @@ export interface AiProvider extends IntegrationProvider {
   category: "ai";
   models(): Promise<ModelInfo[]>;
   chat(messages: ChatMessage[], opts: ChatOptions): AsyncIterable<ChatChunk>;
-}
-
-// ----- Grammar -----------------------------------------------------------
-
-export interface GrammarDiagnostic extends Diagnostic {
-  /** Optional suggested replacements; the linter renders these as quick-fixes. */
-  replacements?: string[];
-}
-
-export interface GrammarProvider extends IntegrationProvider {
-  category: "grammar";
-  lint(text: string, languageCode: string): Promise<GrammarDiagnostic[]>;
-}
-
-// ----- Templates ---------------------------------------------------------
-
-export interface TemplateVariable {
-  key: string;
-  label: string;
-  defaultValue: string;
-  multiline?: boolean;
-}
-
-export interface TemplateManifest {
-  id: string;
-  name: string;
-  description: string;
-  format: "latex" | "typst";
-  tags: string[];
-  thumbnail?: string;
-  rootFile: string;
-  variables: TemplateVariable[];
-}
-
-export interface TemplateProvider extends IntegrationProvider {
-  category: "templates";
-  list(): Promise<TemplateManifest[]>;
-  instantiate(
-    id: string,
-    destPath: string,
-    vars: Record<string, string>,
-  ): Promise<Project>;
 }

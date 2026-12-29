@@ -5,7 +5,8 @@
 //! This is the saved-files half of the Phase 4 ownership split: Rust indexes
 //! what is on disk; the frontend overlays the active buffer's own labels. The
 //! walk reuses `templates::collect_project_files` (symlink / sidecar / VCS /
-//! build-artifact skipping, depth cap) and is bounded like the TODO scan so a
+//! build-artifact skipping, depth cap), adds the library of the connected
+//! reference managers, which lives in the sidecar, and is bounded like the TODO scan so a
 //! large or adversarial project can't wedge it. Results are cached per
 //! canonical root in [`IndexManager`] and reused until the frontend asks for a
 //! refresh (driven by watcher events, same as the TODO scan).
@@ -17,6 +18,7 @@ use std::sync::{Arc, RwLock};
 use serde::Serialize;
 
 use crate::project;
+use crate::tex::split_comment;
 
 /// A cross-reference label (`\label{key}`) or citation key with where it is
 /// defined, so completion can show a location hint and jump to the source.
@@ -48,6 +50,8 @@ const MAX_FILES: usize = 2000;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 50_000;
 const MAX_CONTEXT_CHARS: usize = 120;
+/// What `aggregator.ts` writes from Zotero, Mendeley and DOI lookups.
+const LIBRARY_REL_PATH: &str = ".typeward/citations/library.bib";
 const TEX_EXTS: &[&str] = &["tex", "ltx", "cls", "sty", "def", "clo"];
 
 /// Cloneable (state is behind an `Arc`) so commands can move a handle into
@@ -64,21 +68,27 @@ impl IndexManager {
 
     fn get(&self, root: &Path) -> Option<ProjectIndex> {
         let key = Self::cache_key(root);
-        self.inner.read().ok()?.get(&key).cloned()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .cloned()
     }
 
     fn put(&self, root: &Path, index: ProjectIndex) {
         let key = Self::cache_key(root);
-        if let Ok(mut map) = self.inner.write() {
-            map.insert(key, index);
-        }
+        self.inner
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, index);
     }
 
     fn evict(&self, root: &Path) {
         let key = Self::cache_key(root);
-        if let Ok(mut map) = self.inner.write() {
-            map.remove(&key);
-        }
+        self.inner
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
     }
 }
 
@@ -117,10 +127,14 @@ pub async fn unindex_project(
 }
 
 fn scan(root: &Path) -> ProjectIndex {
-    let files = match crate::integrations::templates::collect_project_files(root) {
+    let mut files = match crate::integrations::templates::collect_project_files(root) {
         Ok(f) => f,
         Err(_) => return ProjectIndex::default(),
     };
+    // Last, so a key that the project has in a file of its own leads there.
+    if project::resolve_existing_project_path(root, LIBRARY_REL_PATH).is_ok() {
+        files.push(root.join(LIBRARY_REL_PATH));
+    }
     let mut index = ProjectIndex::default();
     let mut scanned = 0usize;
     for path in files {
@@ -142,7 +156,7 @@ fn scan(root: &Path) -> ProjectIndex {
             Ok(meta) if meta.len() <= MAX_FILE_BYTES => {}
             _ => continue,
         }
-        let content = match std::fs::read_to_string(&path) {
+        let content = match crate::text_encoding::read_for_scan(&path) {
             Ok(c) => c,
             Err(_) => continue,
         };
@@ -170,7 +184,7 @@ fn scan_tex(content: &str, rel: &str, index: &mut ProjectIndex) {
             index.truncated = true;
             return;
         }
-        let line = strip_comment(raw_line);
+        let (line, _) = split_comment(raw_line);
         if let Some(title) = section_title(line) {
             section = cap(title, MAX_CONTEXT_CHARS);
         }
@@ -248,20 +262,6 @@ fn scan_bib(content: &str, rel: &str, index: &mut ProjectIndex) {
     }
 }
 
-/// Everything before an unescaped `%` (a real LaTeX comment). `\%` is a
-/// literal percent and does not start a comment.
-fn strip_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && (i == 0 || bytes[i - 1] != b'\\') {
-            return &line[..i];
-        }
-        i += 1;
-    }
-    line
-}
-
 /// The title argument of a sectioning command on this line, if any.
 fn section_title(line: &str) -> Option<&str> {
     const CMDS: &[&str] = &[
@@ -298,17 +298,34 @@ fn section_title(line: &str) -> Option<&str> {
 
 /// Value of a `field = {...}`, `field = "..."`, or bare `field = value`
 /// occurrence, honoring the value's own delimiter so a following field on the
-/// same line isn't swallowed. Brace values track nesting depth.
+/// same line isn't swallowed. Brace values track nesting depth. The name inside
+/// another word (`booktitle`) or inside another field's value does not count.
 fn bib_field(line: &str, field: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
-    let fpos = lower.find(field)?;
-    // The match must be a field name, not a substring of another word.
-    if fpos > 0 && line.as_bytes()[fpos - 1].is_ascii_alphanumeric() {
-        return None;
-    }
-    let after = &line[fpos + field.len()..];
-    let eq = after.find('=')?;
-    let val = after[eq + 1..].trim_start();
+    let bytes = line.as_bytes();
+    let (mut depth, mut quoted, mut seen) = (0i32, false, 0usize);
+    let mut starts = lower.match_indices(field).map(|(at, _)| at);
+    let val = loop {
+        let at = starts.next()?;
+        for b in &bytes[seen..at] {
+            match b {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                b'"' if depth == 0 => quoted = !quoted,
+                _ => {}
+            }
+        }
+        seen = at;
+        let whole_word =
+            at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || b"_-".contains(&bytes[at - 1]));
+        if depth <= 0
+            && !quoted
+            && whole_word
+            && let Some(val) = line[at + field.len()..].trim_start().strip_prefix('=')
+        {
+            break val.trim_start();
+        }
+    };
     let out = match val.chars().next() {
         Some('{') => {
             let mut depth = 0i32;
@@ -356,6 +373,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_connected_library_is_indexed_after_the_project_itself() {
+        let root = crate::test_files::root().join(format!("typeward-index-{}", std::process::id()));
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("refs.bib", "@book{own, title={Own}}\n");
+        write(LIBRARY_REL_PATH, "@book{zotero, title={Shared}}\n");
+        write(
+            ".typeward/citations/local.bib",
+            "@book{zotero, title={Shared}}\n",
+        );
+        let found: Vec<_> = scan(&root)
+            .citations
+            .into_iter()
+            .map(|c| (c.key, c.file))
+            .collect();
+        let entry = |key: &str, file: &str| (key.to_string(), file.to_string());
+        assert_eq!(
+            found,
+            [entry("own", "refs.bib"), entry("zotero", LIBRARY_REL_PATH)]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn scan_tex_extracts_labels_with_section_context() {
         let tex = "\\section{Intro}\nSome text \\label{sec:intro} here.\n\
                    \\subsection{Details}\n\\label{sec:details}\n\
@@ -397,10 +441,26 @@ mod tests {
     }
 
     #[test]
-    fn strip_comment_respects_escaped_percent() {
-        assert_eq!(strip_comment("a \\% b % comment"), "a \\% b ");
-        assert_eq!(strip_comment("no comment here"), "no comment here");
-        assert_eq!(strip_comment("% whole line"), "");
+    fn a_label_in_a_comment_after_a_line_break_is_not_indexed() {
+        let mut idx = ProjectIndex::default();
+        scan_tex(
+            "a & b \\\\% \\label{old}\n5\\% \\label{kept}\n",
+            "t.tex",
+            &mut idx,
+        );
+        let keys: Vec<_> = idx.labels.iter().map(|l| l.key.as_str()).collect();
+        assert_eq!(keys, ["kept"]);
+    }
+
+    #[test]
+    fn a_title_is_found_after_a_booktitle() {
+        let bib = "@inproceedings{k, booktitle = {Proceedings}, title = {The Paper}}\n\
+                   @inproceedings{m,\n  booktitle = {Only proceedings},\n  title = {Second}\n}\n\
+                   @misc{n, note = {the title = none}, title={Third}}\n";
+        let mut idx = ProjectIndex::default();
+        scan_bib(bib, "refs.bib", &mut idx);
+        let titles: Vec<_> = idx.citations.iter().map(|c| c.context.as_str()).collect();
+        assert_eq!(titles, ["The Paper", "Second", "Third"]);
     }
 
     #[test]
@@ -408,5 +468,22 @@ mod tests {
         assert_eq!(section_title("\\section{Real}"), Some("Real"));
         assert_eq!(section_title("\\section*{Starred}"), Some("Starred"));
         assert_eq!(section_title("\\sectionmark{running}"), None);
+    }
+
+    #[test]
+    fn the_index_survives_a_panic_while_it_is_locked() {
+        let manager = IndexManager::default();
+        std::thread::scope(|s| {
+            let holder = s.spawn(|| {
+                let _map = manager.inner.write().unwrap();
+                panic!("while holding the lock");
+            });
+            assert!(holder.join().is_err());
+        });
+        let root = crate::test_files::root();
+        manager.put(&root, ProjectIndex::default());
+        assert!(manager.get(&root).is_some());
+        manager.evict(&root);
+        assert!(manager.get(&root).is_none());
     }
 }

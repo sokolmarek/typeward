@@ -7,6 +7,7 @@ import {
 import type { Component, JSX } from "solid-js";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 
+import { type Msg, t, tr } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
 import { isTabletViewport } from "~/stores/viewport-store";
 import {
@@ -22,7 +23,7 @@ import { listWidgets, type WidgetDef } from "./registry";
 
 interface RenderCard {
   id: string;
-  title: string;
+  title: Msg;
   renderIcon: () => JSX.Element;
   Body: Component;
 }
@@ -127,10 +128,10 @@ export const DashboardPanel: Component = () => {
       style={{ padding: "var(--ui-pad-card)" }}
     >
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
-        <span class="label-xs text-fg-2">Widgets</span>
+        <span class="label-xs text-fg-2">{t("Widgets")}</span>
         <Show when={orderedCards().length > 1}>
           <span class="mono hidden text-[10px] text-fg-3 sm:inline">
-            drag the grip to rearrange
+            {t("drag the grip to rearrange")}
           </span>
         </Show>
         <div class="ml-auto flex items-center gap-1">
@@ -138,8 +139,8 @@ export const DashboardPanel: Component = () => {
           <button
             type="button"
             onClick={() => setDashboardEnabled(false)}
-            title="Hide widgets"
-            aria-label="Hide widgets"
+            title={t("Hide widgets")}
+            aria-label={t("Hide widgets")}
             class="flex h-6 w-6 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
           >
             <X size={12} />
@@ -151,7 +152,7 @@ export const DashboardPanel: Component = () => {
         when={orderedCards().length > 0}
         fallback={
           <div class="px-1 py-6 text-center text-[length:var(--ui-font-xs)] text-fg-3">
-            No cards enabled — turn some on from Customize.
+            {t("No cards are on. Turn some on under Customize.")}
           </div>
         }
       >
@@ -167,7 +168,7 @@ export const DashboardPanel: Component = () => {
             {(card) => (
               <DashboardCard
                 cardId={card.id}
-                title={card.title}
+                title={tr(card.title)}
                 icon={card.renderIcon()}
                 dragging={draggingId() === card.id}
                 onHandlePointerDown={(e) => startDrag(e, card.id)}
@@ -210,8 +211,8 @@ const DashboardCard: Component<{
       <span class="label-xs text-fg-2">{props.title}</span>
       <button
         type="button"
-        aria-label="Drag to reorder"
-        title="Drag to reorder"
+        aria-label={t("Drag to reorder")}
+        title={t("Drag to reorder")}
         onPointerDown={(e) => props.onHandlePointerDown?.(e)}
         class="ml-auto flex h-6 w-6 items-center justify-center rounded text-fg-4 hover:bg-[var(--color-control-fill)] hover:text-fg-2"
         style={{
@@ -245,7 +246,7 @@ const CustomizeMenu: Component = () => {
         class="lift flex h-6 items-center gap-1 rounded px-1.5 text-[length:var(--ui-font-xs)] text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
       >
         <Settings2 size={11} />
-        <span>Customize</span>
+        <span>{t("Customize")}</span>
         <ChevronDown size={9} style={{ opacity: 0.5 }} />
       </button>
       <Show when={open()}>
@@ -256,7 +257,7 @@ const CustomizeMenu: Component = () => {
             background: "var(--color-popover-bg)",
           }}
         >
-          <span class="label-xs mb-1.5 block px-1 text-fg-3">Cards</span>
+          <span class="label-xs mb-1.5 block px-1 text-fg-3">{t("Cards")}</span>
           <For each={listWidgets()}>
             {(w) => (
               <button
@@ -272,10 +273,10 @@ const CustomizeMenu: Component = () => {
                 </span>
                 <div class="min-w-0 flex-1">
                   <div class="text-[length:var(--ui-font-sm)] font-medium text-fg-1">
-                    {w.title}
+                    {tr(w.title)}
                   </div>
                   <div class="mono mt-0.5 truncate text-[10px] text-fg-3">
-                    {w.description}
+                    {tr(w.description)}
                   </div>
                 </div>
                 <span
@@ -301,7 +302,7 @@ const CustomizeMenu: Component = () => {
             )}
           </For>
           <div class="mt-1.5 border-t border-glass-stroke px-1 pt-1.5 text-[10px] leading-relaxed text-fg-3">
-            Toggle cards on or off; drag any card by its grip to rearrange.
+            {t("Toggle cards on or off; drag any card by its grip to rearrange.")}
           </div>
         </div>
       </Show>

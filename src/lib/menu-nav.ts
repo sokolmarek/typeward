@@ -10,15 +10,14 @@
  *   - `useMenuOpenFocus` (called once during component setup) moves focus onto
  *     the first item when the menu opens, so the arrow keys have a starting
  *     point and screen readers announce the menu. On close it hands focus back
- *     to the pre-open element (the trigger) — the popup unmounts, so without
- *     the restore focus would fall to <body>.
+ *     to the pre-open element (the trigger).
  *
  * The trigger should carry `aria-haspopup="menu"` + `aria-expanded`. Items are
  * `tabindex={-1}` (focusable programmatically, skipped by Tab); the buttons
  * keep their native Enter/Space activation.
  */
 
-import { createEffect } from "solid-js";
+import { usePopoverFocus } from "./popover-focus";
 
 function itemsIn(container: HTMLElement | undefined): HTMLElement[] {
   if (!container) return [];
@@ -72,28 +71,5 @@ export function useMenuOpenFocus(
   isOpen: () => boolean,
   getContainer: () => HTMLElement | undefined,
 ): void {
-  let restoreTo: HTMLElement | null = null;
-  createEffect(() => {
-    if (!isOpen()) {
-      // Restore only when focus is still inside the (unmounting) popup or
-      // already fell to <body> — an outside-click dismissal that focused
-      // something else (e.g. the CodeMirror document) must keep its focus.
-      const active = document.activeElement;
-      const container = getContainer();
-      const focusIsLoose =
-        active === document.body ||
-        active === null ||
-        (container instanceof HTMLElement && container.contains(active));
-      if (focusIsLoose && restoreTo?.isConnected) restoreTo.focus();
-      restoreTo = null;
-      return;
-    }
-    restoreTo =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    requestAnimationFrame(() => {
-      itemsIn(getContainer())[0]?.focus();
-    });
-  });
+  usePopoverFocus(isOpen, getContainer, (container) => itemsIn(container)[0]);
 }

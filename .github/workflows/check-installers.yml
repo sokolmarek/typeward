@@ -1,0 +1,500 @@
+# Installs the real installers on fresh machines and uses the app they bring:
+# the update from the last published version the way each system does it, a
+# first start, a LaTeX and a Typst project written, compiled, saved and opened
+# again. For a draft release it also checks the update feed. See
+# scripts/check-installers/.
+#
+# Run it by hand on the draft of a release before publishing it (input `tag`), or
+# on a run of build.yml (input `run`). A green run is not all of it: look at the
+# screenshots, which every job leaves as an artifact with its log.
+#
+# Nothing here needs a secret, and nothing is written back to the repo.
+
+name: Check installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release to check, a draft or a published one, e.g. v1.2.3'
+        required: false
+        type: string
+      run:
+        description: 'Or: ID of a build.yml run whose installers to check'
+        required: false
+        type: string
+      previous:
+        description: 'Published release to update from (default: the latest one)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-installers-${{ inputs.tag || inputs.run }}
+  cancel-in-progress: true
+
+env:
+  TAG: ${{ inputs.tag }}
+  RUN: ${{ inputs.run }}
+
+jobs:
+  installers:
+    name: Get the installers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only a token that may write sees a draft release. No other job has it, and
+    # this one runs no code of the repo.
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      version: ${{ steps.sort.outputs.version }}
+    steps:
+      - name: Download the new and the last published installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          mkdir new old
+          if [ -n "$TAG" ]; then
+            gh release download "$TAG" --dir new
+            gh release view "$TAG" --json body --jq .body > body.md
+          elif [ -n "$RUN" ]; then
+            gh run download "$RUN" --dir run
+            find run -type f -exec cp {} new/ \;
+          else
+            echo "::error::Give a tag or a run."
+            exit 1
+          fi
+          if [ -z "$PREVIOUS" ]; then
+            PREVIOUS=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName --jq 'map(.tagName) | map(select(. != env.TAG)) | first // empty')
+          fi
+          if [ -z "$PREVIOUS" ]; then
+            echo "::error::There is no earlier release to update from. Name one in the input \"previous\"."
+            exit 1
+          fi
+          echo "The update starts from $PREVIOUS."
+          gh release download "$PREVIOUS" --dir old
+          ls -l new old
+
+      - name: Sort them by platform
+        id: sort
+        shell: bash
+        run: |
+          sort_into() {
+            platform=$1; shift
+            for age in new old; do
+              mkdir -p "sorted/$platform/$age"
+              for pattern in "$@"; do
+                cp $age/$pattern "sorted/$platform/$age/" || echo "::warning::$age has no $pattern"
+              done
+            done
+          }
+          sort_into windows-x64 '*_x64-setup.exe'
+          sort_into windows-arm64 '*_arm64-setup.exe'
+          sort_into linux-x64 '*_amd64.deb' '*.x86_64.rpm' '*_amd64.AppImage'
+          sort_into linux-arm64 '*_arm64.deb'
+          sort_into macos-arm64 '*_aarch64.dmg' '*_aarch64-apple-darwin.app.tar.gz'
+          sort_into macos-x64 '*_x64.dmg' '*_x86_64-apple-darwin.app.tar.gz'
+          version=$(ls new | sed -nE 's/^Typeward[-_]([0-9]+\.[0-9]+\.[0-9]+)[-_].*/\1/p' | sort -u)
+          if [ -z "$version" ] || [ "$(wc -w <<< "$version")" != 1 ]; then
+            echo "::error::The names of the files should have one version, and have: $version"
+            exit 1
+          fi
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The release $TAG has the files of version $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Hand on Windows x64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-windows-x64
+          path: sorted/windows-x64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on Windows ARM64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-windows-arm64
+          path: sorted/windows-arm64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on Linux x64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-linux-x64
+          path: sorted/linux-x64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on Linux ARM64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-linux-arm64
+          path: sorted/linux-arm64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on macOS arm64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-macos-arm64
+          path: sorted/macos-arm64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on macOS x64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-macos-x64
+          path: sorted/macos-x64
+          compression-level: 0
+          retention-days: 3
+
+      - name: Hand on the whole release
+        if: ${{ inputs.tag }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-release
+          path: |
+            new
+            body.md
+          compression-level: 0
+          retention-days: 3
+
+  feed:
+    name: Update feed
+    if: ${{ inputs.tag }}
+    needs: installers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The notes are read from the tag, as the release workflow does.
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: tagged
+          sparse-checkout: .github/release-notes
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Get the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-release
+          path: release
+
+      - name: Check
+        shell: bash
+        run: |
+          mkdir shots
+          node scripts/check-installers/feed.mjs --dir release/new --tag "$TAG" --body release/body.md \
+            --notes "tagged/.github/release-notes/$TAG.md" --shots shots 2>&1 | tee shots/log.txt
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-feed
+          path: shots
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: installers
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          # Upstream has no Tectonic for this one, so the app says that LaTeX is
+          # missing.
+          - arch: arm64
+            runner: windows-11-arm
+            flags: --no-latex
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-windows-${{ matrix.arch }}
+          path: installers
+
+      - name: Check
+        shell: bash
+        env:
+          VERSION: ${{ needs.installers.outputs.version }}
+        run: |
+          mkdir shots
+          node scripts/check-installers/windows.mjs --old installers/old/*-setup.exe --new installers/new/*-setup.exe \
+            --version "$VERSION" --shots shots ${{ matrix.flags }} 2>&1 | tee shots/log.txt
+
+      - name: Keep the screenshots and the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-windows-${{ matrix.arch }}
+          path: shots
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: installers
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-macos-${{ matrix.arch }}
+          path: installers
+
+      - name: Check
+        shell: bash
+        env:
+          VERSION: ${{ needs.installers.outputs.version }}
+        run: |
+          mkdir shots
+          # Only a release has the archive that the updater downloads.
+          archive=$(ls installers/new/*.app.tar.gz 2>/dev/null || true)
+          node scripts/check-installers/macos.mjs --old-app installers/old/*.app.tar.gz --new-dmg installers/new/*.dmg \
+            ${archive:+--new-app "$archive"} --version "$VERSION" --shots shots 2>&1 | tee shots/log.txt
+
+      - name: Keep the screenshots and the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-macos-${{ matrix.arch }}
+          path: shots
+
+  bare:
+    name: Libraries of the ${{ matrix.kind }} on a bare ${{ matrix.image }} (${{ matrix.arch }})
+    needs: installers
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 'ubuntu:22.04'
+            kind: deb
+            arch: x64
+            runner: ubuntu-24.04
+          - image: 'ubuntu:24.04'
+            kind: deb
+            arch: x64
+            runner: ubuntu-24.04
+          - image: 'ubuntu:22.04'
+            kind: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: 'ubuntu:24.04'
+            kind: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: 'fedora:latest'
+            kind: rpm
+            arch: x64
+            runner: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-${{ matrix.arch }}
+          path: installers
+
+      - name: Install it where nothing else is
+        run: |
+          docker run --rm -v "$PWD/installers/new:/new:ro" -v "$PWD/scripts/check-installers:/check:ro" \
+            ${{ matrix.image }} sh -c 'sh /check/bare.sh /new/*.${{ matrix.kind }}'
+
+  driver:
+    name: Build tauri-driver (${{ matrix.arch }})
+    # The oldest image, so that it runs on every system below. It is also the one
+    # that the AppImage takes its WebKitGTK from, and only the driver of the same
+    # version understands that one.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Build
+        shell: bash
+        run: |
+          cargo install tauri-driver --version 2.2.0 --locked --root driver
+          sudo apt-get update -q
+          sudo apt-get install -yq webkit2gtk-driver patchelf
+          # With the ICU of this image, which other systems have in another version.
+          cp /usr/bin/WebKitWebDriver driver/bin/
+          ldd /usr/bin/WebKitWebDriver | awk '/libicu/ { print $3 }' | xargs -I{} cp -L {} driver/bin/
+          patchelf --force-rpath --set-rpath '$ORIGIN' driver/bin/WebKitWebDriver
+
+      - name: Hand it on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: driver-${{ matrix.arch }}
+          path: driver/bin
+          retention-days: 3
+
+  linux:
+    name: Linux ${{ matrix.kind }} on ${{ matrix.system }}
+    needs: [installers, driver]
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+      # An AppImage mounts itself, and WebKitGTK needs more shared memory than a
+      # container has.
+      options: --privileged --shm-size=1g
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: deb-22.04
+            system: Ubuntu 22.04
+            kind: deb
+            arch: x64
+            runner: ubuntu-22.04
+          - id: deb-24.04
+            system: Ubuntu 24.04
+            kind: deb
+            arch: x64
+            runner: ubuntu-24.04
+          # Built without Tectonic, so the app says that LaTeX is missing.
+          - id: deb-24.04-arm64
+            system: Ubuntu 24.04 ARM64
+            kind: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            flags: --no-latex
+          - id: rpm-fedora
+            system: Fedora
+            kind: rpm
+            arch: x64
+            runner: ubuntu-24.04
+            image: 'fedora:latest'
+          - id: appimage-fedora
+            system: Fedora
+            kind: AppImage
+            arch: x64
+            runner: ubuntu-24.04
+            image: 'fedora:latest'
+            flags: --webdriver driver/WebKitWebDriver
+    steps:
+      - name: Install a virtual screen and the driver of WebKitGTK (Ubuntu)
+        if: ${{ !matrix.image }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb openbox wmctrl imagemagick webkit2gtk-driver dbus
+
+      - name: Install a virtual screen and the driver of WebKitGTK (Fedora)
+        if: ${{ matrix.image }}
+        run: |
+          cat /etc/fedora-release
+          dnf install -yq git tar cpio procps-ng xorg-x11-server-Xvfb openbox wmctrl ImageMagick dbus-daemon \
+            /usr/bin/WebKitWebDriver ${{ matrix.kind == 'AppImage' && 'fuse fuse-libs' || '' }}
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-${{ matrix.arch }}
+          path: installers
+
+      - name: Get tauri-driver
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: driver-${{ matrix.arch }}
+          path: driver
+
+      - name: Check
+        shell: bash
+        env:
+          VERSION: ${{ needs.installers.outputs.version }}
+          DISPLAY: ':99'
+        run: |
+          mkdir shots
+          chmod +x driver/*
+          export PATH="$PWD/driver:$PATH"
+          Xvfb :99 -screen 0 1600x1000x24 &
+          sleep 2
+          openbox &
+          dbus-run-session -- node scripts/check-installers/linux.mjs --kind ${{ matrix.kind }} \
+            --old installers/old/*.${{ matrix.kind }} --new installers/new/*.${{ matrix.kind }} \
+            --version "$VERSION" --shots shots ${{ matrix.flags }} 2>&1 | tee shots/log.txt
+
+      - name: Keep the screenshots and the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-linux-${{ matrix.id }}
+          path: shots

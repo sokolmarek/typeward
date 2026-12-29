@@ -15,20 +15,10 @@
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 
+import { escapeLatex } from "~/lib/editing/escape";
 import { closureDeletion } from "./edit-guards";
 
 const LATEXY = /\\[a-zA-Z@]|\\\[|\$[^$]/;
-
-const PASTE_ESCAPES: Record<string, string> = {
-  "\\": "\\textbackslash{}",
-  "{": "\\{",
-  "}": "\\}",
-  "%": "\\%",
-  "&": "\\&",
-  "#": "\\#",
-  _: "\\_",
-  $: "\\$",
-};
 
 export function visualClipboard(): Extension {
   return [
@@ -45,7 +35,7 @@ export function visualClipboard(): Extension {
     }),
     EditorView.clipboardInputFilter.of((text) => {
       if (LATEXY.test(text)) return text;
-      return text.replace(/[\\{}%&#_$]/g, (ch) => PASTE_ESCAPES[ch] ?? ch);
+      return escapeLatex(text);
     }),
   ];
 }

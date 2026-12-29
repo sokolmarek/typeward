@@ -31,6 +31,7 @@ const CONV: Conversation = {
       model: "claude-x",
       providerId: "anthropic",
       interrupted: true,
+      cutOff: true,
     },
   ],
 };
@@ -60,6 +61,7 @@ describe("serializeConversation / parseConversation", () => {
       model: "claude-x",
       providerId: "anthropic",
       interrupted: true,
+      cutOff: true,
     });
   });
 
@@ -118,6 +120,8 @@ describe("extractInsertText", () => {
   });
   it("returns the whole text when there are no fences", () => {
     expect(extractInsertText("plain answer")).toBe("plain answer");
+    // Stopped before the block was closed.
+    expect(extractInsertText("```latex\n\\section{Intro}\nWe")).toBe("\\section{Intro}\nWe");
   });
   it("returns the whole text when there are multiple fences", () => {
     const msg = "```a\none\n```\ntext\n```b\ntwo\n```";

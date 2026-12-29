@@ -10,7 +10,10 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
+import { recordError } from "~/lib/telemetry";
 import { activeCustomTheme, customThemesEnabled } from "~/stores/ui-store";
+import { type LowContrast, type Rgba, lowContrast, parseColor } from "~/themes/contrast";
 import { THEMES, type Theme, setTheme } from "~/themes/theme-store";
 
 const STYLE_EL_ID = "typeward-custom-theme";
@@ -74,9 +77,36 @@ function applyTheme(active: ipc.CustomTheme | null): void {
   html.setAttribute("data-custom-theme", active.id);
 }
 
+/**
+ * What is hard to read in the theme the page has now. Asks the browser for the
+ * colors, because a theme file may write them in any way CSS allows. A color it
+ * cannot tell makes the answer worthless, so then there is none.
+ */
+export function measurePage(): LowContrast[] {
+  const probe = document.createElement("span");
+  probe.style.display = "none";
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  const colorOf = (token: string): Rgba => {
+    probe.style.color = `var(${token})`;
+    const color = parseColor(style.color);
+    if (!color) throw new Error(`cannot read ${token}: ${style.color}`);
+    const opacity = parseFloat(style.getPropertyValue(`${token}-op`));
+    return Number.isNaN(opacity) ? color : [color[0], color[1], color[2], color[3] * opacity];
+  };
+  try {
+    return lowContrast(colorOf);
+  } catch (e) {
+    recordError("custom-theme", "measuring the contrast failed", e);
+    return [];
+  } finally {
+    probe.remove();
+  }
+}
+
 /** Mounted once from App.tsx alongside the other init chains. */
 export function initCustomThemes(): void {
-  void reloadCustomThemes();
+  inBackground(reloadCustomThemes());
   createRoot(() => {
     createEffect(() => {
       if (!customThemesLoaded()) return;

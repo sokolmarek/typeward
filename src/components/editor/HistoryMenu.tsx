@@ -5,8 +5,14 @@ import {
   requestHistoryPanel_,
   setRequestHistoryPanel,
 } from "~/commands/palette-store";
+import { shortcutOf } from "~/commands/registry";
 import { HistoryPanel } from "~/components/editor/HistoryPanel";
+import { IconButton } from "~/components/primitives/IconButton";
+import { t } from "~/i18n";
 import { installDismiss } from "~/lib/dismiss";
+import { isTauriMobile } from "~/lib/platform";
+import { usePopoverFocus } from "~/lib/popover-focus";
+import { getActiveEditorView } from "~/stores/editor-view-store";
 
 /**
  * Project-history popover in the editor top bar (moved out of the left sidebar
@@ -16,8 +22,13 @@ import { installDismiss } from "~/lib/dismiss";
  */
 export const HistoryMenu: Component = () => {
   const [open, setOpen] = createSignal(false);
+  // The comparison is a window outside of this popover, but it lives in it: a
+  // press on its buttons would close both before the click arrives.
+  const [comparing, setComparing] = createSignal(false);
   let rootRef: HTMLDivElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
+  let panelRef: HTMLDivElement | undefined;
+  installDismiss(() => rootRef, () => open() && !comparing(), () => setOpen(false));
+  usePopoverFocus(open, () => panelRef, (panel) => panel);
 
   createEffect(() => {
     if (!requestHistoryPanel_()) return;
@@ -25,37 +36,42 @@ export const HistoryMenu: Component = () => {
     setRequestHistoryPanel(false);
   });
 
+  // The row the comparison was opened from is gone with the list, and the next
+  // thing to look at is the text. On a tablet the focus would bring up the
+  // keyboard unasked.
+  const showRestored = () => {
+    setOpen(false);
+    const next = isTauriMobile() ? null : getActiveEditorView();
+    (next ?? rootRef?.querySelector("button"))?.focus();
+  };
+
   return (
     <div ref={rootRef} class="relative">
-      <button
-        type="button"
-        title="Project history"
-        aria-label="Project history"
+      <IconButton
+        label={t("Project history")}
+        shortcut={shortcutOf("core.fileHistory")}
+        size="lg"
+        touchTarget
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open()}
-        class="lift flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--color-control-fill)]"
+        style={{ color: "var(--color-fg-2)" }}
       >
         <History class="ui-icon-chrome" style={{ opacity: 0.85 }} />
-      </button>
+      </IconButton>
       <Show when={open()}>
         <div
+          ref={panelRef}
           tabindex={-1}
           role="group"
-          aria-label="Project history"
-          class="glass absolute right-0 top-full z-50 mt-1 flex w-[480px] max-w-[92vw] flex-col overflow-hidden rounded-xl"
+          aria-label={t("Project history")}
+          class="glass absolute right-0 top-full z-50 mt-1 flex w-[480px] max-w-[92vw] flex-col overflow-hidden rounded-xl outline-none"
           style={{
             background: "var(--color-popover-bg)",
             "max-height": "min(70vh, 560px)",
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setOpen(false);
-            }
-          }}
         >
           <div class="scroll min-h-0 flex-1 overflow-y-auto">
-            <HistoryPanel />
+            <HistoryPanel onComparing={setComparing} onRestored={showRestored} />
           </div>
         </div>
       </Show>

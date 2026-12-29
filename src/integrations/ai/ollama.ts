@@ -9,6 +9,7 @@
  * Streams NDJSON; the Rust parser handles the line splitting.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import { aiStream, type AiStreamChunk } from "~/integrations/ai/stream";
 import type {
@@ -31,6 +32,31 @@ interface OllamaTagList {
   }>;
 }
 
+/**
+ * The address the user typed for Ollama, completed. Empty means the default.
+ * The Rust side sends requests to this computer only, and only to a named port.
+ */
+export function parseOllamaUrl(raw: string): { url?: string; error?: string } {
+  const text = raw.trim();
+  if (!text) return {};
+  let url: URL;
+  try {
+    url = new URL(/^\w+:\/\//.test(text) ? text : `http://${text}`);
+  } catch {
+    return { error: t("This is not a valid address. Example: {address}", { address: DEFAULT_BASE }) };
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    return {
+      error: t("Typeward connects to Ollama on this computer only. Use localhost or 127.0.0.1."),
+    };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { error: t("The address has to start with http:// or https://.") };
+  }
+  if (!url.port) url.port = new URL(DEFAULT_BASE).port;
+  return url.origin === DEFAULT_BASE ? {} : { url: url.origin };
+}
+
 export function createOllamaProvider(baseUrl?: string): AiProvider {
   const base = (baseUrl?.trim() || DEFAULT_BASE).replace(/\/+$/, "");
 
@@ -51,7 +77,9 @@ export function createOllamaProvider(baseUrl?: string): AiProvider {
     async models(): Promise<ModelInfo[]> {
       const res = await httpRequest({ method: "GET", url: `${base}/api/tags` });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Ollama /api/tags failed (status ${res.status})`);
+        throw new Error(
+          t("{request} failed (status {status})", { request: "Ollama /api/tags", status: res.status }),
+        );
       }
       const list = JSON.parse(res.body) as OllamaTagList;
       return list.models.map((m) => ({
@@ -78,7 +106,7 @@ export function createOllamaProvider(baseUrl?: string): AiProvider {
       );
 
       for await (const chunk of stream as AsyncIterable<AiStreamChunk>) {
-        yield { delta: chunk.delta };
+        yield chunk;
       }
       yield { delta: "", done: true };
     },
@@ -110,5 +138,12 @@ export function buildOllamaChatBody(
       num_predict: opts.maxTokens,
     },
     stream: true,
+    // A daemon with a small context drops the middle of a long message and
+    // answers as if it had read all of it. With this it reports an error, and a
+    // reply that fills the context ends with the reason "length".
+    shift: false,
+    // Before 0.30 Ollama goes by this one instead. It also decides whether the
+    // oldest turns of a chat may go, so it is off only when there are none.
+    truncate: messages.some((m) => m.role === "assistant") ? undefined : false,
   });
 }

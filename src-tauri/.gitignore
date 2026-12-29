@@ -2,7 +2,10 @@
 target/
 
 # Tauri-generated schemas/assets
-gen/
+# The Android project is source: it carries the manifest, backup rules, icons and
+# signing setup. Its own .gitignore files leave out the build output.
+gen/*
+!gen/android/
 
 # Bundler artifacts
 **/*.rs.bk
@@ -11,7 +14,3 @@ gen/
 # Don't commit them; they're 30MB+ per platform.
 binaries/*
 !binaries/.gitkeep
-
-# texlive-wasm assets — fetched via `npx texlive-wasm download-assets` for mobile builds.
-resources/texlive-wasm/*
-!resources/texlive-wasm/placeholder.txt

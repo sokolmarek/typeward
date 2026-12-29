@@ -12,15 +12,17 @@
 //! sit on top of this stream once the build pipeline is fleshed out.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use thiserror::Error;
 use tokio::sync::mpsc;
+
+use crate::panic_guard::contain;
 
 #[derive(Debug, Default)]
 pub struct WatcherManager {
@@ -69,7 +71,7 @@ pub async fn watch_project(
 ) -> Result<(), String> {
     // Runs inside the async command so the runtime context is present for the
     // `tokio::spawn` the impl performs; the impl itself has no `.await`.
-    watch_project_impl(&app, &manager, args).map_err(|e| e.to_string())
+    contain(async { watch_project_impl(&app, &manager, args).map_err(|e| e.to_string()) }).await
 }
 
 fn watch_project_impl(
@@ -91,7 +93,11 @@ fn watch_project_impl(
     // notify uses synchronous callbacks; we hop onto a tokio mpsc to bridge
     // to the async Tauri emit.
     let (tx, mut rx) = mpsc::unbounded_channel::<Event>();
-    let mut watcher: RecommendedWatcher = notify::recommended_watcher(move |res| {
+    // Only changes. The default also reports that something was opened, and on
+    // Linux and Android the frontend opens the folder to list it: every event
+    // would lead to the next one for as long as the project is open.
+    let config = Config::default().with_event_kinds(EventKindMask::CORE);
+    let on_event = move |res: notify::Result<Event>| {
         match res {
             Ok(ev) => {
                 let _ = tx.send(ev);
@@ -108,13 +114,8 @@ fn watch_project_impl(
                 );
             }
         }
-    })?;
-
-    watcher.configure(
-        Config::default()
-            .with_poll_interval(Duration::from_secs(1))
-            .with_compare_contents(false),
-    )?;
+    };
+    let mut watcher = RecommendedWatcher::new(on_event, config)?;
     watcher.watch(&root_path, RecursiveMode::Recursive)?;
 
     let event_name = format!("watcher:{}:event", project_id);
@@ -155,51 +156,10 @@ fn watch_project_impl(
                 }
             }
 
-            let mut seen = std::collections::HashSet::new();
-            let mut paths: Vec<String> = Vec::new();
-            let mut last_kind = String::from("any");
-            // "You missed events, rescan" markers: inotify queue overflow and
-            // FSEvents MustScanSubDirs arrive with EMPTY paths, so the
-            // non-empty guard below used to swallow them — leaving the FileTree,
-            // palette file cache, and TODO scan stale for the rest of the
-            // session after any bulk operation (git checkout, large pull, unzip).
-            let mut needs_rescan = false;
-            let mut reviews_changed = false;
-            for ev in &events {
-                if ev.need_rescan() {
-                    needs_rescan = true;
-                }
-                last_kind = classify(&ev.kind);
-                for p in &ev.paths {
-                    let s = p.to_string_lossy().into_owned();
-                    if is_internal_path(&s) {
-                        if is_review_shard_path(&s) {
-                            reviews_changed = true;
-                        }
-                        continue;
-                    }
-                    if seen.insert(s.clone()) {
-                        paths.push(s);
-                    }
-                }
-            }
-
-            if needs_rescan && paths.is_empty() {
-                // Name the root so the frontend's per-path filter keeps it.
-                paths.push(root_path.to_string_lossy().into_owned());
-                last_kind = String::from("any");
-            }
-
-            if !paths.is_empty() || reviews_changed {
-                let payload = WatcherEvent {
-                    kind: last_kind,
-                    paths,
-                    reviews_changed,
-                };
-                if let Err(e) = emit_app.emit_to(crate::ipc_guard::MAIN_LABEL, &event_name, payload)
-                {
-                    eprintln!("[watcher:{}] emit failed: {}", log_id, e);
-                }
+            if let Some(payload) = summarize(&events, &root_path)
+                && let Err(e) = emit_app.emit_to(crate::ipc_guard::MAIN_LABEL, &event_name, payload)
+            {
+                eprintln!("[watcher:{}] emit failed: {}", log_id, e);
             }
             if closed {
                 break;
@@ -207,10 +167,50 @@ fn watch_project_impl(
         }
     });
 
-    let mut watchers = manager.watchers.lock().expect("watcher lock poisoned");
+    let mut watchers = manager.watchers.lock().unwrap_or_else(|e| e.into_inner());
     // Replacing an existing watcher drops the old one, which detaches it.
     watchers.insert(project_id, watcher);
     Ok(())
+}
+
+/// What one burst of events tells the frontend, or `None` when all of it was
+/// internal churn.
+fn summarize(events: &[Event], root: &Path) -> Option<WatcherEvent> {
+    let mut seen = std::collections::HashSet::new();
+    let mut paths: Vec<String> = Vec::new();
+    let mut kind = String::from("any");
+    let mut needs_rescan = false;
+    let mut reviews_changed = false;
+    for ev in events {
+        needs_rescan |= ev.need_rescan();
+        if matches!(ev.kind, EventKind::Access(_)) {
+            continue;
+        }
+        kind = classify(&ev.kind);
+        for p in &ev.paths {
+            let s = p.to_string_lossy().into_owned();
+            if is_internal_path(&s) {
+                reviews_changed |= is_review_shard_path(&s);
+                continue;
+            }
+            if seen.insert(s.clone()) {
+                paths.push(s);
+            }
+        }
+    }
+    // "You missed events, rescan" (a full queue after a git checkout, a large
+    // copy or an unzip) comes without a path, often between events that have
+    // one. Naming the root is how the frontend hears that the other paths are
+    // not the whole story.
+    if needs_rescan {
+        paths.push(root.to_string_lossy().into_owned());
+        kind = String::from("any");
+    }
+    (!paths.is_empty() || reviews_changed).then_some(WatcherEvent {
+        kind,
+        paths,
+        reviews_changed,
+    })
 }
 
 #[tauri::command]
@@ -218,7 +218,7 @@ pub fn unwatch_project(
     manager: State<'_, WatcherManager>,
     project_id: String,
 ) -> Result<(), String> {
-    let mut watchers = manager.watchers.lock().expect("watcher lock poisoned");
+    let mut watchers = manager.watchers.lock().unwrap_or_else(|e| e.into_inner());
     if watchers.remove(&project_id).is_some() {
         Ok(())
     } else {
@@ -275,6 +275,7 @@ fn classify(kind: &EventKind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notify::event::ModifyKind;
 
     #[test]
     fn is_internal_path_flags_sidecar_and_vcs_churn() {
@@ -342,8 +343,73 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_event_names_the_root_among_other_paths_too() {
+        let root = Path::new("/proj");
+        let changed =
+            |path: &str| Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path.into());
+        let rescan = || Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        let paths = |events: &[Event]| summarize(events, root).map(|e| e.paths);
+
+        assert_eq!(
+            paths(&[changed("/proj/a.tex"), changed("/proj/a.tex")]),
+            Some(vec!["/proj/a.tex".to_string()])
+        );
+        assert_eq!(
+            paths(&[changed("/proj/a.tex"), rescan(), changed("/proj/b.tex")]),
+            Some(vec![
+                "/proj/a.tex".to_string(),
+                "/proj/b.tex".to_string(),
+                "/proj".to_string()
+            ])
+        );
+        assert_eq!(paths(&[rescan()]), Some(vec!["/proj".to_string()]));
+        assert_eq!(paths(&[changed("/proj/.git/index")]), None);
+    }
+
+    #[test]
+    fn reading_the_project_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode};
+        let root = Path::new("/proj");
+        let opened = || {
+            Event::new(EventKind::Access(AccessKind::Open(AccessMode::Any)))
+                .add_path("/proj".into())
+        };
+        assert!(summarize(&[opened(), opened()], root).is_none());
+
+        let changed = Event::new(EventKind::Modify(ModifyKind::Any)).add_path("/proj/a.tex".into());
+        let told = summarize(&[changed, opened()], root).unwrap();
+        assert_eq!(told.paths, ["/proj/a.tex"]);
+        assert_eq!(told.kind, "modify");
+    }
+
+    /// The loop that `EventKindMask::CORE` prevents, on the systems that report
+    /// an open at all. Not on macOS, where an earlier change can be told late.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn listing_a_watched_folder_reports_nothing() {
+        let dir = crate::test_files::root().join(format!("typeward-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.tex"), "text").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let config = Config::default().with_event_kinds(EventKindMask::CORE);
+        let mut watcher = RecommendedWatcher::new(tx, config).unwrap();
+        watcher.watch(&dir, RecursiveMode::Recursive).unwrap();
+        // What the system still reports about the file made above.
+        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::read(dir.join("main.tex")).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+
+        std::fs::write(dir.join("main.tex"), "other text").unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn classify_maps_event_kinds() {
-        use notify::event::{CreateKind, ModifyKind, RemoveKind};
+        use notify::event::{CreateKind, RemoveKind};
         assert_eq!(classify(&EventKind::Create(CreateKind::Any)), "create");
         assert_eq!(classify(&EventKind::Modify(ModifyKind::Any)), "modify");
         assert_eq!(classify(&EventKind::Remove(RemoveKind::Any)), "remove");

@@ -14,7 +14,7 @@ This guide installs Typeward on macOS and ends with the app running. To build Ty
 ## Download and install
 
 1. Open **Apple menu → About This Mac** and read the chip or processor line.
-2. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_aarch64.dmg` for an Apple Silicon Mac, or `Typeward_<version>_x64.dmg` for an Intel Mac. Throughout this page, `<version>` stands for the release number in the filename, for example `0.1.0`.
+2. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_aarch64.dmg` for an Apple Silicon Mac, or `Typeward_<version>_x64.dmg` for an Intel Mac. Throughout this page, `<version>` stands for the release number in the filename, for example `0.2.0`.
 3. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
 4. Open the disk image.
 5. Drag **Typeward** into your **Applications** folder.
@@ -26,7 +26,7 @@ Once Typeward sits in **Applications** and you have launched it once, macOS know
 
 ## Verify your download
 
-Two checks establish that the disk image you downloaded is byte for byte the file that was released: the SHA-256 hash, and the build provenance attestation. Every release attaches a `SHA256SUMS` file listing the hash of every asset, and the release notes carry a "Verify your download" section along with a section on code signing.
+Two checks establish that the disk image you downloaded is byte for byte the file that was released: the SHA-256 hash, and the build provenance attestation. Every release attaches a `SHA256SUMS` file listing the hash of every asset, and the release notes carry a "Verify your download" section and a section named "Unsigned installers".
 
 1. Download `SHA256SUMS` from the same release into your downloads folder.
 2. In Terminal, change to that folder and check what you downloaded against it:
@@ -78,7 +78,7 @@ If that dialog offers no **Open** button, use the **System Settings** route inst
 
 ## Check that it worked
 
-You should now see Typeward's first-run welcome screen, which checks your TeX setup before opening the projects library.
+You should now see Typeward's first-run welcome screen, which says what your machine can compile and offers a sample document.
 
 If Typeward does not start:
 
@@ -103,10 +103,10 @@ Your settings, projects, and version history are untouched either way, because t
 
 Drag **Typeward** from **Applications** to the Trash. Uninstalling removes the app and nothing else: your projects under `~/Documents/Typeward`, your settings, and your version history all stay where they are. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
 
-Uninstalling also leaves any credentials you stored in the macOS Keychain. Typeward has no account and stores no session. The Keychain holds only the credentials of optional integrations you connect yourself: a WebDAV password, a Zotero API key, or an AI provider key. Typeward never writes those credentials into a plain file. See [Privacy and network behavior](/reference/privacy-and-network/).
+Uninstalling also leaves any credentials you stored in the macOS Keychain. Typeward has no account and stores no session. The Keychain holds only the credentials of optional integrations you connect yourself: a WebDAV password, a Zotero API key, or a Mendeley token. Typeward never writes those credentials into a plain file. See [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Next steps
 
-- [Your first project](/getting-started/first-project/): create a project from a template and compile a PDF.
-- [Typst projects](/getting-started/typst/): install the `typst` command-line tool, which no build bundles, and put it on your `PATH`.
+- [Your first project](/getting-started/first-project/): create a project and compile your first PDF.
+- [Typst projects](/getting-started/typst/): compile with the built-in Typst compiler, or with a `typst` command-line tool of your own.
 - [Keyboard shortcuts](/reference/keyboard-shortcuts/): every binding, with Cmd accelerators on a Mac and the common commands also in the menu bar. These docs write each shortcut Ctrl-first: `Ctrl+K` (`Cmd+K` on macOS).

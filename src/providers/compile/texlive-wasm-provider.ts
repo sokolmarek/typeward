@@ -1,300 +1,353 @@
-import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
-import type { CompileResult, Project } from "~/adapters/types";
+import type { CompileResult, Diagnostic, Project } from "~/adapters/types";
+import { effectiveBuild } from "~/adapters/latex/build-config";
+import { currentCompileSignal } from "~/commands/compile-runner";
+import { t, tn } from "~/i18n";
+import { number } from "~/i18n/format";
 import * as ipc from "~/ipc";
+import { inBackground } from "~/lib/in-background";
+import { appendLiveLog } from "~/stores/editor-store";
+import { offerLatexPackages } from "~/stores/latex-packages-store";
+import { dropEngine, runTex, runTool } from "./texlive-wasm-engine";
+import { bibtexLocaleArgs } from "./texlive-wasm-language";
 import {
-  DOWNLOAD_HINT,
-  getEngineBundle,
-  texliveWasmAssetStatus,
-  type AssetStatus,
-} from "~/providers/compile/texlive-wasm-assets";
+  bibliographyErrors,
+  explain,
+  locateBibliographyErrors,
+  missingNames,
+} from "./texlive-wasm-log";
+import { emptyCarry, runPasses, type Carry, type Files } from "./texlive-wasm-passes";
 
-const TEXT_EXTS = new Set([
-  ".tex", ".bib", ".cls", ".sty", ".bst", ".def",
-  ".ldf", ".fd", ".cnf", ".clo", ".aux",
-]);
+/** The limit the desktop engines have. */
+const TIME_LIMIT_MINUTES = 10;
+/** Each round costs a new engine, and most documents need none. */
+const MAX_SEARCH_ROUNDS = 12;
+/** A file crosses to the app's own side as one piece of text, a third longer than
+ *  it is, and one that does not fit the memory for that closes the app. */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** What the backend hands over at most. */
+const MAX_PROJECT_FILES = 5000;
+/** Enough to see what is wrong with a project. */
+const MAX_LEFT_OUT_NOTES = 20;
 
-const BINARY_EXTS = new Set([
-  ".png", ".jpg", ".jpeg", ".pdf", ".gif", ".eps",
-]);
-
-// `.typeward` is intentionally NOT skipped: the reference aggregator writes
-// the unified `.typeward/citations/library.bib` there and the walker must
-// pick it up for `\cite{}` to resolve on mobile. Its `build/` output is still
-// pruned by SKIP_DIRS; `snapshots/` holds only `.snap` files, which match no
-// read extension, so it's walked but contributes nothing.
-const SKIP_DIRS = new Set([
-  ".git", ".svn", ".hg",
-  "node_modules", "build", "out", "dist",
-]);
-
-interface AdditionalFile {
-  path: string;
-  content: string | Uint8Array;
+/** What is kept in memory about the project compiled last. */
+interface Session {
+  key: string;
+  sources: Map<string, { stamp: string; bytes: Uint8Array }>;
+  carry: Carry;
+  /** What the engine once asked for in vain. */
+  asked: Set<string>;
+  /** Whether the user was pointed to the packages. With compiling on every save,
+   *  a message per compile would never leave the screen. */
+  offered: boolean;
 }
+let session: Session | null = null;
 
-function joinPath(...segments: string[]): string {
-  if (segments.length === 0) return "";
-  const sep = segments[0].includes("\\") ? "\\" : "/";
-  return segments
-    .map((s, i) => {
-      let r = s.replace(/[\/\\]+$/g, "");
-      if (i > 0) r = r.replace(/^[\/\\]+/g, "");
-      return r;
-    })
-    .filter(Boolean)
-    .join(sep);
-}
+const megabytes = (bytes: number) => `${number(Math.max(1, Math.round(bytes / 1e6)))}\u00a0MB`;
 
-const replaceExt = (filename: string, newExt: string): string => {
-  const dot = filename.lastIndexOf(".");
-  if (dot < 0) return `${filename}.${newExt}`;
-  return `${filename.slice(0, dot)}.${newExt}`;
-};
-
-const READ_BATCH_SIZE = 20;
-
-async function collectProjectFiles(
-  rootPath: string,
-  rootRelFile: string,
-): Promise<AdditionalFile[]> {
-  const collected: AdditionalFile[] = [];
-  const queue: { abs: string; rel: string }[] = [{ abs: rootPath, rel: "" }];
-  let totalBytes = 0;
-  const FILE_CAP = 200;
-  const BYTE_CAP = 10 * 1024 * 1024;
-
-  const pending: Array<{ relPath: string; isText: boolean }> = [];
-
-  while (queue.length > 0) {
-    const { abs, rel } = queue.shift()!;
-    let entries: DirEntry[];
-    try {
-      entries = await readDir(abs);
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      if (!e.name) continue;
-      if (e.name.startsWith(".") && e.name !== ".typeward") continue;
-      if (e.isDirectory && SKIP_DIRS.has(e.name)) continue;
-
-      const childAbs = joinPath(abs, e.name);
-      const childRel = rel ? `${rel}/${e.name}` : e.name;
-
-      if (e.isDirectory) {
-        queue.push({ abs: childAbs, rel: childRel });
-        continue;
-      }
-
-      if (childRel === rootRelFile) continue;
-
-      const dot = e.name.lastIndexOf(".");
-      const ext = dot >= 0 ? e.name.slice(dot).toLowerCase() : "";
-      const isText = TEXT_EXTS.has(ext);
-      const isBinary = !isText && BINARY_EXTS.has(ext);
-      if (!isText && !isBinary) continue;
-
-      pending.push({ relPath: childRel, isText });
-      if (pending.length >= FILE_CAP) break;
-    }
-    if (pending.length >= FILE_CAP) break;
-  }
-
-  for (let i = 0; i < pending.length; i += READ_BATCH_SIZE) {
-    const batch = pending.slice(i, i + READ_BATCH_SIZE);
-    const results = await Promise.allSettled(
-      batch.map(async ({ relPath, isText }) => {
-        if (isText) {
-          const text = await ipc.readProjectTextFile(rootPath, relPath);
-          return { path: relPath, content: text, size: text.length };
-        }
-        const bytes = await ipc.readProjectBinaryFile(rootPath, relPath);
-        return { path: relPath, content: bytes as string | Uint8Array, size: bytes.byteLength };
-      }),
-    );
-    for (const r of results) {
-      if (r.status !== "fulfilled") continue;
-      totalBytes += r.value.size;
-      if (totalBytes > BYTE_CAP) return collected;
-      collected.push({ path: r.value.path, content: r.value.content });
-      if (collected.length >= FILE_CAP) return collected;
-    }
-  }
-  return collected;
-}
-
-/** Helper engines this document will actually invoke but whose artifact wasn't
- * downloaded — compiling anyway would either throw inside the engine worker or
- * silently drop the bibliography/index. */
-async function missingHelpers(
-  status: AssetStatus,
-  files: AdditionalFile[],
-): Promise<string[]> {
-  const { willRunBibtex, willRunBiber } = await import("@typeward/texlive-wasm");
-  const needed: string[] = [];
-  if (!status.engines.bibtexu && willRunBibtex(files)) needed.push("bibtexu");
-  if (!status.engines.biber && willRunBiber(files)) needed.push("biber");
-  if (
-    !status.engines.makeindex &&
-    files.some(
-      (f) =>
-        typeof f.content === "string" &&
-        (f.content.includes("\\makeindex") || f.content.includes("\\printindex")),
-    )
-  ) {
-    needed.push("makeindex");
-  }
-  return needed;
-}
-
-function failure(
+const problem = (
   project: Project,
+  severity: Diagnostic["severity"],
   message: string,
-  started: number,
-): CompileResult {
-  return {
-    ok: false,
-    diagnostics: [{
-      severity: "error",
-      message,
-      file: project.rootFile,
-      line: 1,
-    }],
-    log: message,
-    durationMs: Math.round(performance.now() - started),
-  };
+  file = project.rootFile,
+  line = 1,
+): Diagnostic => ({ severity, message, file, line, source: "compile" });
+
+/** Waits for the backend only as long as the compile is wanted. What was asked
+ *  for goes on there and is ignored. */
+function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
+type LeftOut = ipc.LatexProjectFiles["leftOut"][number];
+
+const whyLeftOut = ({ path, size, tooMany }: LeftOut): string =>
+  tooMany
+    ? t(
+        "{file} was left out, because a tablet can compile with at most {most} files. Move files that the document does not need out of the project.",
+        { file: path, most: number(MAX_PROJECT_FILES) },
+      )
+    : t(
+        "{file} ({size}) was left out, because the files of this project need more memory than a tablet can use to compile. Smaller pictures help.",
+        { file: path, size: megabytes(size) },
+      );
+
+/** Brings the session's files up to date and says which ones do not fit. */
+async function readSources(
+  project: Project,
+  current: Session,
+  signal: AbortSignal,
+): Promise<LeftOut[]> {
+  let listing: ipc.LatexProjectFiles;
+  do {
+    const known = Object.fromEntries([...current.sources].map(([path, f]) => [path, f.stamp]));
+    listing = await unlessStopped(
+      ipc.latexProjectFiles(project.rootPath, project.rootFile, known),
+      signal,
+    );
+    const next: Session["sources"] = new Map();
+    for (const { path, stamp, bytes } of listing.files) {
+      next.set(path, { stamp, bytes: bytes ?? current.sources.get(path)!.bytes });
+    }
+    current.sources = next;
+  } while (listing.more);
+
+  return listing.leftOut;
+}
+
+/**
+ * TeX reports a file that it did not get as missing, and looking for it would be
+ * in vain. So the reason goes to that place, and `others` have none yet.
+ */
+function blameLeftOut(
+  leftOut: LeftOut[],
+  diagnostics: Diagnostic[],
+): { diagnostics: Diagnostic[]; others: LeftOut[] } {
+  const byName = new Map<string, LeftOut>();
+  for (const file of leftOut) {
+    // \includegraphics is the one that is used without an extension.
+    byName.set(file.path.replace(/\.(pdf|png|jpe?g|eps|mps)$/i, ""), file);
+  }
+  for (const file of leftOut) byName.set(file.path, file);
+  const named = new Set<LeftOut>();
+  const explained = diagnostics.map((d) => {
+    const missing = d.severity === "error" && /File [`']([^`']+)' not found/.exec(d.message)?.[1];
+    const file = missing ? byName.get(missing) : undefined;
+    if (!file) return d;
+    named.add(file);
+    return { ...d, message: whyLeftOut(file) };
+  });
+  return { diagnostics: explained, others: leftOut.filter((file) => !named.has(file)) };
+}
+
+function leftOutNotes(project: Project, others: LeftOut[], cause: boolean): Diagnostic[] {
+  const notes = others.slice(0, MAX_LEFT_OUT_NOTES).map(whyLeftOut);
+  if (others.length > notes.length) {
+    notes.push(
+      tn(
+        others.length - notes.length,
+        "{n} more file was left out.",
+        "{n} more files were left out.",
+      ),
+    );
+  }
+  return notes.map((note, i) => problem(project, cause && i === 0 ? "error" : "warning", note));
+}
+
+async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
+  const { readable, writable } = new CompressionStream("gzip");
+  const writer = writable.getWriter();
+  const written = writer.write(bytes as Uint8Array<ArrayBuffer>).then(() => writer.close());
+  const [compressed] = await Promise.all([new Response(readable).arrayBuffer(), written]);
+  return new Uint8Array(compressed);
+}
+
+/** Whether a path means only itself inside TeX code. */
+const isPlainTexName = (path: string): boolean => !/[{}$%#~^&"\\:\p{Cc}]/u.test(path);
+
+/** Forgets everything the last compile left behind. */
+export function forgetGeneratedFiles(): void {
+  if (session) session.carry = emptyCarry();
+}
+
+/**
+ * Compiles a LaTeX project with the engine that is part of the app. Tablets have
+ * no TeX installation, and no way to run one.
+ */
 export async function compileWithTexliveWasm(
   project: Project,
+  includeOnly?: string[],
 ): Promise<CompileResult> {
   const started = performance.now();
+  const build = effectiveBuild(project);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new Error(
+          tn(
+            TIME_LIMIT_MINUTES,
+            "Compiling took longer than {n} minute and was stopped. Look for a macro that never ends.",
+            "Compiling took longer than {n} minutes and was stopped. Look for a macro that never ends.",
+          ),
+        ),
+      ),
+    TIME_LIMIT_MINUTES * 60_000,
+  );
+  // Not AbortSignal.any, which iPadOS has only since 17.4.
+  const userStop = currentCompileSignal();
+  const stop = () => controller.abort(userStop?.reason);
+  if (userStop?.aborted) stop();
+  else userStop?.addEventListener("abort", stop, { once: true });
 
-  const status = await texliveWasmAssetStatus();
-  if (!status.ok) {
-    return failure(project, status.message, started);
-  }
-
-  let input: string;
   try {
-    input = await ipc.readProjectTextFile(project.rootPath, project.rootFile);
-  } catch (e) {
-    return {
-      ok: false,
-      diagnostics: [{
-        severity: "error",
-        message: `failed to read ${project.rootFile}: ${String(e)}`,
-        file: project.rootFile,
-        line: 1,
-      }],
-      log: String(e),
-      durationMs: Math.round(performance.now() - started),
-    };
-  }
-
-  let additionalFiles: AdditionalFile[] = [];
-  try {
-    additionalFiles = await collectProjectFiles(project.rootPath, project.rootFile);
-  } catch {
-    additionalFiles = [];
-  }
-
-  const files = [
-    { path: project.rootFile, content: input },
-    ...additionalFiles,
-  ];
-
-  const needed = await missingHelpers(status, files);
-  if (needed.length > 0) {
-    return failure(
-      project,
-      `This document needs the ${needed.join(" and ")} engine${needed.length > 1 ? "s" : ""}, ` +
-        `which ${needed.length > 1 ? "are" : "is"} not bundled with this build. ${DOWNLOAD_HINT}`,
-      started,
-    );
-  }
-
-  let result: import("@typeward/texlive-wasm").LatexmkResult;
-  try {
-    const { latexmk } = await import("@typeward/texlive-wasm");
-    const { tex, engineConfig } = await getEngineBundle();
-    result = await latexmk({
-      engine: "pdflatex",
-      mainTex: project.rootFile,
-      files,
-      bibtex: status.engines.bibtexu ? "auto" : false,
-      biber: status.engines.biber ? "auto" : false,
-      makeindex: status.engines.makeindex ? "auto" : false,
-      rerun: "auto",
-      handles: { tex },
-      engineConfig,
-    });
-  } catch (e) {
-    return {
-      ok: false,
-      diagnostics: [{
-        severity: "error",
-        message: `texlive-wasm threw: ${String(e instanceof Error ? e.message : e)}`,
-        file: project.rootFile,
-        line: 1,
-      }],
-      log: String(e instanceof Error ? e.stack ?? e.message : e),
-      durationMs: Math.round(performance.now() - started),
-    };
-  }
-
-  let outputPath: string | undefined;
-  if (result.success && result.pdf) {
-    const buildRelDir = joinPath(".typeward", "build");
-    const outputRelPath = joinPath(buildRelDir, replaceExt(project.rootFile, "pdf"));
-    outputPath = joinPath(project.rootPath, outputRelPath);
-    try {
-      await ipc.writeProjectBinaryFile(project.rootPath, outputRelPath, result.pdf);
-    } catch (e) {
-      return {
-        ok: false,
-        diagnostics: [{
-          severity: "error",
-          message: `compile succeeded but writing the PDF to disk failed: ${String(e)}`,
-          file: project.rootFile,
-          line: 1,
-        }],
-        log: result.log,
-        durationMs: Math.round(performance.now() - started),
-      };
+    const key = `${project.rootPath}\n${project.rootFile}`;
+    if (session?.key !== key) {
+      session = { key, sources: new Map(), carry: emptyCarry(), asked: new Set(), offered: false };
     }
-
-    if (result.synctex && result.synctex.byteLength > 0) {
-      const isGzipped =
-        result.synctex.byteLength >= 2 &&
-        result.synctex[0] === 0x1f &&
-        result.synctex[1] === 0x8b;
-      const synctexRelPath = joinPath(
-        buildRelDir,
-        replaceExt(project.rootFile, isGzipped ? "synctex.gz" : "synctex"),
+    const current = session;
+    const leftOut = await readSources(project, current, signal);
+    const notes: Diagnostic[] = [];
+    if (project.build?.engine === "xelatex" || project.build?.engine === "lualatex") {
+      const engine = project.build.engine === "xelatex" ? "XeLaTeX" : "LuaLaTeX";
+      notes.push(
+        problem(
+          project,
+          "warning",
+          t(
+            "This project is set to {engine}, which does not run on tablets yet. It was compiled with pdfLaTeX instead, so it can look different.",
+            { engine },
+          ),
+        ),
       );
-      try {
-        await ipc.writeProjectBinaryFile(project.rootPath, synctexRelPath, result.synctex);
-      } catch { /* soft fail */ }
     }
+
+    const { installed } = await unlessStopped(ipc.latexPackagesStatus(), signal);
+    const packagePaths = async (): Promise<string[]> =>
+      installed
+        ? unlessStopped(
+            ipc.latexPackagesNeeded(project.rootPath, project.rootFile, [...current.asked]),
+            signal,
+          )
+        : [];
+    let paths = await packagePaths();
+    const packagesUnder = (folder: string): Promise<Files> => {
+      const wanted = paths.filter((path) => path.startsWith(folder));
+      return wanted.length > 0 ? ipc.latexPackagesRead(wanted) : Promise.resolve(new Map());
+    };
+
+    const job = project.rootFile.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
+    const sources: Files = new Map([...current.sources].map(([path, f]) => [path, f.bytes]));
+    const sourceStamp = [...current.sources]
+      .filter(([path]) => /\.(bib|bst)$/i.test(path))
+      .map(([path, f]) => `${path} ${f.stamp}`)
+      .join("\n");
+    let searching = false;
+    // One chapter against the numbers and the bibliography of the last full
+    // compile. Without one there is nothing to take them from.
+    const chapters = includeOnly ?? [];
+    const draft =
+      chapters.length > 0 &&
+      current.carry.files.size > 0 &&
+      [project.rootFile, ...chapters].every(isPlainTexName);
+
+    const outcome = await runPasses(job, sources, sourceStamp, current.carry, {
+      async tex(files, pass) {
+        for (let round = 1; ; round++) {
+          appendLiveLog(`pdfLaTeX, run ${pass}\n`);
+          // Without -8bit this engine writes every accented letter as `^^c3^^a9`,
+          // and then BibTeX, Biber and makeindex find no such file, entry or word.
+          const args = ["-interaction=nonstopmode", "-8bit"];
+          // A run that looks for missing files goes on after the first one, to
+          // report as many as it can.
+          if (build.stopOnFirstError && !searching) args.push("-halt-on-error");
+          // Below zero means without compression, which would take a fifth of each
+          // run. The browser does it once, and faster.
+          if (build.synctex) args.push("-synctex=-1");
+          if (draft) {
+            args.push(
+              `-jobname=${job}`,
+              `\\includeonly{${chapters.join(",")}}\\input{${project.rootFile}}`,
+            );
+          } else args.push(project.rootFile);
+          const texPaths = paths.filter((path) => /^(tex|fonts)\//.test(path));
+          const result = await runTex(args, files, texPaths, ipc.latexPackagesRead, signal);
+          appendLiveLog(`${result.stdout}\n`);
+          const missing = missingNames(result.log).filter((name) => !current.asked.has(name));
+          if (!installed || missing.length === 0 || round > MAX_SEARCH_ROUNDS) return result;
+          missing.forEach((name) => current.asked.add(name));
+          const more = (await packagePaths()).filter((path) => !paths.includes(path));
+          if (more.length === 0) return result;
+          appendLiveLog(`Adding ${more.length} package files\n`);
+          paths = [...paths, ...more];
+          searching = true;
+        }
+      },
+      once: draft,
+      async bibtex(aux, files, locale) {
+        appendLiveLog(`BibTeX ${aux}\n`);
+        const args = [...bibtexLocaleArgs(locale), aux];
+        return runTool("bibtexu", args, files, await packagesUnder("bibtex/"), signal);
+      },
+      async biber(name, files) {
+        appendLiveLog(`Biber ${name}\n`);
+        // It cannot open a file whose name on the command line has an accent.
+        const renamed = new Map(files).set("biber.bcf", files.get(`${name}.bcf`)!);
+        const args = ["/biber/bin/biber", "--noconf", "biber"];
+        const result = await runTool("biber", args, renamed, new Map(), signal);
+        const list = result.outputs.get("biber.bbl");
+        if (list) result.outputs.set(`${name}.bbl`, list);
+        return result;
+      },
+      async makeindex(idx, files) {
+        appendLiveLog(`makeindex ${idx}\n`);
+        return runTool("makeindex", [idx], files, await packagesUnder("makeindex/"), signal);
+      },
+    });
+    signal.throwIfAborted();
+
+    const tooLarge = (outcome.pdf?.length ?? 0) > MAX_OUTPUT_BYTES;
+    if (tooLarge) {
+      notes.push(
+        problem(
+          project,
+          "error",
+          t("The PDF has {size}, which is more than a tablet can show. Smaller pictures help.", {
+            size: megabytes(outcome.pdf!.length),
+          }),
+        ),
+      );
+    }
+    const ok = outcome.exitCode === 0 && outcome.pdf !== undefined && !tooLarge;
+    // An unfinished run writes unfinished files, so the last good ones stay.
+    // A draft writes the contents of one chapter, and the next full compile needs
+    // those of the whole document.
+    if (outcome.pdf && !draft) current.carry = outcome.carry;
+    let outputPath: string | undefined;
+    if (ok && outcome.pdf) {
+      await ipc.writeProjectBinaryFile(project.rootPath, `${job}.pdf`, outcome.pdf);
+      const synctex = outcome.synctex && (await gzip(outcome.synctex));
+      if (synctex && synctex.length <= MAX_OUTPUT_BYTES) {
+        await ipc.writeProjectBinaryFile(project.rootPath, `${job}.synctex.gz`, synctex);
+      }
+      outputPath = `${project.rootPath}/${job}.pdf`;
+    }
+
+    const parsed = locateBibliographyErrors(
+      await ipc.parseLatexLog(outcome.log, project.rootFile, project.rootPath),
+      outcome.log,
+      outcome.generated,
+      sources,
+    );
+    const fromTools = bibliographyErrors(outcome.toolLog).map(({ message, file, line }) =>
+      problem(project, "error", message, sources.has(file) ? file : undefined, line),
+    );
+    const blamed = blameLeftOut(leftOut, [...parsed, ...fromTools]);
+    const { diagnostics, needsMore } = explain(blamed.diagnostics, installed);
+    // Without another error, the files that are not there are the likely cause.
+    const cause = !ok && !tooLarge && !diagnostics.some((d) => d.severity === "error");
+    if (needsMore && !current.offered) {
+      current.offered = true;
+      inBackground(offerLatexPackages());
+    }
+    return {
+      ok,
+      outputPath,
+      diagnostics: [...diagnostics, ...leftOutNotes(project, blamed.others, cause), ...notes],
+      log: `${outcome.log}\n${outcome.toolLog}`,
+      durationMs: Math.round(performance.now() - started),
+      chapterOnly: draft || undefined,
+    };
+  } catch (e) {
+    signal.throwIfAborted();
+    dropEngine();
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-
-  let diagnostics: CompileResult["diagnostics"] = [];
-  try {
-    const parsed = await ipc.parseLatexLog(result.log, project.rootFile, project.rootPath);
-    diagnostics = parsed.map((d) => ({
-      severity: d.severity,
-      message: d.message,
-      file: d.file,
-      line: d.line,
-    }));
-  } catch { /* best-effort */ }
-
-  return {
-    ok: result.success,
-    outputPath,
-    diagnostics,
-    log: result.log,
-    durationMs: Math.round(performance.now() - started),
-  };
 }

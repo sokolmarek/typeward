@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditorCommand } from "~/adapters/types";
+import { msg } from "~/i18n";
 
 // keyboard.ts -> run.ts -> ~/lib/toast pulls in the Kobalte toast stack. Keep
 // it out of these unit tests; dispatchCommand only calls notifyError on a
@@ -10,6 +11,14 @@ vi.mock("~/lib/toast", () => ({
   notifyInfo: vi.fn(),
 }));
 
+const platform = vi.hoisted(() => ({ isMac: false }));
+vi.mock("~/lib/shortcuts", async (original) => ({
+  ...(await original<typeof import("~/lib/shortcuts")>()),
+  get isMac() {
+    return platform.isMac;
+  },
+}));
+
 import { handleKeydown } from "./keyboard";
 
 // jsdom reports a non-Mac platform (Win32), so shortcuts.isMac === false and
@@ -18,7 +27,7 @@ import { handleKeydown } from "./keyboard";
 
 const makeCmd = (over: Partial<EditorCommand>): EditorCommand => ({
   id: "test.cmd",
-  title: "Test command",
+  title: msg("Test command"),
   run: vi.fn(),
   ...over,
 });
@@ -146,6 +155,17 @@ describe("handleKeydown — editor scope gating", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("fires with no focus anywhere only while the editor is on screen", () => {
+    const run = vi.fn();
+    const cmds = [makeCmd({ shortcut: "Mod+Enter", scope: "editor", run })];
+    handleKeydown(keyEvent({ key: "Enter", ctrlKey: true }, document.body), cmds);
+    expect(run).not.toHaveBeenCalled();
+
+    el("div", { "data-editor-shell": "" });
+    handleKeydown(keyEvent({ key: "Enter", ctrlKey: true }, document.body), cmds);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("fires a global command regardless of focus context", () => {
     const run = vi.fn();
     const cmd = makeCmd({ shortcut: "Mod+K", scope: "global", run });
@@ -181,6 +201,16 @@ describe("handleKeydown — Mod+Enter (compile) gating", () => {
     // Editor-scoped Mod combo matched but was gated: still suppress the native
     // default so it never leaks a stray behavior into the focused field.
     expect(evt.defaultPrevented).toBe(true);
+  });
+
+  it("does not compile when a field in the editor took the key for itself", () => {
+    // The chat and the comment fields send with it.
+    const field = childOf(el("div", { "data-editor-shell": "" }), "textarea");
+    const cmd = makeCmd({ id: "core.compile", shortcut: "Mod+Enter", scope: "editor" });
+    const evt = keyEvent({ key: "Enter", ctrlKey: true }, field);
+    evt.preventDefault();
+    handleKeydown(evt, [cmd]);
+    expect(cmd.run).not.toHaveBeenCalled();
   });
 
   it("compiles when the editor surface has focus", () => {
@@ -322,5 +352,25 @@ describe("handleKeydown — no-match and first-match-wins", () => {
 
     expect(gatedFirst).not.toHaveBeenCalled();
     expect(laterGlobal).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["macOS leaves it to the menu bar, which closes the window", true, false],
+    ["elsewhere it does nothing", false, true],
+  ])("Mod+W with no file open: %s", (_name, isMac, held) => {
+    platform.isMac = isMac;
+    const run = vi.fn();
+    const closeTab = makeCmd({ shortcut: "Mod+W", elseMenuBar: true, when: () => false, run });
+    const save = makeCmd({ shortcut: "Mod+S", when: () => false, run });
+    const press = (key: string, cmd: EditorCommand) => {
+      const event = keyEvent({ key, ctrlKey: true }, document.body);
+      handleKeydown(event, [cmd]);
+      return event.defaultPrevented;
+    };
+    expect(press("w", closeTab)).toBe(held);
+    // The menu bar does the same with this one as the command would.
+    expect(press("s", save)).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    platform.isMac = false;
   });
 });

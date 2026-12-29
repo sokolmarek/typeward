@@ -8,10 +8,14 @@
 
 import { createEffect, createRoot } from "solid-js";
 
+import type { Project } from "~/adapters/types";
+import { language, t } from "~/i18n";
+import { inBackground } from "~/lib/in-background";
+import { recordError } from "~/lib/telemetry";
 import { project } from "~/stores/editor-store";
 import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
 
-import { SyncEngine, clearSyncStatus, setSyncPhase } from "./core";
+import { SyncEngine, clearSyncStatus, setSyncPhase, type LocalPathChange } from "./core";
 import {
   cloudProviderForAccount,
   readCloudOrigin,
@@ -21,6 +25,8 @@ import {
 
 interface ActiveEngine {
   engine: SyncEngine;
+  provider: CloudProviderId;
+  /** The provider instance's id, which keys the status store. */
   providerId: string;
   projectId: string;
   accountId: string;
@@ -35,6 +41,7 @@ interface EngineTarget {
   rootId: string;
   cacheRoot: string;
   projectsRoot: string;
+  rootFile: string;
 }
 
 /**
@@ -71,7 +78,9 @@ export function initCloudSync(): void {
   createRoot(() => {
     createEffect(() => {
       // Read every reactive dependency synchronously, then hand a plain target
-      // (or null) to the serialized async reconcile.
+      // (or null) to the serialized async reconcile. The language is one of
+      // them, because the status of a project that cannot sync is a text.
+      language();
       const target = computeTarget();
       lifecycle = lifecycle.then(() => reconcile(target)).catch(() => {});
     });
@@ -104,6 +113,7 @@ function computeTarget(): EngineTarget | DisconnectedTarget | null {
     rootId: origin.remotePath,
     cacheRoot: proj.rootPath,
     projectsRoot: root,
+    rootFile: proj.rootFile,
   };
 }
 
@@ -121,9 +131,11 @@ async function reconcile(
     return;
   }
   clearDisconnected();
-  // If the same engine is already running for this project, leave it.
+  // If the same engine is already running for this project, leave it. The effect
+  // re-runs on every project or settings change, and a restart would drop the
+  // uploads still waiting for their debounce.
   if (
-    active?.providerId === target.accountRef.provider &&
+    active?.provider === target.accountRef.provider &&
     active.projectId === target.projectId &&
     active.accountId === target.accountRef.accountId &&
     active.rootId === target.rootId &&
@@ -141,16 +153,19 @@ async function reconcile(
     rootId: target.rootId,
     projectsRoot: target.projectsRoot,
     cacheRoot: target.cacheRoot,
+    rootFile: target.rootFile,
+    onPulled: notifyPulled,
   });
   active = {
     engine,
+    provider: target.accountRef.provider,
     providerId: provider.id,
     projectId: target.projectId,
     accountId: target.accountRef.accountId,
     rootId: target.rootId,
     cacheRoot: target.cacheRoot,
   };
-  void engine.start();
+  inBackground(engine.start());
 }
 
 /**
@@ -168,6 +183,94 @@ export function notifyLocalSave(cacheRoot: string, relPaths: string[]): void {
   active.engine.queuePush(relPaths);
 }
 
+/**
+ * Tell sync about files that were created, imported, renamed, moved, duplicated
+ * or deleted outside the save path. A folder path stands for everything in it,
+ * and a rename is its old path in `removed` plus its new one in `changed`: the
+ * old name leaves the server only after the new one has arrived there.
+ *
+ * Call it after the change is on disk. No-ops for projects that do not sync.
+ */
+export function notifyLocalPathsChanged(rootPath: string, change: LocalPathChange): void {
+  if (!active || active.cacheRoot !== rootPath) return;
+  inBackground(active.engine.queueLocalChanges(change));
+}
+
+/**
+ * Tell sync what the file watcher saw: files of the project that this app or
+ * another program changed. Undefined means that anything may have changed.
+ */
+export function notifyDiskChange(rootPath: string, relPaths: string[] | undefined): void {
+  if (!active || active.cacheRoot !== rootPath) return;
+  active.engine.noteDiskChanges(relPaths);
+}
+
+/** The engine that syncs the open project, if there is one. */
+export function runningEngine(): SyncEngine | null {
+  return active?.engine ?? null;
+}
+
+/** Whether the conflict list already asks the user about this file. */
+export function hasSyncConflict(rootPath: string, relPath: string): boolean {
+  return active?.cacheRoot === rootPath && active.engine.isInConflict(relPath);
+}
+
+/**
+ * Resolves once the engine of a project that was closed has ended. Until then a
+ * download in progress can still write into the folder.
+ */
+export async function syncStopped(): Promise<void> {
+  await lifecycle;
+}
+
+/**
+ * The files of a cloud project whose content the server does not have. Works for
+ * a project that is closed and for an account that is gone: nothing is asked of
+ * the server.
+ */
+export async function unsentFiles(proj: Project): Promise<string[]> {
+  const origin = readCloudOrigin(proj);
+  if (!origin) return [];
+  const provider = cloudProviderForAccount({
+    provider: origin.provider,
+    accountId: origin.accountId,
+    // Never contacted, and unknown once the account was removed.
+    baseUrl: "https://unused.invalid/",
+    username: "unused",
+  });
+  return new SyncEngine(provider, {
+    providerId: provider.id,
+    projectId: deriveProjectId(proj.rootPath),
+    rootId: origin.remotePath,
+    projectsRoot: "",
+    cacheRoot: proj.rootPath,
+    rootFile: proj.rootFile,
+  }).unsentFiles();
+}
+
+export type CloudPullListener = (rootPath: string, relPath: string) => void;
+
+let pullListener: CloudPullListener | null = null;
+
+/**
+ * Register the one listener that hears which project files a sync pass wrote,
+ * replaced or removed on disk. Buffers of those files hold older text by then.
+ * Check `rootPath`: a pass that was running while its project closed still
+ * reports what it had written.
+ */
+export function setCloudPullListener(listener: CloudPullListener | null): void {
+  pullListener = listener;
+}
+
+function notifyPulled(rootPath: string, relPath: string): void {
+  try {
+    pullListener?.(rootPath, relPath);
+  } catch (e) {
+    // The files are in place, so the pass itself did not fail.
+    recordError("cloud-sync", "the pull listener failed", e);
+  }
+}
+
 function showDisconnected(target: DisconnectedTarget): void {
   const label = PROVIDER_LABEL[target.providerId] ?? target.providerId;
   // Replace a stale entry for a different project before minting the new one.
@@ -182,7 +285,10 @@ function showDisconnected(target: DisconnectedTarget): void {
     target.providerId,
     target.projectId,
     "disconnected",
-    `${label} isn't connected on this machine. Reconnect it in Settings to resume syncing. Your files stay safe locally.`,
+    t(
+      "{service} isn't connected on this machine. Reconnect it in Settings to resume syncing. Your files stay safe locally.",
+      { service: label },
+    ),
   );
   disconnectedShown = {
     providerId: target.providerId,

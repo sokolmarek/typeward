@@ -1,40 +1,80 @@
+#[cfg(any(target_os = "android", test))]
+mod android;
 mod autosave;
+mod child_guard;
 mod commands;
 mod compile;
+#[cfg(any(mobile, test))]
+mod fs_guard;
 // Subprocess-backed modules are desktop-only: mobile (iOS/Android) has no
-// system TeX / language-server / synctex binaries on a PATH to spawn, and the
+// system TeX or language server on a PATH to spawn, and the
 // frontend never reaches their IPC there (compile routes through texlive-wasm,
-// LSP/synctex calls are engine-gated or caught). Gating them keeps the
+// LSP calls are engine-gated or caught). Gating them keeps the
 // subprocess IPC surface off the mobile webview entirely.
 // `detect` itself is NOT gated: it owns `resolve_program`, the single
 // chokepoint every spawn in the crate resolves through (binary-planting
-// invariant), and `compile.rs` compiles on mobile. Its PATH-probe surface —
-// the part that actually backs an IPC — stays desktop-only inside the module.
+// invariant), and the `compile` module builds for mobile too. Its PATH-probe
+// surface, the part that backs an IPC, stays desktop-only inside the module.
 mod detect;
 mod drop_allow;
 #[cfg(desktop)]
 mod export_annotated;
 #[cfg(desktop)]
 mod export_pandoc;
+mod external_link;
 mod fs_ops;
 mod history;
 mod index;
 mod install_kind;
 mod integrations;
 mod ipc_guard;
+mod language;
+mod latexmkrc;
 #[cfg(desktop)]
 mod lsp;
+#[cfg(desktop)]
+mod menu_shortcuts;
+mod panic_guard;
 mod profile;
 mod project;
 mod rename;
 mod reviews;
+mod search;
 mod settings;
-#[cfg(desktop)]
+mod snippets;
+mod store_package;
 mod synctex;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), allow(dead_code))]
+mod tablet_latex;
+#[cfg(test)]
+mod test_files;
+mod tex;
+mod text_encoding;
 mod themes;
 mod todo_scan;
 mod trust;
+// The engine runs as a process of its own, which iOS does not allow.
+#[cfg(not(target_os = "ios"))]
+mod typst_engine;
 mod watcher;
+
+/// The child-process side of the built-in Typst engine. `main` calls this
+/// instead of [`run`] when the executable was started as that child.
+#[cfg(desktop)]
+pub fn run_typst_worker_if_requested() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == typst_engine::WORKER_ARG)
+    {
+        run_typst_worker();
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn run_typst_worker() {
+    typst_engine::run_worker();
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -45,11 +85,15 @@ pub fn run() {
 
     // WebKitGTK's DMA-BUF renderer produces black/corrupted frames, flickering
     // hover states, and stuck highlights under virtualized GPUs (VirtualBox,
-    // VMware, QEMU without 3D passthrough). Opt out before the first webview
-    // initializes — but only in a VM, and never overriding an explicit user
-    // setting, since disabling it costs hardware acceleration on real GPUs.
+    // VMware, QEMU without 3D passthrough). Without any graphics card the
+    // processor does its work, and every blink of the caret redraws the window.
+    // Opt out before the first webview initializes, but never overriding an
+    // explicit user setting, since disabling it costs hardware acceleration on
+    // real GPUs.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && running_in_vm() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && (running_in_vm() || !can_draw(std::path::Path::new("/dev/dri")))
+    {
         // SAFETY: called at the very top of run(), before Tauri spawns any
         // thread that could read the environment concurrently.
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
@@ -65,7 +109,11 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
         use tauri::Manager;
-        if let Some(win) = app.webview_windows().values().next() {
+        // The detached preview is a window too, and the map has no order.
+        let win = app
+            .get_webview_window(crate::ipc_guard::MAIN_LABEL)
+            .or_else(|| app.webview_windows().into_values().next());
+        if let Some(win) = win {
             let _ = win.unminimize();
             let _ = win.set_focus();
         }
@@ -125,10 +173,18 @@ pub fn run() {
 
     let builder = builder
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin({
+            let fs = tauri_plugin_fs::init();
+            #[cfg(mobile)]
+            let fs = fs_guard::Guarded(fs);
+            fs
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init());
+
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
 
     // Learn which absolute paths the OS actually handed us, independently of
     // anything the renderer claims: `import_files_into_project` copies absolute
@@ -143,6 +199,16 @@ pub fn run() {
             {
                 drop_allow::record(paths);
             }
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::ThemeChanged(system) = event {
+                use tauri::Manager;
+                let app = window.app_handle();
+                if let Some(main) = app.get_webview_window(ipc_guard::MAIN_LABEL)
+                    && let Ok(settings) = settings::load(app)
+                {
+                    paint_behind_page(&main, &settings.theme, *system);
+                }
+            }
         })
         .on_webview_event(|webview, event| {
             let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
@@ -156,11 +222,16 @@ pub fn run() {
 
     // Auto-updater (desktop only): the plugin parses the pubkey lazily at check
     // time, so registering it with the "" placeholder pubkey doesn't touch the
-    // signing path at startup. Mobile ships through app stores, not the updater.
+    // signing path at startup. Mobile and the Microsoft Store do the updates
+    // themselves, and there the updater would only install a second copy.
     #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+    let builder = if store_package::is_store_copy() {
+        builder
+    } else {
+        builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init())
+    };
 
     let builder = builder
         .setup(|app| {
@@ -172,51 +243,26 @@ pub fn run() {
             // root degrades to a RELATIVE "Typeward" (useless as a trust root,
             // unwritable from an app sandbox cwd) and no setting can ever be
             // saved. Seed it BEFORE the first load: `load` sanitizes the stored
-            // root against this same anchor.
+            // root against this same anchor. Android names the directory through
+            // a link, and the compiler, the watcher and the file provider answer
+            // with resolved paths, so the links are resolved here once.
             #[cfg(mobile)]
             {
                 use tauri::Manager;
                 if let Ok(data) = app.path().app_data_dir() {
-                    settings::set_root_anchor(data);
+                    settings::set_root_anchor(data.canonicalize().unwrap_or(data));
                 }
             }
-            // Seed the project trust boundary (project.rs) from the configured
-            // projects root before the webview can issue any IPC, so file IO /
-            // compile / git can be gated to the projects area.
             // Mint this install's identity before the webview can issue IPC, so
             // every review comment written this session lands under a settled
             // author id and the reviews sidecar never has to guess.
             if let Err(e) = settings::ensure_local_identity(app.handle()) {
                 eprintln!("[typeward] could not establish the local profile id: {e}");
             }
-            let loaded = settings::load(app.handle()).ok();
-            let projects_root = loaded
-                .as_ref()
-                .map(|s| std::path::PathBuf::from(&s.projects_root))
-                .unwrap_or_else(settings::default_projects_root);
-            // Not silently: on macOS a denied TCC Documents prompt lands here
-            // as PermissionDenied, and every later project operation fails
-            // with an unexplained per-IPC error. The log line is the only
-            // breadcrumb pointing at Privacy & Security → Files and Folders.
-            if let Err(e) = std::fs::create_dir_all(&projects_root) {
-                eprintln!(
-                    "[typeward] cannot create projects root {}: {e} \
-                     (macOS: check System Settings → Privacy & Security → Files and Folders)",
-                    projects_root.display()
-                );
-            }
-            project::set_projects_root(&projects_root);
-            // The capabilities grant plugin-fs only the DEFAULT projects root
-            // statically; a user-moved root is added here at runtime. Nothing
-            // outside the projects subtree is granted by us — tauri-plugin-dialog
-            // adds the paths the user picks in a save/open dialog to this same
-            // runtime scope, which is what keeps exports outside the root working.
-            grant_projects_root_fs_scope(app.handle(), &projects_root);
-            integrations::http::set_local_ai_base_url(
-                loaded
-                    .as_ref()
-                    .and_then(|s| s.integrations.ai.ollama_base_url.as_deref()),
-            );
+            // Before the webview can issue any IPC, so file IO, compile and git
+            // are gated to the projects area from the first command on.
+            let loaded = settings::load(app.handle()).unwrap_or_default();
+            apply_runtime_settings(app.handle(), &loaded);
             // One-shot hygiene: pre-2026-08-13 builds parked a GitHub
             // device-flow PAT in the keyring (git.github.com /
             // x-access-token). The sign-in surface and every read path are
@@ -232,31 +278,13 @@ pub fn run() {
             // theme users would get a light flash between window creation and
             // the boot splash re-tint. Repaint the native background from the
             // persisted theme here, before first paint. Cosmetic: errors are
-            // swallowed.
-            #[cfg(desktop)]
+            // swallowed. On macOS `apply_runtime_settings` has done it.
+            #[cfg(all(desktop, not(target_os = "macos")))]
             {
                 use tauri::Manager;
                 if let Some(win) = app.get_webview_window("main") {
-                    let theme = loaded
-                        .as_ref()
-                        .map(|s| s.theme.as_str())
-                        .unwrap_or("daylight");
-                    let theme = if theme == "system" {
-                        match win.theme() {
-                            Ok(tauri::Theme::Dark) => "lamplight",
-                            _ => "daylight",
-                        }
-                    } else {
-                        theme
-                    };
-                    let bg: tauri::webview::Color = match theme {
-                        "lamplight" => (0x0D, 0x0C, 0x0A).into(),
-                        "aurora" => (0x0A, 0x0B, 0x0F).into(),
-                        "paper" => (0xFA, 0xF9, 0xF6).into(),
-                        "dark" => (0x1E, 0x1E, 0x1E).into(),
-                        "light" => (0xFF, 0xFF, 0xFF).into(),
-                        _ => (0xF8, 0xF4, 0xEA).into(),
-                    };
+                    let system = win.theme().unwrap_or(tauri::Theme::Light);
+                    let bg = themes::background(&loaded.theme, system);
                     let _ = win.set_background_color(Some(bg));
                 }
             }
@@ -276,9 +304,13 @@ pub fn run() {
         .manage(index::IndexManager::default())
         .manage(integrations::oauth::OauthManager::default())
         .manage(integrations::grammar::GrammarState::default())
+        .manage(integrations::grammar::CheckerState::default())
         .manage(std::sync::Arc::new(
             integrations::ai::streaming::AiStreamManager::default(),
         ));
+
+    #[cfg(mobile)]
+    let builder = builder.manage(tablet_latex::packages::LatexPackages::default());
 
     // The LSP child-process manager backs only the desktop texlab/tinymist
     // commands; mobile uses no language servers.
@@ -307,6 +339,7 @@ pub fn run() {
         commands::delete_project,
         commands::duplicate_project,
         commands::set_project_build,
+        commands::set_project_languages,
         commands::set_project_root_file,
         commands::rename_project_file,
         commands::delete_project_path,
@@ -315,30 +348,62 @@ pub fn run() {
         commands::import_files_into_project,
         commands::move_project_path,
         commands::reveal_project_path,
-        trust::shell_escape_trust_get,
-        trust::shell_escape_trust_set,
-        trust::trust_clear_shell_escape,
+        trust::trust_get,
+        trust::trust_set,
+        trust::trust_clear_denial,
+        latexmkrc::list_project_latexmkrc,
         todo_scan::scan_project_todos,
         index::index_project,
         index::unindex_project,
         rename::rename_project_label,
         rename::find_project_references,
+        search::search_project,
+        search::search_stop,
+        search::replace_in_project,
         reviews::list_review_shards,
         commands::read_project_text_file,
+        text_encoding::preview_text_encoding,
+        text_encoding::convert_text_copy,
         commands::read_project_binary_file,
         commands::write_project_text_file,
         commands::write_project_binary_file,
-        compile::parse_latex_log_cmd,
-        compile::compile_clean,
-        compile::probe_last_build_output,
-        compile::compile_latex,
-        compile::compile_typst,
-        compile::compile_cancel,
-        #[cfg(desktop)]
+        compile::commands::parse_latex_log_cmd,
+        compile::commands::compile_clean,
+        compile::commands::probe_last_build_output,
+        compile::commands::compile_latex,
+        compile::commands::compile_typst,
+        #[cfg(not(target_os = "ios"))]
+        typst_engine::typst_forward,
+        #[cfg(not(target_os = "ios"))]
+        typst_engine::typst_inverse,
+        compile::commands::compile_cancel,
+        #[cfg(mobile)]
+        tablet_latex::project_files::latex_project_files,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_status,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_install,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_cancel,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_delete,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_needed,
+        #[cfg(mobile)]
+        tablet_latex::packages::latex_packages_read,
         synctex::synctex_forward,
-        #[cfg(desktop)]
         synctex::synctex_inverse,
         open_with::take_pending_open,
+        #[cfg(target_os = "android")]
+        android::pick_files,
+        #[cfg(target_os = "android")]
+        android::export_file,
+        #[cfg(target_os = "android")]
+        android::export_text,
+        #[cfg(target_os = "android")]
+        android::share_pdf,
+        #[cfg(target_os = "android")]
+        android::import_file_as_project,
         install_kind::updater_install_kind,
         commands::load_settings,
         commands::save_settings,
@@ -350,6 +415,13 @@ pub fn run() {
         export_pandoc::export_pandoc,
         #[cfg(desktop)]
         export_annotated::export_pdf_annotated,
+        external_link::open_external_link,
+        #[cfg(desktop)]
+        menu_shortcuts::set_menu_shortcuts,
+        language::set_interface_language,
+        snippets::snippets_load,
+        snippets::snippets_save,
+        snippets::snippets_read_file,
         themes::custom_themes_list,
         themes::custom_theme_write_sample,
         themes::custom_themes_open_dir,
@@ -365,7 +437,6 @@ pub fn run() {
         commands::clear_snapshot,
         commands::list_orphan_snapshots,
         history::history_record,
-        history::history_list,
         history::history_list_project,
         history::history_read_version,
         history::history_restore,
@@ -374,7 +445,6 @@ pub fn run() {
         integrations::credentials::credential_exists,
         integrations::credentials::credential_delete,
         integrations::http::http_request,
-        integrations::http::http_request_bytes,
         integrations::oauth::oauth_begin,
         integrations::oauth::oauth_wait,
         integrations::oauth::oauth_cancel,
@@ -393,7 +463,13 @@ pub fn run() {
         #[cfg(desktop)]
         integrations::vcs::git::git_commit,
         #[cfg(desktop)]
-        integrations::vcs::git::git_log,
+        integrations::vcs::history::git_log,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_commit_detail,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_file_diff,
+        #[cfg(desktop)]
+        integrations::vcs::history::git_restore_file,
         #[cfg(desktop)]
         integrations::vcs::git::git_branch_list,
         #[cfg(desktop)]
@@ -417,6 +493,11 @@ pub fn run() {
         integrations::grammar::grammar_list_words,
         integrations::grammar::grammar_ignore_lint,
         integrations::grammar::grammar_clear_ignored,
+        integrations::spell::spell_dictionaries,
+        integrations::spell::spell_download_dictionary,
+        integrations::spell::spell_import_dictionary,
+        integrations::spell::spell_remove_dictionary,
+        integrations::spell::spell_suggest,
         integrations::templates::templates_list,
         integrations::templates::template_instantiate,
         integrations::templates::template_save,
@@ -440,17 +521,20 @@ pub fn run() {
                     .reject(ipc_guard::rejection(&command, &label));
                 return true;
             }
-            commands(invoke)
+            panic_guard::dispatch(commands, invoke)
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app_handle, _event| {
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = &event {
+                child_guard::kill_all();
+            }
             // macOS delivers Finder/document opens via Apple Events — never
             // argv — so the bundle.fileAssociations registration is inert
             // there without this handler. Windows/Linux opens arrive through
             // argv (first launch + the single-instance plugin) instead.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &_event
+            if let tauri::RunEvent::Opened { urls } = &event
                 && let Some(path) = urls
                     .iter()
                     .filter_map(|u| u.to_file_path().ok())
@@ -460,6 +544,10 @@ pub fn run() {
                 // iterations, well before the webview has loaded the JS
                 // bundle — so it parks rather than emitting into the void.
                 open_with::deliver(_app_handle, path.to_string_lossy().into_owned());
+            }
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                android::opened(_app_handle, urls);
             }
         });
 }
@@ -472,6 +560,19 @@ fn running_in_vm() -> bool {
     std::fs::read_to_string("/proc/cpuinfo").is_ok_and(|s| {
         s.lines()
             .any(|l| l.starts_with("flags") && l.split_whitespace().any(|f| f == "hypervisor"))
+    })
+}
+
+/// Whether there is a graphics card that can draw: it has a `renderD` device, and
+/// one that only shows a picture has just a `card`. This finds virtual machines on
+/// ARM, whose processors have no `hypervisor` flag, but not all of them: the cards
+/// of QEMU and VMware have a `renderD` device even when they cannot draw.
+#[cfg(any(target_os = "linux", test))]
+fn can_draw(devices: &std::path::Path) -> bool {
+    std::fs::read_dir(devices).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
     })
 }
 
@@ -589,7 +690,7 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         "core.toggleFocusMode",
         "Focus Mode",
         true,
-        Some("CmdOrCtrl+Shift+F"),
+        Some("CmdOrCtrl+Shift+D"),
     )?;
     let view_menu = Submenu::with_items(
         handle,
@@ -597,13 +698,8 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         &[&focus_mode, &PredefinedMenuItem::fullscreen(handle, None)?],
     )?;
-    // "editor.compile" / "editor.stopCompile" are the two bridge-resolved
-    // aliases rather than literal registry ids: compile registers per-format
-    // (latex.compile / typst.compile — only the open project's adapter is
-    // live) and stop-compile has no palette command at all, so menu-bridge.ts
-    // maps them. "latex.syncForward" IS the literal registry id; in a Typst
-    // project it's unregistered and the click is a silent no-op — the correct
-    // menu behavior for an inapplicable action. muda's return-key token is
+    // menu-bridge.ts maps Compile and Jump to PDF to the command of the open
+    // project's format, and does nothing while none is open. muda's return-key token is
     // "Enter", not "Return"; an unknown token would SILENTLY drop the
     // accelerator (MenuItem::with_id swallows accelerator parse errors).
     let compile = MenuItem::with_id(
@@ -736,11 +832,10 @@ mod open_with {
     static FRONTEND_READY: AtomicBool = AtomicBool::new(false);
 
     /// Route one path to the frontend, or hold it until the frontend is up.
-    /// Desktop-only: every caller (argv on first launch, the single-instance
-    /// callback, the macOS Apple Event) is desktop, and mobile has no
-    /// "open with" surface. `take_pending_open` stays available everywhere and
-    /// simply returns `None` there.
-    #[cfg(desktop)]
+    /// The callers are argv on first launch, the single-instance callback, the
+    /// macOS Apple Event and Android intents. iOS has none, so there
+    /// `take_pending_open` simply returns `None`.
+    #[cfg(not(target_os = "ios"))]
     pub(crate) fn deliver(app: &tauri::AppHandle, path: String) {
         if FRONTEND_READY.load(Ordering::SeqCst) {
             use tauri::Emitter;
@@ -786,12 +881,58 @@ fn first_open_with_path<I: Iterator<Item = String>>(
     })
 }
 
+/// Everything the running app derives from settings.json: the projects trust
+/// boundary (`project.rs`), the plugin-fs and asset scopes, and the loopback
+/// port of the local AI daemon. Called at startup, on every save, and on reset,
+/// so none of them keeps an old value until the next start.
+pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings::Settings) {
+    let root = std::path::Path::new(&settings.projects_root);
+    // Not silently: on macOS a denied TCC Documents prompt lands here as
+    // PermissionDenied, and every later project operation fails with an
+    // unexplained per-IPC error. The log line is the only breadcrumb pointing
+    // at Privacy & Security → Files and Folders.
+    if let Err(e) = std::fs::create_dir_all(root) {
+        eprintln!(
+            "[typeward] cannot create projects root {}: {e} \
+             (macOS: check System Settings → Privacy & Security → Files and Folders)",
+            root.display()
+        );
+    }
+    project::set_projects_root(root);
+    grant_projects_root_fs_scope(app, root);
+    if let Some(picture) = &settings.profile.avatar_path {
+        profile::show_stored_avatar(app, std::path::Path::new(picture));
+    }
+    integrations::http::set_local_ai_base_url(settings.integrations.ai.ollama_base_url.as_deref());
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        app.set_theme(themes::window_theme(&settings.theme));
+        if let Some(window) = app.get_webview_window(ipc_guard::MAIN_LABEL) {
+            // macOS picks the colour of the title by the background of the window. Its
+            // own background follows every change of the look, a fixed one leaves white
+            // on white.
+            let _ = window.as_ref().window().set_background_color(None);
+            let system = window.theme().unwrap_or(tauri::Theme::Light);
+            paint_behind_page(&window, &settings.theme, system);
+        }
+    }
+}
+
+/// macOS 26 gives the title bar the colour that lies behind the page.
+#[cfg(target_os = "macos")]
+fn paint_behind_page(window: &tauri::WebviewWindow, setting: &str, system: tauri::Theme) {
+    let page: &tauri::Webview = window.as_ref();
+    let _ = page.set_background_color(Some(themes::background(setting, system)));
+}
+
 /// Grant plugin-fs the configured projects root at runtime. The static
 /// capability scope covers only the default root, so a user-moved root
-/// (validated under Documents at the settings boundary) is added here — and
-/// again from `save_settings` when it changes, so the move takes effect without
-/// a restart.
-pub(crate) fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::path::Path) {
+/// (validated under Documents at the settings boundary) is added here. Nothing
+/// outside the projects subtree is granted by us: tauri-plugin-dialog adds the
+/// paths the user picks in a save/open dialog to this same runtime scope, which
+/// is what keeps exports outside the root working.
+fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::path::Path) {
     use tauri::Manager;
     use tauri_plugin_fs::FsExt;
     // The only failure mode is a path that can't be turned into a glob pattern;
@@ -802,4 +943,63 @@ pub(crate) fn grant_projects_root_fs_scope(app: &tauri::AppHandle, root: &std::p
     // to the configured root too so a moved projects root keeps rendering images
     // (mirrors fs_scope; the static assetProtocol scope covers the default root).
     let _ = app.asset_protocol_scope().allow_directory(root, true);
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use tauri::utils::config::FsScope;
+
+    /// Cloud projects live under `.remote-cache` and every project has a
+    /// `.typeward` folder. On macOS, Linux and Android a scope skips names with a
+    /// leading dot unless told otherwise, and Windows never shows the difference.
+    #[test]
+    fn both_scopes_reach_folders_that_start_with_a_dot() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        for setting in [
+            &config["plugins"]["fs"]["requireLiteralLeadingDot"],
+            &config["app"]["security"]["assetProtocol"]["scope"]["requireLiteralLeadingDot"],
+        ] {
+            let app = tauri::test::mock_app();
+            let scope = tauri::fs::Scope::new(
+                &app,
+                &FsScope::Scope {
+                    allow: Vec::new(),
+                    deny: Vec::new(),
+                    require_literal_leading_dot: setting.as_bool(),
+                },
+            )
+            .unwrap();
+            let root = crate::test_files::root().join("typeward-scope-test");
+            let state = root.join(".remote-cache/webdav/p/.typeward/integrations");
+            std::fs::create_dir_all(&state).unwrap();
+            scope.allow_directory(&root, true).unwrap();
+            assert!(scope.is_allowed(state.join("cursor")));
+            assert!(!scope.is_allowed(crate::test_files::root().join("elsewhere")));
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+}
+
+#[cfg(test)]
+mod graphics_tests {
+    use super::can_draw;
+
+    #[test]
+    fn a_card_draws_only_with_a_render_device() {
+        let root = crate::test_files::root().join("dri");
+        for (name, devices, draws) in [
+            ("card", &["card0", "renderD128"][..], true),
+            ("second-card", &["card1", "renderD129"], true),
+            ("screen-only", &["by-path", "card0"], false),
+        ] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for device in devices {
+                std::fs::write(dir.join(device), "").unwrap();
+            }
+            assert_eq!(can_draw(&dir), draws, "{name}");
+        }
+        assert!(!can_draw(&root.join("missing")));
+    }
 }

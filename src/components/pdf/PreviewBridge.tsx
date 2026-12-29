@@ -1,14 +1,19 @@
 import type { Component } from "solid-js";
+import { languageSetting } from "~/i18n";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import {
   adoptExistingPreview,
+  closePreviewWindow,
   listenPreviewUp,
   sendPreviewScroll,
   sendPreviewState,
   type PreviewState,
   type PreviewUp,
 } from "~/lib/preview-window/bridge";
+import { openDocumentLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
 import { createPdfAnnotations } from "~/lib/pdf-annotations/mapper";
+import { recordError } from "~/lib/telemetry";
 import {
   compileActiveProject,
   createThreadFromPdfSelection,
@@ -38,8 +43,7 @@ export const PreviewBridge: Component = () => {
   // Its own annotation mapper, active only while detached (the in-pane
   // PreviewPane owns the attached case, and is unmounted when detached).
   const annotations = createPdfAnnotations({
-    enabled: () =>
-      previewDetached() && project()?.format === "latex" && !!lastResult()?.outputPath,
+    enabled: () => previewDetached() && !!lastResult()?.outputPath,
     threads: () => allThreads().filter((t) => t.status === "open"),
     project,
     outputPath: () => lastResult()?.outputPath ?? null,
@@ -55,6 +59,8 @@ export const PreviewBridge: Component = () => {
     pdfPath: lastResult()?.outputPath ?? null,
     pdfVersion: pdfVersion(),
     compiling: compileState() === "compiling",
+    stale: compileState() === "error" && !!lastResult()?.outputPath,
+    language: languageSetting(),
     theme: theme(),
     accent: accent(),
     annotations: annotations(),
@@ -83,22 +89,33 @@ export const PreviewBridge: Component = () => {
     ),
   );
 
+  // Showing the logs can take the preview back into the main window. The other
+  // window would stay behind with a page that no longer updates.
+  createEffect(
+    on(previewDetached, (detached, was) => {
+      if (was && !detached) inBackground(closePreviewWindow());
+    }),
+  );
+
   const handleUp = (m: PreviewUp) => {
     switch (m.type) {
       case "ready":
         sendPreviewState(snapshot());
         break;
       case "recompile":
-        void compileActiveProject();
+        inBackground(compileActiveProject());
         break;
       case "inverse":
-        void syncInverseFromPdfClick(m.page, m.x, m.y, m.selectedText);
+        inBackground(syncInverseFromPdfClick(m.page, m.x, m.y, m.selectedText));
         break;
       case "openThread":
         requestThreadPanel(m.threadId);
         break;
+      case "openLink":
+        openDocumentLink(m.url);
+        break;
       case "createThread":
-        void createThreadFromPdfSelection(m.input);
+        inBackground(createThreadFromPdfSelection(m.input));
         break;
     }
   };
@@ -106,9 +123,11 @@ export const PreviewBridge: Component = () => {
   onMount(() => {
     // Recover if a preview window is already open (main-window reload while
     // detached), then service its intents.
-    void adoptExistingPreview();
+    inBackground(adoptExistingPreview());
     const un = listenPreviewUp(handleUp);
-    onCleanup(() => void un.then((fn) => fn()));
+    onCleanup(() => void un.then((fn) => fn()).catch((e: unknown) =>
+      recordError("preview-window", "letting go of the window failed", e),
+    ));
   });
 
   return null;

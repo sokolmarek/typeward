@@ -39,7 +39,6 @@ vi.mock("~/lib/telemetry", () => ({
 
 import {
   allThreads,
-  threadsForFile,
   addThread,
   addReplyToThread,
   resolveThreadById,
@@ -51,8 +50,13 @@ import {
   loadThreads,
   reloadThreadsFromDisk,
   flushPendingReviewSave,
-  flushAndResetThreads,
+  noteReviewShardsChanged,
+  replyDraft,
   resetThreads,
+  retryLoadThreads,
+  reviewsReadOnly,
+  setReplyDraft,
+  updateThreadOffsets,
   _resetForTests,
 } from "~/stores/review-store";
 import { createThread } from "~/lib/reviews/types";
@@ -122,14 +126,6 @@ describe("review-store", () => {
     addThread(t);
     expect(allThreads()).toHaveLength(1);
     expect(allThreads()[0].id).toBe(t.id);
-  });
-
-  it("threadsForFile filters by relPath", () => {
-    addThread(createThread("a.tex", 0, 5, "aaa", ME, "A"));
-    addThread(createThread("b.tex", 0, 5, "bbb", ME, "B"));
-    expect(threadsForFile("a.tex")).toHaveLength(1);
-    expect(threadsForFile("b.tex")).toHaveLength(1);
-    expect(threadsForFile("c.tex")).toHaveLength(0);
   });
 
   it("addReplyToThread appends a reply", () => {
@@ -376,6 +372,161 @@ describe("review-store persistence", () => {
     expect(pushNotification).toHaveBeenCalledTimes(1);
   });
 
+  it("typing in a file does not reopen a thread a collaborator resolved", async () => {
+    const mine = createThread("main.tex", 10, 15, "mine", ME, "Mine");
+    serveShards({ [MY_SHARD]: shard("meId", "Me", { threads: [mine] }) });
+    await loadThreads();
+    const resolvedAt = new Date(Date.now() + 1_000).toISOString();
+
+    // Text went in above the comment, so it moved, after Alice resolved it.
+    await vi.advanceTimersByTimeAsync(60_000);
+    updateThreadOffsets("main.tex", [
+      { id: mine.id, fromOffset: 20, toOffset: 25, anchorText: "mine" },
+    ]);
+    serveShards({
+      [ALICE_SHARD]: shard("aliceId", "Alice", {
+        patches: { [mine.id]: { at: resolvedAt, status: "resolved" } },
+      }),
+    });
+    await reloadThreadsFromDisk();
+    expect(allThreads()[0]).toMatchObject({ status: "resolved", fromOffset: 20 });
+  });
+
+  it("typing in a file does not take a stand on a thread somebody else owns", async () => {
+    const hers = createThread("main.tex", 10, 15, "hers", ALICE, "Hers");
+    serveShards({ [ALICE_SHARD]: shard("aliceId", "Alice", { threads: [hers] }) });
+    await loadThreads();
+    await vi.advanceTimersByTimeAsync(60_000);
+    updateThreadOffsets("main.tex", [
+      { id: hers.id, fromOffset: 20, toOffset: 25, anchorText: "hers" },
+    ]);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    const patch = lastWrittenShard().patches[hers.id];
+    expect(patch.anchor).toMatchObject({ fromOffset: 20, toOffset: 25 });
+    expect(patch.status).toBeUndefined();
+
+    // Our own resolve keeps the moment it was made when the text moves again.
+    resolveThreadById(hers.id);
+    const resolvedAt = allThreads()[0].updatedAt!;
+    await vi.advanceTimersByTimeAsync(60_000);
+    updateThreadOffsets("main.tex", [
+      { id: hers.id, fromOffset: 30, toOffset: 35, anchorText: "hers" },
+    ]);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(lastWrittenShard().patches[hers.id]).toMatchObject({
+      at: resolvedAt,
+      status: "resolved",
+      anchor: { fromOffset: 30 },
+    });
+  });
+
+  it("an edit that moves no comment changes and writes nothing", async () => {
+    const mine = createThread("main.tex", 10, 15, "mine", ME, "Mine");
+    serveShards({ [MY_SHARD]: shard("meId", "Me", { threads: [mine] }) });
+    await loadThreads();
+    const before = allThreads();
+    updateThreadOffsets("main.tex", [
+      { id: mine.id, fromOffset: 10, toOffset: 15, anchorText: "mine" },
+    ]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(allThreads()).toBe(before);
+    expect(writeProjectTextFile).not.toHaveBeenCalled();
+  });
+
+  it("deleting a thread can be undone, for our own and for somebody else's", async () => {
+    const mine = createThread("main.tex", 0, 5, "mine", ME, "Mine");
+    const hers = createThread("main.tex", 6, 9, "hers", ALICE, "Hers");
+    const aliceFile = shard("aliceId", "Alice", { threads: [hers] });
+    serveShards({
+      [MY_SHARD]: shard("meId", "Me", { threads: [mine] }),
+      [ALICE_SHARD]: aliceFile,
+    });
+    await loadThreads();
+    resolveThreadById(hers.id);
+
+    const undoMine = removeThread(mine.id);
+    const undoHers = removeThread(hers.id);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(lastWrittenShard().patches[hers.id].deleted).toBe(true);
+    undoMine();
+    undoHers();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    // The next merge reads what was written, so that is what has to be right.
+    serveShards({ [ALICE_SHARD]: aliceFile, [MY_SHARD]: JSON.stringify(lastWrittenShard()) });
+    await loadThreads();
+    expect(allThreads()).toHaveLength(2);
+    expect(Object.fromEntries(allThreads().map((t) => [t.id, t.status]))).toEqual({
+      [mine.id]: "open",
+      [hers.id]: "resolved",
+    });
+  });
+
+  it("undoing a deletion does nothing in another project", async () => {
+    await loadThreads();
+    const mine = createThread("main.tex", 0, 5, "mine", ME, "Mine");
+    addThread(mine);
+    const undo = removeThread(mine.id);
+    resetThreads();
+    h.project.current = { rootPath: "/proj/b" };
+    await loadThreads();
+    undo();
+    expect(allThreads()).toEqual([]);
+  });
+
+  it("says why comments cannot be saved, and recovers when the file can be read", async () => {
+    const mine = createThread("main.tex", 0, 5, "mine", ME, "Mine");
+    listReviewShards.mockResolvedValue(["meId"]);
+    readProjectTextFile.mockRejectedValue(new Error("permission denied (os error 5)"));
+    await loadThreads();
+    expect(reviewsReadOnly()).toBe("unreadable");
+
+    // A sync client lets go of the file; the watcher reports it.
+    serveShards({ [MY_SHARD]: shard("meId", "Me", { threads: [mine] }) });
+    noteReviewShardsChanged();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reviewsReadOnly()).toBeNull();
+    expect(allThreads().map((t) => t.id)).toEqual([mine.id]);
+    addThread(createThread("main.tex", 6, 9, "new", ME, "New"));
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(lastWrittenShard().threads).toHaveLength(2);
+  });
+
+  it("tells a damaged comment file from one that cannot be read", async () => {
+    serveShards({ [MY_SHARD]: "{ half a file" });
+    await loadThreads();
+    expect(reviewsReadOnly()).toBe("damaged");
+    serveShards({ [MY_SHARD]: shard("meId", "Me") });
+    await retryLoadThreads();
+    expect(reviewsReadOnly()).toBeNull();
+  });
+
+  it("keeps a comment written while the comments are still loading", async () => {
+    const mine = createThread("main.tex", 0, 5, "mine", ME, "Mine");
+    serveShards({ [MY_SHARD]: shard("meId", "Me", { threads: [mine] }) });
+    const loading = loadThreads();
+    const early = createThread("main.tex", 6, 9, "early", ME, "Early");
+    addThread(early);
+    await loading;
+    expect(allThreads().map((t) => t.id).sort()).toEqual([mine.id, early.id].sort());
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(lastWrittenShard().threads.map((t) => t.id).sort()).toEqual(
+      [mine.id, early.id].sort(),
+    );
+  });
+
+  it("keeps a half-typed reply through a merge and forgets it with the project", async () => {
+    const mine = createThread("main.tex", 0, 5, "mine", ME, "Mine");
+    serveShards({ [MY_SHARD]: shard("meId", "Me", { threads: [mine] }) });
+    await loadThreads();
+    setReplyDraft(mine.id, "half a sen");
+    await reloadThreadsFromDisk();
+    expect(replyDraft(mine.id)).toBe("half a sen");
+    resetThreads();
+    expect(replyDraft(mine.id)).toBe("");
+  });
+
   it("saves are debounced — rapid mutations coalesce into one write", async () => {
     await loadThreads();
 
@@ -433,7 +584,7 @@ describe("review-store persistence", () => {
     expect(writeProjectTextFile).not.toHaveBeenCalled();
   });
 
-  it("flushAndResetThreads skips the stale reset when another project loads during the flush", async () => {
+  it("a slow flush of the project being left does not disturb the next one", async () => {
     await loadThreads();
     addThread(createThread("main.tex", 0, 5, "hello", ME, "Root"));
 
@@ -445,9 +596,9 @@ describe("review-store persistence", () => {
           releaseWrite = resolve;
         }),
     );
-    const stale = flushAndResetThreads();
+    const stale = flushPendingReviewSave();
 
-    // The reopened editor's open path: reset, then load project B's threads.
+    // The switch goes on without waiting: reset, then load project B's threads.
     resetThreads();
     h.project.current = { rootPath: "/proj/b" };
     const threadB: CommentThread = createThread("b.tex", 0, 5, "bee", ME, "B");
@@ -458,7 +609,8 @@ describe("review-store persistence", () => {
     releaseWrite();
     await stale;
 
-    // The stale reset must not have wiped B's threads...
+    // A's comment went to A, and B's threads are untouched...
+    expect(writeProjectTextFile.mock.calls[0][0]).toBe("/proj/a");
     expect(allThreads().map((t) => t.id)).toEqual([threadB.id]);
 
     // ...nor re-armed read-only: a mutation in B still persists.
@@ -468,22 +620,6 @@ describe("review-store persistence", () => {
     const [root] = writeProjectTextFile.mock.calls[1];
     expect(root).toBe("/proj/b");
     expect(lastWrittenShard().threads).toHaveLength(2);
-  });
-
-  it("flushAndResetThreads flushes to the closed project and resets when nothing interleaves", async () => {
-    await loadThreads();
-    addThread(createThread("main.tex", 0, 5, "hello", ME, "Root"));
-
-    await flushAndResetThreads();
-
-    expect(writeProjectTextFile).toHaveBeenCalledTimes(1);
-    expect(writeProjectTextFile.mock.calls[0][0]).toBe("/proj/a");
-    expect(allThreads()).toEqual([]);
-
-    // Read-only re-armed: a mutation without a fresh load must not persist.
-    addThread(createThread("main.tex", 0, 5, "again", ME, "Root"));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(writeProjectTextFile).toHaveBeenCalledTimes(1);
   });
 
   it("a write failure surfaces a toast and retries via the debounce", async () => {

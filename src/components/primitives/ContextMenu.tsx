@@ -1,6 +1,7 @@
 import type { Component, JSX } from "solid-js";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
+import { KbdHint } from "~/components/primitives/KbdHint";
 import { installDismiss } from "~/lib/dismiss";
 import { clampMenuPosition } from "~/lib/menu-position";
 
@@ -42,16 +43,26 @@ export const ContextMenu: Component<ContextMenuProps> = (props) => {
         active === document.body || active === null || el.contains(active);
       if (focusIsLoose && restoreTo?.isConnected) restoreTo.focus();
     });
-    const r = el.getBoundingClientRect();
-    const { x, y } = clampMenuPosition({
-      x: props.x,
-      y: props.y,
-      menuWidth: r.width,
-      menuHeight: r.height,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-    });
-    if (x !== props.x || y !== props.y) setPos({ x, y });
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      setPos(
+        clampMenuPosition({
+          x: props.x,
+          y: props.y,
+          menuWidth: r.width,
+          menuHeight: r.height,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        }),
+      );
+    };
+    place();
+    // Items may arrive after the menu has opened.
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(place);
+      observer.observe(el);
+      onCleanup(() => observer.disconnect());
+    }
     requestAnimationFrame(() =>
       el.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus(),
     );
@@ -124,7 +135,11 @@ export const ContextMenuItem: Component<{
   label: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Not ready yet. Unlike a disabled item it can have the focus. */
+  pending?: boolean;
   trailing?: JSX.Element;
+  /** The key that does the same without the menu, for example "F2". */
+  shortcut?: string;
   /** Set when the item toggles an inline submenu (adds aria-haspopup/expanded). */
   expanded?: boolean;
   onClick: () => void;
@@ -136,8 +151,9 @@ export const ContextMenuItem: Component<{
     disabled={props.disabled}
     aria-haspopup={props.expanded !== undefined ? "menu" : undefined}
     aria-expanded={props.expanded}
+    aria-disabled={props.pending || undefined}
     onClick={props.onClick}
-    class={`lift flex w-full items-center gap-2.5 rounded-md px-2 text-left text-sm disabled:pointer-events-none disabled:opacity-50 ${
+    class={`lift flex w-full pointer-coarse:min-h-11 items-center gap-2.5 rounded-md px-2 text-left text-sm disabled:pointer-events-none disabled:opacity-[var(--ui-disabled-opacity)] aria-disabled:opacity-[var(--ui-disabled-opacity)] ${
       props.danger
         ? "text-[var(--color-err)] hover:bg-[color-mix(in_srgb,var(--color-err)_14%,transparent)]"
         : "text-fg-2 hover:bg-[var(--color-control-fill)] hover:text-fg-1"
@@ -147,6 +163,11 @@ export const ContextMenuItem: Component<{
     {props.icon ? <props.icon size={13} class="flex-shrink-0" /> : null}
     <span class="flex-1">{props.label}</span>
     {props.trailing}
+    {props.shortcut ? (
+      <span aria-hidden="true">
+        <KbdHint shortcut={props.shortcut} />
+      </span>
+    ) : null}
   </button>
 );
 
@@ -170,6 +191,9 @@ export function createContextMenuState<T>() {
   const openAt = (e: MouseEvent, payload: T) => {
     e.preventDefault();
     e.stopPropagation();
+    // A touch can ask for another menu while one is open. That has to be a new
+    // menu, because what a menu offers and acts on is settled when it opens.
+    setMenu(null);
     setMenu({ x: e.clientX, y: e.clientY, payload });
   };
   const close = () => setMenu(null);

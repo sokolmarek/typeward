@@ -58,6 +58,10 @@ try {
     mobile: false,
   });
 
+  // The steps below find buttons by their English names.
+  if ((await c.evaluate("document.documentElement.lang")) !== "en") {
+    throw new Error("Set the app to English first: Settings, Appearance, Language.");
+  }
   await c.evaluate(`location.assign("/projects")`);
   await sleep(1500);
   await c.waitFor(`document.body.innerText.includes(${JSON.stringify(PROJECT)})`, 20_000);
@@ -76,14 +80,25 @@ try {
   await sleep(1500);
 
   // Compile for real. Opening a project shows the PREVIOUS build with a "From
-  // last build" ribbon and an Idle compile pill; a hero photographed in that
+  // last build" ribbon and no result of a build; a hero photographed in that
   // state advertises a stale preview and an app that has done nothing.
   await c.evaluate(`(() => {
     const b = [...document.querySelectorAll("button")]
       .find((e) => /^(Recompile|Compile)$/.test(e.textContent.trim().replace(/Ctrl.*$/, "").trim()));
     if (b) b.click();
   })()`);
-  await c.waitFor(`document.body.innerText.includes("Compiled")`, 180_000);
+  await c.waitFor(`document.querySelector('button[aria-label^="Compiled in"]') !== null`, 180_000);
+  // The app opens a file where it was left, and the hero starts at line 1.
+  await c.evaluate(`document.querySelector(".cm-content").focus()`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await c.send("Input.dispatchKeyEvent", {
+      type,
+      key: "Home",
+      code: "Home",
+      windowsVirtualKeyCode: 36,
+      modifiers: 2,
+    });
+  }
   // Let the fresh PDF paint, the ribbon clear, and any debounced pass that
   // draws in the editor (Harper's lint, the LSP's diagnostics) finish BEFORE
   // the first shot. Without this the two themes disagree: the earlier shot

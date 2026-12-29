@@ -11,11 +11,11 @@ This guide installs Typeward on Windows and ends with the app running. For anoth
 - The Microsoft Edge WebView2 runtime, which Typeward uses to draw its interface. On a machine without it, the installer downloads and runs Microsoft's WebView2 bootstrapper silently, so setup there needs an internet connection.
 - No TeX distribution on x64, because that installer bundles the Tectonic engine. Typeward can use MiKTeX or TeX Live instead when you have one installed. See [Choosing a compile engine](/getting-started/compile-engines/).
 - A TeX distribution on ARM64, because the ARM64 installer ships without Tectonic: upstream publishes no ARM64 Windows binary. MiKTeX, TeX Live, or a `tectonic` command on your `PATH` all work, and Typeward compiles with whichever it finds.
-- The `typst` command for Typst projects, which no installer bundles. See [Typst projects](/getting-started/typst/).
+- Nothing for Typst projects, because both installers contain a Typst compiler. See [Typst projects](/getting-started/typst/).
 
 ## Download and install
 
-1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_x64-setup.exe` for an Intel or AMD machine, or `Typeward_<version>_arm64-setup.exe` for an ARM machine. Throughout this page, `<version>` stands for the release number in the filename, for example `0.1.0`.
+1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_x64-setup.exe` for an Intel or AMD machine, or `Typeward_<version>_arm64-setup.exe` for an ARM machine. Throughout this page, `<version>` stands for the release number in the filename, for example `0.2.0`.
 2. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
 3. Run the installer. It installs for the current user and needs no administrator rights, and [Windows SmartScreen](#windows-smartscreen) warns about it on the way.
 4. Launch Typeward from the Start menu.
@@ -49,7 +49,7 @@ In Git Bash or WSL, `sha256sum -c SHA256SUMS --ignore-missing` does the same com
 
 A matching hash proves the file was not corrupted or swapped in transit. The attestation proves the installer came out of the release workflow in the [sokolmarek/typeward](https://github.com/sokolmarek/typeward) repository, rather than being assembled somewhere else.
 
-Each release repeats both checks in a "Verify your download" section of its notes, and a section on code signing saying that SmartScreen warns.
+Each release repeats both checks in a "Verify your download" section of its notes. A section named "Unsigned installers" says that SmartScreen warns.
 
 ## Windows SmartScreen
 
@@ -84,9 +84,9 @@ Your settings, projects, and version history survive either route, because they 
 
 ## Uninstalling
 
-Uninstall Typeward from Windows Settings or from its Start menu entry. Uninstalling removes the app and leaves your projects in place, by design. Projects live under `Documents\Typeward` by default, and in any other folder you have pointed Typeward at.
+Uninstall Typeward from Windows Settings or from its Start menu entry. Uninstalling removes the app and leaves your projects in place, by design. Projects live in your projects root, which is `Documents\Typeward` unless you chose another folder in **Settings**.
 
-Uninstalling also leaves the app data folder, which holds your settings, version history, custom themes, and templates. Windows Credential Manager keeps any credentials you saved for optional integrations, such as a WebDAV password, a Zotero API key, or an AI provider key. Typeward never writes those credentials to plain files. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
+Uninstalling also leaves the app data folder, which holds your settings, version history, custom themes, and templates. To remove it as well, select **Delete the application data** in the uninstaller, which is off by default. Windows Credential Manager keeps any credentials you saved for optional integrations, such as a WebDAV password, a Zotero API key, or a Mendeley token. Typeward never writes those credentials to plain files. See [Data locations, credentials, and uninstall](/reference/data-locations/) for every location and how to clear it.
 
 ## Next steps
 

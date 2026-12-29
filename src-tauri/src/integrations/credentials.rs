@@ -14,7 +14,10 @@
 //! `tokio::task::spawn_blocking`, which is what the IPC commands do — the
 //! Linux Secret Service backend can stall on D-Bus operations.
 
-use keyring::Entry;
+#[cfg(not(target_os = "android"))]
+use keyring::{Entry, Error as StoreError};
+#[cfg(target_os = "android")]
+use keyring_core::{Entry, Error as StoreError};
 use thiserror::Error;
 
 const SERVICE_PREFIX: &str = "typeward";
@@ -36,12 +39,23 @@ pub enum CredentialError {
     SecureStorageUnavailable,
     #[error("keyring error: {0}")]
     Keyring(String),
+    /// The store is there but cannot be used, on Android because its key is gone.
+    #[cfg(target_os = "android")]
+    #[error(
+        "the saved passwords and keys on this device can no longer be read ({0}); \
+         enter them again in Settings"
+    )]
+    StoreUnreadable(String),
     #[error("background task failed: {0}")]
     Join(String),
 }
 
-impl From<keyring::Error> for CredentialError {
-    fn from(value: keyring::Error) -> Self {
+impl From<StoreError> for CredentialError {
+    fn from(value: StoreError) -> Self {
+        #[cfg(target_os = "android")]
+        if let StoreError::BadStoreFormat(reason) = value {
+            return Self::StoreUnreadable(reason);
+        }
         Self::Keyring(value.to_string())
     }
 }
@@ -59,13 +73,12 @@ fn validate(service: &str, account: &str) -> Result<String, CredentialError> {
 }
 
 /// `keyring` 3.x selects its backend by target: Apple (macOS/iOS), Windows
-/// Credential Manager, or Secret Service (Linux/BSD). Every other target —
-/// Android today — falls through to the crate's `mock` store, which is
-/// per-`Entry` and in-memory: `set_secret` would report success, and the next
-/// IPC call's fresh `Entry` would read back `None`. A silent write-to-nowhere
-/// for OAuth tokens and API keys is worse than no support, so a target with no
-/// real keystore is a hard, explicit failure at the boundary. Shipping Android
-/// means implementing a Keystore-backed store here first.
+/// Credential Manager, or Secret Service (Linux/BSD). Every other target falls
+/// through to the crate's `mock` store, which is per-`Entry` and in-memory:
+/// `set_secret` would report success, and the next IPC call's fresh `Entry`
+/// would read back `None`. A silent write-to-nowhere for OAuth tokens and API
+/// keys is worse than no support, so a target with no real keystore is a hard,
+/// explicit failure at the boundary. Android has a store of its own below.
 #[cfg(any(
     target_os = "windows",
     target_os = "macos",
@@ -84,10 +97,42 @@ fn ensure_secure_storage() -> Result<(), CredentialError> {
     target_os = "ios",
     target_os = "linux",
     target_os = "freebsd",
-    target_os = "openbsd"
+    target_os = "openbsd",
+    target_os = "android"
 )))]
 fn ensure_secure_storage() -> Result<(), CredentialError> {
     Err(CredentialError::SecureStorageUnavailable)
+}
+
+/// Opens the store on first use. A failure is returned every time instead of
+/// being replaced by something that only looks like a store.
+#[cfg(target_os = "android")]
+fn ensure_secure_storage() -> Result<(), CredentialError> {
+    use android_native_keyring_store::Store;
+    use std::sync::Mutex;
+
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    if keyring_core::get_default_store().is_none() {
+        keyring_core::set_default_store(Store::new_with_configuration(&android_store_config())?);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn android_store_config() -> std::collections::HashMap<&'static str, &'static str> {
+    std::collections::HashMap::from([("name", SERVICE_PREFIX)])
+}
+
+/// Android can lose the key of the store, for example in a system update. What
+/// was encrypted with it is unreadable for good, but without this the store
+/// would also refuse every new secret until the user clears the app's data, and
+/// the projects are part of that data.
+#[cfg(target_os = "android")]
+fn drop_store_without_key(error: &CredentialError) -> bool {
+    use android_native_keyring_store::Store;
+    matches!(error, CredentialError::StoreUnreadable(_))
+        && Store::delete(&android_store_config()).unwrap_or(false)
 }
 
 fn entry(service: &str, account: &str) -> Result<Entry, CredentialError> {
@@ -101,8 +146,13 @@ pub fn set_secret(service: &str, account: &str, secret: &str) -> Result<(), Cred
     if secret.is_empty() {
         return Err(CredentialError::EmptySecret);
     }
-    let entry = entry(service, account)?;
-    entry.set_password(secret)?;
+    let slot = entry(service, account);
+    #[cfg(target_os = "android")]
+    let slot = match slot {
+        Err(e) if drop_store_without_key(&e) => entry(service, account),
+        slot => slot,
+    };
+    slot?.set_password(secret)?;
     Ok(())
 }
 
@@ -113,7 +163,7 @@ pub fn get_secret(service: &str, account: &str) -> Result<Option<String>, Creden
     let entry = entry(service, account)?;
     match entry.get_password() {
         Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(StoreError::NoEntry) => Ok(None),
         Err(err) => Err(err.into()),
     }
 }
@@ -129,7 +179,7 @@ pub fn delete_secret(service: &str, account: &str) -> Result<(), CredentialError
     let entry = entry(service, account)?;
     match entry.delete_credential() {
         Ok(()) => Ok(()),
-        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(StoreError::NoEntry) => Ok(()),
         Err(err) => Err(err.into()),
     }
 }
@@ -213,7 +263,8 @@ mod tests {
             target_os = "ios",
             target_os = "linux",
             target_os = "freebsd",
-            target_os = "openbsd"
+            target_os = "openbsd",
+            target_os = "android"
         )))]
         {
             assert!(matches!(

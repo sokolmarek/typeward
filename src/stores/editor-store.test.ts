@@ -1,9 +1,19 @@
+import { createEffect, createRoot } from "solid-js";
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  activeFile,
+  appendLiveLog,
+  clearLiveLog,
+  closeFile,
+  downloadingPackages,
   openFile,
   openFiles,
+  project,
   restoreFileContent,
   resetTabs,
+  setActiveIndex,
+  setProject,
+  updateProject,
   type OpenFile,
 } from "./editor-store";
 
@@ -46,5 +56,65 @@ describe("editor-store restoreFileContent (crash recovery, TW-S1-02)", () => {
     const f = openFiles().find((o) => o.relPath === "other.tex");
     expect(f?.dirty).toBe(true);
     expect(f?.content).toBe("x");
+  });
+});
+
+describe("editor-store updateProject", () => {
+  const at = (rootPath: string, name = "") => ({
+    rootPath,
+    name,
+    rootFile: "main.tex",
+    format: "latex" as const,
+  });
+
+  it("takes over new details of the open project", () => {
+    setProject(at("/a", "Old name"));
+    updateProject(at("/a", "New name"));
+    expect(project()?.name).toBe("New name");
+  });
+
+  it("does not bring back a project that was left before the answer came", () => {
+    setProject(at("/b"));
+    updateProject(at("/a"));
+    expect(project()?.rootPath).toBe("/b");
+    setProject(null);
+    updateProject(at("/a"));
+    expect(project()).toBeNull();
+  });
+});
+
+describe("editor-store closeFile", () => {
+  it("goes to the tab on the left without showing the one on the right", () => {
+    resetTabs();
+    for (const name of ["a", "b", "c"]) openFile(mk({ path: `/${name}`, relPath: name }));
+    setActiveIndex(1);
+    const shown: (string | undefined)[] = [];
+    createRoot((dispose) => {
+      createEffect(() => shown.push(activeFile()?.relPath));
+      queueMicrotask(dispose);
+    });
+
+    closeFile(1);
+
+    expect(shown).toEqual(["b", "a"]);
+  });
+});
+
+describe("a build that downloads packages", () => {
+  beforeEach(() => clearLiveLog());
+
+  it.each([
+    ["Tectonic", "note: Running TeX ...\nnote: downloading amsmath.sty\n"],
+    ["the built-in Typst compiler", "Downloading @preview/cetz:0.3.1\n"],
+  ])("is noticed with %s, until the next build", (_, chunk) => {
+    appendLiveLog(chunk);
+    expect(downloadingPackages()).toBe(true);
+    clearLiveLog();
+    expect(downloadingPackages()).toBe(false);
+  });
+
+  it("is not one that only mentions a download", () => {
+    appendLiveLog("Package hyperref: see the manual for downloading files\n");
+    expect(downloadingPackages()).toBe(false);
   });
 });

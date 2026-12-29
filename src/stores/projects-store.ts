@@ -1,26 +1,64 @@
 import { describeIpcError } from "~/lib/errors";
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
+import { compare } from "~/i18n/format";
 import * as ipc from "~/ipc";
 import type { Project, ProjectFormat } from "~/adapters/types";
-import { projectsRoot } from "~/stores/settings-store";
+import { projectsRoot, settingsLoaded } from "~/stores/settings-store";
 
 const [projects, setProjects] = createSignal<Project[]>([]);
 const [loading, setLoading] = createSignal<boolean>(false);
 const [error, setError] = createSignal<string | null>(null);
 
 export const isTrashed = (p: Project): boolean => p.trashedAt != null;
-/** Future sharing signal. Today nothing is shared; when cloud sharing lands,
- *  this is the ONE place that learns to recognize it. */
-export const isShared = (_p: Project): boolean => false;
-export const isYours = (p: Project): boolean => !isShared(p);
+
+/**
+ * The projects used last, newest first, for menus with room for a few. Those
+ * that were never opened here follow by the date they changed.
+ */
+export const recentProjects = (limit: number, except?: string): Project[] =>
+  projects()
+    .filter((p) => !isTrashed(p) && !p.archived && p.rootPath !== except)
+    .sort(
+      (a, b) =>
+        (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0) ||
+        (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0),
+    )
+    .slice(0, limit);
+
+/**
+ * When projects were opened since the start of the app. A project is often opened
+ * while the library is still being read, and that list then lacks the stamp.
+ */
+const openedHere = new Map<string, number>();
+
+/** Resolves once settings.json was read, or could not be. */
+function whenSettingsLoaded(): Promise<void> {
+  return new Promise((resolve) => {
+    createRoot((dispose) => {
+      createEffect(() => {
+        if (!settingsLoaded()) return;
+        dispose();
+        resolve();
+      });
+    });
+  });
+}
 
 async function refresh() {
   setLoading(true);
   setError(null);
   try {
+    // The projects folder is a setting. Until it is known, asking would list the
+    // default one, which Rust refuses once another is configured.
+    if (!settingsLoaded()) await whenSettingsLoaded();
     const root = projectsRoot() || undefined;
     const list = await ipc.listProjects(root);
-    setProjects(list);
+    setProjects(
+      list.map((p) => {
+        const opened = openedHere.get(p.rootPath) ?? 0;
+        return opened > (p.lastOpenedAt ?? 0) ? { ...p, lastOpenedAt: opened } : p;
+      }),
+    );
   } catch (e) {
     setError(describeIpcError(e));
     setProjects([]);
@@ -32,14 +70,13 @@ async function refresh() {
 async function create(input: {
   name: string;
   format: ProjectFormat;
+  language?: string;
 }): Promise<Project> {
   const project = await ipc.createProject({
     ...input,
     parent: projectsRoot() || undefined,
   });
-  setProjects((prev) => [...prev, project].sort((a, b) =>
-    a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
-  ));
+  setProjects((prev) => [...prev, project].sort((a, b) => compare(a.name, b.name)));
   return project;
 }
 
@@ -77,6 +114,14 @@ async function setDeadline(rootPath: string, deadline: string | null): Promise<v
   );
 }
 
+/** Stamp a project as opened now, here and in its own file. */
+function markOpened(rootPath: string): void {
+  void ipc.touchProjectOpened(rootPath).catch(() => {});
+  const lastOpenedAt = Date.now();
+  openedHere.set(rootPath, lastOpenedAt);
+  setProjects((prev) => prev.map((p) => (p.rootPath === rootPath ? { ...p, lastOpenedAt } : p)));
+}
+
 async function setTags(rootPath: string, tags: string[]): Promise<void> {
   patch(await ipc.setProjectTags(rootPath, tags));
 }
@@ -100,17 +145,14 @@ async function rename(rootPath: string, name: string): Promise<void> {
 /** Trash a project and drop it from the store. */
 async function remove(rootPath: string): Promise<void> {
   await ipc.deleteProject(rootPath);
+  openedHere.delete(rootPath);
   setProjects((prev) => prev.filter((p) => p.rootPath !== rootPath));
 }
 
 /** Duplicate a project; append the copy to the store (re-sorted by name). */
 async function duplicate(rootPath: string, name?: string): Promise<Project> {
   const copy = await ipc.duplicateProject(rootPath, name);
-  setProjects((prev) =>
-    [...prev, copy].sort((a, b) =>
-      a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
-    ),
-  );
+  setProjects((prev) => [...prev, copy].sort((a, b) => compare(a.name, b.name)));
   return copy;
 }
 
@@ -119,6 +161,7 @@ export {
   duplicate,
   error,
   loading,
+  markOpened,
   projects,
   refresh,
   remove,

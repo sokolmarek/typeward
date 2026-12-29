@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::integrations::credentials;
+use crate::panic_guard::contain;
 
 fn client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -75,6 +76,10 @@ pub(crate) enum OutboundRedirect {
     /// Follow only same-host https hops. For WebDAV, whose host is
     /// user-supplied and pinned to an SSRF-vetted address by the caller.
     SameHost(String),
+    /// Follow only https hops to these hosts. For the download of one pinned
+    /// file from a site that hands it over from another host.
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    Hosts(&'static [&'static str]),
 }
 
 /// The one constructor for every outbound `reqwest` client in the app. It
@@ -87,24 +92,39 @@ pub(crate) fn outbound_client_builder(redirect: OutboundRedirect) -> reqwest::Cl
     let policy = match redirect {
         OutboundRedirect::Allowlist => allowlist_redirect_policy(),
         OutboundRedirect::None => reqwest::redirect::Policy::none(),
-        OutboundRedirect::SameHost(host) => same_host_https_redirect_policy(&host),
+        OutboundRedirect::SameHost(host) => https_redirect_policy(vec![host]),
+        OutboundRedirect::Hosts(hosts) => {
+            https_redirect_policy(hosts.iter().map(|host| host.to_string()).collect())
+        }
     };
-    Client::builder()
+    let builder = Client::builder()
         .user_agent(concat!("Typeward/", env!("CARGO_PKG_VERSION")))
-        .redirect(policy)
+        .redirect(policy);
+    // The default verifier asks Android itself, through Java code that nobody
+    // has set up here, and panics on the first connection without it. The cost
+    // of a fixed list is that a certificate the user added to the tablet is not
+    // trusted.
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|der| reqwest::Certificate::from_der(der).ok()),
+    );
+    builder
 }
 
-/// Redirect policy for user-supplied-host clients (WebDAV): follow only
-/// same-host https hops so a redirect can never escape the pinned, SSRF-vetted
-/// address. Bounded to 5 hops.
-fn same_host_https_redirect_policy(host: &str) -> reqwest::redirect::Policy {
-    let expected = host.to_ascii_lowercase();
+/// Follow only https hops to the named hosts, at most 5. For WebDAV that is the
+/// one host the address was vetted for, which a redirect must never escape.
+fn https_redirect_policy(mut hosts: Vec<String>) -> reqwest::redirect::Policy {
+    hosts
+        .iter_mut()
+        .for_each(|host| host.make_ascii_lowercase());
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 5 {
             return attempt.error("too many redirects");
         }
-        let same_host = attempt.url().host_str().map(|h| h.to_ascii_lowercase());
-        if attempt.url().scheme() == "https" && same_host.as_deref() == Some(expected.as_str()) {
+        let host = attempt.url().host_str().map(|h| h.to_ascii_lowercase());
+        if attempt.url().scheme() == "https" && host.is_some_and(|h| hosts.contains(&h)) {
             attempt.follow()
         } else {
             attempt.error("redirect to a different host blocked")
@@ -126,6 +146,21 @@ where
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Text a server wrote, made fit for an error message: one line without control
+/// characters, cut to a sentence or two. A whole body never belongs there.
+pub(crate) fn short_server_text(text: &str) -> String {
+    const MAX_CHARS: usize = 200;
+    let line = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match line.char_indices().nth(MAX_CHARS) {
+        Some((cut, _)) => format!("{}...", &line[..cut]),
+        None => line,
+    }
 }
 
 #[derive(Debug, Error, Serialize)]
@@ -196,29 +231,6 @@ pub struct HttpResponse {
     pub body: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BinaryHttpRequest {
-    pub method: String,
-    pub url: String,
-    #[serde(default)]
-    pub headers: HashMap<String, String>,
-    /// Optional body bytes. Tauri serializes `Vec<u8>` as a JSON number
-    /// array on the wire — callers pass `Array.from(bytes)` from JS.
-    #[serde(default)]
-    pub body: Option<Vec<u8>>,
-    #[serde(default)]
-    pub auth_ref: Option<AuthRef>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BinaryHttpResponse {
-    pub status: u16,
-    pub headers: HashMap<String, String>,
-    pub body: Vec<u8>,
-}
-
 /// Re-runs the outbound host/scheme allowlist on every redirect hop.
 /// `validate_outbound_*` only sees the initial URL; without this a
 /// compromised or open-redirect-prone allowlisted host could 3xx the
@@ -271,8 +283,8 @@ const ZOTERO_LOCAL_PORT: u16 = 23119;
 const OLLAMA_DEFAULT_PORT: u16 = 11434;
 
 /// The Ollama port from `integrations.ai.ollamaBaseUrl`, when the user pointed
-/// the local AI daemon at a non-default port. Seeded at startup and refreshed on
-/// `save_settings` — settings are not reachable from this module (nor from the
+/// the local AI daemon at a non-default port. Kept current by
+/// `apply_runtime_settings`; settings are not reachable from this module (nor from the
 /// redirect policy, which has no `AppHandle`), so the one value the loopback
 /// allowlist needs is mirrored here.
 static LOCAL_AI_PORT: AtomicU32 = AtomicU32::new(0);
@@ -420,10 +432,9 @@ pub fn validate_outbound_request(
 
 // Bound how much we buffer from a response. The whole body is held in memory
 // and crosses the IPC bridge, so an unbounded read of a malicious/buggy server
-// (or an F1-style redirect target) is an OOM vector. Text responses are API
-// JSON; binary is cloud file content, so it gets a larger budget.
+// (or an F1-style redirect target) is an OOM vector. These are API
+// JSON.
 const MAX_TEXT_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_BINARY_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
 
 /// Split from [`HttpError`] so callers that own their own error domain
 /// (WebDAV) can map an over-cap body and a plain read failure separately.
@@ -660,27 +671,18 @@ async fn auth_header_value(auth: &AuthRef, host: &str) -> Result<Option<String>,
     Ok(secret.map(|secret| format!("{}{}", auth.prefix, secret)))
 }
 
-/// Request body variant for [`build_outbound_request`]. Text and bytes share
-/// the whole validate/headers/auth path; only the payload type differs.
-pub(crate) enum OutboundBody<'a> {
-    None,
-    Text(&'a str),
-    Bytes(&'a [u8]),
-}
-
 /// The single place that turns request parts into a `reqwest::RequestBuilder`:
 /// validates the outbound URL + headers against the allowlist, attaches the
 /// caller headers, resolves the auth secret through [`auth_header_value`] (so
 /// OAuth token-bundle refresh happens uniformly), and sets the body. Every
-/// outbound path — `http_request`, `http_request_bytes`, and the AI stream —
-/// composes this so auth handling never diverges per call site.
+/// outbound path (`http_request` and the AI stream) composes this so auth handling never diverges per call site.
 pub(crate) async fn build_outbound_request(
     client: &Client,
     method: &str,
     url: &str,
     headers: &HashMap<String, String>,
     auth: Option<&AuthRef>,
-    body: OutboundBody<'_>,
+    body: Option<&str>,
 ) -> Result<reqwest::RequestBuilder, HttpError> {
     let method = parse_method(method)?;
     validate_outbound_request(url, headers, auth)?;
@@ -697,11 +699,9 @@ pub(crate) async fn build_outbound_request(
         }
     }
 
-    builder = match body {
-        OutboundBody::None => builder,
-        OutboundBody::Text(text) => builder.body(text.to_owned()),
-        OutboundBody::Bytes(bytes) => builder.body(bytes.to_vec()),
-    };
+    if let Some(text) = body {
+        builder = builder.body(text.to_owned());
+    }
 
     Ok(builder)
 }
@@ -710,12 +710,15 @@ async fn perform_once(
     req: &HttpRequest,
     auth: Option<&AuthRef>,
 ) -> Result<HttpResponse, HttpError> {
-    let body = req
-        .body
-        .as_deref()
-        .map_or(OutboundBody::None, OutboundBody::Text);
-    let builder =
-        build_outbound_request(client(), &req.method, &req.url, &req.headers, auth, body).await?;
+    let builder = build_outbound_request(
+        client(),
+        &req.method,
+        &req.url,
+        &req.headers,
+        auth,
+        req.body.as_deref(),
+    )
+    .await?;
 
     let res = builder
         .send()
@@ -747,7 +750,7 @@ async fn perform_once(
 /// new access token and which keyring entry to overwrite.
 #[tauri::command]
 pub async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
-    http_request_inner(req).await.map_err(|e| e.to_string())
+    contain(async { http_request_inner(req).await.map_err(|e| e.to_string()) }).await
 }
 
 async fn http_request_inner(req: HttpRequest) -> Result<HttpResponse, HttpError> {
@@ -759,84 +762,6 @@ async fn http_request_inner(req: HttpRequest) -> Result<HttpResponse, HttpError>
         }
         Err(other) => Err(other),
     }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BinaryRespMeta<'a> {
-    status: u16,
-    headers: &'a HashMap<String, String>,
-}
-
-/// Binary-safe variant of [`http_request`] — the upload body is raw bytes and
-/// the response body comes back through the raw IPC channel.
-///
-/// The response is returned as a framed [`tauri::ipc::Response`]
-/// (`[u32 LE meta_len][meta JSON][body]`, see [`crate::integrations::ipc`])
-/// instead of a `{status, headers, body: Vec<u8>}` struct: a serde `Vec<u8>`
-/// crosses the bridge as a JSON number array (~3-4x bloat, triple-buffered),
-/// which every cloud download/upload would pay. The status + headers ride in
-/// the small JSON prefix; the bytes stay raw. (The request body is still a JSON
-/// array for now — the upload-side raw-request conversion is the remaining
-/// half of this change.)
-#[tauri::command]
-pub async fn http_request_bytes(req: BinaryHttpRequest) -> Result<tauri::ipc::Response, String> {
-    http_request_bytes_inner(req)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-async fn http_request_bytes_inner(
-    req: BinaryHttpRequest,
-) -> Result<tauri::ipc::Response, HttpError> {
-    let res = match perform_once_bytes(&req, req.auth_ref.as_ref()).await {
-        Ok(res) => res,
-        Err(HttpError::Network(_)) => {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            perform_once_bytes(&req, req.auth_ref.as_ref()).await?
-        }
-        Err(other) => return Err(other),
-    };
-    let meta = BinaryRespMeta {
-        status: res.status,
-        headers: &res.headers,
-    };
-    let meta_json = serde_json::to_vec(&meta)
-        .map_err(|e| HttpError::Network(format!("response meta encode: {e}")))?;
-    Ok(tauri::ipc::Response::new(
-        crate::integrations::ipc::frame_meta_body(&meta_json, &res.body),
-    ))
-}
-
-async fn perform_once_bytes(
-    req: &BinaryHttpRequest,
-    auth: Option<&AuthRef>,
-) -> Result<BinaryHttpResponse, HttpError> {
-    let body = req
-        .body
-        .as_deref()
-        .map_or(OutboundBody::None, OutboundBody::Bytes);
-    let builder =
-        build_outbound_request(client(), &req.method, &req.url, &req.headers, auth, body).await?;
-
-    let res = builder
-        .send()
-        .await
-        .map_err(|e| HttpError::Network(e.to_string()))?;
-
-    let status = res.status().as_u16();
-    let headers = res
-        .headers()
-        .iter()
-        .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
-        .collect();
-    let bytes = read_body_capped(res, MAX_BINARY_RESPONSE_BYTES).await?;
-
-    Ok(BinaryHttpResponse {
-        status,
-        headers,
-        body: bytes,
-    })
 }
 
 #[cfg(test)]

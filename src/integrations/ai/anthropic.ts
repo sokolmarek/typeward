@@ -10,6 +10,7 @@
  * dashboard you'd see in their docs.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import { aiStream, type AiStreamChunk } from "~/integrations/ai/stream";
 import type {
@@ -61,7 +62,9 @@ export function createAnthropicProvider(): AiProvider {
         authRef: auth,
       });
       if (res.status < 200 || res.status >= 300) {
-        throw new Error(`Anthropic /models failed (status ${res.status})`);
+        throw new Error(
+          t("{request} failed (status {status})", { request: "Anthropic /models", status: res.status }),
+        );
       }
       const list = JSON.parse(res.body) as AnthropicModelList;
       return list.data.map((m) => ({
@@ -146,7 +149,7 @@ async function* mapChunks(
   stream: AsyncIterable<AiStreamChunk>,
 ): AsyncIterable<ChatChunk> {
   for await (const chunk of stream) {
-    yield { delta: chunk.delta };
+    yield chunk;
   }
   yield { delta: "", done: true };
 }

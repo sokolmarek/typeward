@@ -20,9 +20,12 @@ import {
 import { Dynamic } from "solid-js/web";
 
 import { citationSnippet } from "~/adapters/format-tables";
+import { setRequestDoiLookup } from "~/commands/palette-store";
 import { errorText, notifyError } from "~/components/feedback/Toaster";
 import { Button } from "~/components/primitives/Button";
-import { refreshLibraryBib } from "~/integrations/references/aggregator";
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
+import { refreshLibraryBib, refreshProblem } from "~/integrations/references/aggregator";
 import {
   readyProviders,
   refreshAvailability,
@@ -31,11 +34,10 @@ import {
 import { citationProviders } from "~/integrations/references/registry";
 import type { Citation, LibraryNode } from "~/integrations/types";
 import { installDismiss } from "~/lib/dismiss";
+import { inBackground } from "~/lib/in-background";
 import { handleListboxKeydown, useListboxOpenFocus } from "~/lib/listbox-nav";
 import { insertAtCursor } from "~/stores/editor-view-store";
 import { project } from "~/stores/editor-store";
-
-import { DoiLookupDialog } from "./DoiLookupDialog";
 
 /**
  * Sidebar tab listing references. Two selectors: the reference **manager**
@@ -90,9 +92,7 @@ function orderedTree(nodes: LibraryNode[]): Array<{ node: LibraryNode; depth: nu
   const out: Array<{ node: LibraryNode; depth: number }> = [];
   const visited = new Set<string>();
   const walk = (parent: string | undefined, depth: number) => {
-    const siblings = [...(byParent.get(parent) ?? [])].sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-    );
+    const siblings = [...(byParent.get(parent) ?? [])].sort((a, b) => compare(a.name, b.name));
     for (const n of siblings) {
       if (visited.has(n.id)) continue; // guard against malformed parent cycles
       visited.add(n.id);
@@ -138,7 +138,6 @@ export const ReferencesPanel: Component = () => {
     queryTimer = setTimeout(() => setDebouncedQuery(value), QUERY_DEBOUNCE_MS);
   };
   onCleanup(() => clearTimeout(queryTimer));
-  const [doiOpen, setDoiOpen] = createSignal(false);
   const [refreshTick, setRefreshTick] = createSignal(0);
   const [searchError, setSearchError] = createSignal(false);
 
@@ -191,7 +190,7 @@ export const ReferencesPanel: Component = () => {
       try {
         const libs = provider.listLibraryNodes
           ? await provider.listLibraryNodes()
-          : [{ id: provider.displayName, name: provider.displayName, kind: "library" as const }];
+          : [{ id: pid, name: provider.displayName, kind: "library" as const }];
         return { pid, libs };
       } catch {
         return { pid, libs: [] };
@@ -308,14 +307,10 @@ export const ReferencesPanel: Component = () => {
     refreshAvailability();
     try {
       const result = await refreshLibraryBib(proj);
-      if (result.providersFailed > 0) {
-        notifyError(
-          `${result.providersFailed} reference source${result.providersFailed === 1 ? "" : "s"} failed`,
-          result.failures.map((f) => `${f.providerId}: ${f.message}`).join("\n"),
-        );
-      }
+      const problem = refreshProblem(result);
+      if (problem) notifyError(problem.title, problem.detail);
     } catch (e) {
-      notifyError("Couldn't refresh references", errorText(e));
+      notifyError(t("Couldn't refresh references"), errorText(e));
       return;
     }
     setRefreshTick((t) => t + 1);
@@ -332,9 +327,9 @@ export const ReferencesPanel: Component = () => {
         fallback={
           <div class="px-4 py-6 text-center text-sm text-fg-3">
             <BookMarked class="mx-auto mb-2 ui-icon-menu text-fg-3/60" />
-            <div class="text-fg-2">No reference providers configured.</div>
+            <div class="text-fg-2">{t("No reference providers configured.")}</div>
             <div class="mt-1">
-              Connect Zotero or Mendeley in Settings → Integrations to start.
+              {t("Connect Zotero or Mendeley in Settings → References to start.")}
             </div>
           </div>
         }
@@ -347,7 +342,7 @@ export const ReferencesPanel: Component = () => {
               selectedId={null}
               icon={BookMarked}
               loading={refsAvailabilityLoading()}
-              placeholder="Select a reference manager…"
+              placeholder={t("Select a reference manager…")}
               onSelect={selectProvider}
             />
           </div>
@@ -376,8 +371,8 @@ export const ReferencesPanel: Component = () => {
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Refresh library"
-              onClick={handleRefresh}
+              aria-label={t("Refresh library")}
+              onClick={() => inBackground(handleRefresh())}
             >
               <RefreshCw class="ui-icon-sm" />
             </Button>
@@ -386,11 +381,12 @@ export const ReferencesPanel: Component = () => {
 
         <Show when={selectedNodeId()}>
           <div class="flex flex-shrink-0 items-center gap-2 border-b border-glass-stroke px-2.5 py-2">
-            <div class="glass-inset flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
+            <div class="glass-inset flex h-7 pointer-coarse:min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 focus-within:ring-1 focus-within:ring-[var(--color-accent-1)]">
               <Search class="ui-icon-sm flex-shrink-0 text-fg-3" />
               <input
                 type="search"
-                placeholder="Search references…"
+                placeholder={t("Search references…")}
+                aria-label={t("Search references")}
                 value={query()}
                 onInput={(e) => updateQuery(e.currentTarget.value)}
                 class="h-full min-w-0 flex-1 bg-transparent text-sm text-fg-1 placeholder:text-fg-2 outline-none"
@@ -410,20 +406,20 @@ export const ReferencesPanel: Component = () => {
                   fallback={
                     <Show
                       when={!refsAvailabilityLoading()}
-                      fallback={<div class="text-fg-2">Checking reference managers…</div>}
+                      fallback={<div class="text-fg-2">{t("Checking reference managers…")}</div>}
                     >
                       <Show
                         when={sources().length > 0}
                         fallback={
                           <>
-                            <div class="text-fg-2">No reference managers are reachable.</div>
+                            <div class="text-fg-2">{t("No reference managers are reachable.")}</div>
                             <div class="mt-1">
-                              Make sure Zotero is running, or check Settings → Integrations.
+                              {t("Make sure Zotero is running, or check Settings → References.")}
                             </div>
                           </>
                         }
                       >
-                        <div class="text-fg-2">Choose a reference manager above.</div>
+                        <div class="text-fg-2">{t("Choose a reference manager above.")}</div>
                       </Show>
                     </Show>
                   }
@@ -432,13 +428,13 @@ export const ReferencesPanel: Component = () => {
                     when={!librariesRes.loading && !collectionsRes.loading}
                     fallback={
                       <div class="text-fg-2">
-                        {librariesRes.loading ? "Loading libraries…" : "Loading folders…"}
+                        {librariesRes.loading ? t("Loading libraries…") : t("Loading folders…")}
                       </div>
                     }
                   >
-                    <div class="text-fg-2">No libraries found.</div>
+                    <div class="text-fg-2">{t("No libraries found.")}</div>
                     <div class="mt-1">
-                      Make sure the reference manager is reachable and try Refresh.
+                      {t("Make sure the reference manager is reachable and try Refresh.")}
                     </div>
                   </Show>
                 </Show>
@@ -450,12 +446,14 @@ export const ReferencesPanel: Component = () => {
               fallback={
                 <div class="px-4 py-6 text-center text-sm text-fg-3">
                   {results.loading
-                    ? "Loading references…"
+                    ? t("Loading references…")
                     : searchError()
-                      ? "Couldn't load references. Check that the reference manager is running, then Refresh."
+                      ? t(
+                          "Couldn't load references. Check that the reference manager is running, then Refresh.",
+                        )
                       : query().trim()
-                        ? "No matches."
-                        : "This library is empty."}
+                        ? t("No matches.")
+                        : t("This library is empty.")}
                 </div>
               }
             >
@@ -490,7 +488,11 @@ export const ReferencesPanel: Component = () => {
               </For>
               <Show when={hiddenCount() > 0}>
                 <div class="px-4 py-3 text-center text-sm text-fg-3">
-                  {hiddenCount()} more. Refine your search to see them.
+                  {tn(
+                    hiddenCount(),
+                    "{n} more. Refine your search to see them.",
+                    "{n} more. Refine your search to see them.",
+                  )}
                 </div>
               </Show>
             </Show>
@@ -503,18 +505,12 @@ export const ReferencesPanel: Component = () => {
             size="sm"
             class="w-full"
             leadingIcon={<Plus class="ui-icon-sm" />}
-            onClick={() => setDoiOpen(true)}
+            onClick={() => setRequestDoiLookup(true)}
           >
-            Add from DOI
+            {t("Add from DOI")}
           </Button>
         </div>
       </Show>
-
-      <DoiLookupDialog
-        open={doiOpen()}
-        onOpenChange={setDoiOpen}
-        onAdded={() => setRefreshTick((t) => t + 1)}
-      />
     </div>
   );
 };
@@ -538,8 +534,8 @@ const FlatSelect: Component<{
   const label = () => {
     const sel = props.items.find((p) => p.id === props.selectedId)?.name ?? props.selectedName;
     if (sel) return sel;
-    if (props.items.length === 0) return props.loading ? "Loading…" : "Nothing available";
-    return props.placeholder ?? "Select…";
+    if (props.items.length === 0) return props.loading ? t("Looking for managers…") : t("Nothing available");
+    return props.placeholder ?? t("Select…");
   };
 
   return (
@@ -554,7 +550,7 @@ const FlatSelect: Component<{
             aria-haspopup="listbox"
             aria-expanded={open()}
             title={props.selectedName}
-            class="glass-inset flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+            class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-[var(--ui-disabled-opacity)]"
           >
             <Dynamic component={props.icon} class="ui-icon-sm flex-shrink-0 text-fg-3" />
             <span
@@ -573,7 +569,7 @@ const FlatSelect: Component<{
           aria-haspopup="listbox"
           aria-expanded={open()}
           title={props.selectedName}
-          class="glass-inset flex h-7 flex-shrink-0 items-center gap-0.5 rounded-md px-1.5"
+          class="glass-inset flex h-7 pointer-coarse:min-h-11 flex-shrink-0 items-center gap-0.5 rounded-md px-1.5"
         >
           <Dynamic component={props.icon} class="ui-icon-sm flex-shrink-0 text-fg-3" />
           <ChevronDown class="ui-icon-sm flex-shrink-0 text-fg-3" />
@@ -643,7 +639,11 @@ const TreeSelect: Component<{
   const ordered = createMemo(() => orderedTree(props.nodes));
   const label = () =>
     props.selected?.name ??
-    (props.disabled ? "Choose a manager first" : props.loading ? "Loading libraries…" : "Select a library…");
+    (props.disabled
+      ? t("Choose a manager first")
+      : props.loading
+        ? t("Loading libraries…")
+        : t("Select a library…"));
 
   return (
     <div ref={rootRef} class="relative min-w-0 flex-1">
@@ -654,7 +654,7 @@ const TreeSelect: Component<{
         aria-haspopup="listbox"
         aria-expanded={open()}
         title={nodePath(props.selected?.id ?? null, props.nodes)}
-        class="glass-inset flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-60"
+        class="glass-inset flex h-7 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-left disabled:opacity-[var(--ui-disabled-opacity)]"
       >
         <Folder class="ui-icon-sm flex-shrink-0 text-fg-3" />
         <span

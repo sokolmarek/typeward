@@ -5,6 +5,7 @@ import {
   cursorPathForCacheRoot,
   legacyProviderStateDir,
   normalizeRemoteRelPath,
+  pathKey,
   providerStateSegment,
 } from "./paths";
 
@@ -68,5 +69,57 @@ describe("normalizeRemoteRelPath", () => {
       /internal state/,
     );
     expect(() => normalizeRemoteRelPath("nested/.TypeWard/cursor")).toThrow(/internal state/);
+  });
+
+  // Windows opens the real folder through each of these names.
+  it.each([".typeward./project.json", ".typeward /x", "a/.Typeward. ./x", "TYPEWA~1/project.json"])(
+    "rejects %j, another name for the internal state",
+    (path) => {
+      expect(() => normalizeRemoteRelPath(path)).toThrow(/internal state/);
+    },
+  );
+
+  // Git runs what it finds in .git/hooks.
+  it.each([
+    ".git/hooks/pre-commit",
+    "chapters/.GIT/config",
+    ".git./hooks/pre-commit",
+    ".git::$INDEX_ALLOCATION/hooks/pre-commit",
+    "GIT~1/hooks/pre-commit",
+    "gi7eba~1/hooks/pre-commit",
+    ".g\u200cit/hooks/pre-commit",
+    ".git",
+  ])("rejects %j, which would write into a git folder", (path) => {
+    expect(() => normalizeRemoteRelPath(path)).toThrow(/internal state/);
+  });
+
+  it.each([".gitignore", ".github/x.yml", "git/notes.tex", "digit~1.tex", ".typeward-notes.md"])(
+    "accepts %j",
+    (path) => {
+      expect(normalizeRemoteRelPath(path)).toBe(path);
+    },
+  );
+
+  it("keeps spaces at the edge of a name, which make it a different file", () => {
+    expect(normalizeRemoteRelPath(" draft.tex")).toBe(" draft.tex");
+    expect(normalizeRemoteRelPath("fig/plot.png ")).toBe("fig/plot.png ");
+  });
+
+  it.each([" ", "a/ /b.tex", "a/.. /b.tex", "a/...", "a/."])(
+    "rejects %j, whose name Windows reduces to nothing",
+    (path) => {
+      expect(() => normalizeRemoteRelPath(path)).toThrow(/Unsafe remote path/);
+    },
+  );
+});
+
+describe("pathKey", () => {
+  it("is shared by names that open the same file on Windows or macOS", () => {
+    const key = pathKey("fig/résumé.tex");
+    for (const same of ["Fig/Résumé.tex", "fig/résumé.tex".normalize("NFD"), "fig./résumé.tex. "]) {
+      expect(pathKey(same)).toBe(key);
+    }
+    expect(pathKey("fig/resume.tex")).not.toBe(key);
+    expect(pathKey(" fig/résumé.tex")).not.toBe(key);
   });
 });

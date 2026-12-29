@@ -26,6 +26,7 @@
  * panel can list and filter by library or collection.
  */
 
+import { t } from "~/i18n";
 import { httpRequest } from "~/integrations/http";
 import type {
   Citation,
@@ -43,6 +44,7 @@ import {
   collNodeId,
   isValidKey,
   libNodeId,
+  personalLibrary,
   pruneTrashedCollections,
   resolveNode,
 } from "./nodes";
@@ -60,9 +62,7 @@ const BBT_COLLECTION_URL = (collKey: string) =>
   `${BASE}/better-bibtex/collection?/1/${encodeURIComponent(collKey)}.bibtex`;
 const GROUPS_URL = `${BASE}/api/users/0/groups?format=json`;
 const PERSONAL_ITEMS = `${BASE}/api/users/0/items`;
-const PERSONAL_LIBRARY_NAME = "My Library";
 const CACHE_TTL_MS = 60_000;
-const LIST_LIMIT = 200;
 const MAX_COLLECTION_PAGES = 25; // 2500 collections cap during discovery
 
 interface TaggedEntry {
@@ -142,7 +142,7 @@ export async function probeZoteroLocalApi(): Promise<boolean> {
 
 /** Discover the personal library plus any group libraries via the local API. */
 async function discoverLibraries(localApi: boolean): Promise<LibraryRef[]> {
-  const libs: LibraryRef[] = [{ id: "user", name: PERSONAL_LIBRARY_NAME, kind: "user" }];
+  const libs: LibraryRef[] = [personalLibrary()];
   if (!localApi) return libs;
   try {
     const res = await httpRequest({ method: "GET", url: GROUPS_URL });
@@ -155,7 +155,7 @@ async function discoverLibraries(localApi: boolean): Promise<LibraryRef[]> {
       for (const g of arr) {
         const id = String(g.id ?? g.data?.id ?? "");
         if (!id) continue;
-        libs.push({ id, name: g.data?.name ?? g.name ?? `Group ${id}`, kind: "group" });
+        libs.push({ id, name: g.data?.name ?? g.name ?? t("Group {id}", { id }), kind: "group" });
       }
     }
   } catch {
@@ -223,7 +223,7 @@ async function exportViaLocalApi(itemsUrl: string): Promise<string> {
       url: `${itemsUrl}?format=bibtex&limit=${PAGE}&start=${start}`,
     });
     if (res.status < 200 || res.status >= 300) {
-      throw new Error(`Zotero local API export failed (status ${res.status})`);
+      throw new Error(t("Zotero local API export failed (status {status})", { status: res.status }));
     }
     return res.body;
   };
@@ -232,7 +232,7 @@ async function exportViaLocalApi(itemsUrl: string): Promise<string> {
     url: `${itemsUrl}?format=bibtex&limit=${PAGE}&start=0`,
   });
   if (first.status < 200 || first.status >= 300) {
-    throw new Error(`Zotero local API export failed (status ${first.status})`);
+    throw new Error(t("Zotero local API export failed (status {status})", { status: first.status }));
   }
   const total = Number(
     first.headers["total-results"] ?? first.headers["Total-Results"] ?? 0,
@@ -338,9 +338,9 @@ export function createBetterBibTexProvider(): CitationProvider {
     const { libraries, serverUp, localApi } = await loadLibraries();
     if (!serverUp && !localApi) {
       throw new Error(
-        "Zotero isn't reachable on 127.0.0.1:23119. Start Zotero 7 and enable " +
-          "\"Allow other applications on this computer to communicate with Zotero\" " +
-          "(Settings → Advanced). The Better BibTeX plugin is optional.",
+        t(
+          'Zotero isn\'t reachable on 127.0.0.1:23119. Start Zotero 7 and enable "Allow other applications on this computer to communicate with Zotero" (Settings → Advanced). The Better BibTeX plugin is optional.',
+        ),
       );
     }
 
@@ -364,7 +364,7 @@ export function createBetterBibTexProvider(): CitationProvider {
     // Every export threw (transient outage) — don't cache the empty result, so
     // the next call retries instead of serving blank for the full TTL.
     if (!anySuccess && libraries.length > 0) {
-      throw new Error("Zotero export failed for every library.");
+      throw new Error(t("Zotero export failed for every library."));
     }
 
     cache = { fetchedAt: now, bibtex: blocks.join("\n\n"), entries };
@@ -423,7 +423,9 @@ export function createBetterBibTexProvider(): CitationProvider {
   return {
     id: "zotero-better-bibtex",
     category: "references",
-    displayName: "Zotero (local)",
+    get displayName() {
+      return t("Zotero (local)");
+    },
 
     async status(): Promise<ProviderStatus> {
       const { serverUp, localApi } = await loadLibraries();
@@ -449,7 +451,9 @@ export function createBetterBibTexProvider(): CitationProvider {
       if (!serverUp && !localApi) return [];
       const nodes: LibraryNode[] = libraries.map((lib) => ({
         id: libNodeId(lib),
-        name: lib.name,
+        get name() {
+          return lib.name;
+        },
         kind: "library",
       }));
       nodeCache = { fetchedAt: now, nodes };
@@ -496,14 +500,13 @@ export function createBetterBibTexProvider(): CitationProvider {
 
       return pool
         .filter((e) => matchesQuery(e, q))
-        .slice(0, LIST_LIMIT)
         .map(toCitation);
     },
 
     async fetchEntry(key: string) {
       const { entries } = await refresh();
       const entry = entries.find((e) => e.key === key);
-      if (!entry) throw new Error(`Citation key '${key}' not found in the Zotero library`);
+      if (!entry) throw new Error(t("Citation key '{key}' not found in the Zotero library", { key }));
       return { key, source: entry.source };
     },
   };

@@ -1,5 +1,5 @@
 /**
- * Pure reducer logic for the editor view pool (see text-shell.tsx CenterPane).
+ * Pure reducer logic for the editor view pool (see shells/EditorPool.tsx).
  * The pool keeps several files' CodeMirror views mounted at once so a tab switch
  * to an already-open file is a display flip rather than a height-map rebuild.
  *
@@ -15,6 +15,8 @@ export interface PoolEntry {
   /** Absolute file path — the supersession identity (at most one live view per path). */
   path: string;
   relPath: string;
+  /** The tab the view belongs to. Unlike the path it survives a rename. */
+  tabId?: number;
 }
 
 /**

@@ -26,6 +26,8 @@ const ALL_IDS: AiProviderId[] = ["anthropic", "openai", "gemini", "ollama"];
 
 interface RegistryEntry {
   provider: AiProvider;
+  /** The address the provider was made for. Ollama only. */
+  baseUrl?: string;
 }
 
 const [registry, setRegistry] = createSignal<Map<AiProviderId, RegistryEntry>>(new Map());
@@ -36,12 +38,13 @@ export function getAvailableProviderIds(): readonly AiProviderId[] {
 }
 
 export function getProvider(id: AiProviderId, ollamaBaseUrl?: string): AiProvider {
+  const baseUrl = id === "ollama" ? ollamaBaseUrl : undefined;
   const existing = registry().get(id);
-  if (existing) return existing.provider;
-  const provider = instantiate(id, ollamaBaseUrl);
+  if (existing && existing.baseUrl === baseUrl) return existing.provider;
+  const provider = instantiate(id, baseUrl);
   setRegistry((m) => {
     const next = new Map(m);
-    next.set(id, { provider });
+    next.set(id, { provider, baseUrl });
     return next;
   });
   return provider;

@@ -20,7 +20,7 @@
 }
 
 [data-accent="indigo-pink"] {
-  --color-accent-1: #6c6ff2; /* nudged lighter (was #6366f1) so dark fg clears 4.6:1 */
+  --color-accent-1: #8d90f5; /* light enough for links on the panels of the dark themes */
   --color-accent-2: #ec4899;
   --color-accent-fg: #111314; /* dark ink — bright accent (was #ffffff) */
 }

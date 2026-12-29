@@ -72,3 +72,13 @@ export function refsAvailability(): RefsAvailability {
   if (!settledOnce()) return "unknown";
   return ready.length > 0 ? "some-ready" : "none-ready";
 }
+
+/**
+ * Whether there is a library to show in the sidebar. Refs earns its tab once at
+ * least one citation provider is registered (configured) AND the reachability
+ * probe hasn't proven every provider unreachable. Configured-but-unknown still
+ * shows the tab; it only drops out after a definitive all-unreachable result
+ * (e.g. Zotero enabled but closed).
+ */
+export const showRefs = (): boolean =>
+  citationProviders().length > 0 && refsAvailability() !== "none-ready";

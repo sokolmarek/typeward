@@ -1,131 +1,74 @@
-import { describeIpcError } from "~/lib/errors";
-import { trashLabel } from "~/lib/platform-nouns";
-import { useNavigate } from "@solidjs/router";
-import {
-  CalendarClock,
-  Cloud,
-  FileText,
-  FolderOpen,
-  GitBranch,
-  MoreHorizontal,
-  PanelLeft,
-  Plus,
-  SearchX,
-  Trash2,
-  Users,
-  X,
-} from "lucide-solid";
-import type { Component } from "solid-js";
-import {
-  For,
-  Match,
-  Show,
-  Switch,
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  onMount,
-} from "solid-js";
-import type { Project, ProjectFormat } from "~/adapters/types";
-import { stripMarkupForWordCount } from "~/adapters/format-tables";
-import { createCloudBackedProject } from "~/integrations/cloud/create";
-import {
-  CLOUD_PROJECTS_FOLDER,
-  remoteProjectFolder,
-} from "~/integrations/cloud/core";
-import {
-  cloudProviderForAccount,
-  readCloudOrigin,
-  type CloudAccountRef,
-} from "~/integrations/cloud/registry";
-import { CloneDialog } from "~/components/vcs/CloneDialog";
-import { TemplateGallery } from "~/components/templates/TemplateGallery";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import * as ipc from "~/ipc";
-import type { SpaceDef } from "~/ipc";
-import { integrationsSettings, projectsRoot } from "~/stores/settings-store";
+import { useNavigate } from "@solidjs/router";
+import { PanelLeft, X } from "lucide-solid";
+import type { Component } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import type { Project } from "~/adapters/types";
+import { requestNewProject_, setRequestNewProject } from "~/commands/palette-store";
 import { AmbientBackdrop } from "~/components/layout/AmbientBackdrop";
 import { TopBar } from "~/components/layout/TopBar";
-// Aliased: solid-js's control-flow Switch is already imported above.
-import { Switch as ToggleSwitch } from "~/components/forms/Switch";
-import { TextField } from "~/components/forms/TextField";
-import { Dialog } from "~/components/primitives/Dialog";
-import { Button } from "~/components/primitives/Button";
 import { IconButton } from "~/components/primitives/IconButton";
-import { KbdHint } from "~/components/primitives/KbdHint";
-import {
-  openNotifications,
-  toggleNotifications,
-  unreadCount,
-} from "~/stores/notifications-store";
 import { LibrarySidebar } from "~/components/projects/LibrarySidebar";
 import { LibraryViewControls } from "~/components/projects/LibraryViewControls";
 import { ProjectMenu } from "~/components/projects/ProjectMenu";
 import { TagEditorPopover } from "~/components/projects/TagEditorPopover";
 import type { LibrarySelection } from "~/components/projects/library-selection";
-import { tagTint, tintColor } from "~/components/projects/tints";
+import { TemplateGallery } from "~/components/templates/TemplateGallery";
+import { t, tn } from "~/i18n";
+import { compare } from "~/i18n/format";
+import { syncStopped } from "~/integrations/cloud/init";
+import { readCloudOrigin } from "~/integrations/cloud/registry";
+import * as ipc from "~/ipc";
 import { dismissBootSplash } from "~/lib/boot-splash";
+import { sampleFormat } from "~/lib/compile-readiness";
 import { installDismiss } from "~/lib/dismiss";
+import { describeIpcError, isOutsideProjectsRootError } from "~/lib/errors";
+import { inBackground } from "~/lib/in-background";
+import { closeProject } from "~/lib/open-project";
+import { isTauriAndroid, isTauriMobile } from "~/lib/platform";
+import { openSample } from "~/lib/sample-project";
 import { notifyError, notifySuccess } from "~/lib/toast";
-import { absoluteStamp, relativeTime } from "~/lib/time";
-import { openPalette } from "~/commands/actions";
+import { project as editorProject } from "~/stores/editor-store";
+import { isTabletLayout } from "~/stores/layout-mode";
+import { setPreviousRoute } from "~/stores/nav-store";
+import { openNotifications, toggleNotifications, unreadCount } from "~/stores/notifications-store";
 import {
-  requestNewProject_,
-  setRequestNewProject,
-} from "~/commands/palette-store";
-import {
-  create,
   duplicate,
   error as projectsError,
-  isShared,
   isTrashed,
-  isYours,
   loading,
   projects,
   refresh,
   remove,
   rename,
-  setDeadline,
   setTrashed,
 } from "~/stores/projects-store";
-import {
-  DEADLINE_TONE_COLOR,
-  deadlineStatus,
-} from "~/lib/deadlines";
-import { project as editorProject, setProject } from "~/stores/editor-store";
-import { setPreviousRoute } from "~/stores/nav-store";
-import { isTabletViewport, touchAffordances } from "~/stores/viewport-store";
+import { compileEngine, projectsRoot } from "~/stores/settings-store";
+import { isTabletViewport } from "~/stores/viewport-store";
 import {
   defaultSort,
   defaultView,
   notificationsPanelDefault,
-  projectCardWords,
   spaces,
 } from "~/stores/workspace-store";
+import { DeadlinePopover } from "./DeadlinePopover";
+import { DeleteConfirmDialog, NameDialog, RestorePromptDialog } from "./dialogs";
+import { EmptyLibrary } from "./EmptyStates";
+import { pickZipProject } from "./import-zip";
+import { LibraryBar, LibraryMoreSheet } from "./LibraryBar";
+import { NewProjectDialog } from "./NewProjectDialog";
+import { ProjectGrid, ProjectList } from "./ProjectCollection";
 
-// =================================================================
-// Display metadata helpers
-// =================================================================
+const isCloud = (p: Project | null): boolean => p !== null && readCloudOrigin(p) !== null;
 
-const FORMAT_LABEL: Record<ProjectFormat, string> = {
-  latex: "LaTeX",
-  typst: "Typst",
-};
-
-// Theme-aware via CSS vars set in tokens.css + light theme overrides.
-const FORMAT_ACCENT: Record<ProjectFormat, string> = {
-  latex: "var(--format-latex)",
-  typst: "var(--format-typst)",
-};
-
-// =================================================================
-// Screen root
-// =================================================================
+/** A project, and where in the window its menu or popover opens. */
+type Anchored = { project: Project; x: number; y: number };
 
 const ProjectsScreen: Component = () => {
   const navigate = useNavigate();
   const [dialogOpen, setDialogOpen] = createSignal(false);
+  const [galleryOpen, setGalleryOpen] = createSignal(false);
+  const [openingSample, setOpeningSample] = createSignal(false);
   const [importError, setImportError] = createSignal<string | null>(null);
   // The drawer itself lives at the App root now; entering the library with
   // the persisted default-open preference still opens it.
@@ -140,10 +83,11 @@ const ProjectsScreen: Component = () => {
   // drawer (NotificationsPanel house pattern: stays mounted, transform +
   // inert while closed) toggled from the toolbar row.
   const [libraryOpen, setLibraryOpen] = createSignal(false);
+  const sidebarInDrawer = () => isTabletLayout() || isTabletViewport();
   let libraryDrawerRef: HTMLDivElement | undefined;
   installDismiss(
     () => libraryDrawerRef,
-    () => isTabletViewport() && libraryOpen(),
+    () => sidebarInDrawer() && libraryOpen(),
     () => setLibraryOpen(false),
     // The toggle's own click would otherwise close + immediately reopen.
     { ignoreSelector: "[data-library-toggle]" },
@@ -152,7 +96,7 @@ const ProjectsScreen: Component = () => {
   // Crossing back to desktop re-docks the sidebar; a drawer left open would
   // strand its scrim over the library.
   createEffect(() => {
-    if (!isTabletViewport() && libraryOpen()) setLibraryOpen(false);
+    if (!sidebarInDrawer() && libraryOpen()) setLibraryOpen(false);
   });
 
   // Focus contract (LogsSheet pattern): move into the drawer on open; hand
@@ -171,7 +115,7 @@ const ProjectsScreen: Component = () => {
             libraryDrawerRef.contains(active));
         if (focusIsLoose) {
           document
-            .querySelector<HTMLElement>('button[aria-label="Library filters"]')
+            .querySelector<HTMLElement>("[data-library-toggle]")
             ?.focus();
         }
       }
@@ -194,12 +138,11 @@ const ProjectsScreen: Component = () => {
     }
   });
 
-  // Context menu, tag editor, and the rename/duplicate/delete dialogs are all
-  // driven from screen-level signals so a single instance serves every card.
-  const [menu, setMenu] =
-    createSignal<{ project: Project; x: number; y: number } | null>(null);
-  const [tagEditor, setTagEditor] =
-    createSignal<{ project: Project; x: number; y: number } | null>(null);
+  // Context menu, tag and deadline popovers, and the rename/duplicate/delete
+  // dialogs are all driven from screen-level signals so a single instance serves every card.
+  const [menu, setMenu] = createSignal<Anchored | null>(null);
+  const [tagEditor, setTagEditor] = createSignal<Anchored | null>(null);
+  const [deadlineEditor, setDeadlineEditor] = createSignal<Anchored | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<Project | null>(null);
   const [duplicateTarget, setDuplicateTarget] = createSignal<Project | null>(null);
   const [deleteTarget, setDeleteTarget] = createSignal<Project | null>(null);
@@ -209,16 +152,38 @@ const ProjectsScreen: Component = () => {
     dismissBootSplash();
     // AppShell prefetches the library as soon as settings resolve — don't
     // stack a second list_projects on top of one already in flight.
-    if (!loading()) void refresh();
+    if (!loading()) inBackground(refresh());
   });
+
+  // Projects can change while the Files app is in front.
+  if (isTauriAndroid()) {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") inBackground(refresh());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
+  }
 
   // Import an EXISTING folder (a manually-copied repo / unzipped project) as a
   // Typeward project — distinct from "New project", which scaffolds a starter.
   const importFolder = async () => {
     setImportError(null);
+    // Android gives an app no path to a folder. One that is copied into Typeward
+    // in the Files app shows up by itself; everything else arrives as a zip.
+    if (isTauriAndroid()) {
+      try {
+        const project = await pickZipProject(t("Pick the .zip file of a project"));
+        if (!project) return;
+        await refresh();
+        openProject(project);
+      } catch (e) {
+        setImportError(t("Could not import the zip file: {reason}", { reason: describeIpcError(e) }));
+      }
+      return;
+    }
     const root = projectsRoot();
     const picked = await openFileDialog({
-      title: "Pick a project folder to import",
+      title: t("Pick a project folder to import"),
       directory: true,
       multiple: false,
       defaultPath: root || undefined,
@@ -229,13 +194,17 @@ const ProjectsScreen: Component = () => {
       await refresh();
       openProject(project);
     } catch (e) {
-      const msg = describeIpcError(e);
       setImportError(
-        /outside the projects root/i.test(msg)
-          ? `Import only works for folders inside your projects root${
-              root ? ` (${root})` : ""
-            }. Move the folder there first, or use Clone / Overleaf import from New project.`
-          : `Could not import folder: ${msg}`,
+        !isOutsideProjectsRootError(e)
+          ? t("Could not import folder: {reason}", { reason: describeIpcError(e) })
+          : root
+            ? t(
+                "Import only works for folders inside your projects root ({folder}). Move the folder there first, or use Clone / Overleaf import from New project.",
+                { folder: root },
+              )
+            : t(
+                "Import only works for folders inside your projects root. Move the folder there first, or use Clone / Overleaf import from New project.",
+              ),
       );
     }
   };
@@ -251,31 +220,46 @@ const ProjectsScreen: Component = () => {
     navigate(`/editor?path=${encodeURIComponent(project.rootPath)}`);
   };
 
+  const openNew = (project: Project) => {
+    // Not every way of making a project adds it to the library, which the
+    // project switcher lists as well.
+    inBackground(refresh());
+    openProject(project);
+  };
+
   // A trashed project can't be opened — clicking one prompts to restore first.
   const handleOpen = (project: Project) => {
     if (isTrashed(project)) setRestoreTarget(project);
     else openProject(project);
   };
 
-  // Soft-trash / restore route through the store; when the trashed project is
-  // the one currently open, tear the editor runtime (and its cloud engine) down.
+  // Soft-trash / restore route through the store. The open project is closed
+  // first, which saves its unsaved text and stops its watcher, language server
+  // and cloud engine.
   const restoreProject = async (p: Project) => {
     try {
       await setTrashed(p.rootPath, false);
     } catch (e) {
-      notifyError("Couldn't restore project", describeIpcError(e));
+      notifyError(t("Couldn't restore project"), describeIpcError(e));
     }
   };
   const trashProject = async (p: Project) => {
     try {
+      if (editorProject()?.rootPath === p.rootPath && !(await closeProject())) return;
       await setTrashed(p.rootPath, true);
-      if (editorProject()?.rootPath === p.rootPath) setProject(null);
-      notifySuccess("Moved to trash", p.name, {
-        label: "Undo",
-        run: () => void restoreProject(p),
+      const origin = readCloudOrigin(p);
+      const what = origin
+        ? t(
+            "{name} is in the trash on this device. Its files on the server stay in {path}.",
+            { name: p.name, path: origin.remotePath },
+          )
+        : p.name;
+      notifySuccess(t("Moved to trash"), what, {
+        label: t("Undo"),
+        run: () => inBackground(restoreProject(p)),
       });
     } catch (e) {
-      notifyError("Couldn't move to trash", describeIpcError(e));
+      notifyError(t("Couldn't move to trash"), describeIpcError(e));
     }
   };
 
@@ -286,9 +270,9 @@ const ProjectsScreen: Component = () => {
     const set = new Set<string>();
     for (const p of projects()) {
       if (isTrashed(p)) continue;
-      for (const t of p.tags ?? []) set.add(t);
+      for (const tag of p.tags ?? []) set.add(tag);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(set).sort(compare);
   });
 
   const untrashedCount = createMemo(
@@ -309,9 +293,7 @@ const ProjectsScreen: Component = () => {
       list = list.filter((p) => !!p.archived === (sel.kind === "archive"));
 
     // 2. Selection filter.
-    if (sel.kind === "yours") list = list.filter(isYours);
-    else if (sel.kind === "shared") list = list.filter(isShared);
-    else if (sel.kind === "space") list = list.filter((p) => p.space === sel.id);
+    if (sel.kind === "space") list = list.filter((p) => p.space === sel.id);
     else if (sel.kind === "tag")
       list = list.filter((p) => p.tags?.includes(sel.tag));
 
@@ -321,7 +303,7 @@ const ProjectsScreen: Component = () => {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.rootFile.toLowerCase().includes(q) ||
-          (p.tags ?? []).some((t) => t.toLowerCase().includes(q)),
+          (p.tags ?? []).some((tag) => tag.toLowerCase().includes(q)),
       );
     }
 
@@ -329,13 +311,12 @@ const ProjectsScreen: Component = () => {
     const sorted = [...list];
     switch (defaultSort()) {
       case "name":
-        return sorted.sort((a, b) => a.name.localeCompare(b.name));
+        return sorted.sort((a, b) => compare(a.name, b.name));
       case "name-desc":
-        return sorted.sort((a, b) => b.name.localeCompare(a.name));
+        return sorted.sort((a, b) => compare(b.name, a.name));
       case "format":
         return sorted.sort(
-          (a, b) =>
-            a.format.localeCompare(b.format) || a.name.localeCompare(b.name),
+          (a, b) => compare(a.format, b.format) || compare(a.name, b.name),
         );
       case "created":
         return sorted.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -345,7 +326,7 @@ const ProjectsScreen: Component = () => {
         return sorted.sort((a, b) => {
           const da = a.deadline ? Date.parse(a.deadline) : Number.POSITIVE_INFINITY;
           const db = b.deadline ? Date.parse(b.deadline) : Number.POSITIVE_INFINITY;
-          return da - db || a.name.localeCompare(b.name);
+          return da - db || compare(a.name, b.name);
         });
       case "last-opened":
       default:
@@ -353,60 +334,71 @@ const ProjectsScreen: Component = () => {
         return sorted.sort((a, b) => {
           const ta = a.lastOpenedAt ?? Number.NEGATIVE_INFINITY;
           const tb = b.lastOpenedAt ?? Number.NEGATIVE_INFINITY;
-          return tb - ta || a.name.localeCompare(b.name);
+          return tb - ta || compare(a.name, b.name);
         });
     }
   });
 
-  const filtersActive = () =>
-    selection().kind !== "all" || search().trim() !== "";
-
-  // Which empty state (if any) to render in place of the grid/list. Shared is
-  // always empty today (dedicated coming-soon state); trash falls back to the
-  // filter state when a search is active so "Clear filters" stays reachable.
-  const emptyMode = (): "none" | "filter" | "shared" | "trash" => {
-    const sel = selection();
-    if (sel.kind === "shared") return "shared";
-    if (visibleProjects().length > 0) return "none";
-    if (sel.kind === "trash") return search().trim() !== "" ? "filter" : "trash";
-    return filtersActive() ? "filter" : "none";
+  const toSettings = () => {
+    setPreviousRoute("/projects");
+    navigate("/settings");
+  };
+  const toSample = async () => {
+    setOpeningSample(true);
+    const probe = isTauriMobile() ? null : await ipc.detectTex().catch(() => null);
+    await openSample(sampleFormat(probe, compileEngine()), navigate);
+    setOpeningSample(false);
   };
 
-  const clearFilters = () => {
-    setSelection({ kind: "all" });
-    setSearch("");
-  };
-
-  const openMenu = (project: Project, x: number, y: number) =>
+  const openMenu = (project: Project, x: number, y: number) => {
+    // As in createContextMenuState: a menu that is open does not move.
+    setMenu(null);
     setMenu({ project, x, y });
+  };
+  /**
+   * What an item of the menu does. The menu closes first, which gives the focus
+   * back to the card, and a dialog returns it to where it was found.
+   */
+  const fromMenu = (act: (at: Anchored) => void) => () => {
+    const at = menu();
+    setMenu(null);
+    if (at) act(at);
+  };
+  /** The same button again closes it. */
+  const toggleDeadline = (project: Project, x: number, y: number) =>
+    setDeadlineEditor((open) =>
+      open?.project.rootPath === project.rootPath ? null : { project, x, y },
+    );
 
   return (
     <div class="no-emoji relative h-full w-full overflow-hidden bg-bg-base">
       <AmbientBackdrop />
 
       <div class="relative z-10 flex h-full flex-col">
-        <TopBar
-          notifications={unreadCount()}
-          search={{ value: search(), onInput: setSearch }}
-          onOpenPalette={() => openPalette()}
-          onToggleNotifications={toggleNotifications}
-          onOpenSettings={() => {
-            setPreviousRoute("/projects");
-            navigate("/settings");
-          }}
-        />
+        <Show when={!isTabletLayout()}>
+          <TopBar
+            notifications={unreadCount()}
+            search={{ value: search(), onInput: setSearch }}
+            onToggleNotifications={toggleNotifications}
+            onOpenSettings={toSettings}
+          />
+        </Show>
 
         {/* The sidebar stays pinned to the left edge at every window width;
             the content column fills all remaining width, which the card grid
             spends on more auto-fill columns rather than on wider cards. */}
-        <div class="relative flex min-h-0 w-full flex-1 gap-2 p-2">
-          <Show when={!isTabletViewport()}>
+        <div
+          class={`relative flex min-h-0 w-full flex-1 gap-2 p-2 ${
+            isTabletLayout() ? "safe-page-top" : "safe-page"
+          }`}
+        >
+          <Show when={!sidebarInDrawer()}>
             <LibrarySidebar
               projects={projects()}
               selection={selection()}
               onSelect={setSelection}
               onNewProject={() => setDialogOpen(true)}
-              onImport={() => void importFolder()}
+              onImport={() => inBackground(importFolder())}
             />
           </Show>
 
@@ -416,23 +408,26 @@ const ProjectsScreen: Component = () => {
             // editor shell's LogsSheet/FilesDrawer): the scrimmed content
             // must leave the tab order, or Tab walks into the grid behind
             // the "modal" drawer.
-            aria-hidden={isTabletViewport() && libraryOpen()}
-            inert={isTabletViewport() && libraryOpen()}
+            aria-hidden={sidebarInDrawer() && libraryOpen()}
+            inert={sidebarInDrawer() && libraryOpen()}
           >
             <div class="flex items-end justify-between px-2 pt-3">
               <div>
                 <h1 class="text-xl font-semibold tracking-tight text-fg-1">
-                  Library
+                  {t("Library")}
                 </h1>
-                <div class="mono mt-0.5 text-xs text-fg-3">
-                  {untrashedCount()} project{untrashedCount() === 1 ? "" : "s"} ·
-                  local-first
+                <div class="mono mt-0.5 text-xs text-fg-2">
+                  {tn(
+                    untrashedCount(),
+                    "{n} project · local-first",
+                    "{n} projects · local-first",
+                  )}
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
-                <Show when={isTabletViewport()}>
+                <Show when={sidebarInDrawer() && !isTabletLayout()}>
                   <IconButton
-                    label="Library filters"
+                    label={t("Library filters")}
                     variant="control"
                     size="lg"
                     data-library-toggle
@@ -453,8 +448,8 @@ const ProjectsScreen: Component = () => {
                   <button
                     type="button"
                     onClick={() => setImportError(null)}
-                    class="-m-1.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded p-1.5 text-fg-3 hover:text-fg-1"
-                    aria-label="Dismiss"
+                    class="-m-1.5 flex h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex-shrink-0 items-center justify-center rounded p-1.5 text-fg-3 hover:text-fg-1"
+                    aria-label={t("Dismiss")}
                   >
                     <X size={14} />
                   </button>
@@ -462,18 +457,20 @@ const ProjectsScreen: Component = () => {
               </Show>
               <Show when={projectsError()}>
                 <div class="mb-3 select-text rounded-md border border-[var(--color-err)]/40 bg-[var(--color-err)]/10 px-3 py-2 text-sm text-[var(--color-err)]">
-                  Failed to list projects: {projectsError()}
+                  {t("Failed to list projects: {reason}", { reason: projectsError() ?? "" })}
                 </div>
               </Show>
               <Show
                 when={!loading() || projects().length > 0}
                 fallback={
                   <div class="py-10 text-center text-sm text-fg-3">
-                    Loading projects…
+                    {t("Loading projects…")}
                   </div>
                 }
               >
-                <Switch
+                <Show
+                  // A list that could not be read is not an empty library.
+                  when={visibleProjects().length === 0 && !projectsError()}
                   fallback={
                     <>
                       <Show
@@ -486,6 +483,7 @@ const ProjectsScreen: Component = () => {
                             onOpen={handleOpen}
                             onNew={() => setDialogOpen(true)}
                             onMenu={openMenu}
+                            onDeadline={toggleDeadline}
                           />
                         }
                       >
@@ -496,36 +494,45 @@ const ProjectsScreen: Component = () => {
                           onOpen={handleOpen}
                           onNew={() => setDialogOpen(true)}
                           onMenu={openMenu}
+                          onDeadline={toggleDeadline}
                         />
                       </Show>
                       <Show when={visibleProjects().length > 0}>
                         <div class="mono py-6 text-center text-xs text-fg-3">
-                          · end of {visibleProjects().length} project
-                          {visibleProjects().length === 1 ? "" : "s"} ·
+                          {tn(
+                            visibleProjects().length,
+                            "· end of {n} project ·",
+                            "· end of {n} projects ·",
+                          )}
                         </div>
                       </Show>
                     </>
                   }
                 >
-                  <Match when={emptyMode() === "shared"}>
-                    <SharedComingSoonState />
-                  </Match>
-                  <Match when={emptyMode() === "trash"}>
-                    <TrashEmptyState />
-                  </Match>
-                  <Match when={emptyMode() === "filter"}>
-                    <EmptyFilterState onClear={clearFilters} />
-                  </Match>
-                </Switch>
+                  <EmptyLibrary
+                    projects={projects()}
+                    selection={selection()}
+                    search={search()}
+                    onSelect={setSelection}
+                    onClearSearch={() => setSearch("")}
+                    start={{
+                      onSample: () => inBackground(toSample()),
+                      openingSample: openingSample(),
+                      onNew: () => setDialogOpen(true),
+                      onTemplate: () => setGalleryOpen(true),
+                      onImport: () => inBackground(importFolder()),
+                    }}
+                  />
+                </Show>
               </Show>
             </div>
           </div>
 
-          <Show when={isTabletViewport()}>
+          <Show when={sidebarInDrawer()}>
             <Show when={libraryOpen()}>
               <button
                 type="button"
-                aria-label="Close library filters"
+                aria-label={t("Close library filters")}
                 onClick={() => setLibraryOpen(false)}
                 class="absolute inset-0 z-30 bg-[var(--color-overlay-scrim)] backdrop-blur-[1px]"
               />
@@ -534,7 +541,7 @@ const ProjectsScreen: Component = () => {
               ref={libraryDrawerRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Library filters"
+              aria-label={t("Library filters")}
               class="absolute bottom-2 left-2 top-2 z-40 overflow-hidden rounded-xl"
               style={{
                 width: "280px",
@@ -572,12 +579,30 @@ const ProjectsScreen: Component = () => {
                 }}
                 onImport={() => {
                   setLibraryOpen(false);
-                  void importFolder();
+                  inBackground(importFolder());
                 }}
               />
             </div>
           </Show>
+          <Show when={isTabletLayout()}>
+            <LibraryMoreSheet
+              onImport={() => inBackground(importFolder())}
+              onTemplates={() => setGalleryOpen(true)}
+            />
+          </Show>
         </div>
+        <Show when={isTabletLayout()}>
+          <LibraryBar
+            selection={selection()}
+            filtersOpen={libraryOpen()}
+            onFilters={() => setLibraryOpen((open) => !open)}
+            search={search()}
+            onSearch={setSearch}
+            onImport={() => inBackground(importFolder())}
+            onSettings={toSettings}
+            onNew={() => setDialogOpen(true)}
+          />
+        </Show>
       </div>
 
       <Show when={menu()}>
@@ -588,68 +613,69 @@ const ProjectsScreen: Component = () => {
             y={m().y}
             spaces={spaces()}
             onClose={() => setMenu(null)}
-            onOpen={() => {
-              openProject(m().project);
-              setMenu(null);
-            }}
-            onRename={() => {
-              setRenameTarget(m().project);
-              setMenu(null);
-            }}
-            onDuplicate={() => {
-              setDuplicateTarget(m().project);
-              setMenu(null);
-            }}
-            onDelete={() => {
-              setDeleteTarget(m().project);
-              setMenu(null);
-            }}
-            onTrash={() => {
-              const p = m().project;
-              setMenu(null);
-              void trashProject(p);
-            }}
-            onRestore={() => {
-              const p = m().project;
-              setMenu(null);
-              void restoreProject(p);
-            }}
-            onEditTags={() => {
-              setTagEditor({ project: m().project, x: m().x, y: m().y });
-              setMenu(null);
-            }}
+            onOpen={fromMenu((at) => openProject(at.project))}
+            onRename={fromMenu((at) => setRenameTarget(at.project))}
+            onDuplicate={fromMenu((at) => setDuplicateTarget(at.project))}
+            onDelete={fromMenu((at) => setDeleteTarget(at.project))}
+            onTrash={fromMenu((at) => inBackground(trashProject(at.project)))}
+            onRestore={fromMenu((at) => inBackground(restoreProject(at.project)))}
+            onEditTags={fromMenu(setTagEditor)}
+            onDeadline={fromMenu(setDeadlineEditor)}
           />
         )}
       </Show>
 
       <Show when={tagEditor()}>
-        {(t) => (
+        {(at) => (
           <TagEditorPopover
-            project={t().project}
-            x={t().x}
-            y={t().y}
+            project={at().project}
+            x={at().x}
+            y={at().y}
             suggestions={knownTags()}
             onClose={() => setTagEditor(null)}
           />
         )}
       </Show>
 
+      <Show when={deadlineEditor()} keyed>
+        {(d) => (
+          <DeadlinePopover
+            project={d.project}
+            x={d.x}
+            y={d.y}
+            onClose={() => setDeadlineEditor(null)}
+          />
+        )}
+      </Show>
+
       <NameDialog
         open={renameTarget() != null}
-        title="Rename project"
-        description="Changes the display name only; the folder path is unchanged."
+        title={t("Rename project")}
+        description={
+          isCloud(renameTarget())
+            ? t(
+                "Changes the display name on this device only. The folders here and on the server keep their names.",
+              )
+            : t("Changes the display name only; the folder path is unchanged.")
+        }
         initial={renameTarget()?.name ?? ""}
-        confirmLabel="Rename"
+        confirmLabel={t("Rename")}
         onClose={() => setRenameTarget(null)}
         onSubmit={(name) => rename(renameTarget()!.rootPath, name)}
       />
 
       <NameDialog
         open={duplicateTarget() != null}
-        title="Duplicate project"
-        description="Copies the project into a new folder under your projects root."
+        title={t("Duplicate project")}
+        description={
+          isCloud(duplicateTarget())
+            ? t(
+                "Copies the project into a new folder under your projects root. The copy stays on this device and does not sync.",
+              )
+            : t("Copies the project into a new folder under your projects root.")
+        }
         initial={duplicateTarget() ? `${duplicateTarget()!.name} copy` : ""}
-        confirmLabel="Duplicate"
+        confirmLabel={t("Duplicate")}
         onClose={() => setDuplicateTarget(null)}
         onSubmit={async (name) => {
           await duplicate(duplicateTarget()!.rootPath, name);
@@ -669,8 +695,13 @@ const ProjectsScreen: Component = () => {
         project={deleteTarget()}
         onClose={() => setDeleteTarget(null)}
         onConfirm={async (p) => {
+          // Before the folder goes: Windows refuses to move one that a watcher
+          // or a language server still has open.
+          if (editorProject()?.rootPath === p.rootPath) {
+            await closeProject({ ask: false });
+            await syncStopped();
+          }
           await remove(p.rootPath);
-          if (editorProject()?.rootPath === p.rootPath) setProject(null);
         }}
       />
 
@@ -679,1199 +710,13 @@ const ProjectsScreen: Component = () => {
         onClose={() => setDialogOpen(false)}
         onCreated={(p) => {
           setDialogOpen(false);
-          openProject(p);
+          openNew(p);
         }}
       />
+      <TemplateGallery open={galleryOpen()} onOpenChange={setGalleryOpen} onCreated={openNew} />
     </div>
   );
 };
 
 export default ProjectsScreen;
 
-// =================================================================
-// Empty filter state
-// =================================================================
-
-const EmptyFilterState: Component<{ onClear: () => void }> = (props) => (
-  <div class="flex flex-col items-center gap-3 py-16 text-center">
-    <div
-      class="flex h-12 w-12 items-center justify-center rounded-2xl"
-      style={{ background: "var(--color-control-fill)" }}
-    >
-      <SearchX size={20} class="text-fg-3" />
-    </div>
-    <div>
-      <div class="text-base font-semibold text-fg-1">No projects match</div>
-      <div class="mt-0.5 text-sm text-fg-3">
-        Nothing here for the current filter and search.
-      </div>
-    </div>
-    <Button variant="secondary" size="sm" onClick={props.onClear}>
-      Clear filters
-    </Button>
-  </div>
-);
-
-const SharedComingSoonState: Component = () => (
-  <div class="flex flex-col items-center gap-3 py-16 text-center">
-    <div
-      class="flex h-12 w-12 items-center justify-center rounded-2xl"
-      style={{ background: "var(--color-control-fill)" }}
-    >
-      <Users size={20} class="text-fg-3" />
-    </div>
-    <div>
-      <div class="text-base font-semibold text-fg-1">
-        Nothing shared with you yet
-      </div>
-      <div class="mt-0.5 text-sm text-fg-3">
-        Sharing and collaboration are coming soon.
-      </div>
-    </div>
-  </div>
-);
-
-const TrashEmptyState: Component = () => (
-  <div class="flex flex-col items-center gap-3 py-16 text-center">
-    <div
-      class="flex h-12 w-12 items-center justify-center rounded-2xl"
-      style={{ background: "var(--color-control-fill)" }}
-    >
-      <Trash2 size={20} class="text-fg-3" />
-    </div>
-    <div>
-      <div class="text-base font-semibold text-fg-1">Trash is empty</div>
-      <div class="mt-0.5 text-sm text-fg-3">
-        Projects you move to the trash can be restored or deleted permanently.
-      </div>
-    </div>
-  </div>
-);
-
-// =================================================================
-// Project grid / list / cards
-// =================================================================
-
-interface CardCollectionProps {
-  projects: Project[];
-  /** Render the New-project affordance (suppressed in the trash view). */
-  showNew: boolean;
-  /** Trash view — cards/rows dim, hide the deadline editor, and swap the
-   *  modified line for "Trashed …". */
-  trash: boolean;
-  onOpen: (p: Project) => void;
-  onNew: () => void;
-  onMenu: (p: Project, x: number, y: number) => void;
-}
-
-const ProjectGrid: Component<CardCollectionProps> = (props) => (
-  <div
-    class="grid gap-3"
-    style={{
-      // auto-FILL, not auto-fit. Both open as many 240px tracks as the row
-      // holds; the difference is what happens to the surplus. auto-fit
-      // COLLAPSES empty tracks, so the few cards present absorb the whole row:
-      // a library with one or two projects rendered them as full-width slabs
-      // instead of cards. auto-fill keeps the empty tracks at their 1fr share,
-      // which is what pins a card to a card-sized box and lets the collection
-      // wrap onto the next line once it outgrows the row. The cost is blank
-      // columns on the right when cards do not fill the last row, which is the
-      // normal look of a card grid and is preferred to the slab.
-      "grid-template-columns": "repeat(auto-fill, minmax(240px, 1fr))",
-      "grid-auto-rows": "min-content",
-    }}
-  >
-    <Show when={props.showNew}>
-      <NewProjectTile onClick={props.onNew} />
-    </Show>
-    <For each={props.projects}>
-      {(p) => (
-        <ProjectCard
-          project={p}
-          trash={props.trash}
-          onOpen={() => props.onOpen(p)}
-          onMenu={(x, y) => props.onMenu(p, x, y)}
-        />
-      )}
-    </For>
-  </div>
-);
-
-const ProjectList: Component<CardCollectionProps> = (props) => (
-  <div class="flex flex-col gap-1.5">
-    <Show when={props.showNew}>
-      <button
-        type="button"
-        onClick={props.onNew}
-        class="card-glow lift flex items-center gap-3 rounded-md px-3 hover:bg-[var(--color-control-fill)]"
-        style={{
-          height: "var(--ui-row-lg)",
-          background: "var(--color-card-bg-soft)",
-          border: "1px dashed var(--color-glass-stroke-strong)",
-        }}
-      >
-        <span class="flex h-6 w-6 items-center justify-center rounded-md accent-grad">
-          <Plus size={13} stroke-width={2.4} />
-        </span>
-        <span class="text-sm font-medium text-fg-1">New project</span>
-        <span class="ml-auto">
-          <KbdHint shortcut="Mod+N" size="sm" />
-        </span>
-      </button>
-    </Show>
-    <For each={props.projects}>
-      {(p) => (
-        <ProjectRow
-          project={p}
-          trash={props.trash}
-          onOpen={() => props.onOpen(p)}
-          onMenu={(x, y) => props.onMenu(p, x, y)}
-        />
-      )}
-    </For>
-  </div>
-);
-
-const NewProjectTile: Component<{ onClick: () => void }> = (props) => (
-  <button
-    type="button"
-    onClick={props.onClick}
-    class="card-glow flex flex-col items-start justify-between overflow-hidden rounded-xl text-left"
-    style={{
-      height: "180px",
-      background: "var(--color-card-bg-soft)",
-      border: "1.5px dashed var(--color-glass-stroke-strong)",
-      padding: "var(--ui-pad-card)",
-    }}
-  >
-    <div class="glow-accent flex h-7 w-7 items-center justify-center rounded-md accent-grad">
-      <Plus size={16} stroke-width={2.4} />
-    </div>
-    <div>
-      <div class="text-base font-semibold text-fg-1">New project</div>
-      <div class="mt-0.5 text-xs text-fg-3">template, import, or compose</div>
-    </div>
-    <KbdHint shortcut="Mod+N" size="sm" />
-  </button>
-);
-
-const openOnKey = (onOpen: () => void) => (e: KeyboardEvent) => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    onOpen();
-  }
-};
-
-/** Resolve a project's space to its catalog entry (for the tint bar + title). */
-const spaceOf = (p: Project): SpaceDef | undefined =>
-  p.space ? spaces().find((s) => s.id === p.space) : undefined;
-
-/** Cloud + git presence chips, shown inline in the card/row footer. */
-const SyncChips: Component<{ project: Project }> = (props) => {
-  // readCloudOrigin, not the raw field: a project bound to a provider this
-  // build no longer supports still carries `cloudOrigin` on disk, and claiming
-  // it is synced when no engine will ever mount for it is worse than silence.
-  const cloud = () => readCloudOrigin(props.project);
-  const git = () => props.project.integrations?.git;
-  return (
-    <>
-      <Show when={cloud()}>
-        {(c) => (
-          <span
-            class="flex flex-shrink-0 items-center text-fg-3"
-            title={`Synced · ${c().provider}`}
-          >
-            <Cloud size={11} />
-          </span>
-        )}
-      </Show>
-      <Show when={git()}>
-        {(g) => (
-          <span
-            class="flex flex-shrink-0 items-center text-fg-3"
-            title={`Git repository${g().branch ? ` · ${g().branch}` : ""}`}
-          >
-            <GitBranch size={11} />
-          </span>
-        )}
-      </Show>
-    </>
-  );
-};
-
-/** Full created/modified/last-opened stamps for a card/row title attribute. */
-function metaTitle(p: Project): string {
-  const parts: string[] = [];
-  if (p.createdAt != null) parts.push(`Created ${absoluteStamp(p.createdAt)}`);
-  if (p.modifiedAt != null) parts.push(`Modified ${absoluteStamp(p.modifiedAt)}`);
-  if (p.lastOpenedAt != null)
-    parts.push(`Last opened ${absoluteStamp(p.lastOpenedAt)}`);
-  return parts.join(" · ");
-}
-
-const OverflowButton: Component<{ onOpen: (x: number, y: number) => void }> = (
-  props,
-) => (
-  <button
-    type="button"
-    aria-label="Project options"
-    onClick={(e) => {
-      e.stopPropagation();
-      const r = e.currentTarget.getBoundingClientRect();
-      props.onOpen(r.left, r.bottom + 4);
-    }}
-    // 44px target on coarse pointers only — keyed on touchAffordances(), not
-    // the viewport width, so narrow mouse-driven windows keep the compact size.
-    class={`flex flex-shrink-0 items-center justify-center rounded text-fg-3 hover:bg-[var(--color-control-fill)] hover:text-fg-1 ${
-      touchAffordances() ? "h-11 w-11" : "h-6 w-6"
-    }`}
-  >
-    <MoreHorizontal size={14} />
-  </button>
-);
-
-const ArchivedChip: Component = () => (
-  <span
-    class="mono rounded px-1.5 py-0.5 text-[10px] text-fg-3"
-    style={{ background: "var(--color-control-fill)" }}
-  >
-    Archived
-  </span>
-);
-
-const TagChip: Component<{ tag: string }> = (props) => (
-  <span
-    class="mono flex items-center gap-1 rounded px-1 py-0.5 text-[9px] text-fg-3"
-    style={{ background: "var(--color-control-fill)" }}
-  >
-    <span
-      class="h-1 w-1 rounded-full"
-      style={{ background: tagTint(props.tag) }}
-    />
-    <span class="max-w-[72px] truncate">{props.tag}</span>
-  </span>
-);
-
-interface CardProps {
-  project: Project;
-  trash: boolean;
-  onOpen: () => void;
-  onMenu: (x: number, y: number) => void;
-}
-
-const ProjectCard: Component<CardProps> = (props) => {
-  const accentColor = FORMAT_ACCENT[props.project.format];
-  const tags = () => props.project.tags ?? [];
-  const space = () => spaceOf(props.project);
-  const cardTitle = () => {
-    const s = space();
-    const meta = metaTitle(props.project);
-    return [s ? `Space: ${s.name}` : "", meta].filter(Boolean).join(" · ");
-  };
-  return (
-    <div
-      role="button"
-      tabindex={0}
-      title={cardTitle() || undefined}
-      onClick={props.onOpen}
-      onKeyDown={openOnKey(props.onOpen)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        props.onMenu(e.clientX, e.clientY);
-      }}
-      class={`card-glow group relative flex flex-col gap-2 overflow-hidden rounded-xl text-left ${
-        props.project.archived || props.trash ? "opacity-60" : ""
-      }`}
-      style={{
-        height: "180px",
-        background: "var(--color-card-bg)",
-        padding: "var(--ui-pad-card)",
-      }}
-    >
-      <Show when={space()}>
-        {(s) => (
-          <span
-            class="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-            style={{ background: tintColor(s().tint) }}
-          />
-        )}
-      </Show>
-      <div class="flex items-center gap-2">
-        <span
-          class="mono rounded px-1.5 py-0.5 text-[10px] font-medium"
-          style={{
-            background: "var(--color-control-fill)",
-            color: accentColor,
-            border: `1px solid color-mix(in oklab, ${accentColor} 30%, transparent)`,
-          }}
-        >
-          {FORMAT_LABEL[props.project.format]}
-        </span>
-        <Show when={props.project.archived}>
-          <ArchivedChip />
-        </Show>
-        <div class="ml-auto flex items-center gap-0.5">
-          <Show when={!props.trash}>
-            <DeadlineEditor
-              deadline={props.project.deadline}
-              onChange={(d) => void setDeadline(props.project.rootPath, d)}
-            />
-          </Show>
-          <OverflowButton onOpen={props.onMenu} />
-        </div>
-      </div>
-
-      <div
-        class="mt-1 flex-1 text-base font-semibold leading-snug text-fg-1"
-        style={{
-          "text-wrap": "pretty",
-          display: "-webkit-box",
-          "-webkit-line-clamp": 2,
-          "-webkit-box-orient": "vertical",
-          overflow: "hidden",
-        }}
-      >
-        {props.project.name}
-      </div>
-
-      <Show when={tags().length > 0}>
-        <div class="flex flex-wrap items-center gap-1">
-          <For each={tags().slice(0, 3)}>{(t) => <TagChip tag={t} />}</For>
-          <Show when={tags().length > 3}>
-            <span class="mono text-[9px] text-fg-2">+{tags().length - 3}</span>
-          </Show>
-        </div>
-      </Show>
-
-      <div class="mono flex flex-col gap-0.5 text-xs text-fg-3">
-        <div class="flex items-center justify-between gap-2">
-          <span class="flex min-w-0 items-center gap-1.5">
-            <FolderOpen size={10} style={{ opacity: 0.6 }} />
-            <span class="truncate">{props.project.rootFile}</span>
-            <SyncChips project={props.project} />
-          </span>
-          <ProjectWordCount project={props.project} />
-        </div>
-        <div class="truncate">
-          <Show
-            when={props.trash}
-            fallback={
-              <Show when={props.project.modifiedAt != null}>
-                Modified {relativeTime(props.project.modifiedAt!)}
-              </Show>
-            }
-          >
-            <Show when={props.project.trashedAt != null}>
-              Trashed {relativeTime(props.project.trashedAt!)}
-            </Show>
-          </Show>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/**
- * Approximate word count for the project's root file. Opt-in
- * (`workspace.projectCardWords`) because it reads each project's root file
- * when the library renders. Counts only the root file — `\input{}` children
- * aren't followed — so it's labelled "~".
- */
-const ProjectWordCount: Component<{ project: Project }> = (props) => {
-  const [count] = createResource(
-    () => (projectCardWords() ? props.project : null),
-    async (p) => {
-      try {
-        const text = await ipc.readProjectTextFile(p.rootPath, p.rootFile);
-        return approxWordCount(text, p.format);
-      } catch {
-        return null;
-      }
-    },
-  );
-  return (
-    <Show when={projectCardWords() && count() != null}>
-      <span
-        class="flex flex-shrink-0 items-center gap-1 text-fg-2"
-        title="Approximate words in the root file"
-      >
-        <FileText size={9} style={{ opacity: 0.6 }} />
-        {count()!.toLocaleString()}w
-      </span>
-    </Show>
-  );
-};
-
-function approxWordCount(text: string, format: ProjectFormat): number {
-  let t = stripMarkupForWordCount(text, format);
-  t = t.replace(/[{}[\]()\\$&#~^_*=]/g, " ");
-  return t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
-}
-
-const ProjectRow: Component<CardProps> = (props) => {
-  const accentColor = FORMAT_ACCENT[props.project.format];
-  const tags = () => props.project.tags ?? [];
-  const space = () => spaceOf(props.project);
-  return (
-    <div
-      role="button"
-      tabindex={0}
-      onClick={props.onOpen}
-      onKeyDown={openOnKey(props.onOpen)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        props.onMenu(e.clientX, e.clientY);
-      }}
-      class={`card-glow group relative flex items-center gap-3 overflow-hidden rounded-md px-3 text-left ${
-        props.project.archived || props.trash ? "opacity-60" : ""
-      }`}
-      style={{
-        height: "var(--ui-row-lg)",
-        background: "var(--color-card-bg)",
-      }}
-    >
-      <Show when={space()}>
-        {(s) => (
-          <span
-            class="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-            style={{ background: tintColor(s().tint) }}
-          />
-        )}
-      </Show>
-      <span
-        class="h-2 w-2 flex-shrink-0 rounded-full"
-        style={{ background: accentColor }}
-      />
-      <span class="min-w-0 truncate text-sm font-medium text-fg-1">
-        {props.project.name}
-      </span>
-      <Show when={props.project.archived}>
-        <ArchivedChip />
-      </Show>
-      <Show when={tags().length > 0}>
-        <div class="hidden items-center gap-1 xl:flex">
-          <For each={tags().slice(0, 2)}>{(t) => <TagChip tag={t} />}</For>
-          <Show when={tags().length > 2}>
-            <span class="mono text-[9px] text-fg-2">+{tags().length - 2}</span>
-          </Show>
-        </div>
-      </Show>
-      <span class="mono flex-shrink-0 text-xs text-fg-3">
-        {FORMAT_LABEL[props.project.format]}
-      </span>
-      <span class="mono ml-auto flex flex-shrink-0 items-center gap-2 text-xs text-fg-3">
-        <span title={metaTitle(props.project) || undefined}>
-          <Show
-            when={props.trash}
-            fallback={
-              <Show when={props.project.modifiedAt != null}>
-                Modified {relativeTime(props.project.modifiedAt!)}
-              </Show>
-            }
-          >
-            <Show when={props.project.trashedAt != null}>
-              Trashed {relativeTime(props.project.trashedAt!)}
-            </Show>
-          </Show>
-        </span>
-        <span class="truncate" style={{ "max-width": "180px" }}>
-          {props.project.rootFile}
-        </span>
-        <SyncChips project={props.project} />
-        <Show when={!props.trash}>
-          <DeadlineEditor
-            deadline={props.project.deadline}
-            onChange={(d) => void setDeadline(props.project.rootPath, d)}
-          />
-        </Show>
-        <OverflowButton onOpen={props.onMenu} />
-      </span>
-    </div>
-  );
-};
-
-/**
- * Deadline chip + date popover. Shows the deadline (color-coded by urgency) or
- * a hover-revealed "deadline" affordance when unset. Lives inside clickable
- * project cards, so every interaction stops propagation to avoid opening the
- * project underneath.
- */
-const DeadlineEditor: Component<{
-  deadline?: string;
-  onChange: (deadline: string | null) => void;
-}> = (props) => {
-  const [open, setOpen] = createSignal(false);
-  // The switch needs its own state rather than deriving from props.deadline:
-  // "on with no date yet" is a real intermediate the user passes through every
-  // time they enable a deadline, and a derived value would snap back to off the
-  // moment the date field is cleared mid-edit.
-  const [enabled, setEnabled] = createSignal(false);
-  let rootRef: HTMLDivElement | undefined;
-  let dateRef: HTMLInputElement | undefined;
-  installDismiss(() => rootRef, open, () => setOpen(false));
-  const status = createMemo(() => deadlineStatus(props.deadline));
-
-  const toggle = (on: boolean) => {
-    setEnabled(on);
-    // Off clears the stored date; on only reveals the field, so a project stays
-    // deadline-less until one is actually picked.
-    if (on) queueMicrotask(() => dateRef?.focus());
-    else props.onChange(null);
-  };
-
-  return (
-    <div
-      ref={rootRef}
-      class="relative flex-shrink-0"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        aria-label={status() ? "Change deadline" : "Set a deadline"}
-        onClick={() => {
-          const next = !open();
-          // Re-sync on each open so the switch shows the stored state, not
-          // whatever the previous visit to this popover left behind.
-          if (next) setEnabled(Boolean(props.deadline));
-          setOpen(next);
-        }}
-        title={
-          status()
-            ? `Deadline: ${status()!.label} (${status()!.relative}). Click to change.`
-            : "Set a deadline"
-        }
-        class={`flex h-6 w-6 items-center justify-center rounded transition-opacity hover:bg-[var(--color-control-fill)] ${
-          status()
-            ? ""
-            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-        }`}
-        style={{ color: status() ? DEADLINE_TONE_COLOR[status()!.tone] : "var(--color-fg-3)" }}
-      >
-        <CalendarClock size={13} />
-      </button>
-      <Show when={open()}>
-        <div
-          class="glass absolute right-0 top-full z-40 mt-1 flex w-[200px] flex-col gap-2 rounded-lg"
-          style={{ padding: "var(--ui-pad-section)", background: "var(--color-popover-bg)" }}
-        >
-          <ToggleSwitch label="Deadline" checked={enabled()} onChange={toggle} />
-          <Show when={enabled()}>
-            <TextField
-              ref={(el: HTMLInputElement) => (dateRef = el)}
-              label="Deadline"
-              hideLabel
-              size="sm"
-              type="date"
-              value={props.deadline ?? ""}
-              onInput={(e) => props.onChange(e.currentTarget.value || null)}
-            />
-            <Show when={status()}>
-              <span
-                class="mono text-[10px]"
-                style={{ color: DEADLINE_TONE_COLOR[status()!.tone] }}
-              >
-                {status()!.relative}
-              </span>
-            </Show>
-          </Show>
-        </div>
-      </Show>
-    </div>
-  );
-};
-
-// =================================================================
-// Shared name dialog (rename / duplicate) + delete confirm
-// =================================================================
-
-const NameDialog: Component<{
-  open: boolean;
-  title: string;
-  description?: string;
-  initial: string;
-  confirmLabel: string;
-  onClose: () => void;
-  onSubmit: (name: string) => Promise<void>;
-}> = (props) => {
-  const [name, setName] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
-  const [err, setErr] = createSignal<string | null>(null);
-
-  // Seed the field from the target each time the dialog opens; leave it alone
-  // while closing so the value doesn't flicker during Kobalte's exit anim.
-  createEffect(() => {
-    if (props.open) {
-      setName(props.initial);
-      setErr(null);
-      setBusy(false);
-    }
-  });
-
-  const submit = async () => {
-    const n = name().trim();
-    if (!n) {
-      setErr("Name is required");
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    try {
-      await props.onSubmit(n);
-      props.onClose();
-    } catch (e) {
-      setErr(describeIpcError(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(o) => {
-        if (!o) props.onClose();
-      }}
-      title={props.title}
-      description={props.description}
-      widthClass="w-[420px]"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy()}>
-            {busy() ? "Working…" : props.confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      <div class="flex flex-col gap-3">
-        <TextField
-          label="Name"
-          hideLabel
-          type="text"
-          value={name()}
-          onInput={(e) => setName(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !busy()) void submit();
-          }}
-          /* eslint-disable-next-line jsx-a11y/no-autofocus */
-          autofocus
-          error={err() ?? undefined}
-        />
-      </div>
-    </Dialog>
-  );
-};
-
-const DeleteConfirmDialog: Component<{
-  project: Project | null;
-  onClose: () => void;
-  onConfirm: (project: Project) => Promise<void>;
-}> = (props) => {
-  const [busy, setBusy] = createSignal(false);
-  const [err, setErr] = createSignal<string | null>(null);
-
-  createEffect(() => {
-    if (props.project) {
-      setErr(null);
-      setBusy(false);
-    }
-  });
-
-  const confirm = async () => {
-    const p = props.project;
-    if (!p) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await props.onConfirm(p);
-      props.onClose();
-    } catch (e) {
-      setErr(describeIpcError(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={props.project != null}
-      onOpenChange={(o) => {
-        if (!o) props.onClose();
-      }}
-      title="Delete permanently"
-      widthClass="w-[440px]"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
-          </Button>
-          <Button variant="danger" onClick={() => void confirm()} disabled={busy()}>
-            {busy() ? "Deleting…" : "Delete permanently"}
-          </Button>
-        </>
-      }
-    >
-      <div class="flex flex-col gap-3 text-sm text-fg-2">
-        <p>
-          Remove{" "}
-          <span class="font-semibold text-fg-1">{props.project?.name}</span> from
-          your library and move its folder to the {trashLabel()}?
-        </p>
-        {/* Raw field, not readCloudOrigin: the reassurance holds even for a
-            project bound to a provider this build dropped — deleting the local
-            folder never reaches the remote either way. */}
-        <Show when={props.project?.integrations?.cloudOrigin}>
-          <p class="text-fg-3">
-            The remote copy on your cloud provider stays untouched.
-          </p>
-        </Show>
-        <Show when={err()}>
-          <div class="select-text text-[var(--color-err)]">{err()}</div>
-        </Show>
-      </div>
-    </Dialog>
-  );
-};
-
-const RestorePromptDialog: Component<{
-  project: Project | null;
-  onClose: () => void;
-  onRestoreOpen: (project: Project) => Promise<void>;
-}> = (props) => {
-  const [busy, setBusy] = createSignal(false);
-  const [err, setErr] = createSignal<string | null>(null);
-
-  createEffect(() => {
-    if (props.project) {
-      setErr(null);
-      setBusy(false);
-    }
-  });
-
-  const confirm = async () => {
-    const p = props.project;
-    if (!p) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await props.onRestoreOpen(p);
-      props.onClose();
-    } catch (e) {
-      setErr(describeIpcError(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={props.project != null}
-      onOpenChange={(o) => {
-        if (!o) props.onClose();
-      }}
-      title="Project is in the trash"
-      widthClass="w-[420px]"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => props.onClose()}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={() => void confirm()} disabled={busy()}>
-            {busy() ? "Restoring…" : "Restore & open"}
-          </Button>
-        </>
-      }
-    >
-      <div class="flex flex-col gap-3 text-sm text-fg-2">
-        <p>
-          <span class="font-semibold text-fg-1">{props.project?.name}</span> is
-          in the trash. Restore it to open it.
-        </p>
-        <Show when={err()}>
-          <div class="select-text text-[var(--color-err)]">{err()}</div>
-        </Show>
-      </div>
-    </Dialog>
-  );
-};
-
-// =================================================================
-// New project dialog (unchanged from previous version)
-// =================================================================
-
-const FORMATS: Array<{ id: ProjectFormat; label: string; sub: string }> = [
-  { id: "latex", label: "LaTeX", sub: "main.tex + bib + figures" },
-  { id: "typst", label: "Typst", sub: "Modern alternative to LaTeX" },
-];
-
-const NewProjectDialog: Component<{
-  open: boolean;
-  onClose: () => void;
-  onCreated: (project: Project) => void;
-}> = (props) => {
-  const [name, setName] = createSignal("");
-  const [format, setFormat] = createSignal<ProjectFormat>("latex");
-  const [deadlineInput, setDeadlineInput] = createSignal("");
-  const [submitting, setSubmitting] = createSignal(false);
-  const [err, setErr] = createSignal<string | null>(null);
-  const [location, setLocation] = createSignal<"local" | "cloud">("local");
-  const [account, setAccount] = createSignal<CloudAccountRef | null>(null);
-  const [cloneOpen, setCloneOpen] = createSignal(false);
-  const [galleryOpen, setGalleryOpen] = createSignal(false);
-
-  const importOverleafZip = async () => {
-    const picked = await openFileDialog({
-      title: "Pick an Overleaf-exported .zip",
-      filters: [{ name: "Zip", extensions: ["zip"] }],
-      multiple: false,
-    });
-    if (!picked || typeof picked !== "string") return;
-    const root = projectsRoot();
-    if (!root) {
-      setErr("Set a projects root in Settings first.");
-      return;
-    }
-    setErr(null);
-    setSubmitting(true);
-    try {
-      const projectName = inferNameFromPath(picked);
-      const project = await ipc.overleafImportZip(picked, root, projectName);
-      reset();
-      props.onCreated(project);
-    } catch (e) {
-      setErr(describeIpcError(e));
-      setSubmitting(false);
-    }
-  };
-
-  const cloudAccounts = createMemo<CloudAccountRef[]>(() =>
-    integrationsSettings()
-      .cloud.accounts.filter((a) => a.provider === "webdav")
-      .map((a) => ({
-        provider: a.provider as CloudAccountRef["provider"],
-        accountId: a.accountId,
-        label: a.label,
-        baseUrl: a.baseUrl,
-        username: a.username,
-        allowPrivateHost: a.allowPrivateHost,
-      })),
-  );
-
-  // Projects already in the server's `Typeward/` folder. Listing them is what
-  // makes the second machine's "create it again with the same name" adopt the
-  // existing folder instead of guessing at the spelling.
-  const [remoteProjects] = createResource(account, async (acc) => {
-    if (!acc) return [];
-    try {
-      const provider = cloudProviderForAccount(acc);
-      return await provider.listRoots();
-    } catch (e) {
-      setErr(`Could not list the ${CLOUD_PROJECTS_FOLDER} folder: ${describeIpcError(e)}`);
-      return [];
-    }
-  });
-
-  const remoteTarget = createMemo(() => {
-    const trimmed = name().trim();
-    return trimmed ? remoteProjectFolder(trimmed) : null;
-  });
-
-  /** The target folder is already on the server, so creating adopts its files. */
-  const adoptsExisting = () => {
-    const target = remoteTarget();
-    return target != null && (remoteProjects() ?? []).some((f) => f.id === target.id);
-  };
-
-  const reset = () => {
-    setName("");
-    setFormat("latex");
-    setDeadlineInput("");
-    setErr(null);
-    setSubmitting(false);
-    setLocation("local");
-    setAccount(null);
-  };
-
-  const submit = async () => {
-    if (!name().trim()) {
-      setErr("Name is required");
-      return;
-    }
-    setSubmitting(true);
-    setErr(null);
-    try {
-      let project: Project;
-      if (location() === "cloud") {
-        const acc = account();
-        const target = remoteTarget();
-        const projRoot = projectsRoot();
-        if (!acc || !target || !projRoot) {
-          throw new Error("Pick a cloud account first.");
-        }
-        const result = await createCloudBackedProject({
-          account: acc,
-          remoteRoot: target,
-          name: name().trim(),
-          format: format(),
-          projectsRoot: projRoot,
-        });
-        project = result.project;
-      } else {
-        project = await create({ name: name().trim(), format: format() });
-      }
-      const dl = deadlineInput().trim();
-      if (dl) {
-        try {
-          await ipc.setProjectDeadline(project.rootPath, dl);
-          project = { ...project, deadline: dl };
-        } catch {
-          // Non-fatal — the project exists; the deadline just didn't stick.
-        }
-      }
-      reset();
-      props.onCreated(project);
-    } catch (e) {
-      setErr(describeIpcError(e));
-      setSubmitting(false);
-    }
-  };
-
-  const handleOpenChange = (open: boolean) => {
-    if (!open) {
-      reset();
-      props.onClose();
-    }
-  };
-
-  return (
-    <Dialog
-      open={props.open}
-      onOpenChange={handleOpenChange}
-      title="New project"
-      description="Pick a format. Typeward creates a folder under your projects root with a starter file."
-      widthClass="w-[560px]"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => handleOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void submit()}
-            disabled={submitting()}
-          >
-            {submitting() ? "Creating..." : "Create"}
-          </Button>
-        </>
-      }
-    >
-      <div class="flex flex-col gap-4">
-        <div class="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-glass-stroke px-3 py-2">
-          <span class="text-xs text-fg-3">Or start from:</span>
-          <Button variant="ghost" size="sm" onClick={() => setGalleryOpen(true)}>
-            Template
-          </Button>
-          <Show when={ipc.gitAvailable()}>
-            <span class="text-xs text-fg-3">·</span>
-            <Button variant="ghost" size="sm" onClick={() => setCloneOpen(true)}>
-              Clone repository
-            </Button>
-          </Show>
-          <Button variant="ghost" size="sm" onClick={() => void importOverleafZip()}>
-            Overleaf zip
-          </Button>
-        </div>
-
-        <Show when={cloudAccounts().length > 0}>
-          <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">Where</legend>
-            <div class="grid grid-cols-2 gap-2">
-              <For each={[{ id: "local" as const, label: "Local", sub: "Folder under your projects root" }, { id: "cloud" as const, label: "Cloud", sub: "Sync with a connected WebDAV server" }]}>
-                {(opt) => (
-                  <label
-                    class={`lift flex items-start gap-2.5 rounded-md border p-2.5 ${
-                      location() === opt.id
-                        ? "border-transparent bg-[var(--color-selection-bg)] shadow-[0_0_0_1.5px_var(--color-accent-1)]"
-                        : "border-glass-stroke hover:bg-[var(--color-control-fill)]"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="location"
-                      value={opt.id}
-                      checked={location() === opt.id}
-                      onChange={() => setLocation(opt.id)}
-                      class="mt-1 h-3 w-3 accent-[var(--color-accent-1)]"
-                    />
-                    <div class="flex min-w-0 flex-1 flex-col">
-                      <span class="text-sm font-medium text-fg-1">{opt.label}</span>
-                      <span class="text-xs text-fg-3">{opt.sub}</span>
-                    </div>
-                  </label>
-                )}
-              </For>
-            </div>
-          </fieldset>
-        </Show>
-
-        <Show when={location() === "cloud"}>
-          <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">WebDAV server</legend>
-            <div class="flex flex-col gap-1">
-              <For each={cloudAccounts()}>
-                {(acc) => (
-                  <label
-                    class={`lift flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 ${
-                      account()?.accountId === acc.accountId &&
-                      account()?.provider === acc.provider
-                        ? "border-transparent bg-[var(--color-selection-bg)] shadow-[0_0_0_1.5px_var(--color-accent-1)]"
-                        : "border-glass-stroke hover:bg-[var(--color-control-fill)]"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="cloud-account"
-                      checked={
-                        account()?.accountId === acc.accountId &&
-                        account()?.provider === acc.provider
-                      }
-                      onChange={() => setAccount(acc)}
-                      class="h-3 w-3 accent-[var(--color-accent-1)]"
-                    />
-                    <span class="text-sm text-fg-1">
-                      {acc.label ?? acc.accountId}
-                    </span>
-                  </label>
-                )}
-              </For>
-            </div>
-          </fieldset>
-        </Show>
-
-        <TextField
-          label="Name"
-          type="text"
-          value={name()}
-          onInput={(e) => setName(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing && !submitting()) void submit();
-          }}
-          placeholder="My thesis"
-        />
-
-        <Show when={location() === "cloud" && account()}>
-          <fieldset class="flex flex-col gap-2">
-            <legend class="text-sm font-medium text-fg-2">Remote folder</legend>
-            <div class="text-xs leading-relaxed text-fg-3">
-              Every cloud project lives in one{" "}
-              <span class="mono text-fg-2">{CLOUD_PROJECTS_FOLDER}</span> folder on
-              the server, created on first use.
-              <Show when={remoteTarget()}>
-                {" "}This one goes to{" "}
-                <span class="mono text-fg-2">{remoteTarget()!.id}</span>.
-              </Show>
-            </div>
-            <Show when={adoptsExisting()}>
-              <div class="text-xs leading-relaxed" style={{ color: "var(--color-warn)" }}>
-                That folder is already on the server. Creating will sync this
-                project against its contents instead of starting empty.
-              </div>
-            </Show>
-            <Show
-              when={!remoteProjects.loading}
-              fallback={<div class="text-xs text-fg-3">Reading the server…</div>}
-            >
-              <Show when={(remoteProjects() ?? []).length > 0}>
-                <div class="text-xs text-fg-3">
-                  Already there (pick one to sync it onto this machine):
-                </div>
-                <div class="max-h-40 overflow-auto scroll rounded-md border border-glass-stroke">
-                  <For each={remoteProjects() ?? []}>
-                    {(folder) => (
-                      <button
-                        type="button"
-                        onClick={() => setName(folder.name)}
-                        class={`flex w-full items-center gap-2 border-b border-glass-stroke px-2.5 py-1.5 text-left last:border-b-0 ${
-                          remoteTarget()?.id === folder.id
-                            ? "bg-[var(--color-selection-bg)]"
-                            : "hover:bg-[var(--color-control-fill)]"
-                        }`}
-                      >
-                        <span class="text-sm text-fg-1">{folder.name}</span>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </Show>
-          </fieldset>
-        </Show>
-
-        <TextField
-          label="Deadline (optional)"
-          type="date"
-          value={deadlineInput()}
-          onInput={(e) => setDeadlineInput(e.currentTarget.value)}
-          class="w-fit"
-        />
-
-        <fieldset class="flex flex-col gap-2">
-          <legend class="text-sm font-medium text-fg-2">Format</legend>
-          <div class="grid grid-cols-2 gap-2">
-            <For each={FORMATS}>
-              {(f) => (
-                <label
-                  class={`lift flex items-start gap-2.5 rounded-md border p-2.5 ${
-                    format() === f.id
-                      ? "border-transparent bg-[var(--color-selection-bg)] shadow-[0_0_0_1.5px_var(--color-accent-1)]"
-                      : "border-glass-stroke hover:bg-[var(--color-control-fill)]"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="format"
-                    value={f.id}
-                    checked={format() === f.id}
-                    onChange={() => setFormat(f.id)}
-                    class="mt-1 h-3 w-3 accent-[var(--color-accent-1)]"
-                  />
-                  <div class="flex min-w-0 flex-1 flex-col">
-                    <span class="text-sm font-medium text-fg-1">{f.label}</span>
-                    <span class="text-xs text-fg-3">{f.sub}</span>
-                  </div>
-                </label>
-              )}
-            </For>
-          </div>
-        </fieldset>
-
-        <Show when={err()}>
-          <div class="select-text text-sm text-[var(--color-err)]">{err()}</div>
-        </Show>
-      </div>
-      <CloneDialog
-        open={cloneOpen()}
-        onOpenChange={setCloneOpen}
-        onCloned={() => {
-          reset();
-          props.onClose();
-        }}
-      />
-      <TemplateGallery
-        open={galleryOpen()}
-        onOpenChange={setGalleryOpen}
-        onCreated={(project) => {
-          reset();
-          props.onCreated(project);
-        }}
-      />
-    </Dialog>
-  );
-};
-
-function inferNameFromPath(absPath: string): string {
-  const trimmed = absPath.replace(/[\\/]+$/, "");
-  const lastSep = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  const base = lastSep >= 0 ? trimmed.slice(lastSep + 1) : trimmed;
-  return base.replace(/\.zip$/i, "");
-}

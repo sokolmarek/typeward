@@ -49,6 +49,45 @@ mod tests {
         }
     }
 
+    /// A permission that brings a scope and no command applies to every command
+    /// of its plugin, in every window. These bring the app's own data folders,
+    /// where the record of trusted projects is.
+    #[test]
+    fn no_window_can_reach_the_apps_own_files_through_the_fs_plugin() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut checked = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let capability: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for permission in capability["permissions"].as_array().unwrap() {
+                let id = permission["identifier"]
+                    .as_str()
+                    .or(permission.as_str())
+                    .unwrap();
+                checked += 1;
+                let of_the_app = [
+                    "fs:default",
+                    "fs:scope",
+                    "fs:allow-app",
+                    "fs:read-",
+                    "fs:write-",
+                ]
+                .iter()
+                .any(|start| id.starts_with(start))
+                    || id.contains("app-specific");
+                assert!(!of_the_app, "{id} in {}", path.display());
+                for entry in permission["allow"].as_array().into_iter().flatten() {
+                    let wide = entry["path"].as_str().is_some_and(|p| {
+                        p.starts_with("$APP") || p.starts_with("$HOME") || p.starts_with('*')
+                    });
+                    assert!(!wide, "{entry} in {}", path.display());
+                }
+            }
+        }
+        assert!(checked > 20);
+    }
+
     #[test]
     fn preview_window_is_denied_privileged_commands() {
         for command in [
@@ -60,13 +99,13 @@ mod tests {
             "credential_set",
             "credential_delete",
             "http_request",
-            "http_request_bytes",
             "git_clone",
             "git_push",
             "template_save",
             "webdav_put",
             "start_lsp",
             "export_project_zip",
+            "open_external_link",
         ] {
             assert!(!is_allowed(command, "preview"), "{command}");
         }

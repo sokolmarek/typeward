@@ -1,0 +1,26 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import { Font } from 'astro:assets';
+
+// Only the pages with a hero set a heading in the serif, so no other page
+// declares it.
+const { hero } = Astro.locals.starlightRoute.entry.data;
+---
+
+<Font cssVariable="--font-inter" preload />
+<Font cssVariable="--font-jetbrains" />
+{hero && <Font cssVariable="--font-serif" preload />}
+<Default />
+
+<script>
+	// A wide table scrolls inside its own box. Safari gives such a box no stop
+	// for the Tab key, so without this its last columns need a pointer.
+	const update = () => {
+		for (const table of document.querySelectorAll<HTMLElement>('.sl-markdown-content table')) {
+			if (table.scrollWidth > table.clientWidth) table.tabIndex = 0;
+			else table.removeAttribute('tabindex');
+		}
+	};
+	addEventListener('load', update);
+	addEventListener('resize', update);
+</script>

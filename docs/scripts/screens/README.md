@@ -1,52 +1,79 @@
 # App screenshot and clip capture
 
 Captures the docs' app screenshots and demo clips by driving the real Typeward
-frontend (the app repo's vite dev server) in headless Chromium with a browser
-side Tauri IPC mock injected -- no changes to the app repo, no display needed.
+frontend (the Vite dev server of the app) in a headless browser, with a mock of
+the Tauri IPC injected into the page. The app itself is not changed.
 
-## One-time setup
+## Setup
+
+The tools are not dependencies of this project. Install them in a folder of your
+own outside the repository, and name its `node_modules` in `NODE_PATH`:
 
 ```
-npm i --no-save --no-package-lock playwright ffmpeg-static   # local tooling only, never checked in
+npm i playwright ffmpeg-static
 npx playwright install chromium
 ```
 
-`postprocess.mjs` needs a full ffmpeg build. It picks up `ffmpeg-static` if it
-is installed, or the binary named by the `FFMPEG` environment variable. The
-ffmpeg that ships inside Playwright will not do: it is compiled without the
-filters the loop trim needs.
+`playwright-core` works in place of `playwright` when you use an installed
+browser. The clips still need the small ffmpeg of Playwright for the recording:
+`npx playwright-core install ffmpeg`.
 
-## Re-capturing
+`postprocess.mjs` needs a full ffmpeg build. It uses the binary named by
+`FFMPEG`, or `ffmpeg-static`. The ffmpeg of Playwright will not do: it is
+compiled without the filters that trim the loop.
 
-1. Start the app frontend: `npm run dev` at the repository root (serves on port 1420).
-2. `node scripts/screens/make-pdf.mjs` -- regenerates the sample compiled PDF.
-3. `node scripts/screens/capture.mjs shots` -- screenshots into `out/`.
-4. `node scripts/screens/capture.mjs videos` -- raw clip recordings into `out/`.
-   Add a clip name (`videos focus-mode`) to re-record just one.
-5. `node scripts/screens/annotate.mjs` -- the cropped and ringed variants.
-6. `node scripts/screens/postprocess.mjs` -- trims, encodes and posters the
-   clips straight into `public/videos/` and `src/assets/screens/clips/`.
-7. Review every file in `out/` (never ship unreviewed frames), then copy the
-   PNGs to `src/assets/screens/app/` and `welcome.png` to
-   `src/assets/screens/onboarding/`.
+`make-pdf.mjs` needs `pdflatex` from a TeX distribution.
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `CAPTURE_URL` | `http://localhost:1420` | Where the app is served |
+| `CAPTURE_OUT` | `out/` in this folder | Where the raw captures go |
+| `CAPTURE_CHANNEL` | The Chromium of Playwright | An installed browser: `msedge` or `chrome` |
+| `FFMPEG` | `ffmpeg-static` | The full ffmpeg build |
+| `LATEX` | `pdflatex` | The engine that sets the sample |
+
+## Capture again
+
+1. Start the frontend: `npm run dev` at the repository root (port 1420).
+2. `node scripts/screens/make-pdf.mjs`, only after a change to `sample.mjs`.
+   It sets the sample article with and without the sentence that the compile
+   clip types, as `sample-edited.pdf` and `sample.pdf`.
+3. `node scripts/screens/capture.mjs shots` takes the screenshots.
+4. `node scripts/screens/capture.mjs videos` records the clips. Add a name
+   (`videos focus-mode`) to record only one.
+5. `node scripts/screens/annotate.mjs` makes the cropped and ringed pictures.
+6. `node scripts/screens/postprocess.mjs` trims and encodes the clips straight
+   into `public/videos/` and `src/assets/screens/clips/`.
+7. Look at every file in `out/`, and at frames of every clip. Then copy
+   `welcome.png` to `src/assets/screens/onboarding/` and the other PNGs to
+   `src/assets/screens/app/`, without `templates-full.png` and
+   `preview-full.png`, which only `annotate.mjs` needs.
+
+`capture.mjs` has to report `console errors: none` at the end. A command that
+the mock does not answer counts as an error there.
+
+Do not edit `src/` during a capture. The dev server serves each file as it is at
+that moment, and a half-finished edit stops the app.
 
 Media convention: the app's **Lamplight** (dark) theme, a 1440x900 window, 2x
 DPI. Clips record at 2x as well and ship downscaled to 1920 wide.
 
-The app draws its own icon inline (`BrandMark`, in the editor's project pill,
-the first-run step bar, and the command palette footer), with the kit's geometry
-and colors copied in as literals. A brand change therefore means re-syncing
-`BrandMark.tsx` from the kit first, then a full capture re-run; editing the kit
-alone changes nothing a capture can see.
+The app draws its own icon inline (`BrandMark`, on the first-run screen and in
+the footer of the command palette), with the geometry and colors of the icon kit
+copied in as literals. After a brand change, update `BrandMark.tsx` from the kit
+first and then capture again.
 
 ## How it works
 
 `mock.js` installs `window.__TAURI_INTERNALS__` before the app boots, so
-`@tauri-apps/api` calls hit canned handlers instead of Tauri. `capture.mjs`
-holds the sample data (settings, three projects, the article source, template
-manifests, history entries) and drives each UI state. The command surface the
-mock implements was mapped from `app/src/ipc/index.ts`; if the app's IPC
-changes, the mock's unknown-command console warnings will say what is missing.
+`@tauri-apps/api` calls hit canned handlers instead of Tauri. The commands are
+those of `src/ipc/index.ts` in the app. `capture.mjs` holds the sample data
+(settings, four projects, the compile log, history entries) and drives each UI
+state. The template cards come from `src-tauri/resources/templates/`.
+
+`sample.mjs` holds the article, its earlier versions, and the clock. The app
+always starts at that time (`NOW`), so "2h ago" and "Yesterday" read the same in
+every capture, and the date on the page agrees with the app.
 
 `overlay.js` draws what a screencast cannot: a pointer that travels to each
 control before the real click lands, a click ripple, keycaps for every
@@ -78,4 +105,9 @@ Gotchas encoded in the scripts, each learned the hard way:
   parks at pre-scroll coordinates while Playwright clicks somewhere off-frame.
 - Stacked dialogs are escaped by reloading rather than unwinding.
 - A context-level `deviceScaleFactor` does not reach the screencast; the clips
-  get their 2x from `--force-device-scale-factor=2` on the browser itself.
+  get their 2x from `--force-device-scale-factor=2` on the browser itself. The
+  context needs it too, or the preview draws the PDF at 1x.
+- The popovers are translucent. Take the history panel before the first compile,
+  or the text of the white page shows through the list.
+- At 1440 pixels the preview toolbar keeps some of its controls in the **More**
+  menu. `pdf-pane.png` comes from a second window with a wider preview.

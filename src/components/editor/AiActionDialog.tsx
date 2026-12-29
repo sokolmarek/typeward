@@ -1,5 +1,5 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Copy, Loader2, Square } from "lucide-solid";
+import { Check, Copy, Flag, Loader2, Square } from "lucide-solid";
 import type { Component } from "solid-js";
 import {
   Show,
@@ -17,16 +17,29 @@ import {
 import { Button } from "~/components/primitives/Button";
 import { Dialog } from "~/components/primitives/Dialog";
 import { mountHistoryDiff } from "~/components/editor/history-diff";
+import { t } from "~/i18n";
+import {
+  type TextRange,
+  bareReply,
+  continueAfter,
+  endOfLines,
+  fitToSelection,
+  mapRange,
+} from "~/integrations/ai/apply";
 import { activeProvider } from "~/integrations/ai/registry";
+import { untilAborted } from "~/integrations/ai/stream";
 import { describeIpcError } from "~/lib/errors";
+import { APP_LINKS, openAppLink } from "~/lib/external-link";
+import { inBackground } from "~/lib/in-background";
+import { toLF } from "~/lib/reviews/lines";
 import { notifyError, notifySuccess } from "~/lib/toast";
 import { resolveSelectedModel } from "~/stores/ai-chat-store";
-import {
-  getActiveEditorView,
-  insertAtCursor,
-  replaceRange,
-} from "~/stores/editor-view-store";
+import { activeFile } from "~/stores/editor-store";
+import { getActiveEditorView, replaceRange } from "~/stores/editor-view-store";
 import { integrationsSettings } from "~/stores/settings-store";
+
+/** How a reply ended. Only a complete one may replace the user's text. */
+type Outcome = "complete" | "stopped" | "cut-off" | "failed";
 
 /**
  * Streaming preview for the transform/continue AI editor actions. Lazy-mounted
@@ -35,16 +48,15 @@ import { integrationsSettings } from "~/stores/settings-store";
  * of selection → result (via `@codemirror/merge`, dynamic-imported through
  * `mountHistoryDiff`) with Replace / Insert / Copy apply mechanics.
  *
- * Stale-selection guard: the request carries `{from, to, text}` captured at
- * invoke; Replace verifies `doc.sliceString(from, to) === text` and disables
- * itself on mismatch — Insert and Copy stay live.
+ * The request carries the file and its text from the moment it was made. The
+ * place is looked up again when the reply is applied, so a change elsewhere in
+ * the file moves it and a change of the passage itself leaves only Copy.
  */
 export const AiActionDialog: Component = () => {
   const [result, setResult] = createSignal("");
   const [streaming, setStreaming] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // Bumped when the doc may have changed under the dialog; Replace re-derives.
-  const [staleCheck, setStaleCheck] = createSignal(0);
+  const [outcome, setOutcome] = createSignal<Outcome>("complete");
 
   let abortController: AbortController | null = null;
   let diffHost: HTMLDivElement | undefined;
@@ -64,26 +76,51 @@ export const AiActionDialog: Component = () => {
     if (diffHost) diffHost.innerHTML = "";
   };
 
-  const selectionValid = (): boolean => {
-    staleCheck();
+  /** The text of the file the request was made in, while it is the open one. */
+  const currentDoc = (): string | null => {
+    const file = activeFile();
+    if (!file || file.path !== request()?.snapshot.path) return null;
+    return getActiveEditorView()?.state.doc.toString() ?? toLF(file.content);
+  };
+
+  /** Where the passage is now, or null when it is gone. */
+  const target = (doc = currentDoc()): TextRange | null => {
     const req = request();
-    const view = getActiveEditorView();
-    if (!req || !view) return false;
-    const { from, to, text } = req.snapshot;
-    if (to > view.state.doc.length) return false;
-    return view.state.doc.sliceString(from, to) === text;
+    return req && doc !== null ? mapRange(req.snapshot.doc, doc, req.snapshot) : null;
+  };
+
+  const canReplace = () => outcome() === "complete" && target() !== null;
+
+  /** What the user has to know before applying the reply. */
+  const note = (): string | null => {
+    if (streaming() || !result()) return null;
+    if (target() === null) {
+      return t("This passage has changed since the action started. Copy the reply and put it in by hand.");
+    }
+    switch (outcome()) {
+      case "stopped":
+        return t("You stopped this reply before it was complete, so it cannot replace the selection.");
+      case "cut-off":
+        return request()?.kind === "transform"
+          ? t(
+              "The model reached its length limit and the end is missing, so this cannot replace the selection. Select a shorter passage.",
+            )
+          : t("The model reached its length limit, so the end is missing.");
+      default:
+        return null;
+    }
   };
 
   function mountDiff(req: AiActionRequestInfo, text: string): void {
     if (req.kind !== "transform" || text.length === 0 || !diffHost) return;
-    void mountHistoryDiff(diffHost, req.snapshot.text, text).then((dispose) => {
+    inBackground(mountHistoryDiff(diffHost, req.snapshot.text, text).then((dispose) => {
       // A newer request may have started while the merge chunk loaded.
       if (request()?.generation === req.generation) {
         unmountDiff = dispose;
       } else {
         dispose();
       }
-    });
+    }));
   }
 
   async function stream(req: AiActionRequestInfo): Promise<void> {
@@ -94,32 +131,34 @@ export const AiActionDialog: Component = () => {
     abortController?.abort();
     abortController = null;
     destroyDiff();
+    const finished = (reply: string) =>
+      req.kind === "transform" ? fitToSelection(reply, req.snapshot.text) : bareReply(reply);
+    setError(null);
+    setOutcome("complete");
     // Chat-bubble "Apply to selection" arrives final — no request to send.
     if (req.presetResult !== undefined) {
-      setError(null);
+      const text = finished(req.presetResult);
       setStreaming(false);
-      setResult(req.presetResult);
-      setStaleCheck((n) => n + 1);
-      mountDiff(req, req.presetResult);
+      setResult(text);
+      mountDiff(req, text);
       return;
     }
     setResult("");
-    setError(null);
     setStreaming(true);
     const controller = new AbortController();
     abortController = controller;
     let acc = "";
+    let ended: Outcome = "complete";
     try {
       const prov = activeProvider(integrationsSettings().ai.ollamaBaseUrl);
       if (!prov) {
-        throw new Error(
-          "No AI provider active. Pick one in Settings → Integrations → AI.",
-        );
+        throw new Error(t("No AI provider active. Pick one in Settings → AI providers."));
       }
-      const model = await resolveSelectedModel(prov);
+      const model = await untilAborted(resolveSelectedModel(prov), controller.signal);
+      if (model === undefined) return;
       if (!model) {
         throw new Error(
-          "No model available; the provider may be unreachable. Check Settings → Integrations → AI.",
+          t("No model available; the provider may be unreachable. Check Settings → AI providers."),
         );
       }
       // Only model + messages — no temperature/maxTokens (the o-series
@@ -133,18 +172,22 @@ export const AiActionDialog: Component = () => {
           acc += chunk.delta;
           setResult(acc);
         }
+        if (chunk.cutOff) ended = "cut-off";
         if (chunk.done) break;
       }
     } catch (e) {
+      ended = "failed";
       if (request()?.generation === req.generation) {
         setError(describeIpcError(e));
       }
     } finally {
       if (request()?.generation === req.generation) {
+        const text = finished(acc);
+        setOutcome(controller.signal.aborted ? "stopped" : ended);
+        setResult(text);
         setStreaming(false);
-        setStaleCheck((n) => n + 1);
         abortController = null;
-        mountDiff(req, acc);
+        mountDiff(req, text);
       }
     }
   }
@@ -155,7 +198,7 @@ export const AiActionDialog: Component = () => {
       (generation) => {
         if (generation === undefined) return;
         const req = request();
-        if (req) void stream(req);
+        if (req) inBackground(stream(req));
       },
     ),
   );
@@ -166,31 +209,29 @@ export const AiActionDialog: Component = () => {
   });
 
   const applyReplace = () => {
-    const req = request();
-    if (!req || !selectionValid() || !result()) return;
-    replaceRange(req.snapshot.from, req.snapshot.to, result());
-    close();
+    const at = target();
+    if (!at || !canReplace() || !result()) return;
+    if (replaceRange(at.from, at.to, result())) close();
   };
 
   const applyInsert = () => {
-    const req = request();
-    if (!req || !result()) return;
-    if (req.kind === "transform") {
-      const view = getActiveEditorView();
-      const at = Math.min(req.snapshot.to, view?.state.doc.length ?? req.snapshot.to);
-      replaceRange(at, at, `\n${result()}`);
-    } else {
-      insertAtCursor(result());
-    }
-    close();
+    const doc = currentDoc();
+    const at = target(doc);
+    if (doc === null || !at || !result()) return;
+    const below = request()?.kind === "transform";
+    const pos = below ? endOfLines(doc, at) : at.to;
+    const text = below
+      ? `\n${result().replace(/^\n+|\s+$/g, "")}`
+      : continueAfter(doc.slice(0, pos), result(), doc.slice(pos));
+    if (replaceRange(pos, pos, text)) close();
   };
 
   const copyResult = async () => {
     try {
       await writeText(result());
-      notifySuccess("Copied");
+      notifySuccess(t("Copied"));
     } catch (e) {
-      notifyError("Couldn't copy", describeIpcError(e));
+      notifyError(t("Couldn't copy"), describeIpcError(e));
     }
   };
 
@@ -203,8 +244,8 @@ export const AiActionDialog: Component = () => {
       title={request()?.label ?? "AI"}
       description={
         request()?.kind === "transform"
-          ? "Review the change, then replace the selection or insert below it."
-          : "Review the draft, then insert it at the cursor."
+          ? t("Review the change, then replace the selection or insert below it.")
+          : t("Review the draft, then insert it at the cursor.")
       }
       widthClass="w-[640px]"
       footer={
@@ -217,36 +258,36 @@ export const AiActionDialog: Component = () => {
               onClick={() => abortController?.abort()}
               leadingIcon={<Square size={12} stroke-width={2.2} />}
             >
-              Stop
+              {t("Stop")}
             </Button>
           </Show>
           <Show when={!streaming() && result().length > 0}>
             <Button
               size="compact"
               class="rounded-lg"
-              onClick={() => void copyResult()}
+              onClick={() => inBackground(copyResult())}
               leadingIcon={<Copy size={12} />}
             >
-              Copy
+              {t("Copy")}
             </Button>
-            <Button size="compact" class="rounded-lg" onClick={applyInsert}>
-              {request()?.kind === "transform" ? "Insert below" : "Insert at cursor"}
+            <Button
+              size="compact"
+              class="rounded-lg"
+              disabled={target() === null}
+              onClick={applyInsert}
+            >
+              {request()?.kind === "transform" ? t("Insert below") : t("Insert at cursor")}
             </Button>
             <Show when={request()?.kind === "transform"}>
               <Button
                 variant="primary"
                 size="compact"
                 class="rounded-lg font-semibold"
-                disabled={!selectionValid()}
-                title={
-                  selectionValid()
-                    ? undefined
-                    : "The selection changed since this action started. Use Insert or Copy."
-                }
+                disabled={!canReplace()}
                 onClick={applyReplace}
                 leadingIcon={<Check size={12} stroke-width={2.2} />}
               >
-                Replace
+                {t("Replace")}
               </Button>
             </Show>
           </Show>
@@ -257,7 +298,7 @@ export const AiActionDialog: Component = () => {
         <Show when={streaming()}>
           <div class="flex items-center gap-2 text-sm text-fg-3">
             <Loader2 size={13} class="animate-spin" />
-            Generating…
+            {t("Generating…")}
           </div>
           <div
             class="mono select-text whitespace-pre-wrap rounded-md p-3 text-sm leading-relaxed text-fg-1 glass-inset max-h-[300px] overflow-auto scroll"
@@ -283,7 +324,17 @@ export const AiActionDialog: Component = () => {
         />
 
         <Show when={!streaming() && !result() && !error()}>
-          <div class="text-sm text-fg-3">Nothing came back from the provider.</div>
+          <div class="text-sm text-fg-3">
+            {outcome() === "stopped"
+              ? t("Stopped before anything came back.")
+              : t("Nothing came back from the provider.")}
+          </div>
+        </Show>
+
+        <Show when={note()}>
+          <div role="status" class="select-text text-sm text-fg-2">
+            {note()}
+          </div>
         </Show>
 
         <Show when={error()}>
@@ -294,9 +345,24 @@ export const AiActionDialog: Component = () => {
             {error()}
           </div>
         </Show>
+
+        <Show when={!streaming() && result()}>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-fg-3">
+            <span>{t("Answers are made by a model and can be wrong.")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              title={t(
+                "Report this answer. A new issue on GitHub opens in the browser; Typeward itself sends nothing.",
+              )}
+              leadingIcon={<Flag size={12} />}
+              onClick={() => openAppLink(APP_LINKS.newIssue)}
+            >
+              {t("Report this answer")}
+            </Button>
+          </div>
+        </Show>
       </div>
     </Dialog>
   );
 };
-
-export default AiActionDialog;

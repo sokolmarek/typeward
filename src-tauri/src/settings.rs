@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,10 +12,11 @@ use crate::fs_ops;
 /// also live in localStorage on the frontend for instant boot, but this file
 /// is the durable copy that survives a webview cache clear.
 ///
-/// New sections (`ui`, `workspace`) carry `#[serde(default)]` so older
-/// settings.json files don't break on upgrade — missing fields fall back to
-/// their per-section defaults.
+/// Whatever is missing falls back to its default, so neither a file of an older
+/// version nor one with a line taken out by hand counts as unreadable, which
+/// would put every setting back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub theme: String,
     pub accent: String,
@@ -24,6 +25,9 @@ pub struct Settings {
     pub projects_root: String,
     #[serde(rename = "compileEngine")]
     pub compile_engine: String,
+    /// "auto", "builtin" or "cli"; see `compile::options::TypstEngine`.
+    #[serde(rename = "typstEngine", default = "default_typst_engine")]
+    pub typst_engine: String,
     #[serde(default)]
     pub onboarded: bool,
     #[serde(default)]
@@ -40,6 +44,14 @@ pub struct Settings {
     pub history: HistorySettings,
     #[serde(default)]
     pub compile: CompileSettings,
+    /// The keyboard shortcuts the user chose, by command id. "" is a command
+    /// with none. The frontend checks them when it loads them.
+    #[serde(default)]
+    pub shortcuts: BTreeMap<String, String>,
+}
+
+fn default_typst_engine() -> String {
+    "auto".into()
 }
 
 /// Compile behaviour the Rust side owns.
@@ -137,6 +149,7 @@ pub struct ProfileSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EditorSettings {
     #[serde(rename = "autoCompile")]
     pub auto_compile: bool,
@@ -167,6 +180,8 @@ pub struct EditorSettings {
     pub autocomplete: bool,
     #[serde(rename = "bracketMatching", default = "default_true")]
     pub bracket_matching: bool,
+    #[serde(rename = "mathPreview", default = "default_true")]
+    pub math_preview: bool,
     #[serde(rename = "autoCloseBrackets", default = "default_true")]
     pub auto_close_brackets: bool,
     #[serde(rename = "tabSize", default = "default_tab_size")]
@@ -182,7 +197,7 @@ pub struct EditorSettings {
     #[serde(rename = "autosaveDelayMs", default = "default_autosave_delay")]
     pub autosave_delay_ms: u32,
     #[serde(rename = "pdfDefaultZoom", default = "default_pdf_zoom")]
-    pub pdf_default_zoom: u16,
+    pub pdf_default_zoom: PdfZoom,
     #[serde(rename = "pdfInvertDark", default)]
     pub pdf_invert_dark: bool,
     #[serde(rename = "visualModeLatex", default)]
@@ -198,12 +213,25 @@ fn default_line_height() -> String {
 fn default_autosave_delay() -> u32 {
     500
 }
-fn default_pdf_zoom() -> u16 {
-    110
+/// A percentage, or the name of a mode that follows the size of the pane. The
+/// frontend knows the names and replaces one it does not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PdfZoom {
+    Percent(u16),
+    Fit(String),
+}
+
+fn default_pdf_zoom() -> PdfZoom {
+    PdfZoom::Fit("fit-width".into())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UiSettings {
+    /// "system", or the id of a language of the interface. The frontend knows
+    /// which there are.
+    pub language: String,
     pub density: String,
     /// Interface scale in percent (100 = 1.0). The frontend owns the 90–150
     /// step-5 clamp at its load boundary; Rust only round-trips the value.
@@ -306,6 +334,10 @@ pub struct MendeleyAccountSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub redirect_uri: Option<String>,
+    /// The client id of the user's own Mendeley app. Not secret. The app's
+    /// secret is in the OS keyring.
+    #[serde(rename = "clientId", default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -366,6 +398,7 @@ pub struct TemplatesSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WorkspaceSettings {
     #[serde(rename = "enableSpaces")]
     pub enable_spaces: bool,
@@ -414,6 +447,9 @@ pub struct WorkspaceSettings {
     /// Editor panel's fraction of the editor/preview split (frontend clamps).
     #[serde(rename = "centerSplit", default = "default_center_split")]
     pub center_split: f64,
+    /// Show dot files and LaTeX auxiliary files in the file tree.
+    #[serde(rename = "showHiddenFiles", default)]
+    pub show_hidden_files: bool,
 }
 
 fn default_editor_layout() -> String {
@@ -456,6 +492,7 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             projects_root: default_projects_root().to_string_lossy().into(),
             compile_engine: "system-tex".into(),
+            typst_engine: default_typst_engine(),
             onboarded: false,
             ui: UiSettings::default(),
             workspace: WorkspaceSettings::default(),
@@ -464,6 +501,7 @@ impl Default for Settings {
             updates: UpdatesSettings::default(),
             history: HistorySettings::default(),
             compile: CompileSettings::default(),
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -481,12 +519,13 @@ impl Default for EditorSettings {
             highlight_active_line: true,
             autocomplete: true,
             bracket_matching: true,
+            math_preview: true,
             auto_close_brackets: true,
             tab_size: 2,
             line_height: "normal".into(),
             autosave_enabled: true,
             autosave_delay_ms: 500,
-            pdf_default_zoom: 110,
+            pdf_default_zoom: default_pdf_zoom(),
             pdf_invert_dark: false,
             visual_mode_latex: false,
         }
@@ -496,6 +535,7 @@ impl Default for EditorSettings {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
+            language: "system".into(),
             density: "cozy".into(),
             ui_scale: 100,
             animations: true,
@@ -526,6 +566,7 @@ impl Default for WorkspaceSettings {
             console_position: default_console_position(),
             sidebar_px: None,
             center_split: default_center_split(),
+            show_hidden_files: false,
         }
     }
 }
@@ -614,7 +655,9 @@ pub fn validate_projects_root(root: &Path) -> Result<(), SettingsError> {
 }
 
 fn sanitize_loaded_settings(mut settings: Settings) -> Settings {
-    if validate_projects_root(Path::new(&settings.projects_root)).is_err() {
+    // There is no folder picker on mobile, so a stored root can only be another
+    // spelling of the default one.
+    if cfg!(mobile) || validate_projects_root(Path::new(&settings.projects_root)).is_err() {
         settings.projects_root = default_projects_root().to_string_lossy().into_owned();
     }
     settings.history.max_versions_per_file = settings
@@ -629,6 +672,25 @@ fn sanitize_loaded_settings(mut settings: Settings) -> Settings {
         _ => "none".into(),
     };
     settings
+}
+
+/// Take passwords out of saved server addresses (`https://me:secret@host/`),
+/// which enrollment accepted once. The keyring has the password. True when there
+/// was one.
+fn strip_embedded_passwords(settings: &mut Settings) -> bool {
+    let mut stripped = false;
+    for account in &mut settings.integrations.cloud.accounts {
+        let Some(Ok(mut url)) = account.base_url.as_deref().map(url::Url::parse) else {
+            continue;
+        };
+        if url.password().is_some() || !url.username().is_empty() {
+            let _ = url.set_password(None);
+            let _ = url.set_username("");
+            account.base_url = Some(url.to_string());
+            stripped = true;
+        }
+    }
+    stripped
 }
 
 fn settings_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, SettingsError> {
@@ -648,8 +710,9 @@ fn settings_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, SettingsError
 /// loser had just changed is silently dropped: a typed display name, or the
 /// avatar path whose picture then orphans in app data.
 ///
-/// Blocking is correct here: every caller is already off the event loop, and the
-/// critical section is one small file read plus one atomic write.
+/// Blocking is correct here: the critical section is one small file read plus one
+/// atomic write. Nothing in it may wait for the main thread, which takes the lock
+/// itself when macOS changes between light and dark.
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 /// A poisoned lock only means another writer panicked mid-sequence; settings.json
@@ -674,7 +737,17 @@ fn load_locked(app_handle: &tauri::AppHandle) -> Result<Settings, SettingsError>
     }
     let bytes = fs::read(&path)?;
     match serde_json::from_slice::<Settings>(&bytes) {
-        Ok(settings) => Ok(sanitize_loaded_settings(settings)),
+        Ok(settings) => {
+            let mut settings = sanitize_loaded_settings(settings);
+            // Written back at once, or the password stays in the file until the
+            // user happens to change a setting.
+            if strip_embedded_passwords(&mut settings)
+                && let Err(e) = save_locked(app_handle, &settings)
+            {
+                eprintln!("[settings] could not remove a password from settings.json: {e}");
+            }
+            Ok(settings)
+        }
         Err(e) => {
             // Corrupt settings.json (partial/torn write, disk glitch, bad hand
             // edit). Preserve the original bytes as a `.corrupt` sibling BEFORE
@@ -842,6 +915,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_field_costs_only_itself() {
+        fn fields(value: &serde_json::Value, at: &str, found: &mut Vec<(String, String)>) {
+            for (key, inner) in value.as_object().into_iter().flatten() {
+                found.push((at.to_string(), key.clone()));
+                fields(inner, &format!("{at}/{key}"), found);
+            }
+        }
+        let changed = Settings {
+            theme: "paper".into(),
+            editor: EditorSettings {
+                font_size: 17,
+                ..EditorSettings::default()
+            },
+            ..Settings::default()
+        };
+        let whole = serde_json::to_value(&changed).unwrap();
+        let mut all = Vec::new();
+        fields(&whole, "", &mut all);
+        assert!(all.len() > 40, "{}", all.len());
+
+        for (at, key) in all {
+            let mut file = whole.clone();
+            let section = file.pointer_mut(&at).unwrap().as_object_mut().unwrap();
+            section.remove(&key);
+            let loaded: Settings =
+                serde_json::from_value(file).unwrap_or_else(|e| panic!("{at}/{key}: {e}"));
+            if key != "theme" {
+                assert_eq!(loaded.theme, "paper", "{at}/{key}");
+            }
+            if key != "fontSize" && key != "editor" {
+                assert_eq!(loaded.editor.font_size, 17, "{at}/{key}");
+            }
+        }
+    }
+
+    #[test]
     fn legacy_vim_mode_migrates_to_the_keybindings_enum() {
         // Pre-enum file: only `vimMode: true` — becomes "vim".
         let mut s = Settings::default();
@@ -1007,6 +1116,39 @@ mod tests {
     }
 
     #[test]
+    fn the_default_zoom_is_a_percentage_or_a_mode() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["editor"]["pdfDefaultZoom"], "fit-width");
+        for zoom in [serde_json::json!(125), serde_json::json!("fit-page")] {
+            json["editor"]["pdfDefaultZoom"] = zoom.clone();
+            let read: Settings = serde_json::from_value(json.clone()).unwrap();
+            let written = serde_json::to_value(read).unwrap();
+            assert_eq!(written["editor"]["pdfDefaultZoom"], zoom);
+        }
+    }
+
+    #[test]
+    fn chosen_shortcuts_survive_a_settings_roundtrip() {
+        let mut settings = Settings::default();
+        settings
+            .shortcuts
+            .insert("format.bold".into(), "Mod+Shift+B".into());
+        settings.shortcuts.insert("core.save".into(), String::new());
+
+        let json = serde_json::to_vec(&settings).unwrap();
+        let reloaded: Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(reloaded.shortcuts, settings.shortcuts);
+    }
+
+    #[test]
+    fn a_settings_file_that_predates_shortcuts_has_none() {
+        let mut payload = serde_json::to_value(Settings::default()).unwrap();
+        payload.as_object_mut().unwrap().remove("shortcuts");
+        let loaded: Settings = serde_json::from_value(payload).unwrap();
+        assert!(loaded.shortcuts.is_empty());
+    }
+
+    #[test]
     fn an_editor_blob_predating_the_autosave_toggle_defaults_it_on() {
         let mut payload = serde_json::to_value(Settings::default()).unwrap();
         payload["editor"]
@@ -1065,6 +1207,34 @@ mod tests {
             sanitized.projects_root,
             default_projects_root().to_string_lossy().into_owned()
         );
+    }
+
+    #[test]
+    fn a_password_in_a_saved_server_address_is_removed() {
+        let mut settings = Settings::default();
+        settings.integrations.cloud.accounts = serde_json::from_value(serde_json::json!([
+            { "provider": "webdav", "accountId": "a", "baseUrl": "https://me:secret@dav.example.com/files/me/" },
+            { "provider": "webdav", "accountId": "b", "baseUrl": "https://dav.example.com/files/me@x.org/" },
+            { "provider": "webdav", "accountId": "c" },
+        ]))
+        .unwrap();
+        assert!(strip_embedded_passwords(&mut settings));
+        let urls: Vec<_> = settings
+            .integrations
+            .cloud
+            .accounts
+            .iter()
+            .map(|a| a.base_url.as_deref())
+            .collect();
+        assert_eq!(
+            urls,
+            [
+                Some("https://dav.example.com/files/me/"),
+                Some("https://dav.example.com/files/me@x.org/"),
+                None
+            ]
+        );
+        assert!(!strip_embedded_passwords(&mut settings));
     }
 
     #[test]

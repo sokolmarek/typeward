@@ -1,16 +1,13 @@
-/**
- * Per-project sync status — feeds the TopBar badge and the
- * SyncDetailDrawer. One status per (provider, project) pair so multiple
- * cloud-backed projects can show concurrent state.
- */
+/** Per-project sync status, one entry per (provider, project) pair. */
 
 import { createSignal } from "solid-js";
 
-import type { SyncPhase, SyncStatus } from "~/integrations/types";
+import type { SyncConflict, SyncPhase, SyncStatus } from "~/integrations/types";
 
 const DEFAULT_STATUS: SyncStatus = {
   phase: "idle",
   conflicts: [],
+  heldDeletions: [],
 };
 
 const [statuses, setStatuses] = createSignal<ReadonlyMap<string, SyncStatus>>(new Map());
@@ -43,51 +40,42 @@ export function setSyncPhase(
 }
 
 /**
- * Merge newly-detected conflicts into the tracked set, deduped by path.
- * Merge — never replace: conflicts minted by a pull pass whose page cursor
- * already advanced never replay, so a later clean pass reporting zero
- * conflicts must not erase them. Removal happens only through resolution
- * (`clearConflict`), keeping the resolver reachable from the badge while the
- * `.conflict-*` sidecar still exists.
+ * Publish the unresolved conflicts of a project. The engine owns the list and
+ * persists it with the sync state, so this always replaces what was shown.
  */
-export function recordConflicts(
+export function setConflicts(
   providerId: string,
   projectId: string,
-  conflicts: string[],
+  conflicts: SyncConflict[],
 ): void {
-  if (conflicts.length === 0) return;
   setStatuses((m) => {
+    const prev = m.get(key(providerId, projectId)) ?? DEFAULT_STATUS;
+    // Every poll publishes; without a change nothing may re-render.
+    if (
+      prev.conflicts.length === conflicts.length &&
+      conflicts.every((conflict, i) => conflict === prev.conflicts[i])
+    ) {
+      return m;
+    }
     const next = new Map(m);
-    const prev = next.get(key(providerId, projectId)) ?? DEFAULT_STATUS;
-    const merged = [
-      ...prev.conflicts,
-      ...conflicts.filter((c) => !prev.conflicts.includes(c)),
-    ];
-    next.set(key(providerId, projectId), {
-      ...prev,
-      phase: "conflict",
-      conflicts: merged,
-    });
+    let phase = prev.phase;
+    if (conflicts.length > 0) phase = "conflict";
+    else if (phase === "conflict") phase = "idle";
+    next.set(key(providerId, projectId), { ...prev, conflicts, phase });
     return next;
   });
 }
 
-export function clearConflict(
+/** Publish the deletions that wait for the user's answer. */
+export function setHeldDeletions(
   providerId: string,
   projectId: string,
-  relPath: string,
+  heldDeletions: string[],
 ): void {
   setStatuses((m) => {
-    const next = new Map(m);
-    const prev = next.get(key(providerId, projectId));
-    if (!prev) return m;
-    const conflicts = prev.conflicts.filter((p) => p !== relPath);
-    next.set(key(providerId, projectId), {
-      ...prev,
-      conflicts,
-      phase: conflicts.length === 0 && prev.phase === "conflict" ? "idle" : prev.phase,
-    });
-    return next;
+    const prev = m.get(key(providerId, projectId)) ?? DEFAULT_STATUS;
+    if (prev.heldDeletions.join("\n") === heldDeletions.join("\n")) return m;
+    return new Map(m).set(key(providerId, projectId), { ...prev, heldDeletions });
   });
 }
 

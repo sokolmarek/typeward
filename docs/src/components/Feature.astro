@@ -1,0 +1,57 @@
+---
+// One thing the app does, told next to a recording of it.
+import Clip from './Clip.astro';
+
+interface Props {
+  title: string;
+  clip: string;
+  label: string;
+}
+const { title, clip, label } = Astro.props;
+---
+
+<div class="feature">
+  <div class="text">
+    <h2 class="not-content">{title}</h2>
+    <slot />
+  </div>
+  <Clip name={clip} label={label} />
+</div>
+
+<style>
+  .feature {
+    display: grid;
+    gap: 1.25rem 3rem;
+    align-items: center;
+    margin-block: 3.5rem;
+  }
+  .text > .not-content {
+    margin: 0;
+    font-family: var(--tw-serif);
+    font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2rem);
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--sl-color-white);
+    text-wrap: balance;
+  }
+  .text > :global(p) {
+    margin-top: 0.75rem;
+  }
+  .feature > :global(figure) {
+    margin: 0;
+  }
+
+  @media (min-width: 62rem) {
+    .feature {
+      grid-template-columns: 17.5rem 1fr;
+    }
+    /* Every second recording changes the side, so that the eye has a rhythm. */
+    .feature:nth-of-type(even) {
+      grid-template-columns: 1fr 17.5rem;
+    }
+    .feature:nth-of-type(even) .text {
+      order: 2;
+    }
+  }
+</style>

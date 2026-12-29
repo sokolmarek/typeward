@@ -14,21 +14,38 @@
 (function () {
   // Platform stamp for platform-scoped CSS (tokens.css keys macOS font
   // smoothing off it). Done here so it also covers the boot splash text.
+  // Android calls itself Linux too, but Chromium draws the page there.
   try {
-    if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "")) {
+    var platform = navigator.platform || navigator.userAgent || "";
+    if (/Mac|iPhone|iPad|iPod/i.test(platform)) {
       document.documentElement.setAttribute("data-platform", "macos");
+    } else if (/Linux/i.test(platform) && !/Android/i.test(navigator.userAgent)) {
+      document.documentElement.setAttribute("data-platform", "linux");
     }
-  } catch (e) {
+  } catch {
     // Leave the attribute off — the default rendering applies.
   }
 
+  // The size of the page on a tablet. Kept by src/lib/interface-size.ts, which
+  // writes the same tag once the settings are loaded.
+  try {
+    var size = Number(localStorage.getItem("typeward.pageSize"));
+    if (/Android/i.test(navigator.userAgent) && size > 100 && size <= 150) {
+      document.querySelector('meta[name="viewport"]').content =
+        "width=device-width, initial-scale=" + size / 100 + ", minimum-scale=" + size / 100 + ", viewport-fit=cover";
+      document.documentElement.style.setProperty("--page-scale", String(size / 100));
+    }
+  } catch {
+    // Starts at the normal size.
+  }
+
   var SPLASH = {
-    light: ["#ffffff", "#1a1d21", "#697077", "rgba(26, 29, 33, 0.12)"],
-    dark: ["#1e1e1e", "#d4d4d4", "rgba(212, 212, 212, 0.5)", "rgba(255, 255, 255, 0.08)"],
-    daylight: ["#f8f4ea", "#22211e", "#756e62", "rgba(34, 33, 30, 0.12)"],
-    lamplight: ["#0d0c0a", "#ede6d8", "rgba(237, 230, 216, 0.51)", "rgba(255, 255, 255, 0.08)"],
-    aurora: ["#0a0b0f", "#e6e8ec", "#7d8593", "rgba(255, 255, 255, 0.08)"],
-    paper: ["#faf9f6", "#0b0e14", "#64748b", "rgba(15, 23, 42, 0.12)"],
+    light: ["#ffffff", "#1a1d21", "#626970", "rgba(26, 29, 33, 0.12)"],
+    dark: ["#1e1e1e", "#d4d4d4", "#9ba0a4", "rgba(255, 255, 255, 0.08)"],
+    daylight: ["#f8f4ea", "#22211e", "#696358", "rgba(34, 33, 30, 0.12)"],
+    lamplight: ["#0d0c0a", "#ede6d8", "rgba(237, 230, 216, 0.66)", "rgba(255, 255, 255, 0.08)"],
+    aurora: ["#0a0b0f", "#e6e8ec", "#989faa", "rgba(255, 255, 255, 0.08)"],
+    paper: ["#faf9f6", "#0b0e14", "#58667b", "rgba(15, 23, 42, 0.12)"],
   };
 
   try {
@@ -52,7 +69,7 @@
       style.setProperty("--boot-dim", palette[2]);
       style.setProperty("--boot-ring", palette[3]);
     }
-  } catch (e) {
+  } catch {
     // No storage / corrupt JSON — the Daylight defaults in index.html apply.
   }
 })();

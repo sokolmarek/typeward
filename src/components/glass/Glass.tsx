@@ -15,7 +15,7 @@ const VARIANT_CLASS: Record<GlassVariant, string> = {
 };
 
 /**
- * Theme-aware surface ported from `design_files/Editor.html`. All variants
+ * Theme-aware surface ported from `design_files/old/Editor.html`. All variants
  * read their colors and shadows from CSS custom properties so theme + accent
  * switches re-skin instantly.
  */

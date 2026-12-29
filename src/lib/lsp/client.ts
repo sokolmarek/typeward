@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { t } from "~/i18n";
 import { assertDesktopCommand } from "~/ipc";
 
 /**
- * Phase 1 LSP transport client. Talks to the Rust LSP manager over Tauri
+ * LSP transport client. Talks to the Rust LSP manager over Tauri
  * event channels — incoming server messages stream as events, outgoing
  * requests go via `invoke`. JSON-RPC framing (Content-Length headers) is
  * handled in Rust; payloads here are JSON-RPC objects on the wire.
@@ -125,7 +126,7 @@ export function wrap(transport: LanguageServerClient): JsonRpcClient {
     closed = true;
     for (const entry of pending.values()) {
       clearTimeout(entry.timeout);
-      entry.reject(new Error("LSP server exited"));
+      entry.reject(new Error(t("LSP server exited")));
     }
     pending.clear();
   });
@@ -169,14 +170,14 @@ export function wrap(transport: LanguageServerClient): JsonRpcClient {
   return {
     request<T>(method: string, params?: unknown, timeoutMs = 8000): Promise<T> {
       if (closed) {
-        return Promise.reject(new Error("LSP server is not running"));
+        return Promise.reject(new Error(t("LSP server is not running")));
       }
       const id = nextId++;
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       return new Promise<T>((resolve, reject) => {
         const timeout = setTimeout(() => {
           pending.delete(id);
-          reject(new Error(`LSP request '${method}' timed out`));
+          reject(new Error(t("LSP request '{method}' timed out", { method })));
         }, timeoutMs);
         pending.set(id, {
           resolve: (v) => resolve(v as T),
@@ -212,7 +213,7 @@ export function wrap(transport: LanguageServerClient): JsonRpcClient {
       // Reject pending requests so callers don't hang.
       for (const entry of pending.values()) {
         clearTimeout(entry.timeout);
-        entry.reject(new Error("LSP stopped"));
+        entry.reject(new Error(t("LSP stopped")));
       }
       pending.clear();
       notificationHandlers.clear();

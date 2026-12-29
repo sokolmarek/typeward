@@ -16,12 +16,14 @@
  * `http://localhost:5000/callback`). The loopback server binds both IPv4 and
  * IPv6 so `localhost` resolves either way.
  *
- * The client id is read from `import.meta.env.VITE_MENDELEY_CLIENT_ID`
- * (public, not secret). The client *secret* is entered in Settings and stored
- * in the OS keyring (service `mendeley`, account `app-secret`). Without either,
- * `connectMendeley` throws with an actionable error.
+ * The client id and the client *secret* belong to the same Mendeley app, so the
+ * user enters both in Settings. The id is public and lives in settings.json,
+ * with `import.meta.env.VITE_MENDELEY_CLIENT_ID` as a fallback for a build that
+ * brings its own. The secret goes to the OS keyring (service `mendeley`,
+ * account `app-secret`).
  */
 
+import { t } from "~/i18n";
 import { runOauthFlow } from "~/integrations/auth/oauth-client";
 import {
   credentialExists,
@@ -29,6 +31,7 @@ import {
   setCredential,
 } from "~/integrations/auth/credentials";
 import { httpRequest, type HttpAuthRef } from "~/integrations/http";
+import { integrationsSettings } from "~/stores/settings-store";
 
 const AUTH_URL = "https://api.mendeley.com/oauth/authorize";
 const TOKEN_URL = "https://api.mendeley.com/oauth/token";
@@ -54,11 +57,16 @@ export interface MendeleyAccount {
   email?: string;
 }
 
+/** The client id this build brings along, if any. */
+export const builtInMendeleyClientId = (): string | undefined =>
+  (import.meta.env.VITE_MENDELEY_CLIENT_ID as string | undefined)?.trim() || undefined;
+
 function clientId(): string {
-  const id = import.meta.env.VITE_MENDELEY_CLIENT_ID as string | undefined;
+  const id =
+    integrationsSettings().references.mendeley.clientId?.trim() || builtInMendeleyClientId();
   if (!id) {
     throw new Error(
-      "VITE_MENDELEY_CLIENT_ID is not set. Register a Mendeley OAuth app at https://dev.mendeley.com and add the client id to .env.",
+      t("The Mendeley client ID is missing. Enter it in Settings → References (Mendeley) first."),
     );
   }
   return id;
@@ -67,7 +75,7 @@ function clientId(): string {
 async function assertClientSecretConfigured(): Promise<void> {
   if (!(await hasMendeleyClientSecret())) {
     throw new Error(
-      "Mendeley client secret is not set. Paste it in Settings → Integrations → References (Mendeley) first.",
+      t("Mendeley client secret is not set. Paste it in Settings → References (Mendeley) first."),
     );
   }
 }
@@ -133,7 +141,9 @@ async function fetchProfile(accessToken: string): Promise<MendeleyAccount> {
     },
   });
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Mendeley profile fetch failed (status ${res.status})`);
+    throw new Error(
+      t("Mendeley profile fetch failed (status {status})", { status: res.status }),
+    );
   }
   const data = JSON.parse(res.body) as {
     id?: string;
@@ -141,7 +151,7 @@ async function fetchProfile(accessToken: string): Promise<MendeleyAccount> {
     email?: string;
   };
   if (!data.id) {
-    throw new Error("Mendeley profile response is missing id");
+    throw new Error(t("Mendeley profile response is missing id"));
   }
   return {
     profileId: data.id,

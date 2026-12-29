@@ -19,6 +19,8 @@
  * provider's bare ids when both are configured at once.
  */
 
+import { t } from "~/i18n";
+import { number } from "~/i18n/format";
 import { httpRequest } from "~/integrations/http";
 import type {
   Citation,
@@ -36,6 +38,7 @@ import {
   collNodeId,
   isValidKey,
   libNodeId,
+  personalLibrary,
   pruneTrashedCollections,
   resolveNode,
 } from "./nodes";
@@ -43,11 +46,9 @@ import {
 const API_ROOT = "https://api.zotero.org";
 const KEYRING_SERVICE = "zotero-web";
 const PAGE_LIMIT = 100;
-const MAX_PAGES = 50; // 5000 entries cap per library
+const MAX_PAGES = 200; // 20,000 entries per library
 const MAX_COLLECTION_PAGES = 25;
 const CACHE_TTL_MS = 60_000;
-const LIST_LIMIT = 200;
-const PERSONAL_LIBRARY_NAME = "My Library";
 const NS = "zw:"; // node-id namespace for this provider
 
 export interface ZoteroWebConfig {
@@ -70,7 +71,6 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     header: "Authorization",
     prefix: "Bearer ",
   };
-  const label = `Zotero (account ${config.userId})`;
   const uid = encodeURIComponent(config.userId);
 
   let cache: { fetchedAt: number; bibtex: string; entries: TaggedEntry[] } | undefined;
@@ -87,9 +87,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
   const loadLibraries = async (): Promise<LibraryRef[]> => {
     const now = Date.now();
     if (libCache && now - libCache.fetchedAt < CACHE_TTL_MS) return libCache.libraries;
-    const libraries: LibraryRef[] = [
-      { id: "user", name: PERSONAL_LIBRARY_NAME, kind: "user" },
-    ];
+    const libraries: LibraryRef[] = [personalLibrary()];
     try {
       const res = await httpRequest({
         method: "GET",
@@ -104,7 +102,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
         for (const g of arr) {
           const id = String(g.id ?? g.data?.id ?? "");
           if (!id) continue;
-          libraries.push({ id, name: g.data?.name ?? `Group ${id}`, kind: "group" });
+          libraries.push({ id, name: g.data?.name ?? t("Group {id}", { id }), kind: "group" });
         }
       }
     } catch {
@@ -155,11 +153,11 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     return pruneTrashedCollections(raw);
   };
 
-  // BibTeX for an items endpoint. The first page reveals Total-Results; the
-  // rest are fetched concurrently (bounded) instead of one round-trip at a
-  // time. (limit/start span the FULL item set incl. attachments/notes, so a
-  // window of only child items yields a blank `format=bibtex` page even though
-  // real entries follow — we drain by count, never by empty body.)
+  // BibTeX for an `items/top` endpoint, which leaves out the attachments and
+  // notes of an entry. The first page reveals Total-Results; the rest are
+  // fetched concurrently (bounded) instead of one round-trip at a time. A
+  // window of standalone notes yields a blank page even though real entries
+  // follow, so we drain by count, never by empty body.
   const exportItems = async (itemsUrl: string): Promise<string> => {
     const page = async (start: number) =>
       httpRequest({
@@ -168,15 +166,23 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
         authRef,
       }).then((res) => {
         if (res.status < 200 || res.status >= 300) {
-          throw new Error(`Zotero export failed (status ${res.status})`);
+          throw new Error(t("Zotero export failed (status {status})", { status: res.status }));
         }
         return res;
       });
     const first = await page(0);
     const total = Number(first.headers["total-results"] ?? "0");
     if (!total || total <= PAGE_LIMIT) return first.body;
+    if (total > PAGE_LIMIT * MAX_PAGES) {
+      // A part of a library would leave citations without an entry.
+      throw new Error(
+        t("A Zotero library with more than {count} entries is too large.", {
+          count: number(PAGE_LIMIT * MAX_PAGES),
+        }),
+      );
+    }
     const starts: number[] = [];
-    for (let s = PAGE_LIMIT; s < total && s < PAGE_LIMIT * MAX_PAGES; s += PAGE_LIMIT) {
+    for (let s = PAGE_LIMIT; s < total; s += PAGE_LIMIT) {
       starts.push(s);
     }
     const rest = await mapLimit(starts, 5, (s) => page(s).then((r) => r.body));
@@ -199,12 +205,14 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     const blocks: string[] = [];
     const entries: TaggedEntry[] = [];
     let anySuccess = false;
+    let failure: unknown;
     for (const lib of libraries) {
       let bibtex: string;
       try {
-        bibtex = await exportItems(`${apiBase(lib)}/items`);
+        bibtex = await exportItems(`${apiBase(lib)}/items/top`);
         anySuccess = true;
-      } catch {
+      } catch (e) {
+        failure = e;
         continue; // Skip a single failing library.
       }
       if (bibtex.trim().length === 0) continue;
@@ -213,7 +221,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     }
     // Every export threw (bad key / outage) — don't cache the empty result.
     if (!anySuccess && libraries.length > 0) {
-      throw new Error("Zotero Web API export failed for every library.");
+      throw failure;
     }
     cache = { fetchedAt: now, bibtex: blocks.join("\n\n"), entries };
     return cache;
@@ -240,7 +248,7 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
     const now = Date.now();
     const hit = libEntriesCache.get(libId);
     if (hit && now - hit.fetchedAt < CACHE_TTL_MS) return hit.entries;
-    const entries = tag(await exportItems(`${apiBase(lib)}/items`), lib);
+    const entries = tag(await exportItems(`${apiBase(lib)}/items/top`), lib);
     libEntriesCache.set(libId, { fetchedAt: now, entries });
     return entries;
   };
@@ -270,7 +278,9 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
   return {
     id: `zotero-web:${config.userId}`,
     category: "references",
-    displayName: label,
+    get displayName() {
+      return t("Zotero (account {id})", { id: config.userId });
+    },
 
     async status(): Promise<ProviderStatus> {
       try {
@@ -303,7 +313,9 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
       const libraries = await loadLibraries();
       const nodes: LibraryNode[] = libraries.map((lib) => ({
         id: NS + libNodeId(lib),
-        name: lib.name,
+        get name() {
+          return lib.name;
+        },
         kind: "library",
       }));
       nodeCache = { fetchedAt: now, nodes };
@@ -348,14 +360,13 @@ export function createZoteroWebProvider(config: ZoteroWebConfig): CitationProvid
 
       return pool
         .filter((e) => matchesQuery(e, q))
-        .slice(0, LIST_LIMIT)
         .map(toCitation);
     },
 
     async fetchEntry(key: string) {
       const { entries } = await refresh();
       const entry = entries.find((e) => e.key === key);
-      if (!entry) throw new Error(`Citation key '${key}' not found in the Zotero library`);
+      if (!entry) throw new Error(t("Citation key '{key}' not found in the Zotero library", { key }));
       return { key, source: entry.source };
     },
   };

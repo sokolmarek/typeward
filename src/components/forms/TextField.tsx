@@ -3,7 +3,7 @@ import { Show, createUniqueId, splitProps } from "solid-js";
 
 export type TextFieldSize = "sm" | "md" | "lg";
 
-interface TextFieldProps
+export interface TextFieldProps
   extends Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "size"> {
   label?: string;
   /** Render the label sr-only (dense rows that already have visible context). */
@@ -63,7 +63,7 @@ export const TextField: Component<TextFieldProps> = (props) => {
       <input
         {...rest}
         class={[
-          "glass-inset rounded-md text-fg-1 placeholder:text-fg-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]",
+          "glass-inset rounded-md pointer-coarse:min-h-11 text-fg-1 placeholder:text-fg-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)]",
           SIZE[local.size ?? "md"],
           local.mono ? "mono" : "",
           local.class ?? "",
