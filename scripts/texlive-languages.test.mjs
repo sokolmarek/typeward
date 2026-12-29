@@ -299,4 +299,26 @@ describe("the files of the languages", () => {
       "\\DeclareFontShape{T2A}{cmr}{bx}{it}{<->cmunbi-t2a}{}",
     );
   });
+
+  it("has Greek at one size, and no table that asks for another", () => {
+    const greek = {
+      "tex/latex/cbfonts-fd/lgrcmr.fd":
+        "\\DeclareFontFamily{LGR}{cmr}{}\n\\EC@family{LGR}{cmr}{m}{n}{grmn}\n",
+      "tex/latex/cbfonts-fd/lgrlmr.fd": "\\DeclareFontFamily{LGR}{lmr}{} <15-> grmn1728",
+      "tex/latex/cbfonts-fd/lgrlcmss.fd": "\\DeclareFontFamily{LGR}{lcmss}{} <15-> gmmn1728",
+    };
+    const fonts = {
+      "fonts/map/dvips/cbfonts/cbgreek-full.map": "grmn1000 GRMN <grmn1000.pfb\n",
+      "fonts/tfm/public/cbfonts/grmn1000.tfm": "metrics",
+      "fonts/type1/public/cbfonts/grmn1000.pfb": "outlines",
+    };
+    const { files } = languageFiles(
+      { ...none, "cbfonts-fd": archive("cbfonts-fd", greek), cbfonts: archive("cbfonts", fonts) },
+      new Map(),
+    );
+    const table = (name) => files.get(`tex/latex/cbfonts-fd/${name}`)?.toString();
+    expect(table("lgrcmr.fd")).toContain("{m}{n}{<->grmn1000}{}");
+    expect(table("lgrlmr.fd")).toContain("{m}{n}{<->ssub*cmr/m/n}{}");
+    expect(table("lgrlcmss.fd")).toBeUndefined();
+  });
 });

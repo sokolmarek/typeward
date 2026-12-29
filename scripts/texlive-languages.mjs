@@ -236,6 +236,18 @@ function fontTable(encoding, family, about, fonts, setting = "") {
   return Buffer.from(`${lines.join("\n")}\n`);
 }
 
+/** The table for Latin Modern in an encoding whose letters it does not have. Without
+ *  one LaTeX forgets bold and italic, too. */
+const nextToLatinModern = (encoding, family) =>
+  fontTable(
+    encoding,
+    LATIN_MODERN[family],
+    `${encoding} next to Latin Modern`,
+    ["m", "b", "bx"].flatMap((series) =>
+      SHAPES.map((shape) => [series, shape, `ssub*${family}/${series}/${shape}`]),
+    ),
+  );
+
 /** Words in a typewriter font are not broken. */
 const settingOf = (family) => (family === "cmtt" ? "\\hyphenchar\\font=-1" : "");
 
@@ -287,19 +299,9 @@ function cmUnicode(archive, files, mapLines) {
         `tex/latex/typeward-fonts/${lower}${family}.fd`,
         fontTable(encoding, family, `CM Unicode for ${encoding}`, fonts, settingOf(family)),
       );
-      // Latin Modern has none of these letters. Without a table of its own LaTeX
-      // forgets bold and italic, too.
-      const latin = LATIN_MODERN[family];
       files.set(
-        `tex/latex/typeward-fonts/${lower}${latin}.fd`,
-        fontTable(
-          encoding,
-          latin,
-          `${encoding} next to Latin Modern`,
-          ["m", "b", "bx"].flatMap((series) =>
-            SHAPES.map((shape) => [series, shape, `ssub*${family}/${series}/${shape}`]),
-          ),
-        ),
+        `tex/latex/typeward-fonts/${lower}${LATIN_MODERN[family]}.fd`,
+        nextToLatinModern(encoding, family),
       );
     }
   }
@@ -309,14 +311,14 @@ function cmUnicode(archive, files, mapLines) {
 function cbGreek(tables, archive, files, mapLines) {
   const map = fontLines(archive.get("fonts/map/dvips/cbfonts/cbgreek-full.map"));
   for (const [path, body] of tables) {
-    if (!isUseful(path)) continue;
     const text = body.toString("latin1");
-    if (!isFontTable(path) || !text.includes("\\EC@family")) {
-      if (isFontTable(path)) files.set(path, body);
-      continue;
-    }
-    const family = /\\DeclareFontFamily\{LGR\}\{(\w+)\}/.exec(text)[1];
-    if (!(family in LATIN_MODERN)) continue;
+    const family = /\\DeclareFontFamily\{LGR\}\{(\w+)\}/.exec(text)?.[1];
+    // The other tables ask for the sizes that are left out.
+    if (!isUseful(path) || !isFontTable(path) || !(family in LATIN_MODERN)) continue;
+    files.set(
+      path.replace(`lgr${family}.fd`, `lgr${LATIN_MODERN[family]}.fd`),
+      nextToLatinModern("LGR", family),
+    );
     const fonts = [];
     for (const [, series, shape, start] of text.matchAll(
       /^\\EC@family\{LGR\}\{\w+\}\{(\w+)\}\{(\w+)\}\s*\{(\w+)\}/gm,
