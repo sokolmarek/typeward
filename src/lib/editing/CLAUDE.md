@@ -7,3 +7,4 @@ Loads when you work under `src/lib/editing/`. The tabs and views around it are d
 - **Code that edits a tab other than the visible one goes through `editOpenText`** (`kept-states.ts`), then `updateFileContentByPath`. A tab without a mounted editor keeps its undo history there, and writing to the store alone would drop it.
 - **A completion list with `override` hides every source it does not name.** So each one (`lib/lsp/cm6.ts`, `lib/lsp/ref-cite-completion.ts`) names `snippetSource`, or snippets disappear there.
 - **The line numbers of a build are about the text it read**, not the text on screen when it ends. `lib/build-marks.ts` keeps the edits in between and moves the marks along.
+- **An editor takes `carets()` (`caret.ts`), not `drawSelection()`**, or its caret costs more on Linux, in a large window twice as much.

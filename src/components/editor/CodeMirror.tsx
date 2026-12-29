@@ -23,7 +23,6 @@ import {
 } from "@codemirror/state";
 import {
   EditorView,
-  drawSelection,
   highlightActiveLine,
   keymap,
   lineNumbers,
@@ -43,6 +42,7 @@ import {
   setLineEndings,
 } from "~/lib/editing/line-endings";
 import { appKeys } from "~/lib/editing/app-keys";
+import { carets } from "~/lib/editing/caret";
 import { snippetSupport } from "~/lib/snippets/completion";
 import { definitionOnClick } from "~/lib/editing/definition";
 import { environments } from "~/lib/editing/environments";
@@ -448,7 +448,7 @@ export const CodeMirror: Component<CodeMirrorProps> = (props) => {
         lineNumbersCompartment.of(toggle(props.lineNumbers ?? true, lineNumbers)),
         sourceCompartment.of(sourceExtension(props.visualMode ?? false)),
         history(),
-        drawSelection(),
+        carets(),
         // The preview next to the editor would cover what hangs over the edge.
         tooltips({ tooltipSpace: (v) => v.dom.getBoundingClientRect() }),
         activeLineCompartment.of(

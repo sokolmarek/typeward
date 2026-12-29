@@ -2,9 +2,10 @@ import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { EditorState } from "@codemirror/state";
-import { EditorView, drawSelection, keymap } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import type { Component } from "solid-js";
 import { onCleanup, onMount } from "solid-js";
+import { carets } from "~/lib/editing/caret";
 import { androidModifierKeys } from "../android-keys";
 
 /**
@@ -29,7 +30,7 @@ export const MiniLatexEditor: Component<{
         doc: props.initial,
         extensions: [
           history(),
-          drawSelection(),
+          carets(),
           androidModifierKeys,
           keymap.of([
             {
