@@ -5,9 +5,11 @@
 //   macos-ui tree <pid>        every element with its name and place, as JSON
 //   macos-ui menu <pid>        the menus with their items and shortcuts, as JSON
 //   macos-ui click <x> <y>     a click with the mouse
+//   macos-ui pdf <file>        the text of a PDF
 
 import ApplicationServices
 import Foundation
+import PDFKit
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
@@ -84,7 +86,9 @@ case "click":
     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
     usleep(60_000)
   }
+case "pdf":
+  print(PDFDocument(url: URL(fileURLWithPath: arguments[2]))?.string ?? "")
 default:
-  FileHandle.standardError.write("usage: macos-ui tree|menu <pid>, or click <x> <y>\n".data(using: .utf8)!)
+  FileHandle.standardError.write("usage: macos-ui tree|menu <pid>, click <x> <y>, or pdf <file>\n".data(using: .utf8)!)
   exit(2)
 }

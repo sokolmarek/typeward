@@ -95,13 +95,13 @@ export class Checks {
   }
 
   /**
-   * A picture has to show something. A window that stays empty is the failure
-   * that no exit code tells of.
+   * A picture has to show something, also in each of the areas. A window that
+   * stays empty is the failure that no exit code tells of.
    */
-  picture(name, file) {
+  picture(name, file, areas) {
     if (!existsSync(file)) return this.check(`picture: ${name}`, false, "was not taken");
-    const { blank, detail } = describeShot(readFileSync(file));
-    return this.check(`picture: ${name}`, !blank, detail);
+    const { ok, detail } = describeShot(readFileSync(file), areas);
+    return this.check(`picture: ${name}`, ok, detail);
   }
 
   /** Prints the summary and sets the exit code. */

@@ -32,6 +32,8 @@ export async function webdriverPage(port, application) {
   const at = `/session/${session.sessionId}`;
   const actions = (steps) => call("POST", `${at}/actions`, { actions: steps });
   const keys = (steps) => actions([{ type: "key", id: "keyboard", actions: steps }]);
+  const mouse = (steps) => actions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: steps }]);
+  const moved = (x, y) => ({ type: "pointerMove", duration: 0, x, y, origin: "viewport" });
   const pressed = (value) => [
     { type: "keyDown", value },
     { type: "keyUp", value },
@@ -39,19 +41,8 @@ export async function webdriverPage(port, application) {
   return {
     capabilities: session.capabilities,
     evaluate: (expression) => call("POST", `${at}/execute/sync`, { script: `return (${expression});`, args: [] }),
-    clickAt: (x, y) =>
-      actions([
-        {
-          type: "pointer",
-          id: "mouse",
-          parameters: { pointerType: "mouse" },
-          actions: [
-            { type: "pointerMove", duration: 0, x, y, origin: "viewport" },
-            { type: "pointerDown", button: 0 },
-            { type: "pointerUp", button: 0 },
-          ],
-        },
-      ]),
+    pointAt: (x, y) => mouse([moved(x, y)]),
+    clickAt: (x, y) => mouse([moved(x, y), { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]),
     type: (text) => keys([...text].flatMap(pressed)),
     key: (name, { mod = false } = {}) => {
       const steps = pressed(KEYS[name] ?? name);

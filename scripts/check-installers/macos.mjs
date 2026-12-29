@@ -1,6 +1,6 @@
 // macOS: the .dmg the way a person installs it, the menu bar and its shortcuts,
-// a project written, saved and opened again, and the update from the last
-// published version.
+// a project written, compiled, saved and opened again, and the update from the
+// last published version.
 //
 //   node macos.mjs --old-app <.app.tar.gz> --new-dmg <.dmg> [--new-app <.app.tar.gz>]
 //                  --version <x.y.z> --shots <folder>
@@ -9,12 +9,13 @@
 // throwaway machines only.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { folderOf, holds } from "./app.mjs";
 import { Checks, arg, listTree, required, run, sha256, sleep, until } from "./lib.mjs";
+import { describeShot } from "./png.mjs";
 import { SEEDED, changeSettings, checkKept, remember, seedProjects } from "./seed.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") {
@@ -61,14 +62,38 @@ function shoot(name) {
   run("screencapture", ["-x", "-t", "png", file], quiet);
   return file;
 }
-/** The whole screen to look at, and the window alone to judge: the Dock is never blank. */
-async function picture(name) {
+const toFront = () => systemEvents('set frontmost of process "typeward" to true');
+
+/** Where the text and the preview are, for describeShot. */
+function areas(elements, window, pdf) {
+  const from = ({ x, y, w, h }) => ({ x: x - window.x, y: y - window.y, w, h });
+  const text = elements.find((e) => e.role === "AXTextArea");
+  const preview = elements.find((e) => e.name === "PDF pages");
+  // A long text reaches out of its window. The preview does not, and is as high
+  // as the text with the bars above and below it, 30 points each.
+  const editor = text && preview && from({ ...text, y: preview.y + 30, h: preview.h - 60 });
+  return { editor, [pdf ? "page" : "preview"]: preview && from(preview) };
+}
+
+/**
+ * The whole screen to look at, and the window alone to judge: the Dock is never
+ * blank.
+ */
+async function picture(name, { editor = false, pdf = false } = {}) {
+  toFront();
   await sleep(1500);
   shoot(name);
-  const { x, y, w, h } = tree().find((e) => e.role === "AXWindow") ?? { x: 0, y: 0, w: 1, h: 1 };
   const file = join(checks.shots, `${name}-window.png`);
-  run("screencapture", ["-x", "-t", "png", `-R${x},${y},${w},${h}`, file], quiet);
-  checks.picture(name, file);
+  const wanted = {};
+  // The preview draws its page a moment after the text.
+  await until(() => {
+    const elements = tree();
+    const window = elements.find((e) => e.role === "AXWindow") ?? { x: 0, y: 0, w: 1, h: 1 };
+    if (editor || pdf) Object.assign(wanted, areas(elements, window, pdf));
+    run("screencapture", ["-x", "-t", "png", `-R${window.x},${window.y},${window.w},${window.h}`, file], quiet);
+    return existsSync(file) && describeShot(readFileSync(file), wanted).ok;
+  }, 10_000, 1000);
+  checks.picture(name, file, wanted);
 }
 
 /** Clicks the element with this name, as soon as there is one. */
@@ -111,10 +136,23 @@ async function start() {
   }, 60_000);
   // The page comes a moment after the window.
   await until(() => shownText().length > 100, 30_000);
-  systemEvents('set frontmost of process "typeward" to true');
+  toFront();
   await sleep(2000);
   allowDocuments();
   return up;
+}
+
+/** Compiles with the menu key, and looks for what was typed in the PDF. */
+async function compile(what, dir, text) {
+  const pdf = join(dir, "main.pdf");
+  systemEvents("keystroke return using command down");
+  const compiled = await until(() => {
+    allowDocuments();
+    return existsSync(pdf) && /Compiled in/.test(shownText());
+  }, 240_000, 2000);
+  checks.check(what, compiled, compiled ? "" : shownText().slice(0, 500));
+  const printed = run(UI, ["pdf", pdf], quiet).stdout.replace(/\s+/g, " ");
+  checks.check(`the PDF has what was typed: ${text}`, printed.includes(text), printed.slice(0, 200));
 }
 
 async function quit() {
@@ -220,19 +258,15 @@ async function firstUse() {
   await until(() => tree().some((e) => e.role === "AXTextArea"), 20_000);
   await sleep(2000);
   await press("", { roles: /TextArea/ });
-  // To the start of the last line, which ends the document.
+  // Down to the empty last line, and up to the one that ends the document.
   systemEvents("key code 125 using command down");
+  systemEvents("key code 126");
   systemEvents('keystroke "Written on a Mac." & return');
-  await picture("macos-05-typed");
+  await picture("macos-05-typed", { editor: true });
   keystroke("s");
-  checks.check("what was typed is on the disk", await until(() => holds(file, "Written on a Mac."), 5000, 100));
-  systemEvents("keystroke return using command down");
-  const compiled = await until(() => {
-    allowDocuments();
-    return existsSync(join(dir, "main.pdf")) && /Compiled in/.test(shownText());
-  }, 240_000, 2000);
-  checks.check("Cmd+Return compiles with the bundled Tectonic", compiled, compiled ? "" : shownText().slice(0, 500));
-  await picture("macos-06-compiled");
+  checks.check("what was typed is on the disk, inside the document", await until(() => holds(file, "Written on a Mac.\n\\end{document}"), 5000, 100), readFileSync(file, "utf8").slice(-120));
+  await compile("Cmd+Return compiles LaTeX with the bundled Tectonic", dir, "Written on a Mac.");
+  await picture("macos-06-compiled", { pdf: true });
 
   keystroke(",");
   checks.check("Cmd+comma opens the settings", await until(() => /Appearance/.test(shownText()) && /Search settings/.test(shownText()), 10_000));
@@ -257,7 +291,7 @@ async function firstUse() {
   checks.check("its .typeward folder is still there", existsSync(join(dir, ".typeward/project.json")));
   await press("Paper on a Mac", { inside: true });
   checks.check("the project has its text", await until(() => shownText().includes("Written on a Mac."), 20_000));
-  await picture("macos-09-opened-again");
+  await picture("macos-09-opened-again", { pdf: true });
   checks.check("Cmd+Q ends the app", await quit());
 }
 
@@ -317,12 +351,14 @@ async function update() {
   systemEvents("key code 125 using command down");
   systemEvents('keystroke return & "Typed after the update."');
   await until(() => shownText().includes("Typed after the update."), 10_000);
-  await picture("macos-12-updated-project");
+  await picture("macos-12-updated-project", { editor: true });
   await sleep(2500);
   const early = holds(file, "Typed after the update.");
   keystroke("s");
   const saved = await until(() => holds(file, "Typed after the update."), 5000, 100);
   checks.check("Cmd+S saves, and nothing did before", saved && !early, early ? "it was on the disk before" : "");
+  await compile("Typst compiles", dirname(file), "Typed after the update.");
+  await picture("macos-13-updated-compiled", { pdf: true });
   await quit();
 }
 

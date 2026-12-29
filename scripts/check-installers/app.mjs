@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sleep, until } from "./lib.mjs";
+import { INK_OF_A_LINE } from "./png.mjs";
 
 /** An expression for the middle of the control with one of these names, or null. */
 const controlAt = (names, within = "document") => `(() => {
@@ -107,6 +108,8 @@ export async function openProject(page, name) {
   if (!at) throw new Error(`the library has no project "${name}"; it says: ${await textOf(page)}`);
   await page.clickAt(at.x, at.y);
   await waitForEditor(page);
+  // The tooltip of the card is a window of its own, and would stay over the editor.
+  await page.pointAt(2, 2);
 }
 
 export async function goToLibrary(page) {
@@ -176,8 +179,22 @@ export const previewInk = (page) =>
     return ink;
   })()`);
 
-/** Less than one short line of text has at the smallest zoom. */
-const INK_OF_A_LINE = 60;
+/**
+ * Where the editor and the preview are in a picture of the page. With a PDF to
+ * show, the preview has to show a page of it, see describeShot.
+ */
+export const areasOf = (page, { pdf }) =>
+  page.evaluate(`(() => {
+    const box = (e) => {
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { x: r.x * devicePixelRatio, y: r.y * devicePixelRatio, w: r.width * devicePixelRatio, h: r.height * devicePixelRatio };
+    };
+    // A file in another tab keeps its editor, without a size. In place of the
+    // pages there can be the build log.
+    const editor = [...document.querySelectorAll(".cm-scroller")].find((e) => e.offsetWidth);
+    return { editor: box(editor), ${pdf ? "page" : "preview"}: box(document.querySelector("[aria-label='PDF pages']")?.parentElement) };
+  })()`);
 
 /** What is wrong with a compiled project, or "" when a real PDF is there and shown. */
 export async function pdfTrouble(page, projectDir) {

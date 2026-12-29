@@ -17,9 +17,10 @@
 //   node scripts/verify-release.mjs --seed            # fresh machine (CI)
 //   node scripts/verify-release.mjs --project "Test" --compile --shots <folder>
 //
-// --compile also builds the project and looks for ink on the first page of its
-// PDF. With --without-latex the machine has no LaTeX engine, and what has to
-// come is the message that says so. --shots keeps pictures of the window.
+// --compile also builds the project, and looks for ink on the first page of its
+// PDF and for both the text and the page in a picture of the window. With
+// --without-latex the machine has no LaTeX engine, and what has to come is the
+// message that says so. --shots keeps the pictures.
 //
 // --seed finishes the first-run screen and creates its own project through the
 // UI. It refuses to run against a library that already has projects in it, so it
@@ -39,6 +40,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { areasOf } from "./check-installers/app.mjs";
+import { describeShot } from "./check-installers/png.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..");
@@ -194,11 +197,20 @@ const clickButton = (label) =>
 
 let shots = 0;
 async function shoot(what) {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
   const { data } = await send("Page.captureScreenshot", { format: "png" });
-  const name = `verify-${PROJECT ?? "any"}-${++shots}-${what}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+  const bytes = Buffer.from(data, "base64");
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true });
+    const name = `verify-${PROJECT ?? "any"}-${++shots}-${what}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    writeFileSync(join(SHOTS, `${name}.png`), bytes);
+  }
+  return bytes;
+}
+
+/** The canvas can have a page that the window does not show. */
+async function checkShot(what, wanted) {
+  const { ok, detail } = describeShot(await shoot(what), await areasOf({ evaluate }, wanted));
+  check(`${what}: the window shows the text and the preview`, ok, detail);
 }
 
 /** What the status bar says about the last build, or null while there is none. */
@@ -234,7 +246,7 @@ async function checkCompile() {
     const text = await evaluate(`document.body.innerText`);
     const told = /No LaTeX engine[^\n]*/.exec(text)?.[0];
     check("a missing LaTeX is explained", /^Compile failed/.test(said ?? "") && told, told ?? `the status bar says ${said}`);
-    await shoot("without LaTeX");
+    await checkShot("without LaTeX", { pdf: false });
     return;
   }
   check("the project compiles", /^Compiled in/.test(said ?? ""), said ?? "no result");
@@ -242,7 +254,7 @@ async function checkCompile() {
   await waitFor(`${inkOnPage} > 60`, 20_000);
   const ink = await evaluate(inkOnPage);
   check("the preview shows the page", ink > 60, `${ink} pixels with ink on page 1`);
-  await shoot("compiled");
+  await checkShot("compiled", { pdf: true });
 }
 
 async function seedProject() {
@@ -368,8 +380,10 @@ try {
     restored === baseline ? "" : `buffer still differs from baseline; check the open file for a stray "${MARK}"`,
   );
 
-  await shoot("editor");
-  if (COMPILE) await checkCompile();
+  if (COMPILE) {
+    await checkShot("editor", { pdf: false });
+    await checkCompile();
+  } else await shoot("editor");
 
   check("no CSP violations", cspViolations.length === 0, `${cspViolations.length} violation(s)`);
   check("no uncaught exceptions", exceptions.length === 0, `${exceptions.length} exception(s)`);

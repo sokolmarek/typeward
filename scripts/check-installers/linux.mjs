@@ -15,6 +15,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  areasOf,
   compile,
   createProject,
   finishFirstRun,
@@ -94,6 +95,15 @@ function shootScreen(name) {
   return file;
 }
 
+/** The window without its frame, where a place on the page is the same place in the picture. */
+function shootWindow(name) {
+  const file = join(checks.shots, `${name}-window.png`);
+  rmSync(file, { force: true });
+  const id = /^(0x\w+) .*Typeward$/m.exec(run("wmctrl", ["-l"], { quiet: true, mayFail: true }).stdout)?.[1];
+  if (id) spawnSync("import", ["-window", id, "-depth", "8", `PNG24:${file}`], { stdio: "inherit" });
+  return file;
+}
+
 /** The processes of the app with the ones of its webview, and the seconds of a processor each has used. */
 function processorTime() {
   const used = {};
@@ -144,15 +154,19 @@ class Account {
 }
 
 /**
- * The screen, not the page as the driver sees it: a window that stays empty is
- * one of the faults to find. In WebKitGTK of Ubuntu 22.04 the driver also hangs
- * when it is asked for a picture.
+ * The screen to look at, and the window alone to judge. Not the page as the
+ * driver sees it: a window that stays empty is one of the faults to find. In
+ * WebKitGTK of Ubuntu 22.04 the driver also hangs when it is asked for a picture.
  */
-async function shoot(name) {
+async function shoot(name, areas) {
   await sleep(1200);
   // Without a graphics card the window can lag seconds behind its page.
-  await until(() => !describeShot(readFileSync(shootScreen(name))).blank, 10_000, 1000);
-  checks.picture(name, shootScreen(name));
+  await until(() => {
+    file = shootWindow(name);
+    return existsSync(file) && describeShot(readFileSync(file), areas).ok;
+  }, 10_000, 1000);
+  shootScreen(name);
+  checks.picture(name, file, areas);
 }
 
 async function update() {
@@ -164,16 +178,17 @@ async function update() {
   // Started as from the menu, without a driver.
   const child = spawn(APP, [], { env: account.env, stdio: "inherit" });
   checks.check("it writes its settings at the first start", await until(() => existsSync(account.settings), 60_000));
+  let file;
   await sleep(6000);
   // It is published and stays as it is, so a fault of its window is no failure here.
-  const { blank, detail } = describeShot(readFileSync(shootScreen(`${KIND}-01-last-version`)));
-  checks.note("the window of the last version", blank ? `it is empty: ${detail}` : detail);
+  const { ok, detail } = describeShot(readFileSync(shootScreen(`${KIND}-01-last-version`)));
+  checks.note("the window of the last version", ok ? detail : `it is empty: ${detail}`);
   child.kill();
   await until(() => !appRuns(), 10_000);
 
   seedProjects(account.projects);
   changeSettings(account.settings, { compileEngine: NO_LATEX ? "system-tex" : "tectonic" });
-  if (!blank) {
+  if (ok) {
     const page = await account.open();
     await sleep(4000);
     const used = await settingsInUse(page);
@@ -233,7 +248,7 @@ async function build(page, name, format, dir, shot) {
     const trouble = await pdfTrouble(page, dir);
     checks.check(`${name}: it compiles and shows its PDF`, /^Compiled in/.test(result) && !trouble, trouble ? `${result}; ${trouble}` : result);
   }
-  await shoot(shot);
+  await shoot(shot, await areasOf(page, { pdf: !(format === "latex" && NO_LATEX) }));
 }
 
 async function firstUse() {
@@ -276,11 +291,12 @@ async function firstUse() {
   for (const { name, format, text } of made) {
     await openProject(page, name);
     checks.check(`${name}: the text is still there`, await until(() => says(page, text), 10_000));
-    if (!(NO_LATEX && format === "latex")) {
+    const pdf = !(NO_LATEX && format === "latex");
+    if (pdf) {
       const trouble = await pdfTrouble(page, join(account.projects, folderOf(name)));
       checks.check(`${name}: the PDF of the last time is shown`, !trouble, trouble);
     }
-    await shoot(`${KIND}-14-${format}-again`);
+    await shoot(`${KIND}-14-${format}-again`, await areasOf(page, { pdf }));
     await goToLibrary(page);
   }
   await page.close();

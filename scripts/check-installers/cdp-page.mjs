@@ -17,12 +17,14 @@ export async function cdpPage(port, timeoutMs = 60_000) {
   }, timeoutMs);
   if (!cdp) throw new Error(`the app opened no page to connect to: ${lastError?.message}`);
   const { send, evaluate, close } = cdp;
+  const pointAt = (x, y) => send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   return {
     evaluate,
     close,
+    pointAt,
     async clickAt(x, y) {
       const at = { x, y, button: "left", clickCount: 1 };
-      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await pointAt(x, y);
       await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
     },

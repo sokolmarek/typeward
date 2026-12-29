@@ -179,18 +179,51 @@ describe("the check of a picture", () => {
     ]);
   };
 
-  it("calls one color, a gradient, and an empty window with its frame blank", () => {
-    expect(describeShot(png(480, 320, () => 240)).blank).toBe(true);
-    expect(describeShot(png(480, 320, (x) => x / 2)).blank).toBe(true);
+  it("refuses one color, a gradient, and an empty window with its frame", () => {
+    expect(describeShot(png(480, 320, () => 240)).ok).toBe(false);
+    expect(describeShot(png(480, 320, (x) => x / 2)).ok).toBe(false);
     const emptyWindow = (x, y) => {
       if (x < 30 || x >= 450) return 0;
       return y < 18 && x < 200 && x % 7 < 3 ? 20 : 240;
     };
-    expect(describeShot(png(480, 320, emptyWindow)).blank).toBe(true);
+    expect(describeShot(png(480, 320, emptyWindow)).ok).toBe(false);
   });
 
-  it("does not call a page with text blank", () => {
-    expect(describeShot(png(480, 320, (x, y) => (x % 7 < 3 && y % 30 < 12 ? 20 : 240))).blank).toBe(false);
+  const text = (x, y) => x % 7 < 3 && y % 30 < 12;
+
+  it("takes a page with text", () => {
+    expect(describeShot(png(480, 320, (x, y) => (text(x, y) ? 20 : 240))).ok).toBe(true);
+  });
+
+  // A dark window: a sidebar with text, the editor, and a white page in the preview.
+  const EDITOR = { x: 160, y: 40, w: 160, h: 280 };
+  const PREVIEW = { x: 320, y: 40, w: 160, h: 280 };
+  const window = ({ editor = true, page = true, ink = true, button = false }) =>
+    png(480, 320, (x, y) => {
+      if (x < 160) return text(x, y) ? 220 : 30;
+      if (x < 320) return editor && text(x, y) ? 220 : 30;
+      if (page && x >= 340 && x < 460 && y >= 60 && y < 220) return ink && y > 80 && y < 100 && text(x, y) ? 20 : 255;
+      return button && y > 150 && y < 200 && text(x, y) ? 220 : 30;
+    });
+
+  it("wants something in the editor and in the preview, each by itself", () => {
+    const areas = { editor: EDITOR, preview: PREVIEW };
+    expect(describeShot(window({}), areas).ok).toBe(true);
+    const noEditor = window({ editor: false });
+    expect(describeShot(noEditor).ok).toBe(true);
+    expect(describeShot(noEditor, areas)).toMatchObject({ ok: false, detail: expect.stringContaining("the editor is empty") });
+    const noPreview = window({ page: false });
+    expect(describeShot(noPreview).ok).toBe(true);
+    expect(describeShot(noPreview, areas)).toMatchObject({ ok: false, detail: expect.stringContaining("the preview is empty") });
+    expect(describeShot(window({}), { ...areas, editor: null }).detail).toContain("there is no editor");
+    expect(describeShot(window({}), { ...areas, editor: { ...EDITOR, y: 400 } }).detail).toContain("the editor has only 160x0 pixels");
+  });
+
+  it("wants a page with text on it where a PDF is", () => {
+    const areas = { editor: EDITOR, page: PREVIEW };
+    expect(describeShot(window({}), areas).ok).toBe(true);
+    expect(describeShot(window({ ink: false }), areas).detail).toContain("the page in the preview is empty");
+    expect(describeShot(window({ page: false, button: true }), areas).detail).toContain("the preview shows no page");
   });
 });
 
