@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 
 import {
+  IDENTITY_NAMES,
   checkProgram,
   fillManifest,
   packageLanguages,
@@ -14,7 +15,7 @@ import {
 const ASSETS = "design_files/icon-kit/windows/msix";
 const template = readFileSync("src-tauri/msix/AppxManifest.xml", "utf8");
 const VALUES = {
-  name: "12345Someone.Typeward",
+  name: "Typeward.Dev",
   publisher: 'CN=1234-ABCD, O="A & B"',
   publisherName: "A & B",
   version: "0.2.0",
@@ -72,6 +73,13 @@ describe("the manifest", () => {
   it("is refused with a value missing", () => {
     expect(() => manifest({ name: "" })).toThrow("IDENTITY_NAME");
     expect(() => manifest({ languages: [] })).toThrow("LANGUAGES");
+  });
+
+  it("is refused with a name that the program does not take for its own", () => {
+    expect(() => manifest({ name: "12345Someone.Typeward" })).toThrow("does not know");
+    const rust = readFileSync("src-tauri/src/store_package.rs", "utf8");
+    const known = /fn is_our_package\b[^[]*\[([^\]]*)\]/.exec(rust)![1]!;
+    expect([...known.matchAll(/"([^"]+)_"/g)].map((m) => m[1])).toEqual(IDENTITY_NAMES);
   });
 
   it("names the languages it is given", () => {

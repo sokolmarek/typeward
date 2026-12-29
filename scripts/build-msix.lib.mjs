@@ -21,6 +21,12 @@ export function packageVersion(version) {
 }
 
 /**
+ * The names under which the program knows itself as a copy from the Store, see
+ * store_package.rs. With another one it would use the data of an installed copy.
+ */
+export const IDENTITY_NAMES = ["Typeward.Typeward", "Typeward.Dev"];
+
+/**
  * The languages that the package names. Each of them needs a listing in the
  * Store, so one whose texts nobody has read yet is left out.
  */
@@ -41,6 +47,9 @@ const escaped = (text) =>
     .replaceAll('"', "&quot;");
 
 export function fillManifest(template, { name, publisher, publisherName, version, arch, languages }) {
+  if (name && !IDENTITY_NAMES.includes(name)) {
+    throw new Error(`The program does not know the package name "${name}".`);
+  }
   const values = {
     IDENTITY_NAME: escaped(name),
     PUBLISHER: escaped(publisher),
