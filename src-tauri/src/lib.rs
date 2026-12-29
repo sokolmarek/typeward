@@ -901,7 +901,7 @@ pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings
         // background of macOS itself changes with the look.
         app.set_theme(themes::window_theme(&settings.theme));
         if let Some(window) = app.get_webview_window(ipc_guard::MAIN_LABEL) {
-            let _ = window.set_background_color(None);
+            let _ = window.as_ref().window().set_background_color(None);
         }
     }
 }
