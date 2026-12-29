@@ -264,8 +264,8 @@ pub fn run() {
             // theme users would get a light flash between window creation and
             // the boot splash re-tint. Repaint the native background from the
             // persisted theme here, before first paint. Cosmetic: errors are
-            // swallowed.
-            #[cfg(desktop)]
+            // swallowed. On macOS `apply_runtime_settings` has done it.
+            #[cfg(all(desktop, not(target_os = "macos")))]
             {
                 use tauri::Manager;
                 if let Some(win) = app.get_webview_window("main") {
@@ -892,11 +892,18 @@ pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings
         profile::show_stored_avatar(app, std::path::Path::new(picture));
     }
     integrations::http::set_local_ai_base_url(settings.integrations.ai.ollama_base_url.as_deref());
-    // macOS 26 writes the title for a dark page in white and for a light page in
-    // black, but paints the bar behind it in the colour of the system. The title
-    // disappears when the theme and the system differ.
     #[cfg(target_os = "macos")]
-    app.set_theme(themes::window_theme(&settings.theme));
+    {
+        use tauri::Manager;
+        // The title bar has the look of the app, and macOS 26 takes the colour of the
+        // title from the background of the window. A fixed background, as the other
+        // systems get at the start, leaves white on white after a change of the theme. The
+        // background of macOS itself changes with the look.
+        app.set_theme(themes::window_theme(&settings.theme));
+        if let Some(window) = app.get_webview_window(ipc_guard::MAIN_LABEL) {
+            let _ = window.set_background_color(None);
+        }
+    }
 }
 
 /// Grant plugin-fs the configured projects root at runtime. The static
