@@ -258,10 +258,6 @@ async function checkCompile() {
 }
 
 async function seedProject() {
-  // On a first start the webview is still at its empty page for a moment.
-  if (!(await waitFor(`document.readyState === "complete" && !!document.querySelector("#root > *")`))) {
-    throw new Error("the app did not come up");
-  }
   // The buttons are found by their names in English.
   await evaluate(`localStorage.setItem("typeward.language", "en")`);
   await evaluate(`location.reload()`);
@@ -286,6 +282,11 @@ async function seedProject() {
 
 let exitCode = 0;
 try {
+  // After a start the webview is still at its empty page for a moment, and
+  // nothing can be opened from there. On a slow machine the script is faster.
+  if (!(await waitFor(`document.readyState === "complete" && !!document.querySelector("#root > *")`, 30_000))) {
+    throw new Error("the app did not come up");
+  }
   if (SEED) await seedProject();
   await evaluate(`location.assign("/projects")`);
   await sleep(2000);
