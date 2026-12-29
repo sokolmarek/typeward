@@ -42,7 +42,7 @@ Optional integrations use your own credentials. Zotero, Mendeley, and a WebDAV s
 
 Typeward is licensed under the MIT License with the Commons Clause condition. You may use it for anything including commercial work, read the source, modify it, fork it, and redistribute it free of charge. The one right the clause withholds is selling Typeward itself.
 
-The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and the current release is [v0.1.1](https://github.com/sokolmarek/typeward/releases), a public beta. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
+The source, the issue tracker, and the installers for Windows, macOS, and Linux all live in the [Typeward repository](https://github.com/sokolmarek/typeward), and every release so far is a public beta. The [releases page](https://github.com/sokolmarek/typeward/releases) has the newest version, and [What is new](/reference/whats-new/) lists what changed in each one. You can also build the app yourself. See [Build from source](/getting-started/build-from-source/).
 
 For the license, the third-party notices, and how to contribute, see [License and third-party components](/reference/license/).
 

@@ -76,9 +76,10 @@ The first run compiles the Rust side and takes a while. Later runs reuse the bui
 
 ## Build installers
 
-Produce the bundles for the platform you are on.
+Produce the bundles for the platform you are on. The first command collects the license texts that go into the installer.
 
 ```sh
+npm run licenses
 npm run tauri build
 ```
 

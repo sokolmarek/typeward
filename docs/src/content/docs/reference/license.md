@@ -52,7 +52,7 @@ One repository holds the source, the issue tracker, and the releases.
 | Source, issues, and pull requests | [github.com/sokolmarek/typeward](https://github.com/sokolmarek/typeward) |
 | Installers, release notes, and checksums | [github.com/sokolmarek/typeward/releases](https://github.com/sokolmarek/typeward/releases) |
 
-The release workflow in that repository produces every installer from a tagged commit. The current release is v0.1.1, a public beta published in November 2026. It follows v0.1.0, the first public beta, published on 4 September 2026.
+The release workflow in that repository produces every installer from a tagged commit. v0.1.0, the first public beta, was published on 4 September 2026. [What is new](/reference/whats-new/) lists every version since.
 
 To build the application yourself rather than download it, see [Build from source](/getting-started/build-from-source/).
 
@@ -66,9 +66,9 @@ GitHub attests each asset at build time. Running `gh attestation verify <file> -
 
 ## Known limitations
 
-- Typeward carries no Windows Authenticode signature and no Apple notarization. SmartScreen and Gatekeeper warn about the installers, and the release notes say so under a heading about code signing. Operating-system code signing is separate from the updater signature, which every release does carry. See [How updates work](/reference/updates/).
+- Typeward carries no Windows Authenticode signature and no Apple notarization. SmartScreen and Gatekeeper warn about the installers, and the release notes say so in a section named "Unsigned installers". Operating-system code signing is separate from the updater signature, which every release does carry. See [How updates work](/reference/updates/).
 - Merge-conflict resolution for git pulls and real-time collaboration are not implemented, and no mobile build is published. Nothing is held back for a paid tier, because Typeward has none.
-- The 0.1 releases are the first builds published outside the machine they were developed on. Their notes ask you to expect rough edges on other setups and to open an issue for anything you hit.
+- The releases before 1.0 are public betas. Expect rough edges, and open an issue for anything you hit.
 
 ## Third-party components
 
@@ -87,11 +87,12 @@ Typeward links and bundles third-party code, each piece under its own license. `
 | `harper-core`, English spelling and grammar | Apache-2.0 |
 | `spellbook`, spelling with Hunspell dictionaries | MPL-2.0 |
 | The Typst compiler crates | Apache-2.0 |
+| Libertinus Serif, New Computer Modern, and DejaVu Sans Mono, the fonts of the built-in Typst compiler | SIL Open Font License 1.1, GUST Font License 1.0, and the Bitstream Vera and Arev font licenses |
 | `git2`, the Rust bindings | MIT OR Apache-2.0 |
 | libgit2, the C library | GPL-2.0-only WITH a linking exception |
-| Tectonic | MIT |
+| Tectonic | MIT, with parts under other licenses |
 
-Apart from the build files of the Android project, no third-party component is redistributed in the Typeward repository. Every other dependency resolves from its registry at build time.
+Apart from the build files of the Android project and the license texts in `scripts/licenses/`, nothing third-party is redistributed in the Typeward repository. Every other dependency resolves from its registry at build time.
 
 Three entries need more explanation than a row holds.
 
@@ -109,11 +110,19 @@ Typeward ships no spelling dictionaries. Each one you download for the [spelling
 
 Three kinds of software sit outside the main dependency table.
 
-- Tectonic is fetched per host during setup rather than committed to the repository, and the desktop installers copy the binary in as a sidecar. It ships in the Windows x64, Linux x86_64, and both macOS builds, and not in the ARM64 Windows or ARM64 Linux builds. It is MIT-licensed, and the notices file records that its MIT attribution is not yet collected alongside the build.
-- The platform webview that Typeward renders through is an operating system component: WebView2 on Windows (proprietary, from Microsoft), WKWebView on macOS, and WebKitGTK on Linux (LGPL). Typeward distributes none of them. They are loaded at runtime, and the dynamic-linking allowance in the LGPL covers WebKitGTK on that basis.
+- Tectonic is fetched per host during setup rather than committed to the repository, and the desktop installers copy the binary in as a sidecar. It ships in the Windows x64, Linux x86_64, and both macOS builds, and not in the ARM64 Windows or ARM64 Linux builds. It is under the MIT License, with parts under other licenses, among them the GNU GPL. `THIRD-PARTY-NOTICES.md` names them.
+- The platform webview that Typeward renders through is an operating system component: WebView2 on Windows (proprietary, from Microsoft), WKWebView on macOS, and WebKitGTK on Linux (LGPL). They are loaded at runtime, and the dynamic-linking allowance in the LGPL covers WebKitGTK on that basis. Only the AppImage brings a copy of WebKitGTK and the libraries it needs, as unmodified files from Ubuntu. No other package contains one of these components.
 - Tools you install yourself, such as `latexmk`, `pdflatex`, `typst`, `texlab`, and `tinymist`, are separate programs that Typeward invokes. They are under their own licenses and are not part of Typeward.
 
-`THIRD-PARTY-NOTICES.md` is a curated summary rather than an exhaustive per-dependency manifest, and it says so. For the complete set, `cargo tree` and `npm ls` in a checkout list every transitive dependency.
+The Android app for tablets contains no Tectonic. It carries pdfTeX, BibTeX, Biber, `makeindex`, and a set of TeX files instead. Each part keeps its own license, and `THIRD-PARTY-NOTICES.md` names the license and the place of the source.
+
+`THIRD-PARTY-NOTICES.md` is a curated summary rather than an exhaustive per-dependency manifest, and it says so. The license texts travel with the app. From version 0.2.0 on, every installer puts these files into a `licenses` folder among the files of the app:
+
+- `LICENSE`, the license of Typeward
+- `THIRD-PARTY-NOTICES.md`, the summary
+- `THIRD-PARTY-LICENSES.txt`, the license texts of the libraries. The end of the notices file names the two groups that it leaves out.
+
+In a checkout, `cargo tree` and `npm ls` list every transitive dependency.
 
 ## Contributions
 

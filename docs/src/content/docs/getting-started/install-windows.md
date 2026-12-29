@@ -15,7 +15,7 @@ This guide installs Typeward on Windows and ends with the app running. For anoth
 
 ## Download and install
 
-1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_x64-setup.exe` for an Intel or AMD machine, or `Typeward_<version>_arm64-setup.exe` for an ARM machine. Throughout this page, `<version>` stands for the release number in the filename, for example `0.1.0`.
+1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_x64-setup.exe` for an Intel or AMD machine, or `Typeward_<version>_arm64-setup.exe` for an ARM machine. Throughout this page, `<version>` stands for the release number in the filename, for example `0.2.0`.
 2. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
 3. Run the installer. It installs for the current user and needs no administrator rights, and [Windows SmartScreen](#windows-smartscreen) warns about it on the way.
 4. Launch Typeward from the Start menu.
@@ -49,7 +49,7 @@ In Git Bash or WSL, `sha256sum -c SHA256SUMS --ignore-missing` does the same com
 
 A matching hash proves the file was not corrupted or swapped in transit. The attestation proves the installer came out of the release workflow in the [sokolmarek/typeward](https://github.com/sokolmarek/typeward) repository, rather than being assembled somewhere else.
 
-Each release repeats both checks in a "Verify your download" section of its notes, and a section on code signing saying that SmartScreen warns.
+Each release repeats both checks in a "Verify your download" section of its notes. A section named "Unsigned installers" says that SmartScreen warns.
 
 ## Windows SmartScreen
 

@@ -22,7 +22,7 @@ The **Theme** card holds six built-in themes in two groups, and the default is *
 | **Aurora** | **Styled** | Dark |
 | **Paper** | **Styled** | Light |
 
-Select a tile to switch to that theme.
+Select a tile to switch to that theme. For dark mode, select **Dark**, **Lamplight**, or **Aurora**.
 
 The first tile of the **Basic** group, **System**, follows your operating system's appearance. A light operating system resolves to **Daylight**, and a dark one to **Lamplight**. Typeward re-tints the moment the operating system switches, with no restart.
 
@@ -47,14 +47,14 @@ The **Density & motion** card holds four controls.
 | Control | Default | What it does |
 | --- | --- | --- |
 | **UI density** | **Cozy** | Sets padding and row heights across the app. The other choices are **Compact** and **Comfortable**. |
-| **Interface scale** | 100% | Scales text and controls together, from 90% to 150% in steps of 5. |
+| **Interface scale** | 100% | Scales text and controls together, from 90% to 150% in steps of 5 on a computer. |
 | **Animations** | On | Turns transitions, easings, and ambient motion on and off. |
 | **Ambient lights** | On | Shows the soft radial light blobs behind the glass surfaces. |
 
 Each of the four carries one condition:
 
 - **UI density**: on a touch device, the first launch starts at **Comfortable** instead. Picking any density yourself opts that device out of the automatic choice.
-- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom in**, **Zoom out**, and **Reset zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/).
+- **Interface scale**: `Ctrl+=` and `Ctrl+-` (`Cmd+=` and `Cmd+-` on macOS) step this same setting from anywhere in the app, and `Ctrl+0` resets it to 100%. Those keys run the **Zoom in**, **Zoom out**, and **Reset zoom** commands. Typeward has no separate window zoom, and the scale you land on survives a restart. See [Keyboard shortcuts](/reference/keyboard-shortcuts/). On an Android tablet the choices are 100, 110, 125, 140, and 150%, and they scale the whole page, the text of your document and the PDF included.
 - **Animations**: when your system's Reduce Motion setting is on, animations stay off regardless of this toggle.
 - **Ambient lights**: the row appears only while a **Styled** theme is active, since the **Basic** themes have no blobs to dim.
 

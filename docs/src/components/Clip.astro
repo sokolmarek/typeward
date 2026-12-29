@@ -1,5 +1,7 @@
 ---
-// A recorded app demo: the clip itself, its poster, and a pause control.
+// A recorded app demo: the clip itself, its poster, a pause control, and a
+// button for the full screen, because the labels in the recording are too small
+// to read on a phone or in a column of text.
 //
 // The clips auto-play and loop, which is only acceptable with a way to stop
 // them (WCAG 2.2.2), so every clip carries a toggle and honours
@@ -7,10 +9,15 @@
 // with `controls` so the video is still usable if the module never runs; the
 // script strips them and takes over.
 //
+// The poster is a picture of its own under the transparent video. The `poster`
+// attribute cannot wait: every clip far down a page would load its poster at
+// once. Without scripts the video has native controls, which paint over the
+// picture, so there it does get the attribute.
+//
 // Sources come from scripts/screens/postprocess.mjs: <name>.webm (VP9) and
 // <name>.mp4 (H.264, for players without WebM), plus the poster PNG that the
 // same pass pulls from the clip's first frame.
-import { getImage } from 'astro:assets';
+import { getImage, Image } from 'astro:assets';
 
 interface Props {
   /** File stem shared by the clip's webm, mp4, and poster. */
@@ -26,13 +33,21 @@ const posters = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/
 });
 const entry = posters[`../assets/screens/clips/${name}.png`];
 if (!entry) throw new Error(`Clip: no poster for "${name}" in src/assets/screens/clips/`);
-const poster = await getImage({ src: entry.default, format: 'webp', width: 1440 });
+const poster = await getImage({ src: entry.default, width: 1080 });
 ---
 
 <figure class="app-clip not-content" data-clip>
-  <video
+  <Image
+    src={entry.default}
+    alt=""
     class="app-frame"
-    poster={poster.src}
+    layout="none"
+    widths={[750, 1080, 1440]}
+    sizes="(min-width: 72rem) 53rem, 100vw"
+    loading="lazy"
+    data-clip-poster
+  />
+  <video
     width="1920"
     height="1200"
     loop
@@ -45,29 +60,45 @@ const poster = await getImage({ src: entry.default, format: 'webp', width: 1440 
     <source src={`/videos/${name}.webm`} type="video/webm" />
     <source src={`/videos/${name}.mp4`} type="video/mp4" />
   </video>
-  <button type="button" class="app-clip-toggle" data-clip-toggle hidden aria-label="Play the demo">
-    <svg class="app-clip-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M8 5v14l11-7z" fill="currentColor"></path>
-    </svg>
-    <svg class="app-clip-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"></path>
-    </svg>
-  </button>
+  <noscript>
+    <video width="1920" height="1200" loop muted playsinline controls preload="none" poster={poster.src} aria-label={label}>
+      <source src={`/videos/${name}.webm`} type="video/webm" />
+      <source src={`/videos/${name}.mp4`} type="video/mp4" />
+    </video>
+  </noscript>
+  <div class="app-clip-controls" data-clip-controls hidden>
+    <button type="button" class="app-clip-button" data-clip-toggle aria-label="Play the demo">
+      <svg class="app-clip-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M8 5v14l11-7z" fill="currentColor"></path>
+      </svg>
+      <svg class="app-clip-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"></path>
+      </svg>
+    </button>
+    <button type="button" class="app-clip-button" data-clip-full hidden aria-label="Show the demo in full screen">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2"></path>
+      </svg>
+    </button>
+  </div>
 </figure>
 
 <script>
-  // Progressive enhancement: swap the native controls for one toggle, start
+  // Progressive enhancement: swap the native controls for two buttons, start
   // the clip when it scrolls into view, and stop it when it leaves. A clip the
   // reader paused stays paused, including across scrolls.
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   document.querySelectorAll<HTMLElement>('[data-clip]').forEach((figure) => {
     const video = figure.querySelector('video');
+    const controls = figure.querySelector<HTMLElement>('[data-clip-controls]');
     const toggle = figure.querySelector<HTMLButtonElement>('[data-clip-toggle]');
-    if (!video || !toggle) return;
+    const full = figure.querySelector<HTMLButtonElement>('[data-clip-full]');
+    const still = figure.querySelector<HTMLImageElement>('[data-clip-poster]');
+    if (!video || !controls || !toggle || !full || !still) return;
 
     video.removeAttribute('controls');
-    toggle.hidden = false;
+    controls.hidden = false;
 
     let wantsPlay = !reduced.matches;
     let onScreen = false;
@@ -90,6 +121,23 @@ const poster = await getImage({ src: entry.default, format: 'webp', width: 1440 
       // view, so the intersection gate does not veto it.
       onScreen = onScreen || wantsPlay;
       apply();
+    });
+
+    // An iPhone has a full screen for videos only, under a name of its own.
+    const phone = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+    full.hidden = !video.requestFullscreen && !phone.webkitEnterFullscreen;
+    full.addEventListener('click', () => {
+      // The still picture stays behind on the page.
+      video.poster = still.currentSrc;
+      if (video.requestFullscreen) video.requestFullscreen().catch(() => {});
+      else phone.webkitEnterFullscreen?.();
+    });
+    video.addEventListener('fullscreenchange', () => {
+      video.controls = document.fullscreenElement === video;
+      if (video.controls) return;
+      // The native controls may have changed what the reader wants.
+      wantsPlay = !video.paused;
+      sync();
     });
 
     video.addEventListener('play', sync);

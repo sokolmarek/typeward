@@ -195,6 +195,7 @@ Many commands come with no shortcut and run from the palette until you give them
 - **Add citation from DOI or arXiv** and **Refresh reference library**
 - **Draft this chapter**, **Clean auxiliary files**, and **Restart language server**
 - **Rename label**, **Find references**, **Paste as table**, and **Open review panel**
+- **Open documentation**, which opens this documentation in your browser
 - The commands for layouts, files, logs, exports, and the PDF
 - Every Format command except **Bold**, **Italic**, and **Underline**, and every AI command
 

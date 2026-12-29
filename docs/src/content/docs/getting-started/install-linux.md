@@ -24,7 +24,7 @@ Every release attaches three package formats, each built for x86_64 and for ARM6
 | `.deb` | The Debian family: Debian 12 and newer, Ubuntu 22.04 and newer, Mint, Pop!_OS, elementary | `Typeward_<version>_amd64.deb` | `Typeward_<version>_arm64.deb` |
 | `.rpm` | The RPM family: Fedora 36 and newer, openSUSE, the RHEL derivatives | `Typeward-<version>-1.x86_64.rpm` | `Typeward-<version>-1.aarch64.rpm` |
 
-Every asset carries the release number in its file name, so `<version>` throughout this page stands for that number, for example `0.1.0`. Linux is one build per architecture rather than one per distribution, and the `.rpm` name uses hyphens and a release suffix where the other two use underscores.
+Every asset carries the release number in its file name, so `<version>` throughout this page stands for that number, for example `0.2.0`. Linux is one build per architecture rather than one per distribution, and the `.rpm` name uses hyphens and a release suffix where the other two use underscores.
 
 1. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download the package for your distribution and architecture.
 2. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
@@ -78,7 +78,7 @@ gh attestation verify Typeward_<version>_amd64.AppImage --repo sokolmarek/typewa
 
 ## Unsigned packages
 
-Typeward packages are not signed, so the checksum and the attestation are what establish that a file is the one that was released. [License and third-party components](/reference/license/) explains why the builds are unsigned. Every release repeats both checks in a "Verify your download" section of its release notes, alongside a section on code signing. The updater signature is a separate mechanism, and every release does carry that. See [How updates work](/reference/updates/).
+Typeward packages are not signed, so the checksum and the attestation are what establish that a file is the one that was released. [License and third-party components](/reference/license/) explains why the builds are unsigned. Every release repeats both checks in a "Verify your download" section of its release notes. The updater signature is a separate mechanism, and every release does carry that. See [How updates work](/reference/updates/).
 
 ## Check that it worked
 

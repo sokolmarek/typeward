@@ -14,7 +14,7 @@ This guide installs Typeward on macOS and ends with the app running. To build Ty
 ## Download and install
 
 1. Open **Apple menu → About This Mac** and read the chip or processor line.
-2. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_aarch64.dmg` for an Apple Silicon Mac, or `Typeward_<version>_x64.dmg` for an Intel Mac. Throughout this page, `<version>` stands for the release number in the filename, for example `0.1.0`.
+2. On the [Typeward releases page](https://github.com/sokolmarek/typeward/releases), download `Typeward_<version>_aarch64.dmg` for an Apple Silicon Mac, or `Typeward_<version>_x64.dmg` for an Intel Mac. Throughout this page, `<version>` stands for the release number in the filename, for example `0.2.0`.
 3. Verify the file with the checksum and provenance checks in [Verify your download](#verify-your-download).
 4. Open the disk image.
 5. Drag **Typeward** into your **Applications** folder.
@@ -26,7 +26,7 @@ Once Typeward sits in **Applications** and you have launched it once, macOS know
 
 ## Verify your download
 
-Two checks establish that the disk image you downloaded is byte for byte the file that was released: the SHA-256 hash, and the build provenance attestation. Every release attaches a `SHA256SUMS` file listing the hash of every asset, and the release notes carry a "Verify your download" section along with a section on code signing.
+Two checks establish that the disk image you downloaded is byte for byte the file that was released: the SHA-256 hash, and the build provenance attestation. Every release attaches a `SHA256SUMS` file listing the hash of every asset, and the release notes carry a "Verify your download" section and a section named "Unsigned installers".
 
 1. Download `SHA256SUMS` from the same release into your downloads folder.
 2. In Terminal, change to that folder and check what you downloaded against it:

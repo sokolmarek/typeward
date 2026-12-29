@@ -111,13 +111,13 @@ LaTeX errors cascade, so fix the first one and compile again before working thro
 2. In the **All logs** tab, find the first line starting with an exclamation mark (`!`) when the card alone does not explain the failure.
 3. Correct the source, then press `Ctrl+S` to compile again.
 
-Three common errors come from the LaTeX in your own source.
+The errors that writers meet most come from the LaTeX in the document. Each one has a section that says how to fix it:
 
-| Error | What it means | What to do |
-| --- | --- | --- |
-| `Undefined control sequence` | LaTeX hit a command it does not know. | Correct the spelling of the command, or load the package that defines it with `\usepackage{...}`. |
-| `Missing $ inserted` | A math-only character such as `_` or `^` sits outside math mode. | Wrap the expression in `$...$`, or escape the character. |
-| `Environment 'xyz' undefined` | The package that defines the environment in `\begin{xyz}` is not loaded. | Add the `\usepackage` line that loads it. |
+- [`Undefined control sequence`](/troubleshooting/troubleshooting/#undefined-control-sequence)
+- [`Missing $ inserted`](/troubleshooting/troubleshooting/#missing--inserted)
+- [`Environment align undefined`](/troubleshooting/troubleshooting/#environment-align-undefined)
+- [A picture or chapter file is not found](/troubleshooting/troubleshooting/#a-picture-or-chapter-file-is-not-found)
+- [A citation is undefined](/troubleshooting/troubleshooting/#a-citation-is-undefined)
 
 Other failures come from your setup rather than from your source:
 

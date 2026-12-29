@@ -112,7 +112,7 @@ export function initMathField(): void {
     { passive: true },
   );
 
-  // The field is fixed, so scrolling changes which items sit under the cursor.
+  // The field scrolls with the page, so other items come under the cursor.
   // Coalesce to one measure per frame: measure() reads getBoundingClientRect
   // on every item, and doing that on each scroll event forces layout mid-scroll.
   let scrollFrame = 0;

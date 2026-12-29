@@ -66,6 +66,8 @@ The chat pane is a conversation with the active provider, shown in place of the 
 
 **Stop** works from the moment you send, even while the model is still loading. It keeps whatever text arrived, marked with a **stopped** badge. The badge **cut off at the length limit** means that the model could not finish, so ask it to continue.
 
+A line under the composer reads **Answers are made by a model and can be wrong.** Check a reply before you use it.
+
 The header carries the provider label, a conversation switcher, and a model picker. Typeward fetches model lists from the provider each time rather than hardcoding them, so a retired model never lingers in the picker. If the list cannot load, the picker reads **Models unavailable**. With no provider active, the pane shows **No AI provider configured** and points you at **Settings**.
 
 Hovering a reply reveals **Copy message**, plus three actions that reach the editor:
@@ -73,6 +75,8 @@ Hovering a reply reveals **Copy message**, plus three actions that reach the edi
 - **Insert at cursor** inserts the whole reply, or only the block body when the reply contains exactly one fenced code block. Selected text stays, and the reply goes after it.
 - **Apply to selection (diff preview)** opens the same diff dialog the editor actions use, with the reply as the result and no request sent. Without a selection the button reads **Apply to selection (select text in the editor first)** and is disabled.
 - **Regenerate**, on the last reply only, drops that reply and streams again with the selected provider and model.
+
+**Report this answer** opens the page for a new issue on GitHub in your browser, for an offensive or harmful reply. Typeward itself sends nothing, so you decide what goes into the issue. The diff dialog has the same button.
 
 Replies render as sanitized Markdown, with a **Copy** button on every fenced code block. Links and images in model output never render as links or images. Typeward strips those tags before display, so link text appears as plain text and nothing in a reply can navigate anywhere or fetch a remote resource. That is deliberate, because Typeward treats model output as untrusted remote content.
 

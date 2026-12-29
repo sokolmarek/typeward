@@ -5,6 +5,8 @@ description: How Typeward picks a LaTeX engine on first launch, what a TeX distr
 
 This page explains how to choose between the two engines Typeward compiles LaTeX with: the TeX distribution on your machine, or the Tectonic engine bundled with the app. Switching between them is a setting rather than an install, for everyone. The bundled Tectonic engine ships in the macOS builds and in every x86_64 build. The Windows ARM64 and Linux ARM64 builds ship without it, so on those install a TeX distribution or the `tectonic` command-line tool yourself. For Typst projects, see [Typst projects](/getting-started/typst/).
 
+The choice exists on a computer only. The Android app contains pdfLaTeX, BibTeX, Biber, and `makeindex`, and XeLaTeX and LuaLaTeX do not run there.
+
 ## The engine to pick
 
 Pick the engine that matches what your machine already has and what your document needs.

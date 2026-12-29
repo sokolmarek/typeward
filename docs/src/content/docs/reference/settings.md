@@ -7,6 +7,8 @@ This page lists every section of Typeward's **Settings**, in the app's own order
 
 **Search settings** finds every setting by its name and by other words for it. Typing `vim` finds **Keybindings**, and typing `dark mode` finds **Theme**. Commands are found by their names as well, under **Shortcuts**, and open at their row in **Keyboard**. Select a result, or press `Enter` for the first one, and **Settings** opens its section, scrolls to the row, and highlights it for a moment. The command palette finds the same settings from every screen.
 
+A few rows depend on the device. On an Android tablet, **Settings** adds **Layout**, **LaTeX engine**, and **All LaTeX packages**. It leaves out **Custom themes**, **Default engine**, **Typst compiler**, **Projects folder**, **Zotero (local)**, **AI providers**, and the two update rows.
+
 `Escape` clears the search first. Otherwise it closes **Settings** and returns to the editor or the projects library, wherever you came from.
 
 ## General
@@ -63,11 +65,11 @@ Four rows set spacing, scale, and motion.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **UI density** | **Cozy** | **Compact**, **Cozy**, or **Comfortable**: "Affects padding and row heights across the app." On a touch device with no previous choice, the first launch switches to **Comfortable** and remembers that it did. |
-| **Interface scale** | 100% | 90 to 150% in steps of 5. Scales text and controls together. The hint names the shortcuts that change it from anywhere. |
+| **Interface scale** | 100% | On a computer, 90 to 150% in steps of 5. On an Android tablet, 100, 110, 125, 140, or 150%. Scales text and controls together, and on a tablet your document as well. The hint names the shortcuts that change it from anywhere. |
 | **Animations** | On | "Toggles transitions, easings, and ambient motion across the app." With Reduce Motion enabled in the operating system, the hint changes to "Your system's Reduce Motion setting is on, so animations stay off regardless of this toggle." |
 | **Ambient lights** | On | "Soft radial blobs behind the glass surfaces. Disable for a flat, distraction-free backdrop." Like **Glow**, this row appears only while a Styled theme is active. |
 
-The **Interface scale** slider is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zooms in, `Ctrl+-` zooms out, and `Ctrl+0` resets it to 100%. Typeward has no separate window zoom.
+**Interface scale** is the app's zoom. `Ctrl+=` (`Cmd+=` on macOS) zooms in, `Ctrl+-` zooms out, and `Ctrl+0` resets it to 100%. Typeward has no separate window zoom.
 
 ### Editor
 
@@ -295,6 +297,10 @@ The **About Typeward** card carries the subtitle "The installed build and how up
 | **Version** | Read-only | The version of the build you are running. |
 | **Check for updates** | Read-only | **Check now** looks for a newer release immediately. The hint is exact: "Look for a newer release right now. This is a plain HTTPS request to GitHub; no identifiers are sent." The button reads "Checking…" while it runs. |
 | **Check automatically** | On | "Shortly after launch, look for a newer release and prompt you to install it. The check is a plain HTTPS GET to GitHub with no identifiers, and updates never install without your confirmation." The check runs about ten seconds after launch. |
+| **Documentation** | None | **Open** opens this documentation in your browser. |
+| **What is new** | None | **Open** opens [What is new](/reference/whats-new/) in your browser. |
+| **Privacy policy** | None | **Open** opens the [Privacy policy](/privacy/) in your browser. |
+| **Licenses** | None | **Open** opens [License and third-party components](/reference/license/) in your browser. |
 
 Release builds carry an update signing key, so both controls are live: a newer release raises the **Update available** dialog, and nothing installs until you confirm it. You can also install new versions by hand from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases). A fork that strips the signing key keeps the updater dormant and answers **Check now** with an information toast reading **Updates aren't configured yet**. See [How updates work](/reference/updates/).
 

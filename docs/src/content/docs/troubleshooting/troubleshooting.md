@@ -14,10 +14,15 @@ Find your symptom, then open the section that fixes it.
 | No LaTeX project compiles at all | [`No LaTeX engine on PATH`](/troubleshooting/troubleshooting/#no-latex-engine-on-path) |
 | A Typst project does not compile | [`typst is not on PATH`](/troubleshooting/troubleshooting/#typst-is-not-on-path) |
 | A tool you installed stays invisible to Typeward | [Typeward cannot see a tool you installed](/troubleshooting/troubleshooting/#typeward-cannot-see-a-tool-you-installed) |
+| LaTeX does not know a command | [`Undefined control sequence`](/troubleshooting/troubleshooting/#undefined-control-sequence) |
+| LaTeX asks for a dollar sign | [`Missing $ inserted`](/troubleshooting/troubleshooting/#missing--inserted) |
+| LaTeX does not know an environment | [`Environment align undefined`](/troubleshooting/troubleshooting/#environment-align-undefined) |
+| The log names a missing picture or `.tex` file | [A picture or chapter file is not found](/troubleshooting/troubleshooting/#a-picture-or-chapter-file-is-not-found) |
 | The log names a missing `.sty` file | [A package is missing](/troubleshooting/troubleshooting/#a-package-is-missing) |
+| One citation comes out as a question mark | [A citation is undefined](/troubleshooting/troubleshooting/#a-citation-is-undefined) |
 | The build runs forever, or stops after ten minutes | [`latexmk timed out after 10 minutes`](/troubleshooting/troubleshooting/#latexmk-timed-out-after-10-minutes) |
 | The build fails after a change to the bibliography setup | [`Stale auxiliary files are blocking this build`](/troubleshooting/troubleshooting/#stale-auxiliary-files-are-blocking-this-build) |
-| Citations come out as question marks | [`bibtex exit: not found on PATH`](/troubleshooting/troubleshooting/#bibtex-exit-not-found-on-path) |
+| Every citation comes out as a question mark | [`bibtex exit: not found on PATH`](/troubleshooting/troubleshooting/#bibtex-exit-not-found-on-path) |
 | Citations in a chapter draft stay unresolved | [Citations stay unresolved in a chapter draft](/troubleshooting/troubleshooting/#citations-stay-unresolved-in-a-chapter-draft) |
 | A document needs shell-escape | [`You must invoke LaTeX with the -shell-escape flag`](/troubleshooting/troubleshooting/#you-must-invoke-latex-with-the--shell-escape-flag) |
 | A card says that files changed that git uses to run programs | [A document changed files that git runs](/troubleshooting/troubleshooting/#a-document-changed-files-that-git-runs) |
@@ -105,6 +110,65 @@ On Windows and Linux, Typeward inherits the environment of whatever launched it,
 3. Start Typeward again.
 
 ## Compile failures
+
+LaTeX errors cascade, so fix the first one and compile again before you work through the rest. For the errors that writers meet most, the card in the **Errors** tab adds a sentence that says what to do.
+
+### `Undefined control sequence`
+
+LaTeX met a command that it does not know. Either the name of the command is misspelled, or the document does not load the package that defines it.
+
+To fix it:
+
+1. On the line that the card names, check the spelling of the command.
+2. Load the package that defines the command with `\usepackage{...}` before `\begin{document}`. For example, `\includegraphics` comes from `graphicx`, and `\toprule` comes from `booktabs`.
+3. Compile again.
+
+### `Missing $ inserted`
+
+LaTeX met a math symbol outside a formula. The usual cause is an underscore (`_`) or a caret (`^`) in plain text, for example in a file name. A formula that lacks one of its dollar signs has the same effect.
+
+To fix it:
+
+1. For a plain underscore, write `\_`.
+2. For a formula, put a dollar sign on both sides, as in `$x_1$`.
+3. Compile again.
+
+### `Environment align undefined`
+
+The full line reads `LaTeX Error: Environment align undefined.`, with the name of your environment in place of `align`. No package that the document loads defines the environment that starts with `\begin{align}`.
+
+To fix it:
+
+1. Check the spelling of the name in `\begin{...}` and `\end{...}`.
+2. Load the package that defines the environment before `\begin{document}`. For example, `align` comes from `amsmath`, `tikzpicture` from `tikz`, and `lstlisting` from `listings`.
+3. For an environment of your own, such as a theorem, define it with `\newtheorem` or `\newenvironment`.
+
+### A picture or chapter file is not found
+
+An error such as ``LaTeX Error: File `chapters/intro.tex' not found.`` names your file. There is no file at the path that the document names. The name is misspelled, or the file is in another folder.
+
+A chapter that the document loads with `\include` gives no error. The PDF comes without the chapter, and the **All logs** tab reads `No file chapters/intro.tex.`
+
+Capital letters can be the cause too. Windows and macOS usually accept `Plot.png` for `plot.png`, and Linux does not, so the same project can compile on one computer and fail on another.
+
+To fix it:
+
+1. In the **Files** tab, compare the name and the folder of the file with the path in the document, letter by letter.
+2. Write the path from the folder of the main file, also when the command stands in a chapter that is in a subfolder.
+3. Separate the folders with `/`, on Windows too.
+
+### A citation is undefined
+
+The line in the **Warnings** tab reads ``LaTeX Warning: Citation `einstein1905' on page 1 undefined``, with the key of your citation. The bibliography has no entry with that key, so the PDF shows a question mark or the key itself in its place.
+
+To fix it:
+
+1. Compare the key in `\cite{...}` with the keys in your `.bib` file.
+2. If the entry is missing, add it. See [How references work](/references/how-references-work/#citations-in-your-document).
+3. Check that the document loads the file, with `\bibliography{...}` or `\addbibresource{...}`.
+4. If every citation is undefined, see [`bibtex exit: not found on PATH`](/troubleshooting/troubleshooting/#bibtex-exit-not-found-on-path).
+
+This is a warning, not an error. You can ignore it unless the citation is still undefined in a full compile.
 
 ### A package is missing
 
@@ -323,7 +387,7 @@ Both files live in the app data folder listed in [Data locations](/reference/dat
 
 Reopen the project. If Typeward buffered edits that never reached disk, a **Recover unsaved changes?** dialog offers them back. See [Autosave and crash recovery](/projects/autosave-recovery/). If you saved and then lost the content, look in [Version history](/projects/version-history/) instead.
 
-Nothing about the crash is recorded or transmitted. Typeward has no crash reporter, so no local crash log exists to read and nothing was sent anywhere.
+Typeward has no crash reporter. It keeps no crash log that you could read, and it sends nothing about the crash. On Windows, the WebView2 component that draws the interface can report a crash of its own to Microsoft. See [Web components of the system](/reference/privacy-and-network/#web-components-of-the-system).
 
 ## Still stuck
 

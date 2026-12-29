@@ -1,0 +1,95 @@
+---
+// The app as it looks today, in the theme of the page. On a phone the whole
+// window would be 356 px wide and nobody could read it, so a phone gets two
+// parts of the same picture instead: the source, and the page it becomes.
+//
+// The pictures are copies of .github/assets/hero-*.png, which
+// `npm run capture:hero` takes from the running app. After a new capture, copy
+// them again and look at the two crops.
+import { Picture } from 'astro:assets';
+import dark from '../assets/screens/app/hero-dark.png';
+import light from '../assets/screens/app/hero-light.png';
+
+const alt = 'Screenshot of the Typeward editor with LaTeX source next to the compiled PDF.';
+// Two themes, one download: a lazy picture inside a hidden box never loads.
+const themes = [
+  { src: light, hidden: 'dark:sl-hidden' },
+  { src: dark, hidden: 'light:sl-hidden' },
+];
+const picture = {
+  formats: ['avif' as const],
+  fallbackFormat: 'webp' as const,
+  quality: 55,
+  layout: 'none' as const,
+  widths: [1080, 1600, 2160],
+  // The crops show the picture about 3.4 times as wide as the screen.
+  sizes: '(min-width: 72rem) 67.5rem, (min-width: 50rem) 100vw, 340vw',
+  loading: 'lazy' as const,
+  fetchpriority: 'high' as const,
+};
+/** A part of the picture, in pixels of the 3360 x 2000 original. */
+const crop = (x: number, y: number, width: number, height: number) =>
+  `aspect-ratio:${width}/${height};--w:${3360 / width};--x:${-x / width};--y:${-y / height}`;
+---
+
+{
+  themes.map(({ src, hidden }) => (
+    <div class={`${hidden} not-content`}>
+      <div class="window">
+        <Picture {...picture} src={src} alt={alt} />
+      </div>
+      <div class="parts">
+        <div class="part" style={crop(708, 110, 1080, 790)}>
+          <Picture {...picture} src={src} alt={alt} />
+        </div>
+        <div class="part" style={crop(2166, 110, 1186, 1150)}>
+          <Picture {...picture} src={src} alt="" />
+        </div>
+      </div>
+    </div>
+  ))
+}
+
+<style>
+  .window,
+  .part {
+    border: 1px solid var(--tw-frame-stroke);
+    border-radius: var(--tw-frame-radius);
+    background: var(--tw-shot-bg);
+    box-shadow: var(--tw-frame-shadow);
+    overflow: hidden;
+  }
+  .window {
+    display: none;
+    aspect-ratio: 3360 / 2000;
+  }
+  .window :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .part {
+    position: relative;
+  }
+  .part :global(img) {
+    position: absolute;
+    top: calc(var(--y) * 100%);
+    left: calc(var(--x) * 100%);
+    width: calc(var(--w) * 100%);
+    max-width: none;
+    height: auto;
+  }
+  .part + .part {
+    width: 80%;
+    margin: -3.5rem 0 0 auto;
+  }
+
+  @media (min-width: 50rem) {
+    .window {
+      display: block;
+    }
+    .parts {
+      display: none;
+    }
+  }
+</style>

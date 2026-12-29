@@ -3,7 +3,7 @@ title: Data locations, credentials, and uninstall
 description: Every file and keyring entry Typeward writes, where each one lives on Windows, macOS, and Linux, and how to remove all of it.
 ---
 
-This page lists every file, folder, and keyring entry Typeward writes on your machine, and what removing each one costs you. See [Privacy and network behavior](/reference/privacy-and-network/) for what does and does not leave the machine. Typeward writes to six places, all of them on your own disk.
+This page lists every file, folder, and keyring entry Typeward writes on your machine, and what removing each one costs you. See [Privacy and network behavior](/reference/privacy-and-network/) for what does and does not leave the machine. This page describes a computer, where Typeward writes to six places on your own disk. For a tablet, see [Android tablets](#android-tablets).
 
 | Store | Where it lives | What it holds |
 | --- | --- | --- |
@@ -98,6 +98,14 @@ The built-in Typst compiler keeps the `@preview` packages it downloads in a fold
 
 The compiler also reads the packages that a `typst` command-line tool keeps on your machine, and never changes them. Tectonic, which is a program of its own, keeps the packages it downloads in its own cache. On Windows that cache is in `%LOCALAPPDATA%\TectonicProject\Tectonic`.
 
+## Android tablets
+
+The Android app keeps projects, settings, and downloads in its own private storage. The Files app of Android shows your projects, and other apps see a file only when you pick or share it.
+
+- **LaTeX packages.** The full set that you download is in a `latex-packages` folder. **Remove…** on the **All LaTeX packages** row, in **Settings → Compile & preview**, deletes it.
+- **Credentials.** Passwords and keys are encrypted with a key from the Android Keystore. **Disconnect** deletes them, as on a computer.
+- **Uninstall.** Android asks whether to keep the data of the app. If you do not keep it, your projects are deleted as well, so export or sync them first.
+
 ## Window state file
 
 Typeward saves the window size, position, and maximized state to `.window-state.json` in the app config folder.
@@ -159,7 +167,7 @@ Disconnecting an integration deletes its keyring entry and clears the account fr
 | Mendeley token | Select **Disconnect** on the **Mendeley** row in **Settings → Integrations → References** |
 | Mendeley client secret | **Disconnect** keeps it for your next sign-in. Delete the `typeward.mendeley` entry with the account `app-secret` in your operating system's credential store |
 | WebDAV app password | Select **Disconnect** on the account in **Settings → Integrations → Cloud storage** |
-| AI provider key | Remove the stored key in **Settings → Integrations → AI providers**, where only **Ollama (local)** is shown and it stores no key |
+| Claude, ChatGPT, or Gemini API key from an early build | **Settings** has no row for it. Delete the `typeward.anthropic`, `typeward.openai`, or `typeward.gemini` entry in your operating system's credential store |
 
 To confirm nothing is left, search for `typeward` in the credential store for your operating system and delete what you find.
 

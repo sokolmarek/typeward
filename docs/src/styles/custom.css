@@ -6,12 +6,22 @@
    accent uses Daylight's deeper brass #7d6335 (the palette's AA-annotated
    chip tone) because the emphasis brass #8a6d3b measures 4.41:1 on ivory. */
 
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/jetbrains-mono';
-
 :root {
-	--sl-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-	--sl-font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', monospace;
+	--sl-font: var(--font-inter);
+	--sl-font-mono: var(--font-jetbrains);
+	--tw-serif: var(--font-serif), Georgia, serif;
+	--tw-radius: 10px;
+}
+
+/* Starlight's headings are set for short pages. Ours are long references, and
+   smaller steps let two sections share a screen. */
+@media (min-width: 50em) {
+	:root {
+		--sl-text-h1: 2.375rem;
+		--sl-text-h2: 1.6875rem;
+		--sl-text-h3: 1.3125rem;
+		--sl-text-h4: 1.125rem;
+	}
 }
 
 /* Dark mode -- Lamplight */
@@ -28,6 +38,35 @@
 	--sl-color-gray-5: #322f28;
 	--sl-color-gray-6: #1c1a14;
 	--sl-color-black: #0d0c0a;
+
+	/* The state colors of the app, for notes, tips, and warnings. Starlight's own
+	   are neon and do not occur in the app. A tip takes purple in Starlight, so
+	   purple is brass here. */
+	--sl-color-blue-low: #16202f;
+	--sl-color-blue: #7fa4d6;
+	--sl-color-blue-high: #bcd3f0;
+	--sl-color-purple-low: #2a2114;
+	--sl-color-purple: #c99a55;
+	--sl-color-purple-high: #ecc98f;
+	--sl-color-green-low: #18261a;
+	--sl-color-green: #84bd7c;
+	--sl-color-green-high: #bfe0c6;
+	--sl-color-red-low: #331a14;
+	--sl-color-red: #d8745c;
+	--sl-color-red-high: #f2bfb2;
+	--sl-color-orange-low: #33260f;
+	--sl-color-orange: #e8a34d;
+	--sl-color-orange-high: #f3d2a0;
+
+	--tw-hairline: rgb(255 255 255 / 0.11);
+	--tw-selection: rgb(232 163 77 / 0.16);
+	--tw-card: rgb(255 255 255 / 0.03);
+	--tw-control: rgb(255 255 255 / 0.05);
+	--tw-control-hover: rgb(255 255 255 / 0.1);
+	--tw-primary: linear-gradient(135deg, #e8a34d, #c2691e);
+	--tw-primary-hover: linear-gradient(135deg, #f0b364, #cf7528);
+	--tw-primary-ink: #16120d;
+	--tw-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 /* Light mode -- Daylight */
@@ -45,6 +84,32 @@
 	--sl-color-gray-6: #efece2;
 	--sl-color-gray-7: #f3efe3;
 	--sl-color-black: #f8f4ea;
+
+	--sl-color-blue-low: #e6ebf3;
+	--sl-color-blue: #3a5c9a;
+	--sl-color-blue-high: #2b4676;
+	--sl-color-purple-low: #f1e9d6;
+	--sl-color-purple: #b79a5c;
+	--sl-color-purple-high: #5f4a22;
+	--sl-color-green-low: #e6eee4;
+	--sl-color-green: #376e43;
+	--sl-color-green-high: #28522f;
+	--sl-color-red-low: #f5e3dc;
+	--sl-color-red: #994230;
+	--sl-color-red-high: #7a3223;
+	--sl-color-orange-low: #f5e8cc;
+	--sl-color-orange: #a8782a;
+	--sl-color-orange-high: #5e4618;
+
+	--tw-hairline: #ddd5c5;
+	--tw-selection: rgb(183 154 92 / 0.2);
+	--tw-card: rgb(253 251 244 / 0.8);
+	--tw-control: rgb(34 33 30 / 0.05);
+	--tw-control-hover: rgb(34 33 30 / 0.09);
+	--tw-primary: linear-gradient(135deg, #101210, #3a352b);
+	--tw-primary-hover: linear-gradient(135deg, #2a2b28, #4e483c);
+	--tw-primary-ink: #f8f4ea;
+	--tw-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 3px rgb(34 33 30 / 0.2);
 }
 
 /* Starlight ships a print reset that forces a light palette, but it is the one
@@ -52,8 +117,9 @@
    emitted just before this file's bundle. Both target a bare :root, so document
    order decides and the dark block above wins on paper: parchment ink on white,
    headings at about 1.2:1, beside the light mark that print:block does force
-   through. Re-assert Daylight for print. The [data-theme='light'] block
-   outranks this one and already carries the same values. */
+   through. The notes and tips even become dark ink on a dark box. Re-assert
+   Daylight for print. The [data-theme='light'] block outranks this one and
+   already carries the same values. */
 @media print {
 	:root {
 		--sl-color-accent-low: #ebe2ce;
@@ -69,7 +135,50 @@
 		--sl-color-gray-6: #efece2;
 		--sl-color-gray-7: #f3efe3;
 		--sl-color-black: #f8f4ea;
+
+		--sl-color-blue-low: #e6ebf3;
+		--sl-color-blue: #3a5c9a;
+		--sl-color-blue-high: #2b4676;
+		--sl-color-purple-low: #f1e9d6;
+		--sl-color-purple: #b79a5c;
+		--sl-color-purple-high: #5f4a22;
+		--sl-color-green-low: #e6eee4;
+		--sl-color-green: #376e43;
+		--sl-color-green-high: #28522f;
+		--sl-color-red-low: #f5e3dc;
+		--sl-color-red: #994230;
+		--sl-color-red-high: #7a3223;
+		--sl-color-orange-low: #f5e8cc;
+		--sl-color-orange: #a8782a;
+		--sl-color-orange-high: #5e4618;
+
+		--tw-hairline: #ddd5c5;
+		--tw-card: rgb(253 251 244 / 0.8);
 	}
+
+	/* The code blocks choose their colors by data-theme, which stays dark on
+	   paper. --1 is the light set. */
+	.expressive-code .ec-line span[style^='--']:not([class]) {
+		color: var(--1, inherit);
+	}
+}
+
+/* The default ring of the browser is near black in dark mode, so it cannot be
+   seen there. An outline follows the corners of its element by itself. */
+:focus-visible {
+	outline: 2px solid var(--sl-color-accent-high);
+	outline-offset: 2px;
+}
+
+/* Every label of the app is bold in these pages, and in a list of steps it is
+   what the eye looks for. */
+.sl-markdown-content strong:not(:where(.not-content *)) {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+	border-radius: 4px;
 }
 
 /* Starlight styles in-content links with color alone; no amber/brass that
@@ -90,6 +199,107 @@ a.site-title img {
 	width: auto;
 }
 
+/* The mark brings the accent, so the name is plain ink as in the app. */
+a.site-title {
+	color: var(--sl-color-white);
+	font-size: 1.25rem;
+}
+
+/* The current page looks like the open file in the file tree of the app. */
+.sidebar-content a[aria-current='page'] {
+	background: var(--tw-selection);
+	color: var(--sl-color-white);
+	box-shadow: inset 2px 0 0 var(--sl-color-accent-high);
+}
+
+.pagination-links a {
+	border-color: var(--tw-hairline);
+	box-shadow: none;
+}
+
+.pagination-links .link-title {
+	font-size: var(--sl-text-lg);
+}
+
+.starlight-aside {
+	border: 1px solid color-mix(in srgb, var(--sl-color-asides-border) 45%, transparent);
+	border-radius: 8px;
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────────
+   The primary one is the Recompile button of the app: ink on paper by day,
+   amber by night. */
+.tw-button,
+.sl-link-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 2.75rem;
+	padding: 0 1.125rem;
+	border: 1px solid var(--tw-hairline);
+	border-radius: 8px;
+	background: var(--tw-control);
+	color: var(--sl-color-white);
+	font-size: var(--sl-text-base);
+	font-weight: 500;
+	line-height: 1.2;
+	text-decoration: none;
+}
+
+.tw-button:hover,
+.sl-link-button:hover {
+	background: var(--tw-control-hover);
+	color: var(--sl-color-white);
+}
+
+.tw-button.primary,
+.sl-link-button.primary {
+	border-color: transparent;
+	background: var(--tw-primary) border-box;
+	color: var(--tw-primary-ink);
+	box-shadow: var(--tw-primary-shadow);
+}
+
+.tw-button.primary:hover,
+.sl-link-button.primary:hover {
+	background: var(--tw-primary-hover) border-box;
+	color: var(--tw-primary-ink);
+}
+
+/* ── Start page ────────────────────────────────────────────────────────────
+   The light of the app's window: a lamp in the corner by night, pools of
+   parchment by day. Plain gradients, because the app's blurred layers cost a
+   browser far more to draw and look the same. */
+:root[data-has-hero] .main-frame {
+	background:
+		radial-gradient(58rem 34rem at 100% 0, rgb(232 163 77 / 0.13), transparent) no-repeat,
+		radial-gradient(50rem 32rem at 0 0, rgb(194 105 30 / 0.2), transparent) no-repeat;
+}
+
+:root[data-theme='light'][data-has-hero] .main-frame {
+	background:
+		radial-gradient(58rem 34rem at 100% 0, rgb(236 223 194 / 0.55), transparent) no-repeat,
+		radial-gradient(50rem 32rem at 0 0, rgb(231 220 192 / 0.55), transparent) no-repeat;
+}
+
+/* Nobody links into the middle of the start page, and on a touch screen the
+   link signs beside the headings are always visible. */
+:root[data-has-hero] .sl-anchor-link {
+	display: none;
+}
+
+/* These pages have no "edit" link, no date, and no next page above the footer. */
+:root[data-has-hero] footer .meta {
+	margin-top: 0;
+}
+
+:root[data-has-hero] .sl-markdown-content h2:not(.not-content) {
+	font-family: var(--tw-serif);
+	font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2rem);
+	font-weight: 500;
+	letter-spacing: -0.01em;
+}
+
 /* ── App media ─────────────────────────────────────────────────────────────
    Screenshots and clips are captures of a frameless desktop window, so they
    need a bezel to read as an application rather than as a stray rectangle of
@@ -103,13 +313,16 @@ a.site-title img {
 	--tw-frame-shadow:
 		0 8px 32px rgb(0 0 0 / 0.5), 0 0 70px rgb(232 163 77 / 0.07),
 		0 40px 80px -36px rgb(0 0 0 / 0.9);
-	/* Deliberately dark in both themes: every capture is the app's Lamplight
-	   theme, so the reserved box matches what lands in it and nothing flashes. */
+	/* Dark in both themes, like the captures in the pages, which all show the
+	   app's Lamplight theme. The reserved box then matches what lands in it and
+	   nothing flashes. Only the picture of the start page follows the theme. */
 	--tw-frame-bg: #14110d;
+	--tw-shot-bg: #14110d;
 }
 
 :root[data-theme='light'] {
 	--tw-frame-stroke: #c9bfac;
+	--tw-shot-bg: #fbf8ef;
 	--tw-frame-shadow:
 		0 10px 30px rgb(34 33 30 / 0.07), 0 1px 2px rgb(34 33 30 / 0.05),
 		0 40px 70px -34px rgb(34 33 30 / 0.4);
@@ -131,18 +344,33 @@ a.site-title img {
 	margin: 1.5rem 0;
 }
 
-/* Always present once the script owns the clip, so keyboard users can reach it
-   and everyone can see there is a way to stop the motion; it just keeps quiet
-   until pointed at. Before that (and if the module never runs) it is [hidden],
-   and the video keeps its native controls, so this must not paint. */
-.app-clip-toggle[hidden] {
-	display: none;
+.app-clip video {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border-radius: var(--tw-frame-radius);
 }
 
-.app-clip-toggle {
+@media (scripting: none) {
+	.app-clip > video {
+		display: none;
+	}
+}
+
+/* Always present once the script owns the clip, so keyboard users can reach the
+   buttons and everyone can see there is a way to stop the motion. Before that
+   (and if the module never runs) they are [hidden], and the video keeps its
+   native controls, so nothing here must paint. */
+.app-clip-controls:not([hidden]) {
 	position: absolute;
 	right: 0.7rem;
 	bottom: 0.7rem;
+	display: flex;
+	gap: 0.5rem;
+}
+
+.app-clip-button:not([hidden]) {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -158,30 +386,30 @@ a.site-title img {
 	   control's own contrast. */
 	opacity: 0.85;
 	cursor: pointer;
-	transition:
-		opacity 150ms ease,
-		background-color 150ms ease;
-	backdrop-filter: blur(6px);
+	transition: opacity 150ms ease;
 }
 
-.app-clip:hover .app-clip-toggle,
-.app-clip-toggle:hover,
-.app-clip-toggle:focus-visible {
+.app-clip:hover .app-clip-button,
+.app-clip-button:focus-visible {
 	opacity: 1;
-	background: rgb(20 17 14 / 0.9);
 }
 
-.app-clip-toggle svg {
+/* The recording is dark in both themes, so the ring on it is always amber. */
+.app-clip-button:focus-visible {
+	outline-color: #e8a34d;
+}
+
+.app-clip-button svg {
 	width: 1.05rem;
 	height: 1.05rem;
 }
 
-.app-clip-toggle .app-clip-pause,
-.app-clip[data-state='playing'] .app-clip-toggle .app-clip-play {
+.app-clip-pause,
+.app-clip[data-state='playing'] .app-clip-play {
 	display: none;
 }
 
-.app-clip[data-state='playing'] .app-clip-toggle .app-clip-pause {
+.app-clip[data-state='playing'] .app-clip-pause {
 	display: block;
 }
 
@@ -193,7 +421,7 @@ a.site-title img {
    table of contents. Below 100rem there is not enough of that gutter to be
    worth taking. */
 @media (min-width: 100rem) {
-	.sl-markdown-content > p:has(> img:only-child),
+	.sl-markdown-content > p:has(> :is(img, starlight-image-zoom-zoomable):only-child),
 	.sl-markdown-content > .app-clip {
 		width: calc(100% + 4rem);
 		margin-inline-start: -4rem;
@@ -201,7 +429,7 @@ a.site-title img {
 }
 
 @media (min-width: 112rem) {
-	.sl-markdown-content > p:has(> img:only-child),
+	.sl-markdown-content > p:has(> :is(img, starlight-image-zoom-zoomable):only-child),
 	.sl-markdown-content > .app-clip {
 		width: calc(100% + 8rem);
 		margin-inline-start: -8rem;
@@ -209,7 +437,32 @@ a.site-title img {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.app-clip-toggle {
+	.app-clip-button {
 		transition: none;
+	}
+}
+
+/* ── Tables on a phone ─────────────────────────────────────────────────────
+   A wide table scrolls sideways, and nothing would say so. The two outer
+   gradients are shadows that stay at the edges; the two inner ones have the
+   color of the page and scroll with the text, so a shadow is covered exactly
+   when there is no more to see on its side. */
+@media (max-width: 50rem) {
+	.sl-markdown-content table:not(:where(.not-content *)) {
+		font-size: var(--sl-text-sm);
+		background:
+			linear-gradient(to right, var(--sl-color-bg) 40%, transparent) 0 50% / 2.5rem 101% no-repeat local,
+			linear-gradient(to left, var(--sl-color-bg) 40%, transparent) 100% 50% / 2.5rem 101% no-repeat local,
+			linear-gradient(to right, var(--sl-color-gray-5), transparent) 0 50% / 0.75rem calc(100% - 4px) no-repeat,
+			linear-gradient(to left, var(--sl-color-gray-5), transparent) 100% 50% / 0.75rem calc(100% - 4px) no-repeat;
+	}
+
+	.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+		min-width: 7rem;
+		padding-inline-end: 0.75rem;
+	}
+
+	.sl-markdown-content :is(th, td):not(:first-child, :where(.not-content *)) {
+		padding-inline-start: 0.25rem;
 	}
 }

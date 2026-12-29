@@ -1,60 +1,105 @@
 ---
-title: Typeward documentation
-description: Documentation for Typeward, a free, source-available LaTeX and Typst editor for Windows, macOS, and Linux. Plain folders, local compiling, no account.
+title: "Typeward: LaTeX and Typst editor for Windows, macOS, and Linux"
+description: Typeward is a free, source-available LaTeX and Typst editor for Windows, macOS, and Linux, with plain folders, local compiling, and no account.
 template: splash
+editUrl: false
+lastUpdated: false
+head:
+  - tag: title
+    content: "Typeward: LaTeX and Typst editor for Windows, macOS, and Linux"
 hero:
-  title: Typeward documentation
-  tagline: A free, source-available LaTeX and Typst editor for Windows, macOS, and Linux. Your projects are plain folders on your disk, the whole compile loop runs on your machine, and there is no account, no server, and no paid tier.
-  actions:
-    - text: Get started
-      link: /getting-started/what-is-typeward/
-      icon: right-arrow
-    - text: Download from GitHub
-      link: https://github.com/sokolmarek/typeward/releases
-      icon: external
-      variant: minimal
+  title: Write LaTeX and Typst on your own computer
+  tagline: Typeward is a free editor for Windows, macOS, and Linux. Your projects are plain folders, they compile on your machine, and there is no account.
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import AppShot from '../../components/AppShot.astro';
+import DownloadList from '../../components/DownloadList.astro';
+import Feature from '../../components/Feature.astro';
 import MathField from '../../components/MathField.astro';
+import Tile from '../../components/Tile.astro';
+import Tiles from '../../components/Tiles.astro';
+import { version } from '../../components/downloads';
 
 <MathField />
 
+<AppShot />
+
+<Tiles plain>
+	<Tile title="Plain folders" level={2}>
+		A project is a folder of ordinary files. Open them in any other tool,
+		keep them under [git](/projects/git/), or hand the folder to a co-author.
+	</Tile>
+	<Tile title="Local compiles" level={2}>
+		Typst is built in. LaTeX uses your TeX distribution, or the Tectonic
+		engine that comes with the macOS and x64 builds. See
+		[Choosing a compile engine](/getting-started/compile-engines/).
+	</Tile>
+	<Tile title="No account" level={2}>
+		There is no sign-in, no telemetry, and no paid tier. The only automatic
+		request is an update check, and you can turn it off. See
+		[Privacy and network behavior](/reference/privacy-and-network/).
+	</Tile>
+</Tiles>
+
+<Feature
+	title="Save, and the PDF follows"
+	clip="compile-flow"
+	label="Recording of a sentence typed into main.tex, then Ctrl+S: the compile runs and the PDF appears in the preview pane."
+>
+	Press `Ctrl+S` (`Cmd+S` on macOS), and Typeward
+	[compiles the project](/compiling/compiling-latex/) and shows the new pages.
+	Double-click a word [in the PDF](/preview/pdf-preview/) to find it in the
+	source.
+</Feature>
+
+<Feature
+	title="Edit the source, or the rendered text"
+	clip="visual-editing"
+	label="Recording of the Source and Visual control rendering headings, styles, and math in place, then returning the file to raw LaTeX."
+>
+	[Visual editing](/editor/visual-editing/) renders headings, lists,
+	citations, and math in place while you type. The file on disk stays the LaTeX
+	you wrote.
+</Feature>
+
+## Download
+
+Version {version} is a public beta. The builds carry no code signature, so Windows and macOS warn you at the first launch. Each install guide shows how to open Typeward then, and how to verify the file.
+
+<DownloadList />
+
+All files and their checksums are on the [release page](https://github.com/sokolmarek/typeward/releases). [What is new](/reference/whats-new/) lists the changes of each version. You can also [build Typeward from source](/getting-started/build-from-source/).
+
 ## Start here
 
-<CardGrid stagger>
-	<Card title="Install Typeward" icon="rocket">
-		Set it up on [Windows](/getting-started/install-windows/),
-		[macOS](/getting-started/install-macos/), or
-		[Linux](/getting-started/install-linux/), or
-		[build it from source](/getting-started/build-from-source/). The
-		current release, v0.1.1, is a public beta.
-	</Card>
-	<Card title="Your first project" icon="document">
-		[Create a project](/getting-started/first-project/) and
-		compile it to PDF in a couple of minutes, in
-		[LaTeX](/getting-started/latex-basics/) or
+<Tiles>
+	<Tile title="Your first project">
+		[Create a project](/getting-started/first-project/) and compile it to a
+		PDF, in [LaTeX](/getting-started/latex-basics/) or
 		[Typst](/getting-started/typst/).
-	</Card>
-	<Card title="Coming from Overleaf?" icon="open-book">
-		[Import your Overleaf projects](/getting-started/import-from-overleaf/)
-		from a zip export or a git-bridge clone and keep working locally.
-	</Card>
-	<Card title="Learn the editor" icon="pencil">
-		Take the [editor tour](/editor/overview/), or jump straight to
-		[visual editing](/editor/visual-editing/) and
-		[reference navigation](/editor/latex-navigation/).
-	</Card>
-	<Card title="Connect your tools" icon="puzzle">
-		Put projects under [git](/projects/git/), sync them over
-		[WebDAV](/projects/cloud-sync/), pull citations from
-		[Zotero or Mendeley](/references/connecting-reference-managers/), or
-		enable the optional [AI assistant](/ai/overview/).
-	</Card>
-	<Card title="Source available" icon="github">
+	</Tile>
+	<Tile title="Coming from Overleaf">
+		[Import your projects](/getting-started/import-from-overleaf/) from a zip
+		export or a git clone, and keep working locally.
+	</Tile>
+	<Tile title="The editor">
+		Take the [editor tour](/editor/overview/), or look up the
+		[keyboard shortcuts](/reference/keyboard-shortcuts/) and the
+		[settings](/reference/settings/).
+	</Tile>
+	<Tile title="Your other tools">
+		Cite from [Zotero or Mendeley](/references/connecting-reference-managers/),
+		sync over [WebDAV](/projects/cloud-sync/), or turn on the optional
+		[AI assistant](/ai/overview/).
+	</Tile>
+	<Tile title="When something fails">
+		[Troubleshooting](/troubleshooting/troubleshooting/) starts from the
+		message you see. The [FAQ](/troubleshooting/faq/) answers the common
+		questions.
+	</Tile>
+	<Tile title="Source available">
 		Typeward is MIT-licensed with the Commons Clause. Read
-		[what that means for you](/reference/license/), and how the app
-		[behaves on the network](/reference/privacy-and-network/): no account,
-		no telemetry, and one update check you can turn off.
-	</Card>
-</CardGrid>
+		[what that means for you](/reference/license/), or look at the
+		[source code](https://github.com/sokolmarek/typeward).
+	</Tile>
+</Tiles>

@@ -21,7 +21,7 @@ No. Typeward has no sign-up, no sign-in screen, and no server behind it. Optiona
 
 ## Does Typeward send telemetry?
 
-No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. It checks GitHub for an update after launch, which you can turn off. Every other connection serves something you asked for: a service you set up, a DOI lookup, or the download of a package or a dictionary. See [Privacy and network behavior](/reference/privacy-and-network/).
+No. Typeward has no analytics, no usage tracking, no crash reporting, and no error submission, and it records nothing about how you use it. It checks GitHub for an update after launch, which you can turn off. Every other connection serves something you asked for: a service you set up, a DOI lookup, or the download of a package or a dictionary. See the [Privacy policy](/privacy/) and [Privacy and network behavior](/reference/privacy-and-network/).
 
 ## Is my document content used to train AI models?
 
@@ -35,6 +35,7 @@ Yes, for everything local: editing, compiling with a TeX distribution or the bui
 | --- | --- | --- |
 | Compiling with **Tectonic** | The first compile that needs a TeX package it has not cached | Every compile once those packages are cached |
 | Typst packages | The first compile that imports an `@preview` package | Every compile after that |
+| LaTeX packages on an Android tablet | Downloading the full set, once | Every compile after that, and before it every document that needs only the built-in packages |
 | References | Zotero Web, Mendeley, and DOI or arXiv lookups | Zotero on the same machine, and the bibliography inside the project |
 | Cloud sync and git remotes | Reaching the server, which sync retries on its own | Editing in the local project folder |
 | Spelling in a language other than English | Downloading its dictionary, once | Every check after that |
@@ -79,7 +80,7 @@ Not as a download. The releases hold desktop builds for Windows, macOS, and Linu
 
 Typeward can do it for you. A release build looks for a newer version about ten seconds after launch and raises the **Update available** dialog if it finds one. Nothing downloads until you select **Install and relaunch**. **Check now** under **Settings → About** runs the same check on demand.
 
-To update by hand instead, download the newer installer from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases) and install it the way you installed the current version. See [How updates work](/reference/updates/).
+To update by hand instead, download the newer installer from the [Typeward releases page](https://github.com/sokolmarek/typeward/releases) and install it the way you installed the current version. See [How updates work](/reference/updates/), and [What is new](/reference/whats-new/) for the changes in each version.
 
 ## Why does Windows or macOS warn me when I install Typeward?
 

@@ -19,7 +19,7 @@ This guide shows you how to compile one chapter of a long LaTeX project and reus
 A draft reuses what your last full build left behind, so check two things first.
 
 1. Compile the project in full at least once with `Ctrl+Enter` (`Cmd+Enter` on macOS). Without a full build to reuse, cross-references render as `??` and page numbers restart.
-2. In the build menu, set the project's engine to **pdfLaTeX**, **XeLaTeX**, or **LuaLaTeX**, because **Tectonic** cannot draft a chapter.
+2. In the build menu, set the project's engine to **pdfLaTeX**, **XeLaTeX**, or **LuaLaTeX**, because **Tectonic** cannot draft a chapter. On an Android tablet there is nothing to choose, because drafts use the built-in pdfLaTeX.
 
 The engine is a per-project setting. See [Choosing a compile engine](/getting-started/compile-engines/) for the difference between a TeX distribution and the bundled Tectonic engine.
 

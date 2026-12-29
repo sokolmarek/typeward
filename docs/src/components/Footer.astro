@@ -1,0 +1,37 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+
+const links = [
+  { text: 'Troubleshooting', href: '/troubleshooting/troubleshooting/' },
+  { text: 'What is new', href: '/reference/whats-new/' },
+  { text: 'Privacy policy', href: '/privacy/' },
+  { text: 'License', href: '/reference/license/' },
+  { text: 'Source code', href: 'https://github.com/sokolmarek/typeward' },
+];
+---
+
+<Default />
+<nav class="site-foot print:hidden" aria-label="About Typeward">
+  {links.map(({ text, href }) => <a href={href}>{text}</a>)}
+</nav>
+
+<style>
+  .site-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-top: 2.5rem;
+    border-top: 1px solid var(--tw-hairline);
+    padding-top: 1.25rem;
+    font-size: var(--sl-text-sm);
+  }
+  .site-foot a {
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+  }
+  .site-foot a:hover {
+    color: var(--sl-color-white);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+</style>

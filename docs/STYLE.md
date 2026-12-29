@@ -294,6 +294,32 @@ links to that anchor.
 Must not contain: any fact that lives nowhere else. The FAQ routes; it never becomes a second source
 of truth. Any answer running past four sentences means the page it should link to is missing.
 
+### 5.9 What is new page
+
+One page holds every version, newest first. The release notes in `.github/release-notes/` are a
+short plain-text form of it, because the update dialog of the app shows them. Both say the same, and
+only this page has the links to the pages that show how.
+
+1. Lede. One sentence of scope, then one sentence that sends the reader who wants to install an
+   update to [How updates work](/reference/updates/).
+2. One H2 per version, `## Version <x.y.z>`, with the month and the year as its first line.
+3. The changes as bullets, the most useful first. A bullet opens with the change in bold and in the
+   reader's words ("Typst needs no installation."), adds at most two sentences, and ends with a link
+   to the page that shows how. Three to six bullets are enough for most versions. A version with more
+   gets H3 groups named after the parts of the app.
+4. `### Fixed problems of version <x.y.z>` (optional), with the number of the version before. Only
+   problems a reader could have met.
+5. `### Differences you will notice` (optional). Defaults, shortcuts, and permissions that changed.
+6. `### Before you update to <x.y.z>`. What to save, check, or do by hand first. Leave it out when an
+   update needs nothing.
+7. `## See also`, with a link to the releases page for the files and the notes of each version.
+
+Every heading on a page is unique. When a new version needs an H3 that an older one already has, add
+the version number to the older one.
+
+Must not contain: commit subjects, issue numbers, names of internal parts, or a change that no
+reader can see.
+
 ---
 
 ## 6. Terminology

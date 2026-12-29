@@ -22,7 +22,7 @@ None of this locks you in. A Typeward project is a plain folder, and the reposit
 
 ## Before you start
 
-Git ships in the desktop app. Typeward compiles the git commands out of mobile builds, and no mobile build ships.
+Git is part of the desktop app only. The Android app for tablets has no git.
 
 Your own git setup is the configuration. Typeward has no git settings, no sign-in, and no credential storage of its own, so it reads the identity and the credential helper you already use on the command line. Set both up before your first commit and your first push.
 
