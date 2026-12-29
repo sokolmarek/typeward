@@ -18,6 +18,7 @@
     "verify:release": "node scripts/verify-release.mjs",
     "fetch:tectonic": "node scripts/fetch-tectonic.mjs",
     "fetch:texlive": "node scripts/fetch-texlive.mjs",
+    "licenses": "node scripts/licenses.mjs",
     "capture:hero": "node scripts/capture-readme-hero.mjs",
     "release": "node scripts/bump-version.mjs"
   },

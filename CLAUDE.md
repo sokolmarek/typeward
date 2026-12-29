@@ -4,7 +4,7 @@ Multiplatform editor for LaTeX and Typst, in the spirit of Overleaf but fully lo
 
 **Fully local by design**: no account, no backend, no paid tier. Third-party services (Zotero, WebDAV, git remotes, AI providers) are optional integrations the user wires up with their own credentials. Real-time collaboration is a future phase.
 
-**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Only the build files of the Android project are vendored; every other dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
+**License: MIT with the Commons Clause** (source available, NOT OSI open source: the clause withholds the right to Sell, so do not describe the project as open source and do not expect OSI-only package repos to carry it). `THIRD-PARTY-NOTICES.md` covers the third-party components. Only the build files of the Android project are vendored, and in `scripts/licenses/` the license texts that packages leave out; every other dependency resolves from its registry at build time. Anything newly vendored needs a notices entry and its license text kept alongside the source.
 
 ## Commands
 
@@ -20,7 +20,8 @@ cargo test --manifest-path src-tauri/Cargo.toml          # one test: append its 
 
 npm run fetch:tectonic       # per-host: Tectonic sidecar into src-tauri/binaries/ (gitignored)
 npm run fetch:texlive        # tablet builds only: LaTeX engines into mobile-assets/ (gitignored)
-npm run release -- <x.y.z>   # bump every version source, commit, tag. Add --dry-run to preview
+npm run licenses             # license texts for the installers into src-tauri/resources/licenses/ (gitignored)
+npm run release -- <x.y.z>   # needs .github/release-notes/v<x.y.z>.md. Bumps every version source, commits, tags. --dry-run previews
 
 npm --prefix docs run build  # docs site: its own npm project (npm ci there first); astro build + link validation
 ```

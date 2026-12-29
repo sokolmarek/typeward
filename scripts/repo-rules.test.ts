@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
+// @ts-expect-error - plain .mjs build script, no type declarations by design.
+import { CURRENT_RELEASE, versionsIn } from "./bump-version.lib.mjs";
 import {
   cssWithoutComments,
   filesIn,
@@ -32,6 +34,7 @@ const TEMPLATES = filesIn("src-tauri/resources/templates", [".tex", ".typ", ".bi
 const PAGES: Piece[] = [
   ...["README.md", "SECURITY.md", "THIRD-PARTY-NOTICES.md", "package.json", ...TEMPLATES],
   ...filesIn("docs/src/content", [".md", ".mdx"]),
+  ...filesIn(".github", [".md"]),
   ...filesIn("src/i18n/catalogs", [".json"]),
   ...filesIn("src-tauri", [".json"]).filter((f) => /^src-tauri\/tauri\.[\w.-]*conf\.json$/.test(f)),
 ].flatMap((f) => plainPieces(f, read(f)));
@@ -76,8 +79,8 @@ const rawShortcuts = (pieces: Piece[]): string[] =>
 
 /**
  * The license withholds the right to sell, so the app is not open source. The
- * words may stand after a "not", in the name of the initiative, and for the
- * libraries inside.
+ * words may stand after a "not", in the name of the initiative, for the libraries
+ * inside, and in the license of Tectonic, which has to be quoted as it is.
  */
 function openSourceClaims(file: string, source: string): string[] {
   return [...source.matchAll(/\bopen[-\s]+source\b|\bF?OSS\b/gi)]
@@ -86,6 +89,7 @@ function openSourceClaims(file: string, source: string): string[] {
       const after = source.slice(m.index + m[0].length);
       return !(
         /\b(?:not|never|rather than)\b[^.]*$/i.test(before) ||
+        /\bunder an extremely wide variety of\s+$/.test(before) ||
         /^\s+(?:initiative|librar(?:y|ies)|components?)\b/i.test(after)
       );
     })
@@ -242,6 +246,22 @@ describe("text that a person can see", () => {
         openSourceClaims(`${p.file}:${p.line}`, p.text),
       ),
     ]).toEqual([]);
+  });
+});
+
+describe("the current release", () => {
+  it("is the version of package.json wherever a person reads it", () => {
+    const { version } = JSON.parse(read("package.json")) as { version: string };
+    const named = (CURRENT_RELEASE as { file: string }[]).map(({ file }) => [
+      file,
+      ...new Set<string>(versionsIn(file, read(file))),
+    ]);
+    // A release writes them all: npm run release -- <x.y.z>
+    expect(named).toEqual([
+      ["README.md", version],
+      [".github/ISSUE_TEMPLATE/bug.yml", version],
+      ["docs/src/data/release.json", version],
+    ]);
   });
 });
 
