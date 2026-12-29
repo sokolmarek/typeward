@@ -1,16 +1,19 @@
 # Builds the package for the Microsoft Store: one MSIX per architecture, and one
 # bundle with both. Then it installs the bundle on a fresh Windows of each
-# architecture and uses the app, see scripts/check-installers/store.mjs. Trigger only via "Run workflow" (workflow_dispatch), with the
-# tag of the release that goes into the Store:
+# architecture and uses the app, see scripts/check-installers/store.mjs.
+#
+# Trigger only via "Run workflow" (workflow_dispatch), with the tag of the
+# release that goes into the Store:
 #
 #   gh workflow run msix.yml -f tag=vX.Y.Z
 #
 # The workflow itself is the one of `main`, because a published tag cannot be
 # changed when something here needs a repair.
 #
-# It publishes nothing, and the bundle that it leaves is not signed. Somebody downloads the bundle and
-# uploads it in Partner Center, and the Store signs what it hands out. It is not
-# part of release.yml, so nothing about the Store can hold up a release.
+# It publishes nothing, and the bundle that it leaves is not signed. Somebody
+# downloads it and uploads it in Partner Center, and the Store signs what it
+# hands out. It is not part of release.yml, so nothing about the Store can hold
+# up a release.
 #
 # The identity comes from three repository VARIABLES: MSIX_IDENTITY_NAME,
 # MSIX_PUBLISHER and MSIX_PUBLISHER_NAME. They are in every installed package,
@@ -202,7 +205,7 @@ jobs:
 
       # What a user brings along. Not on the PATH yet: the first part of the
       # check needs a machine without LaTeX.
-      - name: Get TeX Live, texlab and the ordinary installer
+      - name: Get texlab and the ordinary installer
         env:
           GH_TOKEN: ${{ github.token }}
           TEXLAB: texlab-${{ matrix.texlab }}-windows.zip
@@ -218,8 +221,24 @@ jobs:
           # The tar of Git reads no zip files, the one of Windows does.
           tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
           "$tar" -xf "$TEXLAB" -C texlab
-          curl -sSfL --retry 5 -o install-tl.zip https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip
-          "$tar" -xf install-tl.zip
+
+      # Any mirror may answer, so the signature decides. With gpg there, the
+      # installer checks the packages in the same way.
+      - name: Get TeX Live
+        env:
+          KEY: C78B82D8C79512F79CC0D7C80D5E5D9106BAB6BC
+        run: |
+          cd tools
+          # All three from one mirror: two can have different days.
+          mirror=$(curl -sSfIL --retry 5 -o /dev/null -w '%{url_effective}' https://mirror.ctan.org/systems/texlive/tlnet/)
+          for file in install-tl.zip install-tl.zip.sha512 install-tl.zip.sha512.asc; do
+            curl -sSfL --retry 5 -O "$mirror$file"
+          done
+          curl -sSfL --retry 5 -O https://www.tug.org/texlive/files/texlive.asc
+          gpg --batch --import texlive.asc
+          gpg --batch --status-fd 1 --verify install-tl.zip.sha512.asc install-tl.zip.sha512 | grep "VALIDSIG .* $KEY\$"
+          sha512sum -c install-tl.zip.sha512
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf install-tl.zip
           cat > texlive.profile <<'PROFILE'
           selected_scheme scheme-basic
           TEXDIR C:/texlive
