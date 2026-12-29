@@ -511,6 +511,9 @@ pub fn run() {
         integrations::webdav::webdav_delete,
     ];
 
+    let mut context = tauri::generate_context!();
+    store_package::keep_data_apart(context.config_mut());
+
     builder
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             let label = invoke.message.webview_ref().label().to_string();
@@ -523,7 +526,7 @@ pub fn run() {
             }
             panic_guard::dispatch(commands, invoke)
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|_app_handle, event| {
             if let tauri::RunEvent::Exit = &event {
