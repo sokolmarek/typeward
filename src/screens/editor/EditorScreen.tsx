@@ -374,8 +374,8 @@ const EditorTopBar: Component<{
         <Show when={activeFile()}>
           <div class="flex flex-shrink-0 items-center gap-1.5 text-xs text-fg-3">
             <span class="relative flex h-1.5 w-1.5">
-              {/* Pulse only while unsaved — a perpetual animation keeps the
-                  compositor from ever reaching idle for the whole session. */}
+              {/* A few pulses when the text becomes unsaved, then the color
+                  says it. */}
               <span
                 class={`${unsaved() ? "pulse " : ""}absolute inset-0 rounded-full`}
                 style={{ background: unsaved() ? "var(--color-warn)" : "var(--color-ok)" }}

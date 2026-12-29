@@ -366,8 +366,10 @@ input[type="search"]::-webkit-search-cancel-button {
     transform: scale(0.85);
   }
 }
+/* It comes to rest, because the window is drawn again for every step of an
+ * animation, and with autosave off a text can stay unsaved for hours. */
 .pulse {
-  animation: pulse-dot 2s ease-in-out infinite;
+  animation: pulse-dot 2s ease-in-out 3;
 }
 
 @keyframes blink {
@@ -379,9 +381,6 @@ input[type="search"]::-webkit-search-cancel-button {
   100% {
     opacity: 0;
   }
-}
-.blink {
-  animation: blink 1.05s steps(1) infinite;
 }
 
 /* SyncTeX forward-search highlight: gradient ribbon that pulses on, then

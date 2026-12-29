@@ -307,6 +307,22 @@ describe("CSS variables", () => {
   });
 });
 
+/** The page is drawn again for every step of an animation, also while nobody works. */
+describe("a page that rests", () => {
+  it("has no animation without an end, except where the app itself is at work", () => {
+    const endless = filesIn("src", [".css"]).flatMap((f) =>
+      [...cssWithoutComments(read(f)).matchAll(/([^{}]+)\{[^{}]*animation[^;{}]*\binfinite\b/g)].map(
+        ([, selector]) => selector.trim().replace(/\s+/g, " "),
+      ),
+    );
+    expect([...new Set(endless)].sort()).toEqual([
+      ".caret", // Behind an answer that is being written.
+      ":root .animate-spin", // A spinner that fades, with motion reduced.
+      ':root[data-motion="reduced"] .animate-spin',
+    ]);
+  });
+});
+
 /**
  * On macOS and Linux there is no blur behind glass that floats, so only its
  * background keeps the text below from showing through.
