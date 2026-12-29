@@ -195,6 +195,16 @@ pub fn run() {
             {
                 drop_allow::record(paths);
             }
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::ThemeChanged(system) = event {
+                use tauri::Manager;
+                let app = window.app_handle();
+                if let Some(main) = app.get_webview_window(ipc_guard::MAIN_LABEL)
+                    && let Ok(settings) = settings::load(app)
+                {
+                    paint_behind_page(&main, &settings.theme, *system);
+                }
+            }
         })
         .on_webview_event(|webview, event| {
             let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
@@ -269,23 +279,8 @@ pub fn run() {
             {
                 use tauri::Manager;
                 if let Some(win) = app.get_webview_window("main") {
-                    let theme = loaded.theme.as_str();
-                    let theme = if theme == "system" {
-                        match win.theme() {
-                            Ok(tauri::Theme::Dark) => "lamplight",
-                            _ => "daylight",
-                        }
-                    } else {
-                        theme
-                    };
-                    let bg: tauri::webview::Color = match theme {
-                        "lamplight" => (0x0D, 0x0C, 0x0A).into(),
-                        "aurora" => (0x0A, 0x0B, 0x0F).into(),
-                        "paper" => (0xFA, 0xF9, 0xF6).into(),
-                        "dark" => (0x1E, 0x1E, 0x1E).into(),
-                        "light" => (0xFF, 0xFF, 0xFF).into(),
-                        _ => (0xF8, 0xF4, 0xEA).into(),
-                    };
+                    let system = win.theme().unwrap_or(tauri::Theme::Light);
+                    let bg = themes::background(&loaded.theme, system);
                     let _ = win.set_background_color(Some(bg));
                 }
             }
@@ -895,15 +890,23 @@ pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        // The title bar has the look of the app, and macOS 26 takes the colour of the
-        // title from the background of the window. A fixed background, as the other
-        // systems get at the start, leaves white on white after a change of the theme. The
-        // background of macOS itself changes with the look.
         app.set_theme(themes::window_theme(&settings.theme));
         if let Some(window) = app.get_webview_window(ipc_guard::MAIN_LABEL) {
+            // macOS picks the colour of the title by the background of the window. Its
+            // own background follows every change of the look, a fixed one leaves white
+            // on white.
             let _ = window.as_ref().window().set_background_color(None);
+            let system = window.theme().unwrap_or(tauri::Theme::Light);
+            paint_behind_page(&window, &settings.theme, system);
         }
     }
+}
+
+/// macOS 26 gives the title bar the colour that lies behind the page.
+#[cfg(target_os = "macos")]
+fn paint_behind_page(window: &tauri::WebviewWindow, setting: &str, system: tauri::Theme) {
+    let page: &tauri::Webview = window.as_ref();
+    let _ = page.set_background_color(Some(themes::background(setting, system)));
 }
 
 /// Grant plugin-fs the configured projects root at runtime. The static

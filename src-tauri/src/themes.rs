@@ -29,6 +29,25 @@ pub fn window_theme(setting: &str) -> Option<tauri::Theme> {
     }
 }
 
+/// The colour behind the page: the `bg` of the theme, which `public/boot-theme.js`
+/// paints first.
+#[cfg(desktop)]
+pub fn background(setting: &str, system: tauri::Theme) -> tauri::webview::Color {
+    let theme = match (setting, system) {
+        ("system", tauri::Theme::Dark) => "lamplight",
+        ("system", _) => "daylight",
+        _ => setting,
+    };
+    match theme {
+        "light" => (0xFF, 0xFF, 0xFF).into(),
+        "dark" => (0x1E, 0x1E, 0x1E).into(),
+        "lamplight" => (0x0D, 0x0C, 0x0A).into(),
+        "aurora" => (0x0A, 0x0B, 0x0F).into(),
+        "paper" => (0xFA, 0xF9, 0xF6).into(),
+        _ => (0xF8, 0xF4, 0xEA).into(),
+    }
+}
+
 const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
 const MAX_TOKENS: usize = 200;
 const MAX_TOKEN_VALUE_CHARS: usize = 256;
@@ -315,6 +334,26 @@ mod tests {
             assert_eq!(window_theme(theme), Some(look), "{theme}");
         }
         assert_eq!(window_theme("system"), None);
+    }
+
+    #[test]
+    fn the_colour_behind_the_page_is_the_one_it_starts_with() {
+        let splash = include_str!("../../public/boot-theme.js");
+        let first = |theme: &str| {
+            let row = splash.split_once(&format!("\n    {theme}: [\"")).unwrap().1;
+            row.split_once('"').unwrap().0.to_string()
+        };
+        let hex = |setting, system| {
+            let tauri::webview::Color(red, green, blue, alpha) = background(setting, system);
+            assert_eq!(alpha, 255);
+            format!("#{red:02x}{green:02x}{blue:02x}")
+        };
+        for theme in BUILTIN_BASES {
+            assert_eq!(hex(theme, tauri::Theme::Light), first(theme));
+            assert_eq!(hex(theme, tauri::Theme::Dark), first(theme));
+        }
+        assert_eq!(hex("system", tauri::Theme::Light), first("daylight"));
+        assert_eq!(hex("system", tauri::Theme::Dark), first("lamplight"));
     }
 
     fn theme_file(tokens: &[(&str, &str)]) -> ThemeFile {
