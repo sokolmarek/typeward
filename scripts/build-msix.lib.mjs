@@ -1,5 +1,8 @@
 // What build-msix.mjs decides, apart from the files and programs it works with.
 
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
 /**
  * The Store refuses a version that starts with 0 and keeps the fourth number for
  * itself. It offers a package only to copies with a lower version, so this must
@@ -16,6 +19,12 @@ export function packageVersion(version) {
   }
   return `${major + 1}.${minor}.${patch}.0`;
 }
+
+/**
+ * The names under which the program knows itself as a copy from the Store, see
+ * store_package.rs. With another one it would use the data of an installed copy.
+ */
+export const IDENTITY_NAMES = ["Typeward.Typeward", "Typeward.Dev"];
 
 /**
  * The languages that the package names. Each of them needs a listing in the
@@ -38,6 +47,9 @@ const escaped = (text) =>
     .replaceAll('"', "&quot;");
 
 export function fillManifest(template, { name, publisher, publisherName, version, arch, languages }) {
+  if (name && !IDENTITY_NAMES.includes(name)) {
+    throw new Error(`The program does not know the package name "${name}".`);
+  }
   const values = {
     IDENTITY_NAME: escaped(name),
     PUBLISHER: escaped(publisher),
@@ -132,4 +144,16 @@ export function checkProgram(label, program, { arch, version }) {
       `${label} has ${program.version ? `the version ${program.version}` : "no version"}, expected ${version}. Build it again.`,
     );
   }
+}
+
+/** The newest copy of a program of the Windows SDK. */
+export function sdkTool(name) {
+  const kits = join(process.env["ProgramFiles(x86)"] ?? "", "Windows Kits", "10", "bin");
+  const versions = existsSync(kits) ? readdirSync(kits).filter((v) => /^10\.[\d.]+$/.test(v)) : [];
+  const newestFirst = versions.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+  const tool = newestFirst
+    .flatMap((v) => [process.arch, "x64"].map((arch) => join(kits, v, arch, name)))
+    .find(existsSync);
+  if (!tool) throw new Error(`${name} is missing. Install the Windows SDK.`);
+  return tool;
 }

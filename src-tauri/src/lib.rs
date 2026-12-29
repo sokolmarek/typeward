@@ -106,6 +106,8 @@ pub fn run() {
     // window instead of spawning a rival process that would run duplicate
     // watchers/autosave/sync engines over the same data — the shared cursor,
     // sync-state.json, snapshots, and settings.json all assume one writer.
+    // A copy from the Microsoft Store is another app to this plugin, so it can
+    // run beside an installed one; only the projects are common to them.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
         use tauri::Manager;
@@ -511,6 +513,9 @@ pub fn run() {
         integrations::webdav::webdav_delete,
     ];
 
+    let mut context = tauri::generate_context!();
+    store_package::keep_data_apart(context.config_mut());
+
     builder
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             let label = invoke.message.webview_ref().label().to_string();
@@ -523,7 +528,7 @@ pub fn run() {
             }
             panic_guard::dispatch(commands, invoke)
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|_app_handle, event| {
             if let tauri::RunEvent::Exit = &event {
