@@ -210,8 +210,12 @@ pub async fn probe() -> EngineProbe {
         // tauri.no-tectonic.conf.json overlay), and a dev tree before
         // `npm run fetch:tectonic` doesn't have it either. Onboarding copy
         // must not promise a bundled engine that isn't there.
-        tectonic_bundled: bundled_sidecar("tectonic").is_some(),
+        tectonic_bundled: tectonic_is_bundled(),
     }
+}
+
+pub(crate) fn tectonic_is_bundled() -> bool {
+    bundled_sidecar("tectonic").is_some()
 }
 
 #[cfg(desktop)]
@@ -244,7 +248,6 @@ async fn probe_one(name: &str) -> TexEngine {
 /// deliberately not on PATH, which is why the probe needs this leg at all:
 /// without it, the engine Typeward itself ships counts as missing on exactly the
 /// machines that rely on it.
-#[cfg(desktop)]
 fn bundled_sidecar(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let candidate = exe

@@ -72,6 +72,17 @@ enum PassEnd {
     Stopped,
 }
 
+/// The ARM builds for Windows and Linux come without Tectonic, so they cannot
+/// advise to pick it.
+fn no_engine_line(program: &str, tectonic: bool) -> String {
+    let choice = if tectonic {
+        " or pick the Tectonic engine in the build menu"
+    } else {
+        ""
+    };
+    format!("\n{NO_ENGINE} ({program} not found). Install MiKTeX/TeX Live{choice}.\n")
+}
+
 /// Run one pass and add what it printed to `log`. An error is a build that the
 /// user stopped, or an engine that could not be started.
 async fn run_pass(
@@ -82,8 +93,9 @@ async fn run_pass(
     let program = &pass.program;
     let Ok(resolved) = crate::detect::resolve_program(program) else {
         if pass.is_engine {
-            log.push_str(&format!(
-                "\n{NO_ENGINE} ({program} not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n"
+            log.push_str(&no_engine_line(
+                program,
+                crate::detect::tectonic_is_bundled(),
             ));
             return Ok(PassEnd::Stopped);
         }
@@ -394,6 +406,18 @@ mod tests {
             cancel: None,
             sink: None,
         }
+    }
+
+    #[test]
+    fn the_advice_names_tectonic_only_where_it_is_there() {
+        assert_eq!(
+            no_engine_line("pdflatex", true),
+            "\nNo LaTeX engine on PATH (pdflatex not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.\n"
+        );
+        assert_eq!(
+            no_engine_line("xelatex", false),
+            "\nNo LaTeX engine on PATH (xelatex not found). Install MiKTeX/TeX Live.\n"
+        );
     }
 
     #[test]

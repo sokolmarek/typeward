@@ -51,7 +51,7 @@ Most other problems surface as a toast at the moment they happen. An export that
 
 ### `No LaTeX engine on PATH`
 
-The full line reads `No LaTeX engine on PATH (pdflatex not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.`
+The full line reads `No LaTeX engine on PATH (pdflatex not found). Install MiKTeX/TeX Live or pick the Tectonic engine in the build menu.` Builds without the bundled Tectonic, which are those for ARM64 Windows and ARM64 Linux, leave out the second half.
 
 Typeward could not find `pdflatex` on your `PATH`, or `xelatex` or `lualatex` when one of those engines is selected. Either no TeX distribution is installed, or the one you installed is invisible to Typeward.
 
