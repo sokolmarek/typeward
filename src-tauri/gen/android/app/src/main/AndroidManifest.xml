@@ -23,9 +23,10 @@
         android:fullBackupContent="@xml/backup_rules">
         <!-- A change that is not listed here restarts the activity, and the page
              with everything open in it. MainActivity.kt and the WebView take in
-             these. -->
+             these. The last one is a new wallpaper, whose colors Android 12 and
+             newer hands to every app. -->
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|navigation|touchscreen|screenSize|smallestScreenSize|screenLayout|density|colorMode|locale|layoutDirection|uiMode|fontScale|fontWeightAdjustment"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|touchscreen|screenSize|smallestScreenSize|screenLayout|density|colorMode|locale|layoutDirection|uiMode|fontScale|fontWeightAdjustment|assetsPaths"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/main_activity_title"
