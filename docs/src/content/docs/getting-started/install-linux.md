@@ -22,7 +22,7 @@ Every release attaches three package formats, each built for x86_64 and for ARM6
 | --- | --- | --- | --- |
 | AppImage | Anything at or above the glibc floor, with nothing to install, Arch and other rolling releases included | `Typeward_<version>_amd64.AppImage` | `Typeward_<version>_aarch64.AppImage` |
 | `.deb` | The Debian family: Debian 12 and newer, Ubuntu 22.04 and newer, Mint, Pop!_OS, elementary | `Typeward_<version>_amd64.deb` | `Typeward_<version>_arm64.deb` |
-| `.rpm` | The RPM family: Fedora 36 and newer, openSUSE, the RHEL derivatives | `Typeward-<version>-1.x86_64.rpm` | `Typeward-<version>-1.aarch64.rpm` |
+| `.rpm` | Fedora 36 and newer, openSUSE | `Typeward-<version>-1.x86_64.rpm` | `Typeward-<version>-1.aarch64.rpm` |
 
 Every asset carries the release number in its file name, so `<version>` throughout this page stands for that number, for example `0.2.0`. Linux is one build per architecture rather than one per distribution, and the `.rpm` name uses hyphens and a release suffix where the other two use underscores.
 
@@ -53,7 +53,7 @@ Install the `.rpm` with your package manager:
 sudo dnf install ./Typeward-<version>-1.x86_64.rpm
 ```
 
-On openSUSE, use `sudo zypper install` with the same file name. If your package manager reports a missing WebKitGTK, install your distribution's WebKitGTK 4.1 package and run the command again.
+On openSUSE, use `sudo zypper install` with the same file name. If your package manager reports a missing WebKitGTK, install your distribution's WebKitGTK 4.1 package and run the command again. RHEL 10 and its derivatives, such as AlmaLinux 10, do not carry that package in their default repositories; use the AppImage there.
 
 ### Set Typeward as the default editor
 

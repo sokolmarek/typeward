@@ -119,9 +119,9 @@ Templates, Markdown preview, exports, and themes are there too. The
 
 Linux is one build per architecture rather than one per distribution. The
 `.deb` covers the Debian family (Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS,
-elementary), the `.rpm` covers the RPM family (Fedora 36+, openSUSE, and the
-RHEL derivatives), and the AppImage runs on anything else at or above that
-glibc level, Arch and other rolling releases included. The glibc floor comes
+elementary), the `.rpm` covers Fedora 36+ and openSUSE, and the AppImage runs
+on anything else at or above that glibc level, Arch and other rolling releases
+included. The glibc floor comes
 from compiling on the oldest base Tauri 2 supports, which is what lets one
 binary reach the widest range of distributions.
 
