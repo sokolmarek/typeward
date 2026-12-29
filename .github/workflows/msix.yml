@@ -241,13 +241,14 @@ jobs:
           node scripts/check-installers/store.mjs --package bundle/*.msixbundle --shots shots ${{ matrix.flags }} \
             --tex C:/texlive/bin/windows --texlab tools/texlab --installer tools/installer/*.exe 2>&1 | tee shots/log.txt
 
+      # What Microsoft tests a package with. The image for ARM does not have it.
       - name: Certification kit
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.arch == 'x64' }}
         run: |
-          kit="/c/Program Files (x86)/Windows Kits/10/App Certification Kit"
-          ls "$kit" | head -20
-          "$kit/appcert.exe" reset
-          "$kit/appcert.exe" test -appxpackagepath "$(cygpath -w "$PWD"/bundle/*.msixbundle)" -reportoutputpath "$(cygpath -w "$PWD/shots/certification.xml")"
+          kit="/c/Program Files (x86)/Windows Kits/10/App Certification Kit/appcert.exe"
+          "$kit" reset
+          "$kit" test -appxpackagepath "$(cygpath -w "$PWD"/bundle/*.msixbundle)" -reportoutputpath "$(cygpath -w "$PWD/shots/certification.xml")"
+          grep -q 'OVERALL_RESULT="PASS"' shots/certification.xml
 
       - name: Keep the screenshots and the log
         if: always()

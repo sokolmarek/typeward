@@ -15,7 +15,7 @@
 // it runs on throwaway machines only.
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sdkTool } from "../build-msix.lib.mjs";
@@ -36,7 +36,7 @@ import {
 } from "./app.mjs";
 import { cdpPage } from "./cdp-page.mjs";
 import { Checks, arg, flag, hashTree, listTree, required, run, sleep, until } from "./lib.mjs";
-import { changeSettings, settingsInUse } from "./seed.mjs";
+import { changeSettings, lostSettings, settingsInUse } from "./seed.mjs";
 import { enlargeScreen, json, onlyOnThrowawayMachines, openDebugger, powershell, running, runs, shootWindow, stopApp } from "./windows-lib.mjs";
 
 onlyOnThrowawayMachines();
@@ -310,9 +310,10 @@ try {
     console.log("\n--- LaTeX, with an installed TeX distribution");
     writeFileSync(join(latex.dir, "latexmkrc"), TRAP);
     await openProject(page, latex.name);
-    const path = await pathOf("pdflatex", () => checkBuild("TeX Live", latex.dir, 120_000));
-    checks.check("the engine is the installed one", path.toLowerCase().startsWith(resolve(TEX).toLowerCase()), path);
+    await checkBuild("TeX Live", latex.dir, 120_000);
     const log = await buildLog();
+    const engine = /This is pdfTeX[^)]*\)/.exec(log)?.[0] ?? "the log does not name it";
+    checks.check("the engine is the installed one", engine.includes("TeX Live"), engine);
     checks.picture("the log of TeX Live", shoot("05-tex-live"));
     const read = /Rc files read\b[^:]*:.{0,600}/.exec(log)?.[0] ?? "the log does not say which files were read";
     checks.check("latexmk read the guard of the app", read.includes("latexmk-shell-guard.pl"), read.slice(0, 300));
@@ -378,7 +379,8 @@ try {
   checks.check("the data of the app went with it", await until(() => !existsSync(app.root), 20_000), listTree(app.root, 10).join(", "));
   const now = hashTree(PROJECTS);
   checks.check("the projects stay", Object.keys(projects).length > 0 && Object.keys(projects).every((path) => now[path] === projects[path]), `${Object.keys(projects).length} files`);
-  if (!INSTALLER) checks.check("nothing is left in AppData", !existsSync(ORDINARY) && !existsSync(ORDINARY_LOCAL));
+  if (INSTALLER) checks.check("the data of the ordinary copy stays", existsSync(join(ORDINARY, "settings.json")));
+  else checks.check("nothing is left in AppData", !existsSync(ORDINARY) && !existsSync(ORDINARY_LOCAL));
 } catch (e) {
   checks.check("the run got to its end", false, e.message);
   console.error(e);
@@ -388,7 +390,12 @@ try {
   checks.finish();
 }
 
-/** Both copies on one machine, and somebody who changes from one to the other. */
+/**
+ * Both copies on one machine, used in turn. Windows shows the package the files
+ * of the ordinary copy, and lets it write to a folder that is there already. So
+ * who had the ordinary copy first goes on with its settings and its history, and
+ * who had the package first has two sets. Neither may lose anything.
+ */
 async function bothCopies(identity) {
   console.log("\n--- With the ordinary copy beside it");
   const exe = join(process.env.LOCALAPPDATA, "Typeward", "typeward.exe");
@@ -400,14 +407,26 @@ async function bothCopies(identity) {
     page = await cdpPage(PORT);
     await sleep(4000);
   };
-  const write = async (text) => {
+  let texts = 0;
+  /** Adds a version to the history, and reads every one that is in it. */
+  const work = async (who) => {
+    const text = `Text ${++texts}, written in ${who}.`;
     await openProject(page, name);
     await typeAfter(page, "Welcome to", text);
     await save(page, join(projectRoot, "main.typ"), text);
     await invoke("history_record", { projectRoot, relPath: "main.typ", forced: true });
+    const { versions } = await invoke("history_list_project", { projectRoot });
+    const lost = [];
+    for (const { relPath, hash } of versions) {
+      const why = await refusal("history_read_version", { projectRoot, relPath, hash });
+      if (why) lost.push(`${relPath} ${hash.slice(0, 8)}: ${why}`);
+    }
+    checks.check(`${who} reads every version in its history (${texts})`, versions.length > 0 && !lost.length, `${versions.length} versions ${lost.join(", ")}`);
+    return versions.length;
   };
+  const theme = async () => (await settingsInUse(page)).theme;
 
-  const ofStore = hashTree(app.data);
+  const ofPackage = hashTree(app.data);
   run(resolve(INSTALLER), ["/S"]);
   await startOrdinary();
   checks.check("the ordinary copy starts as a new one", existsSync(settings) && (await says(page, "Welcome to Typeward")), await textOf(page, 120));
@@ -416,46 +435,40 @@ async function bothCopies(identity) {
   const both = running();
   checks.check("the tile shows the copy that runs", both.length === 1 && both[0].path.toLowerCase() === exe.toLowerCase(), both.map((p) => p.path).join(", "));
   await (await finishFirstRun(page)).leave();
-  await write("Written in the ordinary copy.");
+  const ownTheme = await theme();
+  await work("the ordinary copy");
   await stop();
-  checks.check("the data of the copy from the Store is untouched", !differences(ofStore, hashTree(app.data)).length, differences(ofStore, hashTree(app.data)).join(", "));
+  const now = hashTree(app.data);
+  const changed = Object.keys({ ...ofPackage, ...now }).filter((path) => ofPackage[path] !== now[path]);
+  checks.check("the ordinary copy leaves the data of the package alone", !changed.length, changed.join(", "));
 
-  // Somebody who had the ordinary copy first. Windows shows its files to the
-  // package, and what the package writes must not end up in them.
+  await start();
+  checks.check("the package keeps its settings", (await theme()) === "lamplight", await theme());
+  const versions = await work("the package");
+  await stop();
+  await startOrdinary();
+  checks.check("the ordinary copy keeps its settings", (await theme()) === ownTheme, await theme());
+  await work("the ordinary copy");
+  await stop();
+  await start();
+  checks.check("the package has all of its history", (await work("the package")) === versions + 1);
+  await stop();
+
+  console.log("\n--- The ordinary copy first, then the package");
   powershell(`Get-AppxPackage -Name ${quoted(identity.name)} | Remove-AppxPackage`);
   changeSettings(settings);
-  const before = [hashTree(ORDINARY), hashTree(ORDINARY_LOCAL)];
+  const kept = JSON.parse(readFileSync(settings, "utf8"));
   install(identity);
   await start();
-  checks.note("a new package on a machine with the ordinary copy", `it starts at ${await page.evaluate("location.pathname")} with ${JSON.stringify(await settingsInUse(page))}`);
-  if ((await page.evaluate("location.pathname")) === "/onboarding") await (await finishFirstRun(page)).leave();
-  await invoke("save_settings", { settings: { ...(await invoke("load_settings")), theme: "paper" } });
-  await goToLibrary(page);
-  await write("Written in the copy from the Store.");
+  checks.check("the package goes on with the settings of the ordinary copy", (await theme()) === "lamplight" && !lostSettings(kept, await invoke("load_settings")).length, await theme());
+  const before = await work("the package");
   await checkBuild("Typst beside the ordinary copy", projectRoot);
   await stop();
-  const changed = [ORDINARY, ORDINARY_LOCAL].map((dir, i) => differences(before[i], hashTree(dir)));
-  checks.check("the package leaves the settings and the history of the ordinary copy alone", !changed[0].length, changed[0].join(", "));
-  checks.check("the package leaves the webview of the ordinary copy alone", !changed[1].length, `${changed[1].length} files: ${changed[1].slice(0, 12).join(", ")}`);
-  checks.note("what the package has written", listTree(app.root, 60).filter((f) => !f.includes("EBWebView")).map((f) => f.replace(app.root, "")).join(", "));
-
   await startOrdinary();
-  await openProject(page, name);
-  const { versions } = await invoke("history_list_project", { projectRoot });
-  const lost = [];
-  for (const { relPath, hash } of versions) {
-    const why = await refusal("history_read_version", { projectRoot, relPath, hash });
-    if (why) lost.push(`${relPath} ${hash.slice(0, 8)}: ${why}`);
-  }
-  checks.check("the ordinary copy reads every version in its history", versions.length > 0 && !lost.length, `${versions.length} versions; ${lost.join(", ")}`);
+  checks.check("the settings of the ordinary copy are complete", !lostSettings(kept, await invoke("load_settings")).length, lostSettings(kept, await invoke("load_settings")).join(", "));
+  checks.check("both have one history", (await work("the ordinary copy")) === before + 1);
   await stop();
   run(join(dirname(exe), "uninstall.exe"), ["/S"]);
   await until(() => !existsSync(exe), 60_000);
   checks.check("the package is still there after the ordinary copy is uninstalled", existsSync(app.exe) && installed(identity.name).length === 1, readdirSync(app.root).join(", "));
-  rmSync(ORDINARY, { recursive: true, force: true });
-  rmSync(ORDINARY_LOCAL, { recursive: true, force: true });
-}
-
-function differences(before, after) {
-  return Object.keys({ ...before, ...after }).filter((path) => before[path] !== after[path]);
 }
