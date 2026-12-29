@@ -1,5 +1,6 @@
 # Builds the package for the Microsoft Store: one MSIX per architecture, and one
-# bundle with both. Trigger only via "Run workflow" (workflow_dispatch), with the
+# bundle with both. Then it installs the bundle on a fresh Windows of each
+# architecture and uses the app, see scripts/check-installers/store.mjs. Trigger only via "Run workflow" (workflow_dispatch), with the
 # tag of the release that goes into the Store:
 #
 #   gh workflow run msix.yml -f tag=vX.Y.Z
@@ -7,7 +8,7 @@
 # The workflow itself is the one of `main`, because a published tag cannot be
 # changed when something here needs a repair.
 #
-# It publishes nothing and signs nothing. Somebody downloads the bundle and
+# It publishes nothing, and the bundle that it leaves is not signed. Somebody downloads the bundle and
 # uploads it in Partner Center, and the Store signs what it hands out. It is not
 # part of release.yml, so nothing about the Store can hold up a release.
 #
@@ -25,9 +26,13 @@ on:
         description: 'Tag of the release to package, e.g. v1.2.3 (empty: the chosen branch)'
         required: false
         type: string
+      run:
+        description: 'Or: ID of an earlier run, to check its bundle again without building'
+        required: false
+        type: string
 
 concurrency:
-  group: msix-${{ inputs.tag || github.ref }}
+  group: msix-${{ inputs.run || inputs.tag || github.ref }}
   cancel-in-progress: true
 
 # Reads this repo. The packages leave as workflow artifacts, which this scope
@@ -42,6 +47,7 @@ defaults:
 jobs:
   package:
     name: Package (${{ matrix.arch }})
+    if: ${{ !inputs.run }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -151,3 +157,91 @@ jobs:
           path: src-tauri/target/msix/*.msixbundle
           if-no-files-found: error
           retention-days: 14
+
+  check:
+    name: Check (${{ matrix.arch }})
+    needs: bundle
+    if: ${{ !cancelled() && (needs.bundle.result == 'success' || inputs.run) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Reads the bundle of the other run.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            texlab: x86_64
+          - arch: arm64
+            runner: windows-11-arm
+            texlab: aarch64
+            flags: --no-latex
+    steps:
+      # Not the tag: the check may be newer than the release.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Get the bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: typeward-msixbundle
+          path: bundle
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # What a user brings along. Not on the PATH yet: the first part of the
+      # check needs a machine without LaTeX.
+      - name: Get TeX Live, texlab and the ordinary installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEXLAB: texlab-${{ matrix.texlab }}-windows.zip
+        run: |
+          mkdir -p tools/texlab tools/installer
+          cd tools
+          gh release download -R "$GITHUB_REPOSITORY" -p '*_${{ matrix.arch }}-setup.exe' -D installer
+          gh release download v5.26.0 -R latex-lsp/texlab -p "$TEXLAB"
+          sha256sum -c --ignore-missing <<'SUMS'
+          cb028d44c3d2b85d36a2ed52d41a0ff43a341b1f04c500c56c4524c4eb72b316 *texlab-x86_64-windows.zip
+          99b215e9a44169eb8d786c33484b963055e1c3dd40f68e14fcc47ae1c84e92c1 *texlab-aarch64-windows.zip
+          SUMS
+          unzip -q "$TEXLAB" -d texlab
+          curl -sSfL --retry 5 -o install-tl.zip https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip
+          unzip -q install-tl.zip
+          cat > texlive.profile <<'PROFILE'
+          selected_scheme scheme-basic
+          TEXDIR C:/texlive
+          TEXMFLOCAL C:/texlive/texmf-local
+          TEXMFSYSCONFIG C:/texlive/texmf-config
+          TEXMFSYSVAR C:/texlive/texmf-var
+          instopt_adjustpath 0
+          tlpdbopt_desktop_integration 0
+          tlpdbopt_file_assocs 0
+          tlpdbopt_install_docfiles 0
+          tlpdbopt_install_srcfiles 0
+          PROFILE
+          cmd //c "$(cygpath -w install-tl-2*/install-tl-windows.bat)" -no-gui -profile texlive.profile < /dev/null
+          cmd //c 'C:\texlive\bin\windows\tlmgr.bat' install latexmk pgf < /dev/null
+
+      - name: Check
+        run: |
+          mkdir shots
+          node scripts/check-installers/store.mjs --package bundle/*.msixbundle --shots shots ${{ matrix.flags }} \
+            --tex C:/texlive/bin/windows --texlab tools/texlab --installer tools/installer/*.exe 2>&1 | tee shots/log.txt
+
+      - name: Keep the screenshots and the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-store-${{ matrix.arch }}
+          path: shots

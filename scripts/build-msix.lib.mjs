@@ -1,5 +1,8 @@
 // What build-msix.mjs decides, apart from the files and programs it works with.
 
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
 /**
  * The Store refuses a version that starts with 0 and keeps the fourth number for
  * itself. It offers a package only to copies with a lower version, so this must
@@ -132,4 +135,16 @@ export function checkProgram(label, program, { arch, version }) {
       `${label} has ${program.version ? `the version ${program.version}` : "no version"}, expected ${version}. Build it again.`,
     );
   }
+}
+
+/** The newest copy of a program of the Windows SDK. */
+export function sdkTool(name) {
+  const kits = join(process.env["ProgramFiles(x86)"] ?? "", "Windows Kits", "10", "bin");
+  const versions = existsSync(kits) ? readdirSync(kits).filter((v) => /^10\.[\d.]+$/.test(v)) : [];
+  const newestFirst = versions.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+  const tool = newestFirst
+    .flatMap((v) => [process.arch, "x64"].map((arch) => join(kits, v, arch, name)))
+    .find(existsSync);
+  if (!tool) throw new Error(`${name} is missing. Install the Windows SDK.`);
+  return tool;
 }

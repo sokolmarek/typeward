@@ -17,11 +17,9 @@ import { textOf } from "./app.mjs";
 import { cdpPage } from "./cdp-page.mjs";
 import { Checks, arg, flag, hashTree, listTree, required, run, sha256, sleep, until } from "./lib.mjs";
 import { SEEDED, changeSettings, checkKept, remember, seedProjects, settingsInUse } from "./seed.mjs";
+import { enlargeScreen, json, onlyOnThrowawayMachines, openDebugger, powershell, running, runs, shootWindow, stopApp } from "./windows-lib.mjs";
 
-if (process.env.GITHUB_ACTIONS !== "true") {
-  console.error("This installs, updates and uninstalls Typeward and deletes its data. It runs on GitHub's machines only.");
-  process.exit(2);
-}
+onlyOnThrowawayMachines();
 
 const OLD = resolve(required("old"));
 const NEW = resolve(required("new"));
@@ -38,30 +36,6 @@ const SETTINGS = join(DATA, "settings.json");
 const PROJECTS = join(process.env.USERPROFILE, "Documents", "Typeward");
 const verify = resolve(dirname(fileURLToPath(import.meta.url)), "../verify-release.mjs");
 
-// Only what really stops a script counts: without the last line, a process that
-// was looked for and not found would as well.
-const powershell = (script) =>
-  run(
-    "powershell",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `$ErrorActionPreference = 'Stop'\n${script}\nexit 0`],
-    { quiet: true },
-  ).stdout.trim();
-const json = (script) => {
-  const text = powershell(`@(${script}) | ConvertTo-Json -Depth 3 -Compress`);
-  const value = text ? JSON.parse(text) : [];
-  return Array.isArray(value) ? value : [value];
-};
-
-/** Whether a program of this name runs. PowerShell takes half a minute to say so on the ARM machines. */
-const runs = (name) =>
-  run("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], { quiet: true }).stdout.includes(`"${name}"`);
-
-/** The app itself. The built-in Typst compiler is the same program with an argument. */
-const running = () =>
-  json(
-    `Get-CimInstance Win32_Process -Filter "Name='typeward.exe'" | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; path = $_.ExecutablePath; command = $_.CommandLine; started = $_.CreationDate.ToUniversalTime().ToString('o') } }`,
-  ).filter((p) => !/worker/i.test(p.command ?? ""));
-
 const installedEntries = () =>
   json(
     `Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Typeward*' } | ForEach-Object { [pscustomobject]@{ name = $_.DisplayName; version = $_.DisplayVersion; uninstall = $_.UninstallString } }`,
@@ -71,59 +45,7 @@ function startApp() {
   spawn(EXE, [], { stdio: "ignore", detached: true }).unref();
 }
 
-/**
- * The account of a hosted machine has all rights, and in such a process WebView2
- * does not listen to the environment variable that verify-release.mjs sets. It
- * reads this policy instead, also when the installer starts the app.
- */
-function openDebugger() {
-  const key = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
-  run("reg", ["add", key, "/v", "typeward.exe", "/d", `--remote-debugging-port=${PORT}`, "/f"]);
-}
-
-async function stopApp() {
-  // Without /F it is the same as the button of the window.
-  spawnSync("taskkill", ["/IM", "typeward.exe"]);
-  if (!(await until(() => !runs("typeward.exe"), 8000))) spawnSync("taskkill", ["/F", "/T", "/IM", "typeward.exe"]);
-  await until(() => !runs("typeward.exe"), 8000);
-  // The webview lets go of its folder a moment later.
-  await sleep(1500);
-}
-
-/**
- * What the system draws for the window, which the debugger cannot tell. Asked
- * for the window and not for the screen, because on the ARM machines the Start
- * menu and a console of the runner lie on top. The wait for the window is in
- * here, because starting PowerShell is the slow part.
- */
-function shootWindow(name) {
-  const file = join(checks.shots, `${name}.png`);
-  powershell(`
-    Add-Type -AssemblyName System.Drawing
-    Add-Type -Namespace Win -Name Api -MemberDefinition '
-      [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
-      [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
-      [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-      public struct Rect { public int L, T, R, B; }'
-    [void][Win.Api]::SetProcessDPIAware()
-    foreach ($try in 1..60) {
-      $p = Get-Process typeward -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-      if ($p) { break }
-      Start-Sleep -Milliseconds 500
-    }
-    if (-not $p) { exit 0 }
-    Start-Sleep -Seconds 5
-    $r = New-Object Win.Api+Rect
-    [void][Win.Api]::GetWindowRect($p.MainWindowHandle, [ref]$r)
-    $image = New-Object System.Drawing.Bitmap (($r.R - $r.L), ($r.B - $r.T))
-    $canvas = [System.Drawing.Graphics]::FromImage($image)
-    $dc = $canvas.GetHdc()
-    # 2: with what the graphics card draws, which is all of a webview.
-    [void][Win.Api]::PrintWindow($p.MainWindowHandle, $dc, 2)
-    $canvas.ReleaseHdc($dc)
-    $image.Save('${file}')`);
-  return file;
-}
+const shoot = (name) => shootWindow(join(checks.shots, `${name}.png`));
 
 async function drive(project, extra) {
   const result = spawnSync(
@@ -138,9 +60,8 @@ async function drive(project, extra) {
 }
 
 try {
-  openDebugger();
-  // The app wants 1440 by 900. Only the server images have this command.
-  powershell("if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }");
+  openDebugger(PORT);
+  enlargeScreen();
   console.log("\n--- The last version, used for a while");
   checks.check("nothing is installed before", !existsSync(EXE) && installedEntries().length === 0);
   const foldersBefore = userFolders();
@@ -148,7 +69,7 @@ try {
   checks.check("the last version is installed", existsSync(EXE), installedEntries().map((e) => e.version).join());
   startApp();
   checks.check("it writes its settings at the first start", await until(() => existsSync(SETTINGS), 60_000));
-  checks.picture("last version, first start", shootWindow("windows-01-last-version"));
+  checks.picture("last version, first start", shoot("windows-01-last-version"));
   await stopApp();
 
   seedProjects(PROJECTS);
@@ -160,7 +81,7 @@ try {
   const listedBefore = await textOf(page, 4000);
   checks.check("the last version uses the changed settings", usedBefore.theme === "lamplight" && usedBefore.accent === "emerald-teal", JSON.stringify(usedBefore));
   checks.check("the last version lists the projects", SEEDED.every((p) => listedBefore.includes(p.name)));
-  checks.picture("last version with projects", shootWindow("windows-02-last-version-library"));
+  checks.picture("last version with projects", shoot("windows-02-last-version-library"));
   page.close();
 
   console.log("\n--- The update, as the updater starts it");
@@ -182,7 +103,7 @@ try {
   checks.check(`the program is version ${VERSION}`, productVersion === VERSION, productVersion);
   const entries = installedEntries();
   checks.check(`one entry in the list of installed programs, with ${VERSION}`, entries.length === 1 && entries[0].version === VERSION, JSON.stringify(entries));
-  checks.picture("after the update", shootWindow("windows-03-restarted"));
+  checks.picture("after the update", shoot("windows-03-restarted"));
   checkKept(checks, "after the update", before, SETTINGS, PROJECTS);
   await stopApp();
 
@@ -218,7 +139,7 @@ try {
 } catch (e) {
   checks.check("the run got to its end", false, e.message);
   console.error(e);
-  checks.picture("where it stopped", shootWindow("windows-99-stopped"));
+  checks.picture("where it stopped", shoot("windows-99-stopped"));
 } finally {
   spawnSync("taskkill", ["/F", "/T", "/IM", "typeward.exe"]);
   checks.finish();

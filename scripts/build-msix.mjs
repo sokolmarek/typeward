@@ -19,7 +19,6 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  existsSync,
   globSync,
   mkdirSync,
   readdirSync,
@@ -39,23 +38,13 @@ import {
   packageLanguages,
   packageVersion,
   readProgram,
+  sdkTool,
 } from "./build-msix.lib.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tauri = join(repo, "src-tauri");
 const config = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8"));
 const target = resolve(process.env.CARGO_TARGET_DIR ?? join(tauri, "target"));
-
-function sdkTool(name) {
-  const kits = join(process.env["ProgramFiles(x86)"] ?? "", "Windows Kits", "10", "bin");
-  const versions = existsSync(kits) ? readdirSync(kits).filter((v) => /^10\.[\d.]+$/.test(v)) : [];
-  const newestFirst = versions.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
-  const tool = newestFirst
-    .flatMap((v) => [process.arch, "x64"].map((arch) => join(kits, v, arch, name)))
-    .find(existsSync);
-  if (!tool) throw new Error(`${name} is missing. Install the Windows SDK.`);
-  return tool;
-}
 
 function run(name, args) {
   const { status, error, stdout, stderr } = spawnSync(sdkTool(name), args);
