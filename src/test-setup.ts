@@ -37,3 +37,14 @@ for (const name of ["localStorage", "sessionStorage"] as const) {
     writable: true,
   });
 }
+
+// CodeMirror looks at the focus 10 ms after it changed. An editor that a test
+// leaves behind does so after its window is gone, which fails the whole run. A
+// destroyed one does nothing any more.
+afterAll(async () => {
+  if (typeof document === "undefined") return;
+  const left = document.querySelectorAll<HTMLElement>(".cm-editor");
+  if (left.length === 0) return;
+  const { EditorView } = await import("@codemirror/view");
+  for (const dom of left) EditorView.findFromDOM(dom)?.destroy();
+});
