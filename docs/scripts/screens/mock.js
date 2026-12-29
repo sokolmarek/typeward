@@ -104,6 +104,7 @@ export function installMock(data) {
       files.set(a.projectRoot + '::' + a.relPath, a.content);
       return null;
     },
+    set_interface_language: () => null,
     write_snapshot: () => null,
     clear_snapshot: () => null,
     history_record: () => false,
