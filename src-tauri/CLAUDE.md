@@ -60,6 +60,8 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 - **Files from outside have no path.** The picker, "Open with" and the share sheet deal in `content://` addresses. `android.rs` opens the picker itself, and `DeviceFilesPlugin.kt` copies the file into `<cache>/incoming/`, the only folder besides dropped files that the import commands accept there (`drop_allow::is_allowed`). Do not pass addresses through the webview, and do not open them with plugin-fs: on mobile it skips the scope for them (`fs_guard.rs` refuses them), and it can leave an empty file at a cloud app.
 - **`ProjectsProvider.kt` shows the projects folder to other apps**, so it is a trust boundary like a command: `fileFor` resolves and checks every document id on every call, and hidden names stay hidden. A place that the save picker returns can be the file that is being exported.
 - **An answer to the webview becomes one Java array, and a message from it one Java string.** One that does not fit the heap (256 MB) closes the app. Split what is large, and check a size before it is sent.
+- **A change of the device that `configChanges` in `AndroidManifest.xml` does not list restarts the activity**, and the page with every open file. `MainActivity.kt` passes on what the page has to know of it, such as the font size.
+- **The version code comes from `scripts/android-version.mjs`**, which reads the tag `android-v<version>-<build>`. Google Play takes no code twice.
 - **Git does not exist on mobile.** The `https` feature of `git2` links openssl-sys on Android, which breaks the build, so the crate, `integrations::vcs` and every `git_*` command are desktop only.
 
 ## Config

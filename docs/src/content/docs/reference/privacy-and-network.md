@@ -119,7 +119,7 @@ To change what one of these tools fetches, configure the tool itself. Of the too
 Typeward draws its interface with a component of your operating system, which has a privacy policy of its own.
 
 - **Microsoft Edge WebView2 on Windows** sends diagnostic data to Microsoft, and a crash report when it crashes. **Diagnostic data** in the privacy settings of Windows controls the optional part only. See [Data and privacy in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy).
-- **Android System WebView** can send anonymous diagnostic data to Google when you agreed to that on your tablet.
+- **Android System WebView** can send a crash report to Google when you agreed to that on your tablet. Typeward turns off the usage statistics it can collect.
 
 The Windows installer downloads WebView2 from Microsoft on a machine that lacks it.
 

@@ -63,7 +63,7 @@ Some programs that Typeward works with make connections of their own, under thei
 
 - **Programs that you installed**, such as a TeX distribution, the `typst` tool, a language server, `pandoc`, or git. Some of them download packages, or a picture that a document names by its web address.
 - **Microsoft Edge WebView2**, the part of Windows that draws the interface. It sends diagnostic data to Microsoft, and a crash report when it crashes. **Diagnostic data** in the settings of Windows controls the optional part. See [Data and privacy in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy).
-- **Android System WebView**, the part of Android that draws the interface. It can send anonymous diagnostic data to Google if you agreed to that on your tablet. See the [Google Privacy Policy](https://policies.google.com/privacy).
+- **Android System WebView**, the part of Android that draws the interface. Typeward turns off the usage statistics it can collect. It can still send a crash report to Google if you agreed to that on your tablet. See the [Google Privacy Policy](https://policies.google.com/privacy).
 
 The developer of Typeward does not receive this data.
 
