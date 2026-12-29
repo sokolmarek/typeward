@@ -316,6 +316,52 @@ jobs:
           name: shots-macos-${{ matrix.arch }}
           path: shots
 
+  bare:
+    name: Libraries of the ${{ matrix.kind }} on a bare ${{ matrix.image }} (${{ matrix.arch }})
+    needs: installers
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 'ubuntu:22.04'
+            kind: deb
+            arch: x64
+            runner: ubuntu-24.04
+          - image: 'ubuntu:24.04'
+            kind: deb
+            arch: x64
+            runner: ubuntu-24.04
+          - image: 'ubuntu:22.04'
+            kind: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: 'ubuntu:24.04'
+            kind: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: 'fedora:latest'
+            kind: rpm
+            arch: x64
+            runner: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-${{ matrix.arch }}
+          path: installers
+
+      - name: Install it where nothing else is
+        run: |
+          docker run --rm -v "$PWD/installers/new:/new:ro" -v "$PWD/scripts/check-installers:/check:ro" \
+            ${{ matrix.image }} sh -c 'sh /check/bare.sh /new/*.${{ matrix.kind }}'
+
   driver:
     name: Build tauri-driver (${{ matrix.arch }})
     # The oldest image, so that it runs on every system below. It is also the one
@@ -400,8 +446,6 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq xvfb openbox wmctrl imagemagick webkit2gtk-driver dbus
 
-      # Nothing that the package has to bring by itself: the machine is there to
-      # show what it forgets.
       - name: Install a virtual screen and the driver of WebKitGTK (Fedora)
         if: ${{ matrix.image }}
         run: |

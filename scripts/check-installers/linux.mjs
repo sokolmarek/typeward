@@ -72,18 +72,6 @@ function uninstall() {
   else rmSync(APPIMAGE);
 }
 
-/**
- * The program does not start without every library it was linked to, and only
- * the package can say which ones the system has to install with it.
- */
-function libraries() {
-  if (KIND === "AppImage") return;
-  const missing = [...run("ldd", [APP], { quiet: true }).stdout.matchAll(/(\S+) => not found/g)].map((m) => m[1]);
-  checks.check("the package brings every library the program needs", !missing.length, missing.join(", "));
-  // So that the rest is still looked at.
-  if (missing.length && KIND === "rpm") asRoot("dnf", ["install", "-y", ...missing.map((name) => `${name}()(64bit)`)]);
-}
-
 const versionOf = {
   deb: () => run("dpkg-query", ["-W", "-f=${Version}", "typeward"], { quiet: true }).stdout,
   rpm: () => run("rpm", ["-q", "--qf", "%{VERSION}", "typeward"], { quiet: true }).stdout,
@@ -252,7 +240,6 @@ async function firstUse() {
   console.log("\n--- The first start on a clean machine");
   const account = new Account();
   install(NEW);
-  libraries();
   let page = await account.open();
   checks.note("driven browser", JSON.stringify(page.capabilities).slice(0, 200));
   const { verdict, leave } = await finishFirstRun(page);
