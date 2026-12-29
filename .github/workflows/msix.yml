@@ -215,9 +215,11 @@ jobs:
           cb028d44c3d2b85d36a2ed52d41a0ff43a341b1f04c500c56c4524c4eb72b316 *texlab-x86_64-windows.zip
           99b215e9a44169eb8d786c33484b963055e1c3dd40f68e14fcc47ae1c84e92c1 *texlab-aarch64-windows.zip
           SUMS
-          unzip -q "$TEXLAB" -d texlab
+          # The tar of Git reads no zip files, the one of Windows does.
+          tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+          "$tar" -xf "$TEXLAB" -C texlab
           curl -sSfL --retry 5 -o install-tl.zip https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip
-          unzip -q install-tl.zip
+          "$tar" -xf install-tl.zip
           cat > texlive.profile <<'PROFILE'
           selected_scheme scheme-basic
           TEXDIR C:/texlive
