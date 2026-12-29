@@ -85,6 +85,24 @@ function stage(folder, { arch, program, identity }) {
     checkProgram(basename(from), readProgram(readFileSync(from)), { arch, version });
     put(from, to);
   };
+  put(join(repo, "design_files", "icon-kit", "windows", "msix"), "Assets");
+  const manifest = readFileSync(join(tauri, "msix", "AppxManifest.xml"), "utf8");
+  writeFileSync(
+    join(folder, "AppxManifest.xml"),
+    fillManifest(manifest, {
+      ...identity,
+      version: config.version,
+      arch,
+      languages: packageLanguages(LANGUAGES),
+    }),
+  );
+  // The index has every file that is here, and only the pictures belong into it,
+  // so it is made before the rest comes.
+  run("makepri.exe", [
+    ...["new", "/o", "/pr", folder, "/cf", join(tauri, "msix", "priconfig.xml")],
+    ...["/mn", join(folder, "AppxManifest.xml"), "/of", join(folder, "resources.pri")],
+  ]);
+
   putProgram(program, "typeward.exe", config.version);
   // There is no Tectonic for Windows on ARM.
   if (arch === "x64") {
@@ -99,22 +117,6 @@ function stage(folder, { arch, program, identity }) {
   for (const file of ["LICENSE", "THIRD-PARTY-NOTICES.md"]) {
     put(join(repo, file), join("resources", "licenses", file));
   }
-
-  put(join(repo, "design_files", "icon-kit", "windows", "msix"), "Assets");
-  const manifest = readFileSync(join(tauri, "msix", "AppxManifest.xml"), "utf8");
-  writeFileSync(
-    join(folder, "AppxManifest.xml"),
-    fillManifest(manifest, {
-      ...identity,
-      version: config.version,
-      arch,
-      languages: packageLanguages(LANGUAGES),
-    }),
-  );
-  run("makepri.exe", [
-    ...["new", "/o", "/pr", folder, "/cf", join(tauri, "msix", "priconfig.xml")],
-    ...["/mn", join(folder, "AppxManifest.xml"), "/of", join(folder, "resources.pri")],
-  ]);
 }
 
 function main() {

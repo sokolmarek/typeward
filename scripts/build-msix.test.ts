@@ -115,6 +115,17 @@ describe("the manifest", () => {
   });
 });
 
+describe("the index of the pictures", () => {
+  it("starts at the root, so that its names are the paths in the manifest", () => {
+    const config = new DOMParser().parseFromString(
+      readFileSync("src-tauri/msix/priconfig.xml", "utf8"),
+      "application/xml",
+    );
+    const index = config.querySelector("index")!;
+    expect([index.getAttribute("root"), index.getAttribute("startIndexAt")]).toEqual(["\\", "\\"]);
+  });
+});
+
 /** The parts of a Windows program that the check reads, in one section. */
 function program({
   machine = 0x8664,

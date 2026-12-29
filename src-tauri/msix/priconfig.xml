@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The config that makepri suggests puts the pictures for other scales into
      indexes of their own, for packages of their own. There is one package per
-     architecture here, so all of them belong into its index. -->
+     architecture here, so all of them belong into its index.
+
+     The names in the index begin where it starts. It has to start at the root,
+     because the manifest says Assets\Square44x44Logo.png: Windows looks for
+     exactly that, and without an answer it takes the one file of this name, on a
+     plate and scaled. -->
 <resources targetOsVersion="10.0.0" majorVersion="1">
-  <index root="\" startIndexAt="\Assets">
+  <index root="\" startIndexAt="\">
     <default>
       <qualifier name="Language" value="en-US" />
       <qualifier name="Contrast" value="standard" />
