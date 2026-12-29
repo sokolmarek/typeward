@@ -7,7 +7,7 @@ import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { platformKeysFor } from "../build-latest-json.mjs";
 import { feedTroubles, readPublicKey } from "./feed.mjs";
-import { describeShot } from "./png.mjs";
+import { describeShot, readTitle } from "./png.mjs";
 import { lostSettings, merge } from "./seed.mjs";
 
 const TAG = "v9.8.7";
@@ -224,6 +224,17 @@ describe("the check of a picture", () => {
     expect(describeShot(window({}), areas).ok).toBe(true);
     expect(describeShot(window({ ink: false }), areas).detail).toContain("the page in the preview is empty");
     expect(describeShot(window({ page: false, button: true }), areas).detail).toContain("the preview shows no page");
+  });
+
+  it("reads a title only when it stands out from its bar", () => {
+    const bar = { x: 60, y: 8, w: 390, h: 16 };
+    const title = (front, behind) => png(480, 60, (x, y) => (y < 32 ? (x > 80 && x < 150 && y > 10 && y < 22 && x % 5 < 2 ? front : behind) : 128));
+    expect(readTitle(title(90, 255), bar).readable).toBe(true);
+    expect(readTitle(title(150, 30), bar).readable).toBe(true);
+    // As macOS 26 draws a dark theme on a light system, and the reverse.
+    expect(readTitle(title(255, 255), bar).readable).toBe(false);
+    expect(readTitle(title(8, 30), bar).readable).toBe(false);
+    expect(readTitle(title(90, 255), { x: NaN, y: undefined, w: NaN, h: 16 }).readable).toBe(false);
   });
 });
 

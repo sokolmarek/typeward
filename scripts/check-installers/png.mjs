@@ -147,3 +147,33 @@ export function describeShot(bytes, areas = {}) {
   const detail = [`${width}x${height}, something in ${share}% of the fields`, ...troubles].join("; ");
   return { ok: share >= 5 && !troubles.length, detail };
 }
+
+/** Luminance as WCAG defines it, from 0 to 1. */
+function luminance(color) {
+  const [r, g, b] = color.map((v) => (v <= 10 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * Whether the title of a window can be read. `bar` is the title bar right of the
+ * three buttons. macOS 26 picks the color of the title and that of the bar apart
+ * from each other, and they can be the same.
+ */
+export function readTitle(bytes, bar) {
+  const { colorAt, cut } = open(bytes);
+  const { x, y, w, h } = cut(bar);
+  const counts = new Map();
+  for (let row = y; row < y + h; row++) {
+    for (let column = x; column < x + w; column++) {
+      const color = colorAt(column, row).join();
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+  }
+  const colors = [...counts].sort((a, b) => b[1] - a[1]).map(([color, count]) => [luminance(color.split(",").map(Number)), count]);
+  const [behind] = colors[0] ?? [];
+  // 3 to 1 is the least that WCAG asks for large text.
+  const contrast = (front) => (Math.max(front, behind) + 0.05) / (Math.min(front, behind) + 0.05);
+  const strong = colors.reduce((sum, [front, count]) => sum + (contrast(front) >= 3 ? count : 0), 0);
+  // The word Typeward alone has more than 200.
+  return { readable: strong >= 100, detail: `${strong} pixels of ${w}x${h} stand out from the bar` };
+}

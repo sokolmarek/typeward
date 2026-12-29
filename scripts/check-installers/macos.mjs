@@ -1,6 +1,6 @@
 // macOS: the .dmg the way a person installs it, the menu bar and its shortcuts,
-// a project written, compiled, saved and opened again, and the update from the
-// last published version.
+// a project written, compiled, saved and opened again, a title that can be read
+// with every theme, and the update from the last published version.
 //
 //   node macos.mjs --old-app <.app.tar.gz> --new-dmg <.dmg> [--new-app <.app.tar.gz>]
 //                  --version <x.y.z> --shots <folder>
@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { folderOf, holds } from "./app.mjs";
 import { Checks, arg, listTree, required, run, sha256, sleep, until } from "./lib.mjs";
-import { describeShot } from "./png.mjs";
+import { describeShot, readTitle } from "./png.mjs";
 import { SEEDED, changeSettings, checkKept, remember, seedProjects } from "./seed.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") {
@@ -64,6 +64,13 @@ function shoot(name) {
 }
 const toFront = () => systemEvents('set frontmost of process "typeward" to true');
 
+/** The title bar between the three buttons and the round corner, from the corner of the window. */
+function titleBar(elements, window) {
+  const buttons = elements.filter((e) => e.depth === 1 && e.role === "AXButton");
+  const x = Math.max(...buttons.map((e) => e.x + e.w)) - window.x + 8;
+  return { x, y: buttons[0]?.y - window.y, w: window.w - x - 30, h: 16 };
+}
+
 /** Where the text and the preview are, for describeShot. */
 function areas(elements, window, pdf) {
   const from = ({ x, y, w, h }) => ({ x: x - window.x, y: y - window.y, w, h });
@@ -77,23 +84,28 @@ function areas(elements, window, pdf) {
 
 /**
  * The whole screen to look at, and the window alone to judge: the Dock is never
- * blank.
+ * blank. `published` is for the version that stays as it is.
  */
-async function picture(name, { editor = false, pdf = false } = {}) {
+async function picture(name, { editor = false, pdf = false, published = false } = {}) {
   toFront();
   await sleep(1500);
   shoot(name);
   const file = join(checks.shots, `${name}-window.png`);
   const wanted = {};
+  let bar;
   // The preview draws its page a moment after the text.
   await until(() => {
     const elements = tree();
     const window = elements.find((e) => e.role === "AXWindow") ?? { x: 0, y: 0, w: 1, h: 1 };
+    bar = titleBar(elements, window);
     if (editor || pdf) Object.assign(wanted, areas(elements, window, pdf));
     run("screencapture", ["-x", "-t", "png", `-R${window.x},${window.y},${window.w},${window.h}`, file], quiet);
     return existsSync(file) && describeShot(readFileSync(file), wanted).ok;
   }, 10_000, 1000);
   checks.picture(name, file, wanted);
+  if (published || !existsSync(file)) return;
+  const { readable, detail } = readTitle(readFileSync(file), bar);
+  checks.check(`the title can be read: ${name}`, readable, detail);
 }
 
 /** Clicks the element with this name, as soon as there is one. */
@@ -295,6 +307,34 @@ async function firstUse() {
   checks.check("Cmd+Q ends the app", await quit());
 }
 
+/**
+ * The title bar has the look of the system and the page that of the theme, so
+ * each has to fit the other: at the start, and after a change in the settings.
+ */
+async function themes() {
+  const setDark = (dark) => systemEvents(`tell appearance preferences to set dark mode to ${dark}`);
+  const before = systemEvents("tell appearance preferences to get dark mode");
+  try {
+    for (const [system, fits, other] of [["light", "Daylight", "Lamplight"], ["dark", "Lamplight", "Daylight"]]) {
+      console.log(`\n--- Every theme on a ${system} system`);
+      setDark(system === "dark");
+      changeSettings(SETTINGS, { theme: other.toLowerCase() });
+      await start();
+      await picture(`macos-20-${system}-system-${other}`);
+      keystroke(",");
+      for (const theme of [fits, other, "System"]) {
+        await press(theme, { roles: /Radio/ });
+        const chosen = () => JSON.parse(readFileSync(SETTINGS, "utf8")).theme === theme.toLowerCase();
+        checks.check(`the settings change the theme to ${theme}`, await until(chosen, 10_000));
+        await picture(`macos-21-${system}-system-changed-to-${theme}`);
+      }
+      await quit();
+    }
+  } finally {
+    setDark(before === "true");
+  }
+}
+
 /** The same steps as tauri-plugin-updater: unpack beside, move the old copy away, move the new one in. */
 function replaceApp(archive) {
   const fresh = mkdtempSync(join(tmpdir(), "tauri_updated_app"));
@@ -321,7 +361,7 @@ async function update() {
     return SEEDED.every((p) => text.includes(p.name));
   };
   checks.check("the last version lists the projects", await until(listsAll, 15_000));
-  await picture("macos-10-last-version");
+  await picture("macos-10-last-version", { published: true });
   await quit();
 
   console.log("\n--- The update");
@@ -370,7 +410,7 @@ try {
   process.exit(2);
 }
 // One after the other, and the next also when one stops.
-for (const [name, part] of Object.entries({ download: gatekeeper, "first use": firstUse, update })) {
+for (const [name, part] of Object.entries({ download: gatekeeper, "first use": firstUse, themes, update })) {
   try {
     await part();
   } catch (e) {
