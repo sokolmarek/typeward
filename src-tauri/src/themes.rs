@@ -17,6 +17,18 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 const BUILTIN_BASES: [&str; 6] = ["light", "dark", "daylight", "lamplight", "aurora", "paper"];
+
+/// The look of the window frame that fits a theme setting. "system" gives the
+/// choice back to the system.
+#[cfg(any(target_os = "macos", test))]
+pub fn window_theme(setting: &str) -> Option<tauri::Theme> {
+    match setting {
+        "system" => None,
+        "dark" | "lamplight" | "aurora" => Some(tauri::Theme::Dark),
+        _ => Some(tauri::Theme::Light),
+    }
+}
+
 const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
 const MAX_TOKENS: usize = 200;
 const MAX_TOKEN_VALUE_CHARS: usize = 256;
@@ -285,6 +297,25 @@ const SAMPLE_THEME_JSON: &str = r##"{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_frame_knows_every_dark_theme() {
+        let roster = include_str!("../../src/themes/theme-store.ts")
+            .split_once("THEME_ROSTER: Record<Theme, ThemeInfo> = {")
+            .unwrap()
+            .1;
+        for theme in BUILTIN_BASES {
+            let entry = roster.split_once(&format!("\n  {theme}: {{")).unwrap().1;
+            let dark = entry.split_once("dark: ").unwrap().1.starts_with("true");
+            let look = if dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            };
+            assert_eq!(window_theme(theme), Some(look), "{theme}");
+        }
+        assert_eq!(window_theme("system"), None);
+    }
 
     fn theme_file(tokens: &[(&str, &str)]) -> ThemeFile {
         ThemeFile {

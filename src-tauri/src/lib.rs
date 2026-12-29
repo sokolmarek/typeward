@@ -892,6 +892,11 @@ pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings
         profile::show_stored_avatar(app, std::path::Path::new(picture));
     }
     integrations::http::set_local_ai_base_url(settings.integrations.ai.ollama_base_url.as_deref());
+    // macOS 26 writes the title for a dark page in white and for a light page in
+    // black, but paints the bar behind it in the colour of the system. The title
+    // disappears when the theme and the system differ.
+    #[cfg(target_os = "macos")]
+    app.set_theme(themes::window_theme(&settings.theme));
 }
 
 /// Grant plugin-fs the configured projects root at runtime. The static

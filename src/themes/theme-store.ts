@@ -44,7 +44,7 @@ export interface ThemeInfo {
  * Three artifacts live OUTSIDE the bundle graph and cannot import this — they
  * must be edited in lockstep when a theme is added: the `@import` list in
  * `src/styles.css`, the SPLASH table in `public/boot-theme.js`, and
- * `BUILTIN_BASES` in `src-tauri/src/themes.rs`. The "system" setting has a
+ * `BUILTIN_BASES` with `window_theme` in `src-tauri/src/themes.rs`. The "system" setting has a
  * fourth lockstep site: boot-theme.js re-implements resolveTheme's
  * daylight/lamplight mapping for the pre-bundle splash.
  */
