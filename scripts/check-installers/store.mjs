@@ -15,7 +15,7 @@
 // it runs on throwaway machines only.
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sdkTool } from "../build-msix.lib.mjs";
@@ -197,8 +197,11 @@ const outside = () =>
 const inPackage = (path) => path.toLowerCase().startsWith(app.folder.toLowerCase());
 const inPrivateFolder = (path) => path.toLowerCase().includes(`\\packages\\${app.family.toLowerCase()}\\`);
 
-/** Its presence shows that Perl from the project was run. */
-const RAN = "rc-was-run.txt";
+/**
+ * Its presence shows that Perl from the project was run. The language server runs
+ * latexmk in a folder of its own that it deletes, so the place is a fixed one.
+ */
+const RAN = join(process.env.USERPROFILE, "rc-was-run.txt").replaceAll("\\", "/");
 const TRAP = `open(my $f, '>', '${RAN}'); print $f "bad"; close($f);\n1;\n`;
 
 try {
@@ -325,7 +328,7 @@ try {
     const read = /Rc files read\b[^:]*:.{0,600}/.exec(log)?.[0] ?? "the log does not say which files were read";
     checks.check("latexmk read the guard of the app", read.includes("latexmk-shell-guard.pl"), read.slice(0, 300));
     checks.check("latexmk found every file it was told to read", !/shell-guard\.pl.{0,40}(not found|does not exist|cannot)/i.test(log));
-    checks.check("the latexmkrc of the project was not run", !existsSync(join(latex.dir, RAN)));
+    checks.check("the latexmkrc of the project was not run", !existsSync(RAN));
 
     if (TEXLAB) {
       const server = await until(() => runs("texlab.exe"), 30_000);
@@ -333,14 +336,22 @@ try {
       await typeAfter(page, "\\maketitle", "Written while the language server runs.");
       await save(page, join(latex.dir, "main.tex"), "Written while the language server runs.");
       await sleep(30_000);
-      checks.check("the language server did not run the latexmkrc either", !existsSync(join(latex.dir, RAN)));
+      checks.check("the language server did not run the latexmkrc either", !existsSync(RAN));
     }
     // Otherwise the trap could be harmless by itself, and prove nothing.
     const copy = join(process.env.TEMP, "trap");
     mkdirSync(copy, { recursive: true });
     for (const file of ["main.tex", "latexmkrc"]) copyFileSync(join(latex.dir, file), join(copy, file));
     run("cmd", ["/c", "latexmk", "-pdf", "-interaction=nonstopmode", "main.tex"], { cwd: copy, quiet: true, mayFail: true });
-    checks.check("the same latexmkrc runs without the app", existsSync(join(copy, RAN)));
+    checks.check("the same latexmkrc runs without the app", existsSync(RAN));
+    rmSync(RAN, { force: true });
+    // And in the way of the language server, which asks latexmk only for its folders.
+    const alone = join(process.env.TEMP, "trap-alone");
+    mkdirSync(alone, { recursive: true });
+    copyFileSync(join(latex.dir, "latexmkrc"), join(alone, ".latexmkrc"));
+    run("cmd", ["/c", "latexmk", "-dir-report-only"], { cwd: alone, quiet: true, mayFail: true });
+    checks.check("it also runs where latexmk only reports its folders", existsSync(RAN));
+    rmSync(RAN, { force: true });
   }
 
   if (TEX || !NO_LATEX) {
@@ -377,6 +388,8 @@ try {
   checks.check("there is one app", running().length === 1, running().map((p) => p.path).join(", "));
   await stop();
 
+  checks.check("nothing is outside of the package after all this", !outside().length, outside().join(", "));
+
   if (INSTALLER) await bothCopies(identity);
 
   console.log("\n--- Removal");
@@ -387,7 +400,8 @@ try {
   const now = hashTree(PROJECTS);
   checks.check("the projects stay", Object.keys(projects).length > 0 && Object.keys(projects).every((path) => now[path] === projects[path]), `${Object.keys(projects).length} files`);
   if (INSTALLER) checks.check("the data of the ordinary copy stays", existsSync(join(ORDINARY, "settings.json")));
-  else checks.check("nothing is left in AppData", !outside().length, outside().join(", "));
+  const left = outside().filter((dir) => !INSTALLER || ![ORDINARY, ORDINARY_LOCAL].includes(dir));
+  checks.check("nothing of the package is left in AppData", !left.length, left.join(", "));
 } catch (e) {
   checks.check("the run got to its end", false, e.message);
   console.error(e);
@@ -516,6 +530,6 @@ async function bothCopies(identity) {
   await work("the ordinary copy");
   await stop();
   run(join(dirname(exe), "uninstall.exe"), ["/S"]);
-  await until(() => !existsSync(exe), 60_000);
+  checks.check("the ordinary copy is uninstalled", await until(() => !existsSync(exe), 60_000));
   checks.check("the package is still there after the ordinary copy is uninstalled", existsSync(app.exe) && installed(identity.name).length === 1, readdirSync(app.root).join(", "));
 }

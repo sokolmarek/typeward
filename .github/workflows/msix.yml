@@ -12,7 +12,8 @@
 #
 # It publishes nothing, and the bundle that it leaves is not signed. Somebody
 # downloads it and uploads it in Partner Center, and the Store signs what it
-# hands out. It is not part of release.yml, so nothing about the Store can hold
+# hands out. That bundle is the artifact `typeward-msixbundle`, which is there
+# only when the checks passed on both architectures. It is not part of release.yml, so nothing about the Store can hold
 # up a release.
 #
 # The identity comes from three repository VARIABLES: MSIX_IDENTITY_NAME,
@@ -21,6 +22,7 @@
 # PC: see scripts/build-msix.mjs.
 
 name: Build Store package
+run-name: "Store package: ${{ inputs.run && format('check of run {0}', inputs.run) || inputs.tag || github.ref_name }}"
 
 on:
   workflow_dispatch:
@@ -68,7 +70,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          # The commit and not the branch, which can move between two jobs.
+          ref: ${{ inputs.tag || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -130,11 +133,13 @@ jobs:
     needs: package
     runs-on: windows-latest
     timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.bundle.outputs.sums }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -151,12 +156,16 @@ jobs:
 
       # The script needs nothing from npm.
       - name: Bundle them
-        run: npm run build:msix -- --bundle packages
+        id: bundle
+        run: |
+          npm run build:msix -- --bundle packages
+          cd src-tauri/target/msix
+          echo "sums=$(sha256sum --binary ./*.msixbundle)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: typeward-msixbundle
+          name: msixbundle-unchecked
           path: src-tauri/target/msix/*.msixbundle
           if-no-files-found: error
           retention-days: 14
@@ -198,7 +207,7 @@ jobs:
       - name: Get the bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: typeward-msixbundle
+          name: msixbundle-unchecked
           path: bundle
           run-id: ${{ inputs.run || github.run_id }}
           github-token: ${{ github.token }}
@@ -222,8 +231,10 @@ jobs:
           tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
           "$tar" -xf "$TEXLAB" -C texlab
 
-      # Any mirror may answer, so the signature decides. With gpg there, the
-      # installer checks the packages in the same way.
+      # Any mirror may answer, so the signature decides, also for the packages that
+      # the installer gets. It hands gpg a folder in the way of Windows, where the
+      # gpg of Git finds no key, and then goes on without a check. So it is told the
+      # folder again, and has to say that it checked.
       - name: Get TeX Live
         env:
           KEY: C78B82D8C79512F79CC0D7C80D5E5D9106BAB6BC
@@ -235,8 +246,10 @@ jobs:
             curl -sSfL --retry 5 -O "$mirror$file"
           done
           curl -sSfL --retry 5 -O https://www.tug.org/texlive/files/texlive.asc
-          gpg --batch --import texlive.asc
-          gpg --batch --status-fd 1 --verify install-tl.zip.sha512.asc install-tl.zip.sha512 | grep "VALIDSIG .* $KEY\$"
+          home="$PWD/gnupg"
+          mkdir "$home"
+          gpg --homedir "$home" --batch --import texlive.asc
+          gpg --homedir "$home" --batch --status-fd 1 --verify install-tl.zip.sha512.asc install-tl.zip.sha512 | grep "VALIDSIG .* $KEY\$"
           sha512sum -c install-tl.zip.sha512
           "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf install-tl.zip
           cat > texlive.profile <<'PROFILE'
@@ -251,8 +264,11 @@ jobs:
           tlpdbopt_install_docfiles 0
           tlpdbopt_install_srcfiles 0
           PROFILE
-          cmd //c "$(cygpath -w install-tl-2*/install-tl-windows.bat)" -no-gui -profile texlive.profile < /dev/null
-          cmd //c 'C:\texlive\bin\windows\tlmgr.bat' install latexmk pgf < /dev/null
+          export TL_GNUPGARGS="--homedir $home --no-secmem-warning --no-permission-warning --lock-never "
+          cmd //c "$(cygpath -w install-tl-2*/install-tl-windows.bat)" -no-gui -profile texlive.profile < /dev/null | tee install.log
+          grep "^Installing TeX Live .*(verified)" install.log
+          cmd //c 'C:\texlive\bin\windows\tlmgr.bat' install latexmk pgf < /dev/null | tee tlmgr.log
+          grep "package repository .*(verified)" tlmgr.log
 
       - name: Check
         run: |
@@ -275,3 +291,39 @@ jobs:
         with:
           name: shots-store-${{ matrix.arch }}
           path: shots
+
+  # Under the name for the Store only now, so that nobody uploads one that failed.
+  ready:
+    name: Ready for the Store
+    needs: [bundle, check]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Reads the bundle of the other run.
+      actions: read
+    steps:
+      - name: Get the bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msixbundle-unchecked
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # The machines of the check ran programs from elsewhere, and could have put
+      # another file in its place.
+      - name: Compare it with the one that was built
+        env:
+          SUMS: ${{ needs.bundle.outputs.sums }}
+          FROM: ${{ inputs.run && format('run {0}', inputs.run) || inputs.tag || github.sha }}
+        run: |
+          if [ -n "$SUMS" ]; then sha256sum -c <<< "$SUMS"; fi
+          { echo "Built from $FROM, checked on both architectures:"; echo; sha256sum ./*.msixbundle | sed 's/^/    /'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload it for the Store
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typeward-msixbundle
+          path: '*.msixbundle'
+          if-no-files-found: error
+          retention-days: 14
