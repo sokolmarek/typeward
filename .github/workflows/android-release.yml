@@ -70,8 +70,6 @@ jobs:
     name: Tests
     needs: tag
     uses: ./.github/workflows/tests.yml
-    with:
-      ref: ${{ github.ref_name }}
 
   build:
     name: Unsigned bundle
