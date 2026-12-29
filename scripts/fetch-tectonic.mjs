@@ -186,7 +186,12 @@ function extract(archivePath, destDir, ext) {
       cmd = "tar";
       args = ["-xzf", archivePath, "-C", destDir];
     }
-    const child = spawn(cmd, args, { stdio: "inherit" });
+    // Started from PowerShell 7, Windows PowerShell would look for its modules
+    // where those of the newer version are, and they do not run in it.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"),
+    );
+    const child = spawn(cmd, args, { stdio: "inherit", env });
     child.on("error", rejectP);
     child.on("exit", (code) => {
       if (code === 0) resolveP();
