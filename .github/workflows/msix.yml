@@ -1,0 +1,136 @@
+# Builds the package for the Microsoft Store: one MSIX per architecture, and one
+# bundle with both. Trigger only via "Run workflow" (workflow_dispatch), on the
+# tag of the release that goes into the Store.
+#
+# It publishes nothing and signs nothing. Somebody downloads the bundle and
+# uploads it in Partner Center, and the Store signs what it hands out. It is not
+# part of release.yml, so nothing about the Store can hold up a release.
+#
+# The identity comes from three repository VARIABLES: MSIX_IDENTITY_NAME,
+# MSIX_PUBLISHER and MSIX_PUBLISHER_NAME. They are in every installed package,
+# so they are no secrets. Without them the bundle is only good for a test on a
+# PC: see scripts/build-msix.mjs.
+
+name: Build Store package
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: msix-${{ github.ref }}
+  cancel-in-progress: true
+
+# Reads this repo. The packages leave as workflow artifacts, which this scope
+# has nothing to do with.
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          # Without Tectonic: there is none for Windows on ARM. See build.yml.
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            buildArgs: '--config src-tauri/tauri.no-tectonic.conf.json'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          # No npm or cargo cache in this workflow, as in release.yml: what it
+          # makes goes to users.
+          package-manager-cache: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          # Pinned to match rust-toolchain.toml; bump both together.
+          toolchain: '1.100.0'
+          targets: ${{ matrix.target }}
+
+      - name: Install npm deps
+        run: npm ci
+
+      - name: Fetch Tectonic sidecar
+        if: matrix.arch == 'x64'
+        run: npm run fetch:tectonic
+
+      - name: Collect the license texts
+        env:
+          TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+        run: npm run licenses
+
+      # `tauri build` runs cargo without --locked and would repair a stale lock
+      # in silence.
+      - name: Verify Cargo.lock is current
+        working-directory: src-tauri
+        shell: bash
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Build the release executable
+        env:
+          # Read by the Vite build. Empty is fine: the sign-in path then says
+          # what is missing instead of failing the build.
+          VITE_MENDELEY_CLIENT_ID: ${{ vars.VITE_MENDELEY_CLIENT_ID }}
+        run: npm run tauri build -- --no-bundle ${{ matrix.buildArgs }}
+
+      - name: Pack it
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: npm run build:msix -- --arch ${{ matrix.arch }}
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msix-${{ matrix.arch }}
+          path: src-tauri/target/msix/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+  bundle:
+    name: Bundle
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: msix-*
+          path: packages
+          merge-multiple: true
+
+      # The script needs nothing from npm.
+      - name: Bundle them
+        run: npm run build:msix -- --bundle packages
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typeward-msixbundle
+          path: src-tauri/target/msix/*.msixbundle
+          if-no-files-found: error
+          retention-days: 14
