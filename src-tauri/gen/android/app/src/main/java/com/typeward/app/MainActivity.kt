@@ -1,6 +1,7 @@
 package com.typeward.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -12,6 +13,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  private var webView: WebView? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Android repeats the old intent when it brings the app back after a restart
     // or from the recent apps. A file opened yesterday would be offered again.
@@ -25,8 +28,24 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onWebViewCreate(webView: WebView) {
+    this.webView = webView
     webView.addJavascriptInterface(Shell(), "TypewardShell")
     makeRoomForKeyboard(webView)
+  }
+
+  /**
+   * A WebView follows a new display size by itself, but it reads the system's
+   * font size only once, when it is made. The calculation is the one it uses.
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val webView = webView ?: return
+    val zoom = (newConfig.fontScale * 100).toInt()
+    if (webView.settings.textZoom == zoom) return
+    webView.settings.textZoom = zoom
+    // The page keeps its size, so nothing else tells the editor to measure its
+    // lines again.
+    webView.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null)
   }
 
   /**
