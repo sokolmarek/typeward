@@ -124,6 +124,9 @@ function processorTime() {
 }
 const appRuns = () => Object.keys(processorTime()).some((name) => name.startsWith("typeward "));
 
+/** A virtual machine has a card0 for its screen, but nothing that can draw. */
+const GRAPHICS_CARD = existsSync("/dev/dri") && readdirSync("/dev/dri").some((name) => name.startsWith("renderD"));
+
 /**
  * What draws the page. An animation costs next to nothing with one renderer and
  * a whole processor with another, so no measurement counts for both.
@@ -132,10 +135,8 @@ function renderer() {
   const webview = Object.keys(processorTime()).find((name) => name.startsWith("WebKitWebProces "));
   const environment = readFileSync(`/proc/${webview.split(" ")[1]}/environ`, "utf8").split("\0");
   const off = environment.find((line) => line.startsWith("WEBKIT_DISABLE_DMABUF_RENDERER="))?.split("=")[1] ?? "0";
-  if (off !== "0") return "the software renderer that the app chooses in a virtual machine, not that of ordinary computers";
-  // A virtual machine has a card0 for its screen, but nothing that can draw.
-  const card = existsSync("/dev/dri/renderD128");
-  return `the accelerated renderer, that of ordinary computers, here with${card ? "" : "out"} a graphics card`;
+  if (off !== "0") return "the software renderer, not that of ordinary computers";
+  return `the accelerated renderer, that of ordinary computers, here with${GRAPHICS_CARD ? "" : "out"} a graphics card`;
 }
 
 /** A home folder of its own per account, so that a first start is one. */
@@ -288,7 +289,7 @@ async function firstUse() {
     await typeAfter(page, "Welcome to", text);
     checks.check(`${name}: what was typed is on the disk`, await save(page, join(dir, file), text));
     await build(page, name, format, dir, `${KIND}-12-${format}`);
-    if (format === "latex") await idle(page);
+    if (format === "latex") await idle(page, true);
     await goToLibrary(page);
   }
 
@@ -314,20 +315,23 @@ async function firstUse() {
     await goToLibrary(page);
   }
   const accelerated = renderer().startsWith("the accelerated");
+  checks.check("without a graphics card the app chooses the software renderer", GRAPHICS_CARD || !accelerated, renderer());
   await page.close();
   await account.stopDriver();
   if (accelerated) return;
 
+  // The app never chooses this one here. What it costs without a graphics card says
+  // little about ordinary computers, but a jump means that the page draws more.
   console.log("\n--- With the renderer of ordinary computers");
   account.env.WEBKIT_DISABLE_DMABUF_RENDERER = "0";
   page = await account.open();
   await openProject(page, made[0].name);
-  await idle(page);
+  await idle(page, false);
   await page.close();
   await account.stopDriver();
 }
 
-async function idle(page) {
+async function idle(page, judged) {
   // The caret blinks only there, and that is where it is while somebody reads.
   await page.evaluate(`document.querySelector(".cm-content").focus()`);
   // Lets what follows a build come to its end: the preview, the index, the watcher.
@@ -337,11 +341,14 @@ async function idle(page) {
   const end = processorTime();
   const used = Object.entries(end).map(([name, seconds]) => [name.split(" ")[0], seconds - (start[name] ?? 0)]);
   const share = (used.reduce((sum, [, seconds]) => sum + seconds, 0) / 60) * 100;
-  checks.check(
-    `an open project with nobody typing uses less than ${IDLE_LIMIT}% of a processor, with ${renderer()}`,
-    used.length > 1 && share < IDLE_LIMIT,
-    `${share.toFixed(1)}% over 60 s: ${used.map(([name, seconds]) => `${name} ${seconds.toFixed(2)} s`).join(", ")}; moving in the page: ${(await page.evaluate(MOVING)) || "nothing"}`,
-  );
+  const detail = `${share.toFixed(1)}% over 60 s: ${used.map(([name, seconds]) => `${name} ${seconds.toFixed(2)} s`).join(", ")}; moving in the page: ${(await page.evaluate(MOVING)) || "nothing"}`;
+  if (judged) {
+    checks.check(
+      `an open project with nobody typing uses less than ${IDLE_LIMIT}% of a processor, with ${renderer()}`,
+      used.length > 1 && share < IDLE_LIMIT,
+      detail,
+    );
+  } else checks.note(`an open project with nobody typing, with ${renderer()}`, detail);
 }
 
 /** What the page animates, the usual reason why an idle window needs time. */
