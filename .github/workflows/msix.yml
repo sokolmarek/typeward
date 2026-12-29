@@ -1,6 +1,11 @@
 # Builds the package for the Microsoft Store: one MSIX per architecture, and one
-# bundle with both. Trigger only via "Run workflow" (workflow_dispatch), on the
-# tag of the release that goes into the Store.
+# bundle with both. Trigger only via "Run workflow" (workflow_dispatch), with the
+# tag of the release that goes into the Store:
+#
+#   gh workflow run msix.yml -f tag=vX.Y.Z
+#
+# The workflow itself is the one of `main`, because a published tag cannot be
+# changed when something here needs a repair.
 #
 # It publishes nothing and signs nothing. Somebody downloads the bundle and
 # uploads it in Partner Center, and the Store signs what it hands out. It is not
@@ -15,15 +20,24 @@ name: Build Store package
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release to package, e.g. v1.2.3 (empty: the chosen branch)'
+        required: false
+        type: string
 
 concurrency:
-  group: msix-${{ github.ref }}
+  group: msix-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 # Reads this repo. The packages leave as workflow artifacts, which this scope
 # has nothing to do with.
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   package:
@@ -44,6 +58,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -76,7 +92,6 @@ jobs:
       # in silence.
       - name: Verify Cargo.lock is current
         working-directory: src-tauri
-        shell: bash
         run: cargo metadata --locked --format-version 1 > /dev/null
 
       - name: Build the release executable
@@ -109,6 +124,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
