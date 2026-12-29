@@ -212,7 +212,8 @@ pub async fn custom_themes_open_dir(app: tauri::AppHandle) -> CmdResult<()> {
     // the event-loop thread.
     tokio::task::spawn_blocking(move || -> CmdResult<()> {
         use tauri_plugin_opener::OpenerExt;
-        let dir = themes_dir(&app)?;
+        let dir =
+            crate::store_package::seen_by_others(&themes_dir(&app)?).map_err(|e| e.to_string())?;
         app.opener()
             .open_path(dir.to_string_lossy(), None::<&str>)
             .map_err(|e| e.to_string())

@@ -149,14 +149,17 @@ webpki-root-certs = "1"
 keyring-core = "1"
 android-native-keyring-store = "2"
 
-# Job object that ends running compilers with the app (child_guard.rs), and
-# short (8.3) path lookup for tools that cannot open a non-ASCII path. Already in
-# the transitive graph.
+# Job object that ends running compilers with the app (child_guard.rs), short
+# (8.3) path lookup and the system code page for tools that cannot open every path,
+# and the question whether this is a copy from the Microsoft Store. Already in the
+# transitive graph.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }

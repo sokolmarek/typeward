@@ -13,7 +13,8 @@
 //!
 //! An unpatched binary (`tauri dev`, a raw `cargo run`, a binary someone copied
 //! out of a bundle) reports `unknown` on Linux and Windows; macOS reports `app`
-//! because there is no other way to run one.
+//! because there is no other way to run one. A copy from the Microsoft Store
+//! reports `msix`, which is no installer of ours: the Store does its updates.
 
 /// Stable, lowercase identifiers shared with `src/lib/updater.ts`. These match
 /// the installer names the updater plugin appends to its target string, so a
@@ -23,6 +24,10 @@ pub fn updater_install_kind() -> String {
     #[cfg(desktop)]
     {
         use tauri::utils::config::BundleType;
+        // Asked first: the program in the package may carry the mark of an installer.
+        if crate::store_package::is_store_copy() {
+            return "msix".to_string();
+        }
         match tauri::utils::platform::bundle_type() {
             Some(BundleType::Deb) => "deb",
             Some(BundleType::Rpm) => "rpm",

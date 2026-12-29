@@ -182,14 +182,15 @@ pub(crate) fn write_shell_guard(dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// Rewritten only when it differs: a latexmk that is still running may have the
-/// file open, which blocks replacing it on Windows.
+/// file open, which blocks replacing it on Windows. The path is the one latexmk
+/// finds it under. One that cannot be told is an error: latexmk goes on without the
+/// file that `LATEXMKRCSYS` names when it does not find it.
 fn write_perl(path: &Path, code: &str) -> Result<PathBuf, String> {
-    if std::fs::read(path).is_ok_and(|on_disk| on_disk == code.as_bytes()) {
-        return Ok(path.to_path_buf());
+    let could_not = |e| format!("could not write {}: {e}", path.display());
+    if !std::fs::read(path).is_ok_and(|on_disk| on_disk == code.as_bytes()) {
+        crate::fs_ops::atomic_write(path, code.as_bytes()).map_err(could_not)?;
     }
-    crate::fs_ops::atomic_write(path, code.as_bytes())
-        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
-    Ok(path.to_path_buf())
+    crate::store_package::seen_by_others(path).map_err(could_not)
 }
 
 /// Environment for a program that runs latexmk by itself on our behalf. texlab
@@ -206,8 +207,13 @@ pub fn ignore_rc_files_env(app: &tauri::AppHandle) -> Result<(&'static str, Path
 
 #[cfg(desktop)]
 fn write_ignore_file(path: &Path) -> Result<(&'static str, PathBuf), String> {
-    let path = write_perl(path, "$auto_rc_use = 0;\n1;\n")?;
-    Ok(("LATEXMKRCSYS", perl_readable(&path)))
+    let path = perl_readable(&write_perl(path, "$auto_rc_use = 0;\n1;\n")?);
+    // latexmk only warns about a file it does not find here, and then runs the
+    // project's own.
+    if !in_system_code_page(&path) {
+        return Err(format!("latexmk cannot open {}", path.display()));
+    }
+    Ok(("LATEXMKRCSYS", path))
 }
 
 /// Load exactly these rc files and no others.
@@ -249,6 +255,42 @@ fn perl_readable(path: &Path) -> PathBuf {
 #[cfg(not(windows))]
 fn perl_readable(path: &Path) -> PathBuf {
     path.to_path_buf()
+}
+
+/// Whether Perl can be told this path at all, see [`perl_readable`].
+#[cfg(windows)]
+fn in_system_code_page(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Globalization::{
+        CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
+    };
+
+    // SAFETY: takes nothing and only reads a setting.
+    if path.as_os_str().is_ascii() || unsafe { GetACP() } == CP_UTF8 {
+        return true;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let mut replaced = 0;
+    // SAFETY: the length is that of the buffer behind the pointer. With an output
+    // size of 0 nothing but the flag is written.
+    let len = unsafe {
+        WideCharToMultiByte(
+            CP_ACP,
+            WC_NO_BEST_FIT_CHARS,
+            wide.as_ptr(),
+            wide.len() as i32,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null(),
+            &mut replaced,
+        )
+    };
+    len > 0 && replaced == 0
+}
+
+#[cfg(all(desktop, not(windows)))]
+fn in_system_code_page(_: &Path) -> bool {
+    true
 }
 
 /// The machine-wide and per-user rc files latexmk would have picked, resolved
@@ -443,6 +485,16 @@ mod tests {
             ("LATEXMKRCSYS", home.join("none")),
         ]);
         assert!(own_rc_files(&root, env).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_that_perl_would_get_with_question_marks_is_noticed() {
+        use windows_sys::Win32::Globalization::{CP_UTF8, GetACP};
+        assert!(in_system_code_page(Path::new(r"C:\Users\marek\guard.pl")));
+        // Cherokee is in no code page but UTF-8.
+        let fits = in_system_code_page(Path::new("C:\\Users\\\u{13e3}\u{13b3}\u{13a9}\\guard.pl"));
+        assert_eq!(fits, unsafe { GetACP() } == CP_UTF8);
     }
 
     #[test]

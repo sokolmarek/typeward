@@ -36,6 +36,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 - **Spawn absolute paths from `detect::resolve_program`, never bare names.** With `current_dir(project)`, Windows looks in the project first, so a planted `typst.exe` runs.
 - **Every self-built `Command` needs `detect::prepare_child` or `prepare_child_async`.** Without `CREATE_NO_WINDOW` a release build opens a console window (`tauri dev` never shows it). The same helper sets `NoDefaultCurrentDirectoryInExePath`, because children look programs up too.
 - **A child is bounded and tied to the app**: route it through `run_bounded` (version checks through `detect::version_line`). `kill_on_drop` never runs when the process exits; `child_guard.rs` does the work.
+- **A path in the app's own data folder that another program gets goes through `store_package::seen_by_others`.** In a copy from the Microsoft Store, Windows keeps that folder in a private place, and only the app itself finds it under the usual path. A guard file that latexmk does not find is worse than an error, so an error there stops the start.
 - **Trust grants (`trust.rs`) are per machine, project path and kind** (shell-escape, latexmkrc), and only the native dialog grants them. Anything that puts new content at a project path calls `trust::forget`.
 - **macOS**: Finder gives an app a minimal PATH, so `detect.rs::fix_gui_path()` runs at the very top of `run()`, while the process still has one thread. Without it no program is found unless the app starts from a terminal.
 
@@ -64,6 +65,7 @@ The local user is trusted. Adversaries are **malicious project content** (cloned
 ## Config
 
 - **Platform overlays merge with RFC 7386, where arrays REPLACE rather than append.** An overlay that states `bundle.resources` restates the full list; dropping `templates` from it silently un-bundles the built-in templates. `tauri.no-tectonic.conf.json` uses the same mechanism to empty `bundle.externalBin` for ARM builds.
+- **In `opener:allow-open-url`, `*` after a path is no limit.** It also matches `/../../`, so `github.com/us/repo/*` opens all of GitHub. Name exact addresses, and use `*` only for a whole host.
 - **CSP `connect-src` carries exact origins, never wildcards**, and today has no external origins at all.
 - **`dangerousDisableAssetCspModification: ["style-src"]` is load-bearing.** Tauri stamps a nonce onto every `<style>` tag it serves and adds it to `style-src`. A nonce makes `'unsafe-inline'` ignored, so every runtime `<style>` element is blocked, and CodeMirror mounts its whole theme that way: the editor renders unstyled, without wrapping or scrolling. The inline `<style>` in `index.html` (the boot splash) triggers it. This happens **only in release**, because `tauri dev` loads the page from Vite. `style-src-elem` and `style-src-attr` are no fix, WebKit does not have them.
 

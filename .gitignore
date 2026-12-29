@@ -92,3 +92,7 @@ mobile-assets/
 # signed placeholder payloads, real installers built for the loopback feed, the
 # generated latest.json, and the dev endpoint overlay. All machine-local.
 .updater-local-test/
+
+# Written by scripts/licenses.mjs for the installers.
+src-tauri/resources/licenses/*
+!src-tauri/resources/licenses/README.txt

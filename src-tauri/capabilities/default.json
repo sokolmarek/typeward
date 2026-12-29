@@ -88,7 +88,13 @@
         { "url": "https://www.zotero.org/*" },
         { "url": "https://console.anthropic.com/*" },
         { "url": "https://platform.openai.com/*" },
-        { "url": "https://aistudio.google.com/*" }
+        { "url": "https://aistudio.google.com/*" },
+        { "url": "https://typeward.com/" },
+        { "url": "https://typeward.com/reference/whats-new/" },
+        { "url": "https://typeward.com/privacy/" },
+        { "url": "https://typeward.com/reference/license/" },
+        { "url": "https://github.com/sokolmarek/typeward/issues/new" },
+        { "url": "https://github.com/sokolmarek/typeward/releases/latest" }
       ]
     },
     "clipboard-manager:allow-read-text",

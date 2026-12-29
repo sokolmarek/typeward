@@ -42,6 +42,7 @@ mod reviews;
 mod search;
 mod settings;
 mod snippets;
+mod store_package;
 mod synctex;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), allow(dead_code))]
@@ -207,11 +208,16 @@ pub fn run() {
 
     // Auto-updater (desktop only): the plugin parses the pubkey lazily at check
     // time, so registering it with the "" placeholder pubkey doesn't touch the
-    // signing path at startup. Mobile ships through app stores, not the updater.
+    // signing path at startup. Mobile and the Microsoft Store do the updates
+    // themselves, and there the updater would only install a second copy.
     #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+    let builder = if store_package::is_store_copy() {
+        builder
+    } else {
+        builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init())
+    };
 
     let builder = builder
         .setup(|app| {
@@ -882,6 +888,9 @@ pub(crate) fn apply_runtime_settings(app: &tauri::AppHandle, settings: &settings
     }
     project::set_projects_root(root);
     grant_projects_root_fs_scope(app, root);
+    if let Some(picture) = &settings.profile.avatar_path {
+        profile::show_stored_avatar(app, std::path::Path::new(picture));
+    }
     integrations::http::set_local_ai_base_url(settings.integrations.ai.ollama_base_url.as_deref());
 }
 

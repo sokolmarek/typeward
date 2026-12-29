@@ -287,6 +287,8 @@ async fn compile_typst_inner(
                 .app_local_data_dir()
                 .map_err(err)?
                 .join("typst-packages");
+            // The compiler is a process of its own.
+            let packages = crate::store_package::folder_seen_by_others(packages).map_err(err)?;
             return crate::typst_engine::compile(crate::typst_engine::CompileJob {
                 pdf: root.join(replace_ext(&root_file, "pdf")),
                 root,

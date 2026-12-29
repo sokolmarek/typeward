@@ -64,7 +64,7 @@
       }
     ],
     "externalBin": ["binaries/tectonic"],
-    "resources": ["resources/templates/**/*"],
+    "resources": ["resources/templates/**/*", "resources/licenses/*"],
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"]

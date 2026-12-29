@@ -54,6 +54,16 @@ fn profile_dir(app: &tauri::AppHandle) -> Result<PathBuf, ProfileError> {
     Ok(dir)
 }
 
+/// The capability names the folder of the picture as the app sees it, and the asset
+/// protocol compares the place where the file really is. In a copy from the
+/// Microsoft Store these differ.
+pub(crate) fn show_stored_avatar(app: &tauri::AppHandle, picture: &Path) {
+    let is_ours = || profile_dir(app).is_ok_and(|dir| picture.parent() == Some(dir.as_path()));
+    if crate::store_package::is_store_copy() && is_ours() {
+        let _ = app.asset_protocol_scope().allow_file(picture);
+    }
+}
+
 /// Extension the copy is stored under, or a rejection. Lexical only — matching
 /// on the name is what decides the stored file name, not the file's contents.
 fn stored_extension(path: &Path) -> Result<String, ProfileError> {
@@ -160,6 +170,7 @@ fn store_avatar(app: &tauri::AppHandle, source: &Path) -> Result<String, Profile
     }
     let dir = profile_dir(app)?;
     let dest = write_avatar_into(&dir, source)?;
+    show_stored_avatar(app, &dest);
     let dest = dest.to_string_lossy().into_owned();
     persist_avatar_path(app, Some(dest.clone()))?;
     Ok(dest)
