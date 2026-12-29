@@ -106,6 +106,8 @@ pub fn run() {
     // window instead of spawning a rival process that would run duplicate
     // watchers/autosave/sync engines over the same data — the shared cursor,
     // sync-state.json, snapshots, and settings.json all assume one writer.
+    // A copy from the Microsoft Store is another app to this plugin, so it can
+    // run beside an installed one; only the projects are common to them.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
         use tauri::Manager;

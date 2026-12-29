@@ -24,22 +24,33 @@ pub fn keep_data_apart(config: &mut tauri::Config) {
 pub fn is_store_copy() -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
         use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 
         static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ANSWER.get_or_init(|| {
-            let mut length = 0;
-            // SAFETY: with a length of 0 the buffer may be null, and only the length
-            // is written.
-            let answer = unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) };
-            answer != APPMODEL_ERROR_NO_PACKAGE
+            // The longest name has 127 characters.
+            let mut name = [0u16; 128];
+            let mut length = name.len() as u32;
+            // SAFETY: the buffer has the length that is passed with it.
+            let answer = unsafe { GetCurrentPackageFullName(&mut length, name.as_mut_ptr()) };
+            answer == ERROR_SUCCESS && is_our_package(&String::from_utf16_lossy(&name))
         })
     }
     #[cfg(not(windows))]
     {
         false
     }
+}
+
+/// A program can run as part of the package that started it, such as a terminal
+/// from the Store. An installed copy in there has to keep its data. The names are
+/// the one in the Store and the one that `scripts/build-msix.mjs` uses for tests.
+#[cfg(any(windows, test))]
+fn is_our_package(full_name: &str) -> bool {
+    ["Typeward.Typeward_", "Typeward.Dev_"]
+        .iter()
+        .any(|ours| full_name.starts_with(ours))
 }
 
 /// The path under which another program finds a file or folder that this app wrote.
@@ -93,6 +104,18 @@ mod tests {
         // Another name here would hide the data of everybody who has the app.
         assert_eq!(config.identifier, "com.typeward.app");
         assert_ne!(config.identifier, STORE_IDENTIFIER);
+    }
+
+    #[test]
+    fn a_package_of_somebody_else_is_not_a_copy_from_the_store() {
+        assert!(is_our_package(
+            "Typeward.Typeward_1.2.0.0_x64__fzycktqvdz7nj"
+        ));
+        assert!(is_our_package("Typeward.Dev_1.2.0.0_arm64__62zxxcjh69k66"));
+        assert!(!is_our_package(
+            "Microsoft.WindowsTerminal_1.24.0.0_x64__8wekyb3d8bbwe"
+        ));
+        assert!(!is_our_package(""));
     }
 
     #[cfg(windows)]
