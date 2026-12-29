@@ -14,8 +14,8 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Written by the release workflow or by hand, never committed. Without it a
-// release build comes out unsigned.
+// Written by a workflow for test builds or by hand, never committed. Without it
+// a release build comes out unsigned.
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
     if (propFile.exists()) {
@@ -26,6 +26,14 @@ val keystoreProperties = Properties().apply {
 android {
     compileSdk = 37
     namespace = "com.typeward.app"
+    // The NDK that built the Rust code. Without it Gradle looks for a version of
+    // its own, and when that is missing it packs the library with its symbols.
+    (System.getenv("NDK_HOME") ?: System.getenv("ANDROID_NDK_HOME"))?.let { ndk ->
+        ndkPath = ndk
+        ndkVersion = Properties().apply {
+            file("$ndk/source.properties").inputStream().use { load(it) }
+        }.getProperty("Pkg.Revision")
+    }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.typeward.app"
@@ -54,15 +62,15 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
+            // For a release build that is tested beside the app from the store:
+            // ORG_GRADLE_PROJECT_applicationIdSuffix=.debug
+            applicationIdSuffix = providers.gradleProperty("applicationIdSuffix").orNull
+            // Names in the crash reports of the Play Console. They travel in the
+            // bundle, not to the tablets.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             optimization {
                enable = true
             }
@@ -84,6 +92,14 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+}
+
+// Not in the block of the build type: `packaging` there means that of the whole
+// app, and the release would keep its symbols too.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) {
+        it.packaging.jniLibs.keepDebugSymbols.add("**/*.so")
     }
 }
 
