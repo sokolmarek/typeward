@@ -158,8 +158,9 @@ describe("SyncStatusBadge", () => {
     await says("Nothing has been deleted on the server.");
     await press("Get them back");
 
-    await until(() => local.text("a.tex") === "a", "the files are back");
+    await until(() => local.list().length === 3, "the files are back");
     expect(local.list()).toEqual(["a.tex", "b.tex", "main.tex"]);
+    expect(local.text("a.tex")).toBe("a");
     expect(remote.list()).toEqual(["a.tex", "b.tex", "main.tex"]);
     await until(() => syncDialog() === null, "the question is gone");
   });
