@@ -37,7 +37,7 @@
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@kobalte/core": "^0.13.15",
-    "@lezer/highlight": "^1.2.3",
+    "@lezer/highlight": "^1.2.5",
     "@replit/codemirror-emacs": "^6.1.0",
     "@replit/codemirror-vim": "^6.4.0",
     "@solidjs/router": "^1.0.3",
